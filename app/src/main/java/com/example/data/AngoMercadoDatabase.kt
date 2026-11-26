@@ -44,7 +44,7 @@ abstract class AngoMercadoDatabase : RoomDatabase() {
                     AngoMercadoDatabase::class.java,
                     "angomercado.db",
                 )
-                    .fallbackToDestructiveMigration()
+                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
             }
