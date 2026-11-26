@@ -1,0 +1,104 @@
+package com.example.util
+
+import android.content.Context
+import android.content.Intent
+import com.example.data.ProductEntity
+import com.example.data.ProductMediaType
+import com.example.data.ProductRepository
+
+object ShareHelper {
+
+    fun shareProduct(
+        context: Context,
+        product: ProductEntity,
+        repository: ProductRepository,
+        boostedMessage: Boolean = false,
+    ) {
+        val priceText = FormatUtils.formatPrice(
+            product.priceKwanza,
+            product.priceOnRequest,
+            product.isNegotiable,
+        )
+
+        val caption = buildString {
+            if (boostedMessage || product.isFeatured) {
+                append("🔥 *ANÚNCIO EM DESTAQUE NO ANGOMERCADO* 🔥\n\n")
+            }
+            append("🛍️ *${product.title}*\n")
+            append("💰 Preço: $priceText\n")
+            append("🏷️ Categoria: ${product.category}\n")
+            if (product.sellerName.isNotBlank()) {
+                append("👤 Vendedor/Loja: ${product.sellerName}\n")
+            }
+            if (product.originProvince.isNotBlank()) {
+                append("📍 Localização: ${product.originMunicipality}, ${product.originProvince}\n")
+            }
+            if (product.targetProvince.isNotBlank() && product.targetProvince != product.originProvince) {
+                append("🚚 Destino/Entrega: ${product.targetMunicipality}, ${product.targetProvince}\n")
+            }
+            if (product.sellerContact.isNotBlank()) {
+                append("📞 Contacto / WhatsApp: ${product.sellerContact}\n")
+            }
+            if (product.description.isNotBlank()) {
+                append("\n📝 *Descrição:*\n${product.description}\n")
+            }
+            append("\n🇦🇴 Publicado via AngoMercado (Sem cadastro central • Guardado no telefone)")
+        }
+
+        val filenames = product.mediaFilenames()
+        val mediaType = product.mediaTypeEnum()
+
+        val intent = if (mediaType == ProductMediaType.VIDEO && filenames.isNotEmpty()) {
+            val uri = repository.resolveShareUri(filenames.first())
+            Intent(Intent.ACTION_SEND).apply {
+                if (uri != null) {
+                    type = "video/mp4"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } else {
+                    type = "text/plain"
+                }
+                putExtra(Intent.EXTRA_TEXT, caption)
+            }
+        } else if (filenames.size > 1) {
+            val uris = ArrayList(filenames.mapNotNull { repository.resolveShareUri(it) })
+            if (uris.isNotEmpty()) {
+                Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "image/jpeg"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                    putExtra(Intent.EXTRA_TEXT, caption)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            } else {
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, caption)
+                }
+            }
+        } else {
+            val uri = filenames.firstOrNull()?.let { repository.resolveShareUri(it) }
+            Intent(Intent.ACTION_SEND).apply {
+                if (uri != null) {
+                    type = "image/jpeg"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } else {
+                    type = "text/plain"
+                }
+                putExtra(Intent.EXTRA_TEXT, caption)
+            }
+        }
+
+        val title = if (boostedMessage) "Impulsionar produto" else "Partilhar produto"
+        context.startActivity(Intent.createChooser(intent, title))
+    }
+
+    fun shareServerUrl(context: Context, url: String) {
+        val text = "🛍️ Veja os meus produtos no AngoMercado (servidor direto do meu telemóvel):\n$url\n\nConecte-se ao meu Wi-Fi/Hotspot para abrir a vitrine completa com fotos e vídeos!"
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(intent, "Partilhar link da vitrine local"))
+    }
+}

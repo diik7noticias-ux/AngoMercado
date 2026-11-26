@@ -1,0 +1,1416 @@
+package com.example.ui
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AdminConfigEntity
+import com.example.data.AdminMemberEntity
+import com.example.data.AngolaGeography
+import com.example.data.AngoMercadoDatabase
+import com.example.data.AppNotificationEntity
+import com.example.data.DtTransferCloudResult
+import com.example.data.GeminiReceiptAnalyzer
+import com.example.data.LocalMediaStorage
+import com.example.data.PaymentReceiptEntity
+import com.example.data.ProductCategories
+import com.example.data.ProductCommentEntity
+import com.example.data.ProductEntity
+import com.example.data.ProductMediaType
+import com.example.data.ProductRepository
+import com.example.data.PublishEligibility
+import com.example.data.PublishProductRequest
+import com.example.data.SearchDemandEntity
+import com.example.data.SellerPlanType
+import com.example.data.SellerProfileEntity
+import com.example.data.SellerRecoverySqlOutcome
+import com.example.data.SellerTier
+import com.example.data.SupabaseCloudClient
+import com.example.data.WalletTransactionEntity
+import com.example.util.InputSanitizer
+import com.example.util.LocalNotificationHelper
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+
+data class PublishFormState(
+    val title: String = "",
+    val description: String = "",
+    val priceInput: String = "",
+    val priceOnRequest: Boolean = false,
+    val isNegotiable: Boolean = false,
+    val category: String = ProductCategories.all.first(),
+    val sellerName: String = "",
+    val sellerContact: String = "",
+    val alternativeContact: String = "",
+    val sellerAvatarPath: String = "",
+    val originProvince: String = "Luanda",
+    val originMunicipality: String = "Luanda",
+    val targetProvince: String = "Luanda",
+    val targetMunicipality: String = "Luanda",
+    val sameTargetLocation: Boolean = true,
+    val isFeatured: Boolean = false,
+    val sponsorDays: Int = 1,
+    val useDefaultSponsorLocation: Boolean = true,
+    val sponsorTargetProvince: String = "Luanda",
+    val sponsorTargetMunicipality: String = "Luanda",
+    val saveSellerProfileMemory: Boolean = true,
+    val useMemoryProfile: Boolean = true,
+    val hasMemoryProfile: Boolean = false,
+    val memoryProfileSummary: String = "",
+    val mediaType: ProductMediaType = ProductMediaType.PHOTOS,
+    val selectedUris: List<Uri> = emptyList(),
+    val isPublishing: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+data class VitrineUiState(
+    val products: List<ProductEntity> = emptyList(),
+    val totalCount: Int = 0,
+    val searchQuery: String = "",
+    val selectedCategory: String = "Todos",
+    val selectedProvince: String = "Todas",
+    val totalStorageBytes: Long = 0L,
+    val isRefreshing: Boolean = false,
+)
+
+data class GuestCommenterMemory(
+    val name: String = "",
+    val province: String = "Luanda",
+    val municipality: String = "Luanda",
+)
+
+class AngoMercadoViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val database = AngoMercadoDatabase.getInstance(application)
+    private val mediaStorage = LocalMediaStorage(application)
+    private val cloudClient = SupabaseCloudClient(mediaStorage)
+    val repository = ProductRepository(
+        database.productDao(),
+        database.sellerProfileDao(),
+        database.productCommentDao(),
+        database.paymentReceiptDao(),
+        database.appNotificationDao(),
+        database.adminConfigDao(),
+        database.adminMemberDao(),
+        database.searchDemandDao(),
+        database.walletTransactionDao(),
+        database.userInteractionDao(),
+        mediaStorage,
+        cloudClient,
+        aiReceiptAnalyzer = GeminiReceiptAnalyzer(),
+        onReceiptStatusChanged = { updatedReceipt ->
+            LocalNotificationHelper.notifyReceiptStatusChanged(getApplication(), updatedReceipt)
+        },
+    )
+
+    val isCloudConfigured: Boolean
+        get() = repository.isCloudConfigured
+
+    private val _searchDraft = MutableStateFlow("")
+    val searchDraft: StateFlow<String> = _searchDraft.asStateFlow()
+    private val submittedSearchQuery = MutableStateFlow("")
+    private val _isSearchBarOpen = MutableStateFlow(false)
+    val isSearchBarOpen: StateFlow<Boolean> = _isSearchBarOpen.asStateFlow()
+    private val selectedCategory = MutableStateFlow("Todos")
+    private val selectedProvince = MutableStateFlow("Todas")
+    private val storageBytes = MutableStateFlow(0L)
+    private val isRefreshing = MutableStateFlow(false)
+
+    private val _reactionFeedback = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val reactionFeedback: SharedFlow<String> = _reactionFeedback.asSharedFlow()
+
+    private val guestPrefs = application.getSharedPreferences("angomercado_guest_prefs", Context.MODE_PRIVATE)
+    private val installationActorId: String = run {
+        val existing = guestPrefs.getString("installation_actor_id", "")?.trim().orEmpty()
+        if (existing.isNotBlank()) {
+            existing
+        } else {
+            val generated = "USR-" + java.util.UUID.randomUUID().toString().replace("-", "").take(12).uppercase()
+            guestPrefs.edit().putString("installation_actor_id", generated).apply()
+            generated
+        }
+    }
+
+    private suspend fun currentActorId(): String =
+        repository.getSellerProfile()?.deviceId?.takeIf { it.isNotBlank() } ?: installationActorId
+
+    private suspend fun currentActorIds(): List<String> =
+        listOfNotNull(
+            installationActorId,
+            repository.getSellerProfile()?.deviceId?.takeIf { it.isNotBlank() },
+        ).distinct()
+
+    private suspend fun resolveViewerProvince(overrideProvince: String? = null): String {
+        val override = overrideProvince?.trim()?.takeIf { it.isNotBlank() }
+        if (override != null) return override
+        val selected = selectedProvince.value.takeIf { it != "Todas" && it.isNotBlank() }
+        if (selected != null) return selected
+        val profileProv = repository.getSellerProfile()?.originProvince?.takeIf { it.isNotBlank() }
+        if (profileProv != null) return profileProv
+        val guestProv = _guestCommenter.value.province.takeIf { it.isNotBlank() }
+        return guestProv ?: "Luanda"
+    }
+
+    private val _recentSearches = MutableStateFlow(
+        ProductEntity.decodeStringListJson(guestPrefs.getString("recent_searches_json", "[]") ?: "[]"),
+    )
+    val recentSearchesState: StateFlow<List<String>> = _recentSearches.asStateFlow()
+
+    private val _guestCommenter = MutableStateFlow(
+        GuestCommenterMemory(
+            name = guestPrefs.getString("guest_name", "") ?: "",
+            province = guestPrefs.getString("guest_province", "Luanda") ?: "Luanda",
+            municipality = guestPrefs.getString("guest_municipality", "Luanda") ?: "Luanda",
+        ),
+    )
+    val guestCommenterState: StateFlow<GuestCommenterMemory> = _guestCommenter.asStateFlow()
+
+    private val _publishForm = MutableStateFlow(PublishFormState())
+    val publishForm: StateFlow<PublishFormState> = _publishForm.asStateFlow()
+
+    private val _isAdminAuthenticated = MutableStateFlow(false)
+    val isAdminAuthenticated: StateFlow<Boolean> = _isAdminAuthenticated.asStateFlow()
+
+    private val _currentAdminMember = MutableStateFlow<AdminMemberEntity?>(null)
+    val currentAdminMember: StateFlow<AdminMemberEntity?> = _currentAdminMember.asStateFlow()
+
+    private val _cloudCheckStatus = MutableStateFlow<String?>(null)
+    val cloudCheckStatus: StateFlow<String?> = _cloudCheckStatus.asStateFlow()
+
+    val sellerProfileState: StateFlow<SellerProfileEntity?> = repository.sellerProfile.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = null,
+    )
+
+    val todayPublishCountState: StateFlow<Int> = repository.observeTodayPublishCount().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = 0,
+    )
+
+    val notificationsState: StateFlow<List<AppNotificationEntity>> = repository.notifications.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val unreadNotificationsCount: StateFlow<Int> = repository.unreadNotificationsCount.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = 0,
+    )
+
+    val allReceiptsState: StateFlow<List<PaymentReceiptEntity>> = repository.allReceipts.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val adminConfigState: StateFlow<AdminConfigEntity?> = repository.adminConfig.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = null,
+    )
+
+    val adminMembersState: StateFlow<List<AdminMemberEntity>> = repository.adminMembers.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val topSearchDemandsState: StateFlow<List<SearchDemandEntity>> = repository.topSearchDemands.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val walletTransactionsState: StateFlow<List<WalletTransactionEntity>> = repository.walletTransactions.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val vitrineState: StateFlow<VitrineUiState> = combine(
+        combine(
+            repository.allProducts,
+            submittedSearchQuery,
+            selectedCategory,
+            selectedProvince,
+        ) { products, query, category, province ->
+            QuadFilter(products, query, category, province)
+        },
+        storageBytes,
+        isRefreshing,
+        sellerProfileState,
+        guestCommenterState,
+    ) { filterData, bytes, refreshing, profile, guest ->
+        val products = filterData.products
+        val query = filterData.query
+        val category = filterData.category
+        val province = filterData.province
+        val trimmed = query.trim().lowercase()
+        val filtered = products.filter { item ->
+            val matchesCategory = category == "Todos" || item.category == category
+            val matchesProvince = province == "Todas" ||
+                item.originProvince.equals(province, ignoreCase = true) ||
+                item.targetProvince.equals(province, ignoreCase = true)
+            val matchesQuery = trimmed.isEmpty() ||
+                item.title.lowercase().contains(trimmed) ||
+                item.description.lowercase().contains(trimmed) ||
+                item.location.lowercase().contains(trimmed) ||
+                item.sellerName.lowercase().contains(trimmed) ||
+                item.originMunicipality.lowercase().contains(trimmed) ||
+                item.originProvince.lowercase().contains(trimmed) ||
+                item.category.lowercase().contains(trimmed)
+            matchesCategory && matchesProvince && matchesQuery
+        }
+        val viewerProvince = if (province != "Todas") {
+            province
+        } else {
+            profile?.originProvince?.takeIf { it.isNotBlank() } ?: guest.province
+        }
+        val viewerMunicipality = if (province != "Todas") {
+            if (profile?.originProvince.equals(province, ignoreCase = true)) {
+                profile?.originMunicipality.orEmpty()
+            } else {
+                ""
+            }
+        } else {
+            profile?.originMunicipality?.takeIf { it.isNotBlank() } ?: guest.municipality
+        }
+        val ranked = VitrineRankingHelper.rankProducts(
+            products = filtered,
+            viewerProvince = viewerProvince,
+            viewerMunicipality = viewerMunicipality,
+        )
+        VitrineUiState(
+            products = ranked,
+            totalCount = products.size,
+            searchQuery = query,
+            selectedCategory = category,
+            selectedProvince = province,
+            totalStorageBytes = bytes,
+            isRefreshing = refreshing,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = VitrineUiState(),
+    )
+
+    init {
+        LocalNotificationHelper.ensureChannel(application)
+        refreshStorageBytes()
+        observeSellerProfile()
+        viewModelScope.launch {
+            repository.ensurePrimaryAdminSeeded()
+            if (repository.isCloudConfigured) {
+                repository.syncVitrineFromCloud(currentActorIds())
+                refreshStorageBytes()
+            }
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                delay(12_000L)
+                if (repository.isCloudConfigured && repository.getSellerProfile() != null) {
+                    repository.syncSellerReceiptsAndWalletFromCloud()
+                }
+            }
+        }
+    }
+
+    fun syncSellerReceiptsNow() {
+        if (!repository.isCloudConfigured) return
+        viewModelScope.launch {
+            repository.syncSellerReceiptsAndWalletFromCloud()
+        }
+    }
+
+    fun registerSellerProfile(
+        tier: String,
+        name: String,
+        contact: String,
+        province: String,
+        municipality: String,
+        securityPin: String,
+        avatarUri: Uri? = null,
+        biNumber: String = "",
+        biFrontUri: Uri? = null,
+        biBackUri: Uri? = null,
+        selfieUri: Uri? = null,
+        onResult: (Result<SellerProfileEntity>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val cleanName = InputSanitizer.requireSafeText(
+                    raw = name,
+                    fieldLabel = "nome",
+                    maxLength = InputSanitizer.MAX_SELLER_NAME,
+                )
+                val cleanContact = InputSanitizer.sanitizePhone(contact)
+                val cleanPin = securityPin.trim()
+                require(cleanName.isNotEmpty()) { "Informe o seu nome ou nome da loja." }
+                require(cleanContact.filter { it.isDigit() }.length >= 9) { "Informe um contacto ou WhatsApp válido com 9 dígitos." }
+                require(InputSanitizer.isValidSellerPin(cleanPin)) {
+                    "Defina um PIN de segurança entre ${InputSanitizer.MIN_SELLER_PIN} e ${InputSanitizer.MAX_SELLER_PIN} dígitos."
+                }
+
+                val isVerifiedFlow = tier == SellerTier.VERIFIED
+                val cleanBi = InputSanitizer.sanitizeBiNumber(biNumber)
+                if (isVerifiedFlow) {
+                    require(cleanBi.length >= 6) { "Informe um número de BI válido." }
+                    require(biFrontUri != null) { "Adicione a foto da Frente do BI." }
+                    require(biBackUri != null) { "Adicione a foto do Verso do BI." }
+                    require(selfieUri != null) { "Tire a Selfie na hora para comparar com o BI." }
+                }
+
+                val savedAvatar = if (avatarUri != null) {
+                    runCatching { repository.saveSellerAvatar(avatarUri) }.getOrDefault("")
+                } else {
+                    ""
+                }
+
+                val now = System.currentTimeMillis()
+                val baseEntity = SellerProfileEntity(
+                    sellerTier = if (isVerifiedFlow) SellerTier.VERIFIED else SellerTier.BASIC,
+                    name = cleanName,
+                    contact = cleanContact,
+                    originProvince = province,
+                    originMunicipality = municipality,
+                    targetProvince = province,
+                    targetMunicipality = municipality,
+                    avatarPath = savedAvatar,
+                    planType = SellerPlanType.TRIAL,
+                    planStartedAt = now,
+                    planExpiresAt = now + (7L * 24 * 60 * 60 * 1000L),
+                )
+                repository.saveSellerProfile(baseEntity, rawPin = cleanPin)
+
+                val finalProfile = if (isVerifiedFlow && biFrontUri != null && biBackUri != null && selfieUri != null) {
+                    repository.submitBiVerification(cleanBi, biFrontUri, biBackUri, selfieUri)
+                } else {
+                    repository.addNotification(
+                        title = "Bem-vindo, Vendedor Básico!",
+                        message = "O seu Teste Grátis de 7 dias começou agora (até ${ProductRepository.BASIC_DAILY_LIMIT} publicações/dia). Pode verificar o seu BI quando quiser para subir para 5/dia e ganhar o selo ✓!",
+                        category = "SYSTEM",
+                    )
+                    repository.getSellerProfile() ?: baseEntity
+                }
+
+                refreshStorageBytes()
+                finalProfile
+            }
+            onResult(res)
+        }
+    }
+
+    suspend fun verifySellerRecovery(
+        contact: String,
+        pin: String = "",
+        accountNumber: String = "",
+    ): Result<SellerRecoverySqlOutcome> {
+        val res = repository.verifySellerRecovery(contact, pin, accountNumber)
+        if (res.getOrNull()?.ok == true) {
+            refreshStorageBytes()
+        }
+        return res
+    }
+
+    fun setSellerPin(oldPin: String, newPin: String, onResult: (Result<SellerProfileEntity>) -> Unit) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.setSellerPin(oldPin, newPin)
+            }
+            onResult(res)
+        }
+    }
+
+    fun loginSeller(profile: SellerProfileEntity, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.loginWithExistingSeller(profile)
+            refreshStorageBytes()
+            onDone()
+        }
+    }
+
+    fun loginAsDemoTester(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.loginAsDemoTester()
+            refreshStorageBytes()
+            onDone()
+        }
+    }
+
+    fun logoutSeller(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.logoutSeller()
+            refreshStorageBytes()
+            onDone()
+        }
+    }
+
+    fun updateBasicAvatar(avatarUri: Uri, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.updateBasicAvatar(avatarUri)
+                refreshStorageBytes()
+            }
+            onResult(res)
+        }
+    }
+
+    fun updateSellerBio(bio: String, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.updateSellerBio(bio)
+                Unit
+            }
+            onResult(res)
+        }
+    }
+
+    fun updateSensitiveProfile(
+        name: String,
+        contact: String,
+        originProvince: String,
+        originMunicipality: String,
+        targetProvince: String,
+        targetMunicipality: String,
+        onResult: (Result<SellerProfileEntity>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.updateSensitiveProfile(
+                    name = name,
+                    contact = contact,
+                    originProvince = originProvince,
+                    originMunicipality = originMunicipality,
+                    targetProvince = targetProvince,
+                    targetMunicipality = targetMunicipality,
+                )
+            }
+            onResult(res)
+        }
+    }
+
+    private fun observeSellerProfile() {
+        viewModelScope.launch {
+            repository.sellerProfile.collect { profile ->
+                if (profile != null) {
+                    val summary = "${profile.name} • ${profile.originMunicipality}, ${profile.originProvince}"
+                    _publishForm.update { current ->
+                        if (current.useMemoryProfile) {
+                            current.copy(
+                                hasMemoryProfile = true,
+                                memoryProfileSummary = summary,
+                                sellerName = profile.name,
+                                sellerContact = profile.contact,
+                                sellerAvatarPath = profile.avatarPath,
+                                originProvince = profile.originProvince,
+                                originMunicipality = profile.originMunicipality,
+                                targetProvince = profile.targetProvince,
+                                targetMunicipality = profile.targetMunicipality,
+                                sponsorTargetProvince = if (current.useDefaultSponsorLocation) {
+                                    profile.targetProvince.ifBlank { profile.originProvince }
+                                } else {
+                                    current.sponsorTargetProvince
+                                },
+                                sponsorTargetMunicipality = if (current.useDefaultSponsorLocation) {
+                                    profile.targetMunicipality.ifBlank { profile.originMunicipality }
+                                } else {
+                                    current.sponsorTargetMunicipality
+                                },
+                                sameTargetLocation = profile.originProvince == profile.targetProvince &&
+                                    profile.originMunicipality == profile.targetMunicipality,
+                            )
+                        } else {
+                            current.copy(
+                                hasMemoryProfile = true,
+                                memoryProfileSummary = summary,
+                                sellerAvatarPath = profile.avatarPath,
+                            )
+                        }
+                    }
+                } else {
+                    _publishForm.update {
+                        it.copy(hasMemoryProfile = false, memoryProfileSummary = "")
+                    }
+                }
+            }
+        }
+    }
+
+    fun observeProduct(productId: String): Flow<ProductEntity?> =
+        repository.observeProduct(productId)
+
+    fun observeComments(productId: String): Flow<List<ProductCommentEntity>> =
+        repository.observeComments(productId)
+
+    fun syncCommentsForProduct(productId: String) {
+        if (!repository.isCloudConfigured || productId.isBlank()) return
+        viewModelScope.launch {
+            repository.syncCommentsFromCloud(productId, currentActorIds())
+        }
+    }
+
+    fun addComment(
+        productId: String,
+        authorName: String,
+        authorLocation: String,
+        text: String,
+        parentCommentId: String? = null,
+        guestProvince: String? = null,
+        guestMunicipality: String? = null,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val profile = repository.getSellerProfile()
+                val effectiveRegion = resolveViewerProvince(guestProvince)
+                // Save guest identity locally for future convenience when not a registered seller
+                if (profile == null && authorName.isNotBlank()) {
+                    val cleanGuestName = InputSanitizer.sanitizeText(authorName, InputSanitizer.MAX_AUTHOR_NAME)
+                    val prov = InputSanitizer.sanitizeText(guestProvince ?: _guestCommenter.value.province, 50)
+                    val mun = InputSanitizer.sanitizeText(guestMunicipality ?: _guestCommenter.value.municipality, 60)
+                    guestPrefs.edit()
+                        .putString("guest_name", cleanGuestName)
+                        .putString("guest_province", prov)
+                        .putString("guest_municipality", mun)
+                        .apply()
+                    _guestCommenter.value = GuestCommenterMemory(cleanGuestName, prov, mun)
+                }
+
+                val targetProduct = repository.getAllProductsSnapshot().firstOrNull { it.id == productId }
+                val isSeller = profile != null && targetProduct != null &&
+                    (profile.name.equals(targetProduct.sellerName, ignoreCase = true) ||
+                        (profile.contact.isNotBlank() && profile.contact == targetProduct.sellerContact))
+
+                val actorId = currentActorId()
+                repository.addComment(
+                    productId = productId,
+                    authorName = authorName,
+                    authorLocation = authorLocation,
+                    text = text,
+                    parentCommentId = parentCommentId,
+                    isSellerReply = isSeller,
+                    authorActorId = actorId,
+                    actorIds = currentActorIds(),
+                )
+                repository.recordProductView(productId, actorId, effectiveRegion)
+            }
+            onResult(res.map { })
+        }
+    }
+
+    fun toggleLike(product: ProductEntity) {
+        viewModelScope.launch {
+            val actorId = currentActorId()
+            val region = resolveViewerProvince()
+            repository.recordProductView(product.id, actorId, region)
+            repository.toggleLike(product, actorId).onFailure { err ->
+                _reactionFeedback.tryEmit(err.message ?: "Só pode reagir uma vez a este anúncio.")
+            }
+        }
+    }
+
+    fun toggleFire(product: ProductEntity) {
+        viewModelScope.launch {
+            val actorId = currentActorId()
+            val region = resolveViewerProvince()
+            repository.recordProductView(product.id, actorId, region)
+            repository.toggleFire(product, actorId).onFailure { err ->
+                _reactionFeedback.tryEmit(err.message ?: "Só pode reagir uma vez a este anúncio.")
+            }
+        }
+    }
+
+    fun recordProductView(productId: String) {
+        if (productId.isBlank()) return
+        viewModelScope.launch {
+            repository.recordProductView(productId, currentActorId(), resolveViewerProvince())
+        }
+    }
+
+    fun renewProduct(product: ProductEntity, onRenewed: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.renewProduct(product.id)
+            onRenewed()
+        }
+    }
+
+    fun refreshVitrine(onCompleted: (Int) -> Unit = {}) {
+        if (isRefreshing.value) return
+        viewModelScope.launch {
+            isRefreshing.value = true
+            try {
+                if (repository.isCloudConfigured) {
+                    repository.syncVitrineFromCloud(currentActorIds())
+                }
+                storageBytes.value = repository.getTotalStorageBytes()
+                val snapshot = repository.getAllProductsSnapshot()
+                kotlinx.coroutines.delay(300)
+                onCompleted(snapshot.size)
+            } finally {
+                isRefreshing.value = false
+            }
+        }
+    }
+
+    fun onSearchDraftChanged(query: String) {
+        _searchDraft.value = InputSanitizer.clampInput(query, InputSanitizer.MAX_SEARCH_QUERY)
+    }
+
+    fun setSearchBarOpen(open: Boolean) {
+        _isSearchBarOpen.value = open
+    }
+
+    fun collapseSearchBarKeepText() {
+        _isSearchBarOpen.value = false
+    }
+
+    fun submitSearch(termOverride: String? = null) {
+        val raw = InputSanitizer.sanitizeText(termOverride ?: _searchDraft.value, InputSanitizer.MAX_SEARCH_QUERY)
+        if (termOverride != null) {
+            _searchDraft.value = raw
+        }
+        if (raw.isEmpty()) {
+            submittedSearchQuery.value = ""
+            return
+        }
+        submittedSearchQuery.value = raw
+
+        // Save word only when the user explicitly clicks the Search button
+        if (raw.length >= 2) {
+            val updatedRecent = (listOf(raw) + _recentSearches.value.filterNot { it.equals(raw, ignoreCase = true) })
+                .take(6)
+            _recentSearches.value = updatedRecent
+            guestPrefs.edit()
+                .putString("recent_searches_json", ProductEntity.encodeStringListJson(updatedRecent))
+                .apply()
+        }
+
+        // Check if matching products exist; if none, notify sellers of unmet customer demand
+        viewModelScope.launch {
+            val all = repository.getAllProductsSnapshot()
+            val needle = raw.lowercase()
+            val cat = selectedCategory.value
+            val prov = selectedProvince.value
+            val matchCount = all.count { item ->
+                val matchesCategory = cat == "Todos" || item.category == cat
+                val matchesProvince = prov == "Todas" ||
+                    item.originProvince.equals(prov, ignoreCase = true) ||
+                    item.targetProvince.equals(prov, ignoreCase = true)
+                val matchesQuery = item.title.lowercase().contains(needle) ||
+                    item.description.lowercase().contains(needle) ||
+                    item.location.lowercase().contains(needle) ||
+                    item.sellerName.lowercase().contains(needle) ||
+                    item.originMunicipality.lowercase().contains(needle) ||
+                    item.originProvince.lowercase().contains(needle) ||
+                    item.category.lowercase().contains(needle)
+                matchesCategory && matchesProvince && matchesQuery
+            }
+            if (matchCount == 0 && needle.length >= 3) {
+                repository.recordMissedSearchDemand(raw, prov)
+            }
+        }
+    }
+
+    fun clearSearch() {
+        _searchDraft.value = ""
+        submittedSearchQuery.value = ""
+        _isSearchBarOpen.value = false
+    }
+
+    fun prefillPublishTitle(title: String) {
+        _publishForm.update {
+            it.copy(
+                title = InputSanitizer.sanitizeText(title, InputSanitizer.MAX_PRODUCT_TITLE),
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun onCategorySelected(category: String) {
+        selectedCategory.value = category
+    }
+
+    fun onProvinceSelected(province: String) {
+        selectedProvince.value = province
+    }
+
+    fun onPublishTitleChanged(value: String) {
+        _publishForm.update {
+            it.copy(
+                title = InputSanitizer.clampInput(value, InputSanitizer.MAX_PRODUCT_TITLE),
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun onPublishDescriptionChanged(value: String) {
+        _publishForm.update {
+            it.copy(description = InputSanitizer.clampInput(value, InputSanitizer.MAX_PRODUCT_DESCRIPTION))
+        }
+    }
+
+    fun onPublishPriceChanged(value: String) {
+        val digitsOnly = value.filter { it.isDigit() }.take(12)
+        _publishForm.update { it.copy(priceInput = digitsOnly, errorMessage = null) }
+    }
+
+    fun onPriceOnRequestChanged(enabled: Boolean) {
+        _publishForm.update { it.copy(priceOnRequest = enabled, errorMessage = null) }
+    }
+
+    fun onIsNegotiableChanged(enabled: Boolean) {
+        _publishForm.update { it.copy(isNegotiable = enabled) }
+    }
+
+    fun onPublishCategoryChanged(category: String) {
+        _publishForm.update { it.copy(category = category) }
+    }
+
+    fun onSellerNameChanged(name: String) {
+        _publishForm.update {
+            it.copy(sellerName = InputSanitizer.clampInput(name, InputSanitizer.MAX_SELLER_NAME))
+        }
+    }
+
+    fun onPublishContactChanged(value: String) {
+        _publishForm.update { it.copy(sellerContact = InputSanitizer.sanitizePhone(value)) }
+    }
+
+    fun onAlternativeContactChanged(value: String) {
+        _publishForm.update { it.copy(alternativeContact = InputSanitizer.sanitizePhone(value)) }
+    }
+
+    fun onOriginProvinceChanged(province: String) {
+        val defaultMun = AngolaGeography.getMunicipalities(province).firstOrNull() ?: province
+        _publishForm.update { current ->
+            current.copy(
+                originProvince = province,
+                originMunicipality = defaultMun,
+                targetProvince = if (current.sameTargetLocation) province else current.targetProvince,
+                targetMunicipality = if (current.sameTargetLocation) defaultMun else current.targetMunicipality,
+            )
+        }
+    }
+
+    fun onOriginMunicipalityChanged(municipality: String) {
+        _publishForm.update { current ->
+            current.copy(
+                originMunicipality = municipality,
+                targetMunicipality = if (current.sameTargetLocation) municipality else current.targetMunicipality,
+            )
+        }
+    }
+
+    fun onTargetProvinceChanged(province: String) {
+        val defaultMun = AngolaGeography.getMunicipalities(province).firstOrNull() ?: province
+        _publishForm.update { it.copy(targetProvince = province, targetMunicipality = defaultMun) }
+    }
+
+    fun onTargetMunicipalityChanged(municipality: String) {
+        _publishForm.update { it.copy(targetMunicipality = municipality) }
+    }
+
+    fun onSameTargetLocationChanged(same: Boolean) {
+        _publishForm.update { current ->
+            if (same) {
+                current.copy(
+                    sameTargetLocation = true,
+                    targetProvince = current.originProvince,
+                    targetMunicipality = current.originMunicipality,
+                )
+            } else {
+                current.copy(sameTargetLocation = false)
+            }
+        }
+    }
+
+    fun onIsFeaturedChanged(featured: Boolean) {
+        _publishForm.update { it.copy(isFeatured = featured) }
+    }
+
+    fun onSponsorDaysChanged(days: Int) {
+        _publishForm.update { it.copy(sponsorDays = days.coerceAtLeast(1)) }
+    }
+
+    fun onUseDefaultSponsorLocationChanged(useDefault: Boolean) {
+        _publishForm.update { current ->
+            if (useDefault) {
+                current.copy(
+                    useDefaultSponsorLocation = true,
+                    sponsorTargetProvince = current.targetProvince.ifBlank { current.originProvince },
+                    sponsorTargetMunicipality = current.targetMunicipality.ifBlank { current.originMunicipality },
+                )
+            } else {
+                current.copy(useDefaultSponsorLocation = false)
+            }
+        }
+    }
+
+    fun onSponsorTargetProvinceChanged(province: String) {
+        val defaultMun = AngolaGeography.getMunicipalities(province).firstOrNull() ?: province
+        _publishForm.update {
+            it.copy(
+                useDefaultSponsorLocation = false,
+                sponsorTargetProvince = province,
+                sponsorTargetMunicipality = defaultMun,
+            )
+        }
+    }
+
+    fun onSponsorTargetMunicipalityChanged(municipality: String) {
+        _publishForm.update {
+            it.copy(
+                useDefaultSponsorLocation = false,
+                sponsorTargetMunicipality = InputSanitizer.clampInput(municipality, 60),
+            )
+        }
+    }
+
+    fun onSaveSellerProfileMemoryChanged(save: Boolean) {
+        _publishForm.update { it.copy(saveSellerProfileMemory = save) }
+    }
+
+    fun onUseMemoryProfileToggled(use: Boolean) {
+        _publishForm.update { it.copy(useMemoryProfile = use) }
+        if (use) {
+            viewModelScope.launch {
+                val profile = repository.getSellerProfile()
+                if (profile != null) {
+                    _publishForm.update { current ->
+                        current.copy(
+                            sellerName = profile.name,
+                            sellerContact = profile.contact,
+                            sellerAvatarPath = profile.avatarPath,
+                            originProvince = profile.originProvince,
+                            originMunicipality = profile.originMunicipality,
+                            targetProvince = profile.targetProvince,
+                            targetMunicipality = profile.targetMunicipality,
+                            sameTargetLocation = profile.originProvince == profile.targetProvince &&
+                                profile.originMunicipality == profile.targetMunicipality,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun onMediaTypeChanged(newType: ProductMediaType) {
+        _publishForm.update { current ->
+            if (current.mediaType == newType) current
+            else current.copy(mediaType = newType, selectedUris = emptyList(), errorMessage = null)
+        }
+    }
+
+    fun onPhotosPicked(uris: List<Uri>): Int {
+        if (uris.isEmpty()) return 0
+        var droppedCount = 0
+        _publishForm.update { current ->
+            val combined = (current.selectedUris + uris).distinct()
+            val capped = combined.take(4)
+            droppedCount = (combined.size - capped.size).coerceAtLeast(0)
+            current.copy(
+                mediaType = ProductMediaType.PHOTOS,
+                selectedUris = capped,
+                errorMessage = null,
+            )
+        }
+        return droppedCount
+    }
+
+    fun onVideoPicked(uri: Uri?) {
+        if (uri == null) return
+        _publishForm.update { current ->
+            current.copy(
+                mediaType = ProductMediaType.VIDEO,
+                selectedUris = listOf(uri),
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun addCapturedPhoto(uri: Uri) {
+        _publishForm.update { current ->
+            val updated = (current.selectedUris + uri).take(4)
+            current.copy(
+                mediaType = ProductMediaType.PHOTOS,
+                selectedUris = updated,
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun setCapturedVideo(uri: Uri) {
+        _publishForm.update { current ->
+            current.copy(
+                mediaType = ProductMediaType.VIDEO,
+                selectedUris = listOf(uri),
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun createTempCameraImageUri(): Pair<File, Uri> =
+        mediaStorage.createTempCameraImageUri()
+
+    fun createTempCameraVideoUri(): Pair<File, Uri> =
+        mediaStorage.createTempCameraVideoUri()
+
+    fun removeSelectedMediaAt(index: Int) {
+        _publishForm.update { current ->
+            val updated = current.selectedUris.filterIndexed { i, _ -> i != index }
+            current.copy(selectedUris = updated, errorMessage = null)
+        }
+    }
+
+    fun toggleFeaturedProduct(product: ProductEntity) {
+        viewModelScope.launch {
+            val newFeatured = !product.isFeatured
+            repository.toggleProductFeatured(product.id, newFeatured)
+        }
+    }
+
+    fun publishProduct(onSuccess: (ProductEntity) -> Unit) {
+        val form = _publishForm.value
+        if (form.isPublishing) return
+
+        val rawTitle = form.title.trim()
+        if (rawTitle.isEmpty()) {
+            _publishForm.update { it.copy(errorMessage = "Escreva o título do produto.") }
+            return
+        }
+        if (InputSanitizer.containsDangerousMarkup(rawTitle)) {
+            _publishForm.update { it.copy(errorMessage = "O título contém caracteres ou código não permitido.") }
+            return
+        }
+        val title = InputSanitizer.sanitizeText(rawTitle, InputSanitizer.MAX_PRODUCT_TITLE)
+
+        val rawDescription = form.description.trim()
+        if (rawDescription.isEmpty()) {
+            _publishForm.update { it.copy(errorMessage = "Escreva a descrição detalhada do produto.") }
+            return
+        }
+        if (InputSanitizer.containsDangerousMarkup(rawDescription)) {
+            _publishForm.update { it.copy(errorMessage = "A descrição contém caracteres ou código não permitido.") }
+            return
+        }
+        val description = InputSanitizer.sanitizeText(rawDescription, InputSanitizer.MAX_PRODUCT_DESCRIPTION)
+
+        val price = form.priceInput.toLongOrNull() ?: 0L
+        if (price <= 0L) {
+            _publishForm.update {
+                it.copy(errorMessage = "Informe o preço em Kwanzas (Kz).")
+            }
+            return
+        }
+
+        if (form.selectedUris.isEmpty()) {
+            val msg = if (form.mediaType == ProductMediaType.PHOTOS) {
+                "Adicione pelo menos 1 foto (máximo 4 fotos)."
+            } else {
+                "Selecione ou grave 1 vídeo (máx. 30 segundos) para publicar o produto."
+            }
+            _publishForm.update { it.copy(errorMessage = msg) }
+            return
+        }
+
+        viewModelScope.launch {
+            _publishForm.update { it.copy(isPublishing = true, errorMessage = null) }
+            try {
+                val existingProfile = repository.getSellerProfile()
+                val sellerName = InputSanitizer.sanitizeText(
+                    existingProfile?.name?.takeIf { it.isNotBlank() } ?: form.sellerName,
+                    InputSanitizer.MAX_SELLER_NAME,
+                )
+                val sellerContact = InputSanitizer.sanitizePhone(
+                    existingProfile?.contact?.takeIf { it.isNotBlank() } ?: form.sellerContact,
+                )
+                val originProvince = (existingProfile?.originProvince?.takeIf { it.isNotBlank() } ?: form.originProvince).trim()
+                val originMun = (existingProfile?.originMunicipality?.takeIf { it.isNotBlank() } ?: form.originMunicipality).trim()
+                val defaultTargetProv = (existingProfile?.targetProvince?.takeIf { it.isNotBlank() } ?: originProvince).trim()
+                val defaultTargetMun = (existingProfile?.targetMunicipality?.takeIf { it.isNotBlank() } ?: originMun).trim()
+                val effectiveTargetProvince = if (form.isFeatured && !form.useDefaultSponsorLocation) {
+                    form.sponsorTargetProvince.trim().ifBlank { defaultTargetProv }
+                } else {
+                    defaultTargetProv
+                }
+                val effectiveTargetMun = if (form.isFeatured && !form.useDefaultSponsorLocation) {
+                    form.sponsorTargetMunicipality.trim().ifBlank { defaultTargetMun }
+                } else {
+                    defaultTargetMun
+                }
+
+                val locationText = listOfNotNull(
+                    originMun.takeIf { it.isNotBlank() },
+                    originProvince.takeIf { it.isNotBlank() },
+                ).joinToString(", ")
+
+                val effectiveAvatarPath = existingProfile?.avatarPath?.takeIf { it.isNotBlank() }
+                    ?: form.sellerAvatarPath
+
+                val created = repository.publishProduct(
+                    PublishProductRequest(
+                        title = title,
+                        description = description,
+                        priceKwanza = price,
+                        priceOnRequest = false,
+                        isNegotiable = form.isNegotiable,
+                        category = form.category,
+                        location = locationText,
+                        sellerName = sellerName,
+                        sellerContact = sellerContact,
+                        alternativeContact = InputSanitizer.sanitizePhone(form.alternativeContact),
+                        sellerAvatarPath = effectiveAvatarPath,
+                        sellerVerified = existingProfile?.isVerifiedSeller() == true,
+                        originProvince = originProvince,
+                        originMunicipality = originMun,
+                        targetProvince = effectiveTargetProvince,
+                        targetMunicipality = effectiveTargetMun,
+                        isFeatured = form.isFeatured,
+                        sponsorDays = if (form.isFeatured) form.sponsorDays else 0,
+                        mediaType = form.mediaType,
+                        mediaUris = form.selectedUris,
+                    ),
+                )
+                refreshStorageBytes()
+                _publishForm.update { current ->
+                    PublishFormState(
+                        hasMemoryProfile = current.hasMemoryProfile,
+                        memoryProfileSummary = current.memoryProfileSummary,
+                        useMemoryProfile = current.useMemoryProfile,
+                        sellerName = sellerName,
+                        sellerContact = sellerContact,
+                        sellerAvatarPath = effectiveAvatarPath,
+                        originProvince = originProvince,
+                        originMunicipality = originMun,
+                        targetProvince = defaultTargetProv,
+                        targetMunicipality = defaultTargetMun,
+                        sponsorTargetProvince = defaultTargetProv,
+                        sponsorTargetMunicipality = defaultTargetMun,
+                        useDefaultSponsorLocation = true,
+                        sameTargetLocation = current.sameTargetLocation,
+                        saveSellerProfileMemory = current.saveSellerProfileMemory,
+                    )
+                }
+                onSuccess(created)
+            } catch (e: Exception) {
+                _publishForm.update {
+                    it.copy(
+                        isPublishing = false,
+                        errorMessage = e.message ?: "Erro ao guardar o produto no telefone.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteProduct(product: ProductEntity, onDeleted: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.deleteProduct(product)
+            refreshStorageBytes()
+            onDeleted()
+        }
+    }
+
+    private fun refreshStorageBytes() {
+        viewModelScope.launch {
+            storageBytes.value = repository.getTotalStorageBytes()
+        }
+    }
+
+    // --- Seller Plan, BI Verification, Notifications & Admin ---
+
+    fun submitBiVerification(
+        biNumber: String,
+        frontUri: Uri,
+        backUri: Uri,
+        selfieUri: Uri,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.submitBiVerification(biNumber, frontUri, backUri, selfieUri)
+                refreshStorageBytes()
+            }
+            onResult(res)
+        }
+    }
+
+    fun submitPaymentReceipt(
+        planType: String,
+        receiptUri: Uri,
+        onResult: (Result<PaymentReceiptEntity>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val created = repository.submitPaymentReceipt(planType, receiptUri)
+                refreshStorageBytes()
+                created
+            }
+            onResult(res)
+        }
+    }
+
+    fun submitWalletTopUp(
+        receiptUri: Uri,
+        onResult: (Result<PaymentReceiptEntity>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val created = repository.submitPaymentReceipt(
+                    planType = SellerPlanType.WALLET_TOPUP,
+                    receiptUri = receiptUri,
+                )
+                refreshStorageBytes()
+                created
+            }
+            onResult(res)
+        }
+    }
+
+    fun findRecipientByAccount(accountQuery: String, onResult: (Result<SellerProfileEntity?>) -> Unit) {
+        viewModelScope.launch {
+            val res = repository.findRecipientByAccount(accountQuery)
+            onResult(res)
+        }
+    }
+
+    fun transferDtToAccount(
+        recipientAccount: String,
+        amountDt: Long,
+        note: String = "",
+        onResult: (Result<DtTransferCloudResult>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.transferDtToAccount(recipientAccount, amountDt, note)
+            }
+            onResult(res)
+        }
+    }
+
+    fun purchasePlanWithWallet(planType: String, onResult: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.purchasePlanWithWallet(planType)
+                Unit
+            }
+            onResult(res)
+        }
+    }
+
+    fun sponsorProductWithWallet(
+        productId: String,
+        durationHours: Int = 24,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.sponsorProductWithWallet(productId, durationHours)
+                Unit
+            }
+            onResult(res)
+        }
+    }
+
+    fun markNotificationRead(id: String) {
+        viewModelScope.launch {
+            repository.markNotificationRead(id)
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        viewModelScope.launch {
+            repository.markAllNotificationsRead()
+        }
+    }
+
+    fun setupAdminAccount(email: String, password: String, onResult: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val member = repository.setupAdminAccount(email, password)
+                _currentAdminMember.value = member
+                _isAdminAuthenticated.value = true
+                repository.syncAdminReceiptsFromCloud()
+            }
+            onResult(res)
+        }
+    }
+
+    fun loginAdmin(email: String, password: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val member = repository.authenticateAdminMember(email, password)
+            _currentAdminMember.value = member
+            _isAdminAuthenticated.value = member != null
+            if (member != null) {
+                repository.syncAdminReceiptsFromCloud()
+                refreshStorageBytes()
+            }
+            onResult(member != null)
+        }
+    }
+
+    fun logoutAdmin() {
+        repository.clearAdminSession()
+        _isAdminAuthenticated.value = false
+        _currentAdminMember.value = null
+    }
+
+    fun testSupabaseConnection() {
+        viewModelScope.launch {
+            _cloudCheckStatus.value = "A verificar ligação ao Supabase..."
+            val res = repository.testSupabaseConnection()
+            _cloudCheckStatus.value = res.getOrElse { err ->
+                "❌ ${err.message ?: "Erro ao testar ligação ao Supabase."}"
+            }
+        }
+    }
+
+    fun saveAdminMember(
+        email: String,
+        displayName: String,
+        password: String?,
+        role: String,
+        canReviewPayments: Boolean,
+        canReviewBi: Boolean,
+        canModerateProducts: Boolean,
+        canManagePaymentInfo: Boolean,
+        canManageAdmins: Boolean,
+        isActive: Boolean = true,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.saveAdminMember(
+                    email = email,
+                    displayName = displayName,
+                    password = password,
+                    role = role,
+                    canReviewPayments = canReviewPayments,
+                    canReviewBi = canReviewBi,
+                    canModerateProducts = canModerateProducts,
+                    canManagePaymentInfo = canManagePaymentInfo,
+                    canManageAdmins = canManageAdmins,
+                    isActive = isActive,
+                )
+                Unit
+            }
+            onResult(res)
+        }
+    }
+
+    fun removeAdminMember(email: String, onResult: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.removeAdminMember(email)
+            }
+            onResult(res)
+        }
+    }
+
+    fun approvePaymentReceipt(receipt: PaymentReceiptEntity, confirmedAmountDtOverride: Long? = null) {
+        viewModelScope.launch {
+            repository.approvePaymentReceipt(receipt, confirmedAmountDtOverride)
+        }
+    }
+
+    fun rejectPaymentReceipt(receipt: PaymentReceiptEntity, reason: String) {
+        viewModelScope.launch {
+            repository.rejectPaymentReceipt(receipt, reason)
+        }
+    }
+
+    fun approveBiVerification() {
+        viewModelScope.launch {
+            repository.approveBiVerification()
+            refreshStorageBytes()
+        }
+    }
+
+    fun rejectBiVerification(reason: String) {
+        viewModelScope.launch {
+            repository.rejectBiVerification(reason)
+            refreshStorageBytes()
+        }
+    }
+
+    fun updateAdminPaymentInfo(iban: String, expressPhone: String, beneficiary: String, onSaved: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.updateAdminPaymentInfo(iban, expressPhone, beneficiary)
+            onSaved()
+        }
+    }
+}
+
+private data class QuadFilter(
+    val products: List<ProductEntity>,
+    val query: String,
+    val category: String,
+    val province: String,
+)
+
+object VitrineRankingHelper {
+    /**
+     * Ranks vitrine products by active sponsorship + geographic proximity:
+     * 0 = Sponsored active in the same municipality & province
+     * 1 = Sponsored active in the same province (other municipalities or delivers there)
+     * 2 = Sponsored active from other provinces (national sponsored boost)
+     * 3 = Regular plan product in the same municipality & province
+     * 4 = Regular plan product in the same province
+     * 5 = Regular plan product from other provinces
+     * Within the same tier: Verified sellers first, then newest posts first.
+     */
+    fun rankProducts(
+        products: List<ProductEntity>,
+        viewerProvince: String,
+        viewerMunicipality: String,
+        now: Long = System.currentTimeMillis(),
+    ): List<ProductEntity> {
+        val cleanProv = viewerProvince.trim()
+        val cleanMun = viewerMunicipality.trim()
+
+        fun tierOf(product: ProductEntity): Int {
+            val sponsored = product.isSponsorActive(now)
+            val sameProv = cleanProv.isNotBlank() && (
+                product.originProvince.equals(cleanProv, ignoreCase = true) ||
+                    product.targetProvince.equals(cleanProv, ignoreCase = true)
+                )
+            val sameMun = sameProv && cleanMun.isNotBlank() && (
+                product.originMunicipality.equals(cleanMun, ignoreCase = true) ||
+                    product.targetMunicipality.equals(cleanMun, ignoreCase = true)
+                )
+            return when {
+                sponsored && sameMun -> 0
+                sponsored && sameProv -> 1
+                sponsored -> 2
+                sameMun -> 3
+                sameProv -> 4
+                else -> 5
+            }
+        }
+
+        return products.sortedWith(
+            compareBy<ProductEntity> { tierOf(it) }
+                .thenByDescending { if (it.sellerVerified) 1 else 0 }
+                .thenByDescending { it.createdAt },
+        )
+    }
+}

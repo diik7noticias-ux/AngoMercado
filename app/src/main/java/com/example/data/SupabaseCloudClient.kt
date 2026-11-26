@@ -1,0 +1,1918 @@
+package com.example.data
+
+import com.example.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+
+data class SqlRpcOutcome(
+    val ok: Boolean,
+    val error: String = "",
+    val newBalance: Long = 0L,
+    val bonusGranted: Boolean = false,
+)
+
+data class DtTransferCloudResult(
+    val ok: Boolean,
+    val senderNewBalance: Long = 0L,
+    val recipientName: String = "",
+    val recipientAccount: String = "",
+    val error: String = "",
+)
+
+data class ReactionSqlOutcome(
+    val ok: Boolean,
+    val alreadyReacted: Boolean = false,
+    val reactionType: String = "",
+    val likesCount: Int = 0,
+    val firesCount: Int = 0,
+    val error: String = "",
+)
+
+data class CommentSqlOutcome(
+    val ok: Boolean,
+    val alreadyCommented: Boolean = false,
+    val commentsCount: Int = 0,
+    val error: String = "",
+)
+
+data class ViewSqlOutcome(
+    val ok: Boolean,
+    val viewsCount: Int = 0,
+    val regionStats: Map<String, Int> = emptyMap(),
+    val error: String = "",
+)
+
+data class SellerRecoverySqlOutcome(
+    val ok: Boolean,
+    val seller: SellerProfileEntity? = null,
+    val requiresPin: Boolean = false,
+    val requiresLegacyAccount: Boolean = false,
+    val needsPinSetup: Boolean = false,
+    val locked: Boolean = false,
+    val error: String = "",
+)
+
+data class AdminAuthSqlOutcome(
+    val ok: Boolean,
+    val member: AdminMemberEntity? = null,
+    val error: String = "",
+)
+
+class SupabaseCloudClient(
+    private val mediaStorage: LocalMediaStorage,
+) {
+    private val rawBaseUrl: String = BuildConfig.SUPABASE_URL.trim().trim('"', '\'').trimEnd('/')
+    private val baseUrl: String = rawBaseUrl
+        .removeSuffix("/rest/v1")
+        .removeSuffix("/storage/v1")
+        .removeSuffix("/functions/v1")
+        .trimEnd('/')
+    private val anonKey: String = BuildConfig.SUPABASE_ANON_KEY.trim().trim('"', '\'')
+
+    val isConfigured: Boolean
+        get() = baseUrl.startsWith("https://") &&
+            !baseUrl.contains("DEFAULT_VALUE") &&
+            anonKey.isNotBlank() &&
+            !anonKey.contains("DEFAULT_VALUE")
+
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
+        .build()
+
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    private fun Request.Builder.withSupabaseHeaders(prefer: String? = null): Request.Builder {
+        header("apikey", anonKey)
+        header("Authorization", "Bearer $anonKey")
+        if (prefer != null) {
+            header("Prefer", prefer)
+        }
+        return this
+    }
+
+    // --- STORAGE ---
+
+    suspend fun uploadMediaFile(
+        bucket: String,
+        objectPath: String,
+        file: File,
+        mimeType: String = "image/jpeg",
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        if (!file.exists()) return@withContext Result.failure(IllegalStateException("Ficheiro inexistente: ${file.name}"))
+
+        runCatching {
+            val url = "$baseUrl/storage/v1/object/$bucket/$objectPath"
+            val body = file.asRequestBody(mimeType.toMediaType())
+            val req = Request.Builder()
+                .url(url)
+                .withSupabaseHeaders()
+                .header("x-upsert", "true")
+                .post(body)
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val err = resp.body?.string().orEmpty()
+                    throw IllegalStateException("Upload Storage (${resp.code}): $err")
+                }
+            }
+            "$baseUrl/storage/v1/object/public/$bucket/$objectPath"
+        }
+    }
+
+    suspend fun deleteStorageObjects(bucket: String, objectPaths: List<String>): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || objectPaths.isEmpty()) return@withContext Result.success(Unit)
+            runCatching {
+                val payload = JSONObject().put("prefixes", JSONArray(objectPaths))
+                val req = Request.Builder()
+                    .url("$baseUrl/storage/v1/object/$bucket")
+                    .withSupabaseHeaders()
+                    .delete(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful && resp.code != 404) {
+                        throw IllegalStateException("Erro ao apagar Storage (${resp.code})")
+                    }
+                }
+            }
+        }
+
+    suspend fun downloadMediaIfMissing(bucket: String, objectPath: String, localFilename: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || localFilename.isBlank()) return@withContext false
+            val dest = File(mediaStorage.mediaDir, localFilename)
+            if (dest.exists() && dest.length() > 0L) return@withContext true
+
+            runCatching {
+                val url = "$baseUrl/storage/v1/object/public/$bucket/$objectPath"
+                val req = Request.Builder().url(url).get().build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching false
+                    val bytes = resp.body?.byteStream() ?: return@runCatching false
+                    FileOutputStream(dest).use { out -> bytes.copyTo(out) }
+                    true
+                }
+            }.getOrDefault(false)
+        }
+
+    // --- PRODUCTS ---
+
+    suspend fun uploadProduct(product: ProductEntity): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        runCatching {
+            val filenames = product.mediaFilenames()
+            val mime = if (product.mediaTypeEnum() == ProductMediaType.VIDEO) "video/mp4" else "image/jpeg"
+            filenames.forEach { fname ->
+                val f = mediaStorage.getMediaFile(fname)
+                if (f != null && f.exists()) {
+                    uploadMediaFile("product-media", "products/${product.id}/$fname", f, mime).getOrThrow()
+                }
+            }
+            if (product.thumbnailPath.isNotBlank() && product.thumbnailPath !in filenames) {
+                val tf = mediaStorage.getMediaFile(product.thumbnailPath)
+                if (tf != null && tf.exists()) {
+                    uploadMediaFile("product-media", "products/${product.id}/${product.thumbnailPath}", tf, "image/jpeg")
+                }
+            }
+            if (product.sellerAvatarPath.isNotBlank()) {
+                val af = mediaStorage.getMediaFile(product.sellerAvatarPath)
+                if (af != null && af.exists()) {
+                    uploadMediaFile("product-media", "avatars/${product.sellerAvatarPath}", af, "image/jpeg")
+                }
+            }
+
+            val payload = JSONObject().apply {
+                put("id", product.id)
+                put("title", product.title)
+                put("description", product.description)
+                put("price_kwanza", product.priceKwanza)
+                put("price_on_request", product.priceOnRequest)
+                put("is_negotiable", product.isNegotiable)
+                put("category", product.category)
+                put("location", product.location)
+                put("seller_name", product.sellerName)
+                put("seller_contact", product.sellerContact)
+                put("alternative_contact", product.alternativeContact)
+                put("seller_avatar_path", product.sellerAvatarPath)
+                put("seller_verified", product.sellerVerified)
+                put("origin_province", product.originProvince)
+                put("origin_municipality", product.originMunicipality)
+                put("target_province", product.targetProvince)
+                put("target_municipality", product.targetMunicipality)
+                put("is_featured", product.isFeatured)
+                put("sponsored_until", product.sponsoredUntil)
+                put("media_type", product.mediaType)
+                put("media_paths_json", product.mediaPathsJson)
+                put("thumbnail_path", product.thumbnailPath)
+                put("video_duration_ms", product.videoDurationMs)
+                put("total_media_bytes", product.totalMediaBytes)
+                put("created_at", product.createdAt)
+                put("expires_at", product.expiresAt)
+                put("likes_count", product.likesCount)
+                put("fires_count", product.firesCount)
+                put("comments_count", product.commentsCount)
+                put("views_count", product.viewsCount)
+            }
+
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/products")
+                .withSupabaseHeaders("resolution=merge-duplicates")
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro ao publicar na nuvem (${resp.code}): ${resp.body?.string()}")
+                }
+            }
+        }
+    }
+
+    suspend fun fetchActiveProducts(): Result<List<ProductEntity>> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        runCatching {
+            val now = System.currentTimeMillis()
+            val url = "$baseUrl/rest/v1/products?expires_at=gt.$now&order=is_featured.desc,seller_verified.desc,created_at.desc&limit=100"
+            val req = Request.Builder().url(url).withSupabaseHeaders().get().build()
+            val bodyStr = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Erro ao buscar vitrine (${resp.code})")
+                resp.body?.string().orEmpty()
+            }
+            val arr = JSONArray(bodyStr)
+            val result = mutableListOf<ProductEntity>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val entity = ProductEntity(
+                    id = obj.getString("id"),
+                    title = obj.optString("title"),
+                    description = obj.optString("description"),
+                    priceKwanza = obj.optLong("price_kwanza", 0L),
+                    priceOnRequest = obj.optBoolean("price_on_request", false),
+                    isNegotiable = obj.optBoolean("is_negotiable", false),
+                    category = obj.optString("category", "Outros"),
+                    location = obj.optString("location"),
+                    sellerName = obj.optString("seller_name"),
+                    sellerContact = obj.optString("seller_contact"),
+                    alternativeContact = obj.optString("alternative_contact"),
+                    sellerAvatarPath = obj.optString("seller_avatar_path"),
+                    sellerVerified = obj.optBoolean("seller_verified", false),
+                    originProvince = obj.optString("origin_province", "Luanda"),
+                    originMunicipality = obj.optString("origin_municipality", "Luanda"),
+                    targetProvince = obj.optString("target_province", "Luanda"),
+                    targetMunicipality = obj.optString("target_municipality", "Luanda"),
+                    isFeatured = obj.optBoolean("is_featured", false),
+                    sponsoredUntil = obj.optLong("sponsored_until", 0L),
+                    mediaType = obj.optString("media_type", ProductMediaType.PHOTOS.raw),
+                    mediaPathsJson = obj.optString("media_paths_json", "[]"),
+                    thumbnailPath = obj.optString("thumbnail_path"),
+                    videoDurationMs = obj.optLong("video_duration_ms", 0L),
+                    totalMediaBytes = obj.optLong("total_media_bytes", 0L),
+                    createdAt = obj.optLong("created_at", now),
+                    expiresAt = obj.optLong("expires_at", now + 48 * 3600 * 1000L),
+                    likesCount = obj.optInt("likes_count", 0),
+                    firesCount = obj.optInt("fires_count", 0),
+                    commentsCount = obj.optInt("comments_count", 0),
+                    viewsCount = obj.optInt("views_count", 0),
+                )
+                entity.mediaFilenames().forEach { fname ->
+                    downloadMediaIfMissing("product-media", "products/${entity.id}/$fname", fname)
+                }
+                if (entity.thumbnailPath.isNotBlank()) {
+                    downloadMediaIfMissing("product-media", "products/${entity.id}/${entity.thumbnailPath}", entity.thumbnailPath)
+                }
+                if (entity.sellerAvatarPath.isNotBlank()) {
+                    downloadMediaIfMissing("product-media", "avatars/${entity.sellerAvatarPath}", entity.sellerAvatarPath)
+                }
+                result.add(entity)
+            }
+            result
+        }
+    }
+
+    suspend fun patchProductFields(productId: String, fields: JSONObject): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.success(Unit)
+            runCatching {
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/products?id=eq.$productId")
+                    .withSupabaseHeaders()
+                    .patch(fields.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro ao atualizar anúncio (${resp.code})")
+                }
+            }
+        }
+
+    suspend fun deleteCloudProduct(productId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.success(Unit)
+        runCatching {
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/products?id=eq.$productId")
+                .withSupabaseHeaders()
+                .delete()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Erro ao apagar anúncio (${resp.code})")
+            }
+        }
+    }
+
+    suspend fun recordProductViewSql(
+        productId: String,
+        actorId: String,
+        region: String = "Não informada",
+    ): Result<ViewSqlOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured || productId.isBlank() || actorId.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        }
+        runCatching {
+            val cleanRegion = region.trim().ifBlank { "Não informada" }.take(50)
+            val payload = JSONObject().apply {
+                put("p_product_id", productId)
+                put("p_actor_id", actorId)
+                put("p_region", cleanRegion)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/record_product_view")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    return@runCatching ViewSqlOutcome(ok = false, error = "RPC_NOT_FOUND")
+                }
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro SQL ao registar alcance (${resp.code}): $bodyStr")
+                }
+                val json = JSONObject(bodyStr)
+                val regObj = json.optJSONObject("region_stats")
+                val regMap = buildMap<String, Int> {
+                    if (regObj != null) {
+                        val keys = regObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            val v = regObj.optInt(k, 0)
+                            if (k.isNotBlank() && v > 0) put(k, v)
+                        }
+                    }
+                }
+                ViewSqlOutcome(
+                    ok = json.optBoolean("ok", false),
+                    viewsCount = json.optInt("views_count", 0),
+                    regionStats = regMap,
+                    error = json.optString("error"),
+                )
+            }
+        }
+    }
+
+    suspend fun fetchRegionalReachForProducts(productIds: List<String>): Result<Map<String, Map<String, Int>>> =
+        withContext(Dispatchers.IO) {
+            val cleanIds = productIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (!isConfigured || cleanIds.isEmpty()) {
+                return@withContext Result.success(emptyMap())
+            }
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("p_product_ids", JSONArray(cleanIds))
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/get_products_reach_by_region")
+                    .withSupabaseHeaders()
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching emptyMap()
+                    val bodyStr = resp.body?.string().orEmpty()
+                    if (bodyStr.isBlank()) return@runCatching emptyMap()
+                    val root = JSONObject(bodyStr)
+                    buildMap<String, Map<String, Int>> {
+                        val pKeys = root.keys()
+                        while (pKeys.hasNext()) {
+                            val pid = pKeys.next()
+                            val regObj = root.optJSONObject(pid) ?: continue
+                            val regMap = buildMap<String, Int> {
+                                val rKeys = regObj.keys()
+                                while (rKeys.hasNext()) {
+                                    val reg = rKeys.next()
+                                    val cnt = regObj.optInt(reg, 0)
+                                    if (reg.isNotBlank() && cnt > 0) put(reg, cnt)
+                                }
+                            }
+                            if (regMap.isNotEmpty()) put(pid, regMap)
+                        }
+                    }
+                }
+            }
+        }
+
+    // --- COMMENTS & REACTIONS (VIA SUPABASE SQL) ---
+
+    suspend fun reactToProductSql(
+        productId: String,
+        actorId: String,
+        reactionType: String,
+    ): Result<ReactionSqlOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured || productId.isBlank() || actorId.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_product_id", productId)
+                put("p_actor_id", actorId)
+                put("p_reaction_type", reactionType)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/react_to_product")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    return@runCatching ReactionSqlOutcome(ok = false, error = "RPC_NOT_FOUND")
+                }
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro SQL ao reagir (${resp.code}): $bodyStr")
+                }
+                val json = JSONObject(bodyStr)
+                ReactionSqlOutcome(
+                    ok = json.optBoolean("ok", false),
+                    alreadyReacted = json.optBoolean("already_reacted", false),
+                    reactionType = json.optString("reaction_type"),
+                    likesCount = json.optInt("likes_count", 0),
+                    firesCount = json.optInt("fires_count", 0),
+                    error = json.optString("error"),
+                )
+            }
+        }
+    }
+
+    suspend fun fetchActorReactionsCloud(actorIds: List<String>): Result<Map<String, String>> =
+        withContext(Dispatchers.IO) {
+            val cleanIds = actorIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (!isConfigured || cleanIds.isEmpty()) {
+                return@withContext Result.success(emptyMap())
+            }
+            runCatching {
+                val joined = cleanIds.joinToString(",") {
+                    java.net.URLEncoder.encode(it, "UTF-8")
+                }
+                val url = "$baseUrl/rest/v1/product_reactions?select=product_id,reaction_type&actor_id=in.($joined)"
+                val req = Request.Builder().url(url).withSupabaseHeaders().get().build()
+                val body = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching emptyMap()
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONArray(body)
+                buildMap {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        val pid = o.optString("product_id")
+                        val rType = o.optString("reaction_type")
+                        if (pid.isNotBlank() && rType.isNotBlank()) {
+                            put(pid, rType)
+                        }
+                    }
+                }
+            }
+        }
+
+    suspend fun addProductCommentSql(comment: ProductCommentEntity): Result<CommentSqlOutcome> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) {
+                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            }
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("p_id", comment.id)
+                    put("p_product_id", comment.productId)
+                    put("p_author_name", comment.authorName)
+                    put("p_author_location", comment.authorLocation)
+                    put("p_text", comment.text)
+                    if (!comment.parentCommentId.isNullOrBlank()) {
+                        put("p_parent_comment_id", comment.parentCommentId)
+                    } else {
+                        put("p_parent_comment_id", JSONObject.NULL)
+                    }
+                    put("p_is_seller_reply", comment.isSellerReply)
+                    put("p_author_actor_id", comment.authorActorId)
+                    put("p_created_at", comment.createdAt)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/add_product_comment")
+                    .withSupabaseHeaders()
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.code == 404) {
+                        return@runCatching CommentSqlOutcome(ok = false, error = "RPC_NOT_FOUND")
+                    }
+                    val bodyStr = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("Erro SQL ao comentar (${resp.code}): $bodyStr")
+                    }
+                    val json = JSONObject(bodyStr)
+                    CommentSqlOutcome(
+                        ok = json.optBoolean("ok", false),
+                        alreadyCommented = json.optBoolean("already_commented", false),
+                        commentsCount = json.optInt("comments_count", 0),
+                        error = json.optString("error"),
+                    )
+                }
+            }
+        }
+
+    suspend fun postComment(comment: ProductCommentEntity): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.success(Unit)
+        runCatching {
+            val payload = JSONObject().apply {
+                put("id", comment.id)
+                put("product_id", comment.productId)
+                put("author_name", comment.authorName)
+                put("author_location", comment.authorLocation)
+                put("text", comment.text)
+                if (!comment.parentCommentId.isNullOrBlank()) put("parent_comment_id", comment.parentCommentId)
+                put("is_seller_reply", comment.isSellerReply)
+                put("author_actor_id", comment.authorActorId)
+                put("created_at", comment.createdAt)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/product_comments")
+                .withSupabaseHeaders("resolution=merge-duplicates")
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Erro ao publicar comentário (${resp.code})")
+            }
+        }
+    }
+
+    suspend fun fetchCommentsForProduct(productId: String): Result<List<ProductCommentEntity>> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            runCatching {
+                val url = "$baseUrl/rest/v1/product_comments?product_id=eq.$productId&order=created_at.asc"
+                val req = Request.Builder().url(url).withSupabaseHeaders().get().build()
+                val body = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro comentários (${resp.code})")
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONArray(body)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(
+                            ProductCommentEntity(
+                                id = o.getString("id"),
+                                productId = o.getString("product_id"),
+                                authorName = o.optString("author_name"),
+                                authorLocation = o.optString("author_location"),
+                                text = o.optString("text"),
+                                parentCommentId = o.optString("parent_comment_id").takeIf { it.isNotBlank() && it != "null" },
+                                isSellerReply = o.optBoolean("is_seller_reply", false),
+                                authorActorId = o.optString("author_actor_id"),
+                                createdAt = o.optLong("created_at", System.currentTimeMillis()),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+    // --- SELLERS, BI + SELFIE (VIA SUPABASE SQL) ---
+
+    suspend fun upsertSeller(profile: SellerProfileEntity): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.success(Unit)
+        runCatching {
+            val payload = JSONObject().apply {
+                put("device_id", profile.deviceId)
+                put("account_number", profile.accountNumber)
+                put("seller_tier", profile.sellerTier)
+                put("name", profile.name)
+                put("bio", profile.bio)
+                put("contact", profile.contact)
+                put("origin_province", profile.originProvince)
+                put("origin_municipality", profile.originMunicipality)
+                put("target_province", profile.targetProvince)
+                put("target_municipality", profile.targetMunicipality)
+                put("avatar_path", profile.avatarPath)
+                put("plan_type", profile.planType)
+                put("plan_started_at", profile.planStartedAt)
+                put("plan_expires_at", profile.planExpiresAt)
+                put("wallet_balance_kz", profile.walletBalanceKz)
+                put("verification_bonus_granted", profile.verificationBonusGranted)
+                put("last_sensitive_edit_at", profile.lastSensitiveEditAt)
+                put("bi_number", profile.biNumber)
+                put("bi_photo_path", profile.biPhotoPath)
+                put("bi_back_photo_path", profile.biBackPhotoPath)
+                put("selfie_photo_path", profile.selfiePhotoPath)
+                put("bi_status", profile.biStatus)
+                put("bi_rejection_reason", profile.biRejectionReason)
+                put("ai_verification_summary", profile.aiVerificationSummary)
+                put("updated_at", profile.updatedAt)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/sellers?on_conflict=device_id")
+                .withSupabaseHeaders("resolution=merge-duplicates")
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Erro ao sincronizar vendedor (${resp.code})")
+            }
+        }
+    }
+
+    suspend fun submitBiToCloud(
+        profile: SellerProfileEntity,
+        frontFile: File,
+        backFile: File,
+        selfieFile: File,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        runCatching {
+            val dev = profile.deviceId
+            uploadMediaFile("verification-docs", "$dev/${frontFile.name}", frontFile).getOrThrow()
+            uploadMediaFile("verification-docs", "$dev/${backFile.name}", backFile).getOrThrow()
+            uploadMediaFile("verification-docs", "$dev/${selfieFile.name}", selfieFile).getOrThrow()
+            upsertSeller(profile).getOrThrow()
+        }
+    }
+
+    suspend fun setSellerPinSql(
+        deviceId: String,
+        oldClientHash: String = "",
+        newClientHash: String,
+    ): Result<SqlRpcOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured || deviceId.isBlank()) {
+            return@withContext Result.success(SqlRpcOutcome(ok = true))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_device_id", deviceId)
+                put("p_old_client_hash", oldClientHash)
+                put("p_new_client_hash", newClientHash)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/set_seller_pin")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    return@runCatching SqlRpcOutcome(ok = false, error = "RPC_NOT_FOUND")
+                }
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro ao guardar PIN (${resp.code}): $bodyStr")
+                }
+                val json = JSONObject(bodyStr)
+                SqlRpcOutcome(
+                    ok = json.optBoolean("ok", false),
+                    error = json.optString("error"),
+                )
+            }
+        }
+    }
+
+    suspend fun verifySellerRecoverySql(
+        contact: String,
+        clientPinHash: String = "",
+        accountNumber: String = "",
+    ): Result<SellerRecoverySqlOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured || contact.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_contact", contact.trim())
+                put("p_client_hash", clientPinHash.trim())
+                put("p_account_number", accountNumber.trim().uppercase())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/verify_seller_recovery")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    return@runCatching SellerRecoverySqlOutcome(ok = false, error = "RPC_NOT_FOUND")
+                }
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro ao validar recuperação (${resp.code}): $bodyStr")
+                }
+                val json = JSONObject(bodyStr)
+                val ok = json.optBoolean("ok", false)
+                val sellerObj = json.optJSONObject("seller")
+                val seller = sellerObj?.let { parseSellerJson(it) }
+                SellerRecoverySqlOutcome(
+                    ok = ok,
+                    seller = seller,
+                    requiresPin = json.optBoolean("requires_pin", false),
+                    requiresLegacyAccount = json.optBoolean("requires_legacy_account", false),
+                    needsPinSetup = json.optBoolean("needs_pin_setup", false),
+                    locked = json.optBoolean("locked", false),
+                    error = json.optString("error"),
+                )
+            }
+        }
+    }
+
+    suspend fun purchasePlanWithWalletSql(
+        deviceId: String,
+        planType: String,
+    ): Result<SqlRpcOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured || deviceId.isBlank()) {
+            return@withContext Result.success(SqlRpcOutcome(ok = true))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_device_id", deviceId)
+                put("p_plan_type", planType)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/purchase_plan_with_wallet")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) return@runCatching SqlRpcOutcome(ok = false, error = "RPC_NOT_FOUND")
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw IllegalStateException("Erro ao ativar plano (${resp.code}): $bodyStr")
+                val json = JSONObject(bodyStr)
+                SqlRpcOutcome(
+                    ok = json.optBoolean("ok", false),
+                    error = json.optString("error"),
+                    newBalance = json.optLong("new_balance", 0L),
+                )
+            }
+        }
+    }
+
+    suspend fun sponsorProductWithWalletSql(
+        deviceId: String,
+        productId: String,
+        durationHours: Int,
+    ): Result<SqlRpcOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured || deviceId.isBlank()) {
+            return@withContext Result.success(SqlRpcOutcome(ok = true))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_device_id", deviceId)
+                put("p_product_id", productId)
+                put("p_duration_hours", durationHours)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/sponsor_product_with_wallet")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) return@runCatching SqlRpcOutcome(ok = false, error = "RPC_NOT_FOUND")
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw IllegalStateException("Erro ao patrocinar (${resp.code}): $bodyStr")
+                val json = JSONObject(bodyStr)
+                SqlRpcOutcome(
+                    ok = json.optBoolean("ok", false),
+                    error = json.optString("error"),
+                    newBalance = json.optLong("new_balance", 0L),
+                )
+            }
+        }
+    }
+
+    suspend fun approveBiAndGrantBonusSql(
+        deviceId: String,
+        adminEmail: String = "",
+        adminPasswordHash: String = "",
+    ): Result<SqlRpcOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured || deviceId.isBlank()) {
+            return@withContext Result.success(SqlRpcOutcome(ok = true))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_device_id", deviceId)
+                put("p_admin_email", adminEmail)
+                put("p_admin_password_hash", adminPasswordHash)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/approve_bi_and_grant_bonus")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    updateBiStatusCloud(deviceId, BiVerificationStatus.VERIFIED, "").getOrThrow()
+                    return@runCatching SqlRpcOutcome(ok = true)
+                }
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro SQL ao aprovar BI (${resp.code}): $bodyStr")
+                }
+                val json = JSONObject(bodyStr)
+                SqlRpcOutcome(
+                    ok = json.optBoolean("ok", false),
+                    error = json.optString("error"),
+                    newBalance = json.optLong("new_balance", 0L),
+                    bonusGranted = json.optBoolean("bonus_granted", false),
+                )
+            }
+        }
+    }
+
+    suspend fun rejectBiSecureSql(
+        deviceId: String,
+        reason: String,
+        adminEmail: String,
+        adminPasswordHash: String,
+    ): Result<SqlRpcOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured || deviceId.isBlank()) {
+            return@withContext Result.success(SqlRpcOutcome(ok = true))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_device_id", deviceId)
+                put("p_reason", reason)
+                put("p_admin_email", adminEmail)
+                put("p_admin_password_hash", adminPasswordHash)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/reject_bi_secure")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) return@runCatching SqlRpcOutcome(ok = false, error = "RPC_NOT_FOUND")
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw IllegalStateException("Erro SQL ao recusar BI (${resp.code}): $bodyStr")
+                val json = JSONObject(bodyStr)
+                SqlRpcOutcome(ok = json.optBoolean("ok", false), error = json.optString("error"))
+            }
+        }
+    }
+
+    suspend fun updateBiStatusCloud(deviceId: String, status: String, reason: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.success(Unit)
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("bi_status", status)
+                    put("bi_rejection_reason", reason)
+                    if (status == BiVerificationStatus.VERIFIED) {
+                        put("seller_tier", SellerTier.VERIFIED)
+                    }
+                    put("bi_photo_path", "")
+                    put("bi_back_photo_path", "")
+                    put("selfie_photo_path", "")
+                    put("updated_at", System.currentTimeMillis())
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/sellers?device_id=eq.$deviceId")
+                    .withSupabaseHeaders()
+                    .patch(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro ao atualizar BI (${resp.code})")
+                }
+            }
+        }
+
+    // --- RECEIPTS & SQL ANTI-REUSE VALIDATION & NOTIFICATIONS & CONFIG ---
+
+    suspend fun checkReceiptFileHashExistsCloud(fileSha256: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isConfigured || fileSha256.isBlank()) return@withContext false
+        runCatching {
+            val encoded = java.net.URLEncoder.encode(fileSha256, "UTF-8")
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/payment_receipts?select=id&file_sha256=eq.$encoded&limit=1")
+                .withSupabaseHeaders()
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching false
+                val arr = JSONArray(resp.body?.string().orEmpty())
+                arr.length() > 0
+            }
+        }.getOrDefault(false)
+    }
+
+    suspend fun uploadReceiptAndSubmitDossierSql(
+        receipt: PaymentReceiptEntity,
+        imageFile: File,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        runCatching {
+            val objectPath = "receipts/${receipt.id}.jpg"
+            uploadMediaFile("verification-docs", objectPath, imageFile).getOrThrow()
+
+            val rpcPayload = JSONObject().apply {
+                put("p_id", receipt.id)
+                put("p_device_id", receipt.deviceId)
+                put("p_seller_name", receipt.sellerName)
+                put("p_seller_phone", receipt.sellerPhone)
+                put("p_payer_name", receipt.payerName)
+                put("p_plan_type", receipt.planType)
+                put("p_amount_kz", receipt.amountKz)
+                put("p_transaction_ref", receipt.transactionRef)
+                put("p_receipt_image_path", objectPath)
+                put("p_tx_date_time", receipt.txDateTime)
+                put("p_bank_channel", receipt.bankChannel)
+                put("p_ai_risk_level", receipt.aiRiskLevel)
+                put("p_ai_dossier_summary", receipt.aiDossierSummary)
+                put("p_destination_matches", receipt.destinationMatches)
+                put("p_file_sha256", receipt.fileSha256)
+                put("p_tx_fingerprint", receipt.txFingerprint)
+                put("p_created_at", receipt.createdAt)
+            }
+            val rpcReq = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/submit_receipt_dossier")
+                .withSupabaseHeaders()
+                .post(rpcPayload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            client.newCall(rpcReq).execute().use { resp ->
+                if (resp.code == 404) {
+                    // Fallback to direct REST insert if RPC function wasn't created yet
+                    submitReceiptToCloud(receipt, imageFile, alreadyUploaded = true).getOrThrow()
+                    return@runCatching
+                }
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    deleteStorageObjects("verification-docs", listOf(objectPath))
+                    throw IllegalStateException("Erro SQL ao enviar comprovativo (${resp.code}): $bodyStr")
+                }
+                val json = JSONObject(bodyStr)
+                if (!json.optBoolean("ok", false)) {
+                    deleteStorageObjects("verification-docs", listOf(objectPath))
+                    throw IllegalArgumentException(
+                        json.optString("error", "Este comprovativo não pôde ser validado."),
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun approveReceiptAndCreditSql(
+        receiptId: String,
+        confirmedAmountKz: Long?,
+        adminEmail: String = "",
+        adminPasswordHash: String = "",
+    ): Result<SqlRpcOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.success(SqlRpcOutcome(ok = true))
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_receipt_id", receiptId)
+                if (confirmedAmountKz != null) {
+                    put("p_confirmed_amount_kz", confirmedAmountKz)
+                } else {
+                    put("p_confirmed_amount_kz", JSONObject.NULL)
+                }
+                put("p_admin_email", adminEmail)
+                put("p_admin_password_hash", adminPasswordHash)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/approve_receipt_and_credit")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    return@runCatching SqlRpcOutcome(ok = false, error = "RPC_NOT_FOUND")
+                }
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro SQL ao aprovar comprovativo (${resp.code}): $bodyStr")
+                }
+                val json = JSONObject(bodyStr)
+                SqlRpcOutcome(
+                    ok = json.optBoolean("ok", false),
+                    error = json.optString("error"),
+                    newBalance = json.optLong("new_balance", 0L),
+                )
+            }
+        }
+    }
+
+    suspend fun rejectReceiptSecureSql(
+        receiptId: String,
+        reason: String,
+        adminEmail: String,
+        adminPasswordHash: String,
+    ): Result<SqlRpcOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.success(SqlRpcOutcome(ok = true))
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_receipt_id", receiptId)
+                put("p_reason", reason)
+                put("p_admin_email", adminEmail)
+                put("p_admin_password_hash", adminPasswordHash)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/reject_receipt_secure")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) return@runCatching SqlRpcOutcome(ok = false, error = "RPC_NOT_FOUND")
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw IllegalStateException("Erro SQL ao rejeitar comprovativo (${resp.code}): $bodyStr")
+                val json = JSONObject(bodyStr)
+                SqlRpcOutcome(ok = json.optBoolean("ok", false), error = json.optString("error"))
+            }
+        }
+    }
+
+    suspend fun submitReceiptToCloud(receipt: PaymentReceiptEntity, imageFile: File, alreadyUploaded: Boolean = false): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            runCatching {
+                if (!alreadyUploaded) {
+                    uploadMediaFile("verification-docs", "receipts/${receipt.id}.jpg", imageFile).getOrThrow()
+                }
+                val payload = JSONObject().apply {
+                    put("id", receipt.id)
+                    put("seller_name", receipt.sellerName)
+                    put("seller_phone", receipt.sellerPhone)
+                    put("payer_name", receipt.payerName)
+                    put("device_id", receipt.deviceId)
+                    put("plan_type", receipt.planType)
+                    put("amount_kz", receipt.amountKz)
+                    put("transaction_ref", receipt.transactionRef)
+                    put("receipt_image_path", "receipts/${receipt.id}.jpg")
+                    put("tx_date_time", receipt.txDateTime)
+                    put("bank_channel", receipt.bankChannel)
+                    put("ai_risk_level", receipt.aiRiskLevel)
+                    put("ai_dossier_summary", receipt.aiDossierSummary)
+                    put("destination_matches", receipt.destinationMatches)
+                    put("file_sha256", receipt.fileSha256)
+                    put("tx_fingerprint", receipt.txFingerprint)
+                    put("status", receipt.status)
+                    put("rejection_reason", receipt.rejectionReason)
+                    put("created_at", receipt.createdAt)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/payment_receipts")
+                    .withSupabaseHeaders()
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        if (resp.code == 409) {
+                            deleteStorageObjects("verification-docs", listOf("receipts/${receipt.id}.jpg"))
+                            throw IllegalArgumentException("Este comprovativo já foi utilizado anteriormente noutra conta!")
+                        }
+                        throw IllegalStateException("Erro ao enviar comprovativo (${resp.code})")
+                    }
+                }
+            }
+        }
+
+    suspend fun fetchAllReceiptsCloud(): Result<List<PaymentReceiptEntity>> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        runCatching {
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/payment_receipts?order=created_at.desc&limit=150")
+                .withSupabaseHeaders()
+                .get()
+                .build()
+            val body = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Erro comprovativos (${resp.code})")
+                resp.body?.string().orEmpty()
+            }
+            parseReceiptsJsonArray(body, downloadImages = true)
+        }
+    }
+
+    suspend fun fetchReceiptsForDeviceCloud(deviceId: String): Result<List<PaymentReceiptEntity>> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || deviceId.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            }
+            runCatching {
+                val encodedDev = java.net.URLEncoder.encode(deviceId, "UTF-8")
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/payment_receipts?device_id=eq.$encodedDev&order=created_at.desc&limit=60")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                val body = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro comprovativos do vendedor (${resp.code})")
+                    resp.body?.string().orEmpty()
+                }
+                parseReceiptsJsonArray(body, downloadImages = false)
+            }
+        }
+
+    private suspend fun parseReceiptsJsonArray(body: String, downloadImages: Boolean): List<PaymentReceiptEntity> {
+        val arr = JSONArray(body)
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val id = o.getString("id")
+                val localName = "cloud_rec_$id.jpg"
+                if (downloadImages) {
+                    downloadMediaIfMissing("verification-docs", o.optString("receipt_image_path"), localName)
+                }
+                add(
+                    PaymentReceiptEntity(
+                        id = id,
+                        sellerName = o.optString("seller_name"),
+                        sellerPhone = o.optString("seller_phone"),
+                        payerName = o.optString("payer_name"),
+                        deviceId = o.optString("device_id"),
+                        planType = o.optString("plan_type", SellerPlanType.MONTHLY),
+                        amountKz = o.optLong("amount_kz", 0L),
+                        transactionRef = o.optString("transaction_ref"),
+                        receiptImagePath = localName,
+                        txDateTime = o.optString("tx_date_time"),
+                        bankChannel = o.optString("bank_channel"),
+                        aiRiskLevel = o.optString("ai_risk_level", ReceiptAiRisk.PENDING),
+                        aiDossierSummary = o.optString("ai_dossier_summary"),
+                        destinationMatches = o.optBoolean("destination_matches", false),
+                        fileSha256 = o.optString("file_sha256"),
+                        txFingerprint = o.optString("tx_fingerprint"),
+                        status = o.optString("status", ReceiptStatus.PENDING),
+                        rejectionReason = o.optString("rejection_reason"),
+                        createdAt = o.optLong("created_at", System.currentTimeMillis()),
+                        reviewedAt = if (o.isNull("reviewed_at")) null else o.optLong("reviewed_at"),
+                    ),
+                )
+            }
+        }
+    }
+
+    suspend fun updateReceiptStatusCloud(
+        receiptId: String,
+        status: String,
+        reason: String,
+        amountKz: Long? = null,
+    ): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.success(Unit)
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("status", status)
+                    put("rejection_reason", reason)
+                    put("reviewed_at", System.currentTimeMillis())
+                    if (amountKz != null) put("amount_kz", amountKz)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/payment_receipts?id=eq.$receiptId")
+                    .withSupabaseHeaders()
+                    .patch(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro atualizar comprovativo (${resp.code})")
+                }
+            }
+        }
+
+    suspend fun pushNotificationCloud(deviceId: String, notif: AppNotificationEntity): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || deviceId.isBlank()) return@withContext Result.success(Unit)
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("id", notif.id)
+                    put("device_id", deviceId)
+                    put("title", notif.title)
+                    put("message", notif.message)
+                    put("category", notif.category)
+                    if (notif.targetProductId != null) put("target_product_id", notif.targetProductId)
+                    put("open_comments", notif.openComments)
+                    if (!notif.suggestedTitle.isNullOrBlank()) put("suggested_title", notif.suggestedTitle)
+                    put("is_read", notif.isRead)
+                    put("created_at", notif.createdAt)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/app_notifications")
+                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro notificação (${resp.code})")
+                }
+            }
+        }
+
+    suspend fun activateSellerPlanCloud(
+        deviceId: String,
+        planType: String,
+        startedAt: Long,
+        expiresAt: Long,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured || deviceId.isBlank()) return@withContext Result.success(Unit)
+        runCatching {
+            val payload = JSONObject().apply {
+                put("plan_type", planType)
+                put("plan_started_at", startedAt)
+                put("plan_expires_at", expiresAt)
+                put("updated_at", System.currentTimeMillis())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/sellers?device_id=eq.$deviceId")
+                .withSupabaseHeaders()
+                .patch(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Erro ao ativar plano na nuvem (${resp.code})")
+            }
+        }
+    }
+
+    suspend fun updateSellerWalletCloud(
+        deviceId: String,
+        newBalanceKz: Long,
+        verificationBonusGranted: Boolean? = null,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured || deviceId.isBlank()) return@withContext Result.success(Unit)
+        runCatching {
+            val payload = JSONObject().apply {
+                put("wallet_balance_kz", newBalanceKz)
+                if (verificationBonusGranted != null) {
+                    put("verification_bonus_granted", verificationBonusGranted)
+                }
+                put("updated_at", System.currentTimeMillis())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/sellers?device_id=eq.$deviceId")
+                .withSupabaseHeaders()
+                .patch(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Erro ao atualizar carteira (${resp.code})")
+            }
+        }
+    }
+
+    suspend fun transferDtCloud(
+        senderDeviceId: String,
+        recipientAccount: String,
+        amountDt: Long,
+        note: String = "",
+    ): Result<DtTransferCloudResult> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_sender_device_id", senderDeviceId)
+                put("p_recipient_account", recipientAccount.trim().uppercase())
+                put("p_amount", amountDt)
+                put("p_note", note.trim())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/transfer_dt")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro na transferência (${resp.code}): $bodyStr")
+                }
+                val json = JSONObject(bodyStr)
+                DtTransferCloudResult(
+                    ok = json.optBoolean("ok", false),
+                    senderNewBalance = json.optLong("sender_new_balance", 0L),
+                    recipientName = json.optString("recipient_name"),
+                    recipientAccount = json.optString("recipient_account"),
+                    error = json.optString("error"),
+                )
+            }
+        }
+    }
+
+    suspend fun upsertWalletTransactionCloud(tx: WalletTransactionEntity): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || tx.deviceId.isBlank()) return@withContext Result.success(Unit)
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("id", tx.id)
+                    put("device_id", tx.deviceId)
+                    put("type", tx.type)
+                    put("amount_kz", tx.amountKz)
+                    put("description", tx.description)
+                    put("created_at", tx.createdAt)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/wallet_transactions")
+                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro movimento carteira (${resp.code})")
+                }
+            }
+        }
+
+    suspend fun fetchWalletTransactionsCloud(deviceId: String): Result<List<WalletTransactionEntity>> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || deviceId.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            }
+            runCatching {
+                val encodedDev = java.net.URLEncoder.encode(deviceId, "UTF-8")
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/wallet_transactions?device_id=eq.$encodedDev&order=created_at.desc&limit=60")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                val body = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro movimentos carteira (${resp.code})")
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONArray(body)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(
+                            WalletTransactionEntity(
+                                id = o.getString("id"),
+                                deviceId = o.optString("device_id", deviceId),
+                                type = o.optString("type", WalletTxType.TOPUP),
+                                amountKz = o.optLong("amount_kz", 0L),
+                                description = o.optString("description"),
+                                createdAt = o.optLong("created_at", System.currentTimeMillis()),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+    suspend fun fetchSellerProfileCloud(deviceId: String): Result<SellerProfileEntity?> = withContext(Dispatchers.IO) {
+        if (!isConfigured || deviceId.isBlank()) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        runCatching {
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/sellers?device_id=eq.$deviceId&limit=1")
+                .withSupabaseHeaders()
+                .get()
+                .build()
+            val body = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                resp.body?.string().orEmpty()
+            }
+            val arr = JSONArray(body)
+            if (arr.length() == 0) return@runCatching null
+            val o = arr.getJSONObject(0)
+            SellerProfileEntity(
+                id = 1,
+                deviceId = o.optString("device_id", deviceId),
+                accountNumber = o.optString("account_number"),
+                sellerTier = o.optString("seller_tier", SellerTier.BASIC),
+                name = o.optString("name"),
+                bio = o.optString("bio"),
+                contact = o.optString("contact"),
+                originProvince = o.optString("origin_province", "Luanda"),
+                originMunicipality = o.optString("origin_municipality", "Luanda"),
+                targetProvince = o.optString("target_province", "Luanda"),
+                targetMunicipality = o.optString("target_municipality", "Luanda"),
+                avatarPath = o.optString("avatar_path"),
+                planType = o.optString("plan_type", SellerPlanType.TRIAL),
+                planStartedAt = o.optLong("plan_started_at", System.currentTimeMillis()),
+                planExpiresAt = o.optLong("plan_expires_at", System.currentTimeMillis()),
+                walletBalanceKz = o.optLong("wallet_balance_kz", 0L),
+                verificationBonusGranted = o.optBoolean("verification_bonus_granted", false),
+                lastSensitiveEditAt = o.optLong("last_sensitive_edit_at", 0L),
+                biNumber = o.optString("bi_number"),
+                biPhotoPath = o.optString("bi_photo_path"),
+                biBackPhotoPath = o.optString("bi_back_photo_path"),
+                selfiePhotoPath = o.optString("selfie_photo_path"),
+                biStatus = o.optString("bi_status", BiVerificationStatus.NONE),
+                biRejectionReason = o.optString("bi_rejection_reason"),
+                aiVerificationSummary = o.optString("ai_verification_summary"),
+                updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
+            )
+        }
+    }
+
+    suspend fun fetchSellerByAccountNumber(accountQuery: String): Result<SellerProfileEntity?> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || accountQuery.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            }
+            runCatching {
+                val clean = accountQuery.trim().uppercase()
+                val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/sellers?or=(account_number.ilike.$encoded,device_id.ilike.$encoded)&limit=1")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                val body = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONArray(body)
+                if (arr.length() == 0) return@runCatching null
+                val o = arr.getJSONObject(0)
+                SellerProfileEntity(
+                    id = 1,
+                    deviceId = o.optString("device_id"),
+                    accountNumber = o.optString("account_number"),
+                    sellerTier = o.optString("seller_tier", SellerTier.BASIC),
+                    name = o.optString("name"),
+                    bio = o.optString("bio"),
+                    contact = o.optString("contact"),
+                    originProvince = o.optString("origin_province", "Luanda"),
+                    originMunicipality = o.optString("origin_municipality", "Luanda"),
+                    targetProvince = o.optString("target_province", "Luanda"),
+                    targetMunicipality = o.optString("target_municipality", "Luanda"),
+                    avatarPath = o.optString("avatar_path"),
+                    planType = o.optString("plan_type", SellerPlanType.TRIAL),
+                    planStartedAt = o.optLong("plan_started_at", System.currentTimeMillis()),
+                    planExpiresAt = o.optLong("plan_expires_at", System.currentTimeMillis()),
+                    walletBalanceKz = o.optLong("wallet_balance_kz", 0L),
+                    verificationBonusGranted = o.optBoolean("verification_bonus_granted", false),
+                    lastSensitiveEditAt = o.optLong("last_sensitive_edit_at", 0L),
+                    biNumber = o.optString("bi_number"),
+                    biStatus = o.optString("bi_status", BiVerificationStatus.NONE),
+                    updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
+                )
+            }
+        }
+
+    suspend fun fetchSellerByContact(contact: String): Result<SellerProfileEntity?> = withContext(Dispatchers.IO) {
+        if (!isConfigured || contact.isBlank()) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        runCatching {
+            val cleanDigits = contact.filter { it.isDigit() }
+            val query = if (cleanDigits.length >= 6) {
+                "contact=ilike.*$cleanDigits*"
+            } else {
+                "contact=eq." + java.net.URLEncoder.encode(contact.trim(), "UTF-8")
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/sellers?$query&limit=1")
+                .withSupabaseHeaders()
+                .get()
+                .build()
+            val body = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                resp.body?.string().orEmpty()
+            }
+            val arr = JSONArray(body)
+            if (arr.length() == 0) return@runCatching null
+            val o = arr.getJSONObject(0)
+            parseSellerJson(o)
+        }
+    }
+
+    private fun parseSellerJson(o: JSONObject): SellerProfileEntity = SellerProfileEntity(
+        id = 1,
+        deviceId = o.optString("device_id"),
+        accountNumber = o.optString("account_number"),
+        sellerTier = o.optString("seller_tier", SellerTier.BASIC),
+        name = o.optString("name"),
+        bio = o.optString("bio"),
+        contact = o.optString("contact"),
+        originProvince = o.optString("origin_province", "Luanda"),
+        originMunicipality = o.optString("origin_municipality", "Luanda"),
+        targetProvince = o.optString("target_province", "Luanda"),
+        targetMunicipality = o.optString("target_municipality", "Luanda"),
+        avatarPath = o.optString("avatar_path"),
+        planType = o.optString("plan_type", SellerPlanType.TRIAL),
+        planStartedAt = o.optLong("plan_started_at", System.currentTimeMillis()),
+        planExpiresAt = o.optLong("plan_expires_at", System.currentTimeMillis()),
+        walletBalanceKz = o.optLong("wallet_balance_kz", 0L),
+        verificationBonusGranted = o.optBoolean("verification_bonus_granted", false),
+        lastSensitiveEditAt = o.optLong("last_sensitive_edit_at", 0L),
+        biNumber = o.optString("bi_number"),
+        biPhotoPath = o.optString("bi_photo_path"),
+        biBackPhotoPath = o.optString("bi_back_photo_path"),
+        selfiePhotoPath = o.optString("selfie_photo_path"),
+        biStatus = o.optString("bi_status", BiVerificationStatus.NONE),
+        biRejectionReason = o.optString("bi_rejection_reason"),
+        aiVerificationSummary = o.optString("ai_verification_summary"),
+        updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
+    )
+
+    suspend fun fetchNotificationsCloud(deviceId: String): Result<List<AppNotificationEntity>> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || deviceId.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            }
+            runCatching {
+                val encodedDev = java.net.URLEncoder.encode(deviceId, "UTF-8")
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/app_notifications?or=(device_id.eq.$encodedDev,device_id.eq.ALL_SELLERS)&order=created_at.desc&limit=60")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                val body = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro notificações (${resp.code})")
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONArray(body)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(
+                            AppNotificationEntity(
+                                id = o.getString("id"),
+                                title = o.optString("title"),
+                                message = o.optString("message"),
+                                category = o.optString("category", "SYSTEM"),
+                                targetProductId = o.optString("target_product_id").takeIf { it.isNotBlank() && it != "null" },
+                                openComments = o.optBoolean("open_comments", false),
+                                suggestedTitle = o.optString("suggested_title").takeIf { it.isNotBlank() && it != "null" },
+                                isRead = o.optBoolean("is_read", false),
+                                createdAt = o.optLong("created_at", System.currentTimeMillis()),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+    suspend fun fetchAppConfig(): Result<AdminConfigEntity?> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        runCatching {
+            val rpcReq = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/get_public_payment_config")
+                .withSupabaseHeaders()
+                .post("{}".toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(rpcReq).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val o = JSONObject(resp.body?.string().orEmpty())
+                    return@runCatching AdminConfigEntity(
+                        id = 1,
+                        adminEmail = o.optString("admin_email", AdminRoles.PRIMARY_ADMIN_EMAIL),
+                        passwordHash = "",
+                        hasAdminPassword = o.optBoolean("has_admin_password", false),
+                        paymentIban = o.optString("payment_iban", "AO06 0000 0000 0000 0000 0000 0"),
+                        paymentExpressPhone = o.optString("payment_express_phone", "923 000 000"),
+                        paymentBeneficiary = o.optString("payment_beneficiary", "AngoMercado Administração"),
+                        updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
+                    )
+                }
+            }
+            null
+        }
+    }
+
+    suspend fun setupPrimaryAdminSql(email: String, passwordHash: String): Result<SqlRpcOutcome> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.success(SqlRpcOutcome(ok = true))
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("p_email", email)
+                    put("p_password_hash", passwordHash)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/setup_primary_admin")
+                    .withSupabaseHeaders()
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    val bodyStr = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro ao configurar admin (${resp.code}): $bodyStr")
+                    val json = JSONObject(bodyStr)
+                    SqlRpcOutcome(ok = json.optBoolean("ok", false), error = json.optString("error"))
+                }
+            }
+        }
+
+    suspend fun authenticateAdminMemberSql(email: String, passwordHash: String): Result<AdminAuthSqlOutcome> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("p_email", email)
+                    put("p_password_hash", passwordHash)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/authenticate_admin_member")
+                    .withSupabaseHeaders()
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.code == 404) return@runCatching AdminAuthSqlOutcome(ok = false, error = "RPC_NOT_FOUND")
+                    val bodyStr = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro autenticação admin (${resp.code}): $bodyStr")
+                    val json = JSONObject(bodyStr)
+                    val ok = json.optBoolean("ok", false)
+                    val mObj = json.optJSONObject("member")
+                    val member = mObj?.let { o ->
+                        AdminMemberEntity(
+                            email = o.getString("email").trim().lowercase(),
+                            displayName = o.optString("display_name"),
+                            passwordHash = "",
+                            role = o.optString("role", AdminRoles.MODERATOR),
+                            canReviewPayments = o.optBoolean("can_review_payments", false),
+                            canReviewBi = o.optBoolean("can_review_bi", false),
+                            canModerateProducts = o.optBoolean("can_moderate_products", false),
+                            canManagePaymentInfo = o.optBoolean("can_manage_payment_info", false),
+                            canManageAdmins = o.optBoolean("can_manage_admins", false),
+                            isPrimary = o.optBoolean("is_primary", false),
+                            isActive = o.optBoolean("is_active", true),
+                            createdAt = o.optLong("created_at", System.currentTimeMillis()),
+                            updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
+                        )
+                    }
+                    AdminAuthSqlOutcome(ok = ok, member = member, error = json.optString("error"))
+                }
+            }
+        }
+
+    suspend fun fetchAdminMembersSafe(
+        adminEmail: String,
+        adminPasswordHash: String,
+    ): Result<List<AdminMemberEntity>> = withContext(Dispatchers.IO) {
+        if (!isConfigured || adminEmail.isBlank() || adminPasswordHash.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Sessão administrativa necessária."))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_admin_email", adminEmail)
+                put("p_admin_password_hash", adminPasswordHash)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/list_admin_members_safe")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            val bodyStr = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Erro equipa admin (${resp.code})")
+                resp.body?.string().orEmpty()
+            }
+            val root = JSONObject(bodyStr)
+            if (!root.optBoolean("ok", false)) {
+                throw IllegalStateException(root.optString("error", "Sem permissão."))
+            }
+            val arr = root.optJSONArray("members") ?: JSONArray()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        AdminMemberEntity(
+                            email = o.getString("email").trim().lowercase(),
+                            displayName = o.optString("display_name"),
+                            passwordHash = "",
+                            role = o.optString("role", AdminRoles.MODERATOR),
+                            canReviewPayments = o.optBoolean("can_review_payments", false),
+                            canReviewBi = o.optBoolean("can_review_bi", false),
+                            canModerateProducts = o.optBoolean("can_moderate_products", false),
+                            canManagePaymentInfo = o.optBoolean("can_manage_payment_info", false),
+                            canManageAdmins = o.optBoolean("can_manage_admins", false),
+                            isPrimary = o.optBoolean("is_primary", false),
+                            isActive = o.optBoolean("is_active", true),
+                            createdAt = o.optLong("created_at", System.currentTimeMillis()),
+                            updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun upsertAdminMemberSecure(
+        adminEmail: String,
+        adminPasswordHash: String,
+        member: AdminMemberEntity,
+        targetPasswordHash: String = "",
+    ): Result<SqlRpcOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.success(SqlRpcOutcome(ok = true))
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_admin_email", adminEmail)
+                put("p_admin_password_hash", adminPasswordHash)
+                put("p_target_email", member.email)
+                put("p_display_name", member.displayName)
+                put("p_target_password_hash", targetPasswordHash)
+                put("p_role", member.role)
+                put("p_can_review_payments", member.canReviewPayments)
+                put("p_can_review_bi", member.canReviewBi)
+                put("p_can_moderate_products", member.canModerateProducts)
+                put("p_can_manage_payment_info", member.canManagePaymentInfo)
+                put("p_can_manage_admins", member.canManageAdmins)
+                put("p_is_active", member.isActive)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/upsert_admin_member_secure")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw IllegalStateException("Erro ao sincronizar membro (${resp.code}): $bodyStr")
+                val json = JSONObject(bodyStr)
+                SqlRpcOutcome(ok = json.optBoolean("ok", false), error = json.optString("error"))
+            }
+        }
+    }
+
+    suspend fun deleteAdminMemberSecure(
+        adminEmail: String,
+        adminPasswordHash: String,
+        targetEmail: String,
+    ): Result<SqlRpcOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.success(SqlRpcOutcome(ok = true))
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_admin_email", adminEmail)
+                put("p_admin_password_hash", adminPasswordHash)
+                put("p_target_email", targetEmail.trim().lowercase())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/delete_admin_member_secure")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw IllegalStateException("Erro ao remover membro (${resp.code}): $bodyStr")
+                val json = JSONObject(bodyStr)
+                SqlRpcOutcome(ok = json.optBoolean("ok", false), error = json.optString("error"))
+            }
+        }
+    }
+
+    suspend fun updatePaymentConfigSecure(
+        adminEmail: String,
+        adminPasswordHash: String,
+        iban: String,
+        expressPhone: String,
+        beneficiary: String,
+    ): Result<SqlRpcOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.success(SqlRpcOutcome(ok = true))
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_admin_email", adminEmail)
+                put("p_admin_password_hash", adminPasswordHash)
+                put("p_iban", iban)
+                put("p_express_phone", expressPhone)
+                put("p_beneficiary", beneficiary)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/update_payment_config_secure")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw IllegalStateException("Erro config pagamento (${resp.code}): $bodyStr")
+                val json = JSONObject(bodyStr)
+                SqlRpcOutcome(ok = json.optBoolean("ok", false), error = json.optString("error"))
+            }
+        }
+    }
+
+    // --- SEARCH DEMANDS (MISSED SEARCHES -> SELLER OPPORTUNITIES) ---
+
+    suspend fun fetchCloudSearchDemandByKey(termKey: String): SearchDemandEntity? = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext null
+        runCatching {
+            val encoded = java.net.URLEncoder.encode(termKey, "UTF-8")
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/search_demands?term_key=eq.$encoded&limit=1")
+                .withSupabaseHeaders()
+                .get()
+                .build()
+            val body = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                resp.body?.string().orEmpty()
+            }
+            val arr = JSONArray(body)
+            if (arr.length() == 0) return@runCatching null
+            val o = arr.getJSONObject(0)
+            SearchDemandEntity(
+                termKey = o.getString("term_key"),
+                displayTerm = o.optString("display_term", termKey),
+                province = o.optString("province", "Todas"),
+                searchesCount = o.optInt("searches_count", 1),
+                lastSearchedAt = o.optLong("last_searched_at", System.currentTimeMillis()),
+                lastNotifiedAt = o.optLong("last_notified_at", 0L),
+            )
+        }.getOrNull()
+    }
+
+    suspend fun upsertSearchDemand(demand: SearchDemandEntity): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.success(Unit)
+        runCatching {
+            val payload = JSONObject().apply {
+                put("term_key", demand.termKey)
+                put("display_term", demand.displayTerm)
+                put("province", demand.province)
+                put("searches_count", demand.searchesCount)
+                put("last_searched_at", demand.lastSearchedAt)
+                put("last_notified_at", demand.lastNotifiedAt)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/search_demands?on_conflict=term_key")
+                .withSupabaseHeaders("resolution=merge-duplicates")
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Erro ao gravar procura (${resp.code})")
+            }
+        }
+    }
+
+    suspend fun fetchTopSearchDemands(): Result<List<SearchDemandEntity>> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        runCatching {
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/search_demands?order=searches_count.desc,last_searched_at.desc&limit=12")
+                .withSupabaseHeaders()
+                .get()
+                .build()
+            val body = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Erro procuras (${resp.code})")
+                resp.body?.string().orEmpty()
+            }
+            val arr = JSONArray(body)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        SearchDemandEntity(
+                            termKey = o.getString("term_key"),
+                            displayTerm = o.optString("display_term"),
+                            province = o.optString("province", "Todas"),
+                            searchesCount = o.optInt("searches_count", 1),
+                            lastSearchedAt = o.optLong("last_searched_at", System.currentTimeMillis()),
+                            lastNotifiedAt = o.optLong("last_notified_at", 0L),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    // --- DIAGNOSTIC PING ---
+
+    suspend fun testConnection(): Result<String> = withContext(Dispatchers.IO) {
+        if (!isConfigured) {
+            return@withContext Result.failure(
+                IllegalStateException("SUPABASE_URL e SUPABASE_ANON_KEY ainda não estão configurados nos Secrets do AI Studio."),
+            )
+        }
+        val host = runCatching { java.net.URI(baseUrl).host.orEmpty() }.getOrDefault("")
+        if (host.contains("supabase.com") || baseUrl.contains("/dashboard/")) {
+            return@withContext Result.success(
+                "❌ SUPABASE_URL inválido ($host): colou o link do painel do navegador. Use o Project URL em Project Settings -> Data API (ex: https://xxxx.supabase.co).",
+            )
+        }
+        runCatching {
+            val tables = listOf(
+                "app_config?select=id&limit=1",
+                "products?select=id&limit=1",
+                "product_reactions?select=id&limit=1",
+                "sellers?select=device_id&limit=1",
+                "payment_receipts?select=id&limit=1",
+                "wallet_transactions?select=id&limit=1",
+                "admin_members?select=email&limit=1",
+                "search_demands?select=term_key&limit=1",
+            )
+            val missing = mutableListOf<String>()
+            var sampleDetail = ""
+            tables.forEach { query ->
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/$query")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        val tableName = query.substringBefore("?")
+                        missing.add("$tableName (HTTP ${resp.code})")
+                        if (sampleDetail.isBlank()) {
+                            val rawErr = resp.body?.string().orEmpty().trim()
+                            sampleDetail = runCatching {
+                                val obj = JSONObject(rawErr)
+                                listOf(obj.optString("code"), obj.optString("message"))
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(": ")
+                            }.getOrElse {
+                                rawErr.take(120).replace("\n", " ")
+                            }
+                        }
+                    }
+                }
+            }
+            if (missing.isEmpty()) {
+                "✅ Tudo a responder bem em $host! Todas as 8 tabelas responderam HTTP 200 OK."
+            } else {
+                val hint = if (sampleDetail.isNotBlank()) "\nDetalhe ($host): $sampleDetail" else "\nHost testado: $host"
+                "⚠️ Ligação OK com $host, mas falta criar/expor no SQL Editor deste projeto: ${missing.joinToString(", ")}$hint"
+            }
+        }
+    }
+}

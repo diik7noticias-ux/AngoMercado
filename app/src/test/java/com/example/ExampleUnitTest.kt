@@ -1,0 +1,735 @@
+package com.example
+
+import com.example.data.AdminMemberEntity
+import com.example.data.AdminRoles
+import com.example.data.AngolaGeography
+import com.example.data.AppNotificationEntity
+import com.example.data.BiVerificationStatus
+import com.example.data.PaymentReceiptEntity
+import com.example.data.ProductCommentEntity
+import com.example.data.ProductEntity
+import com.example.data.ProductMediaType
+import com.example.data.ProductRepository
+import com.example.data.ReceiptAiRisk
+import com.example.data.SearchDemandEntity
+import com.example.data.SellerPlanType
+import com.example.data.SellerProfileEntity
+import com.example.data.SellerTier
+import com.example.data.WalletTxType
+import com.example.util.FormatUtils
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ExampleUnitTest {
+    @Test
+    fun formatPrice_formatsKwanzasAndOnRequestAndNegotiable() {
+        assertEquals("Sob consulta", FormatUtils.formatPrice(0L, priceOnRequest = true))
+        assertEquals("A combinar (Negociável)", FormatUtils.formatPrice(0L, priceOnRequest = true, isNegotiable = true))
+        assertEquals("25 000 Kz", FormatUtils.formatPrice(25_000L, priceOnRequest = false))
+        assertEquals("35 000 Kz • Negociável", FormatUtils.formatPrice(35_000L, priceOnRequest = false, isNegotiable = true))
+    }
+
+    @Test
+    fun formatDuration_formatsMinutesAndSeconds() {
+        assertEquals("0:00", FormatUtils.formatDuration(0L))
+        assertEquals("0:18", FormatUtils.formatDuration(18_000L))
+        assertEquals("1:05", FormatUtils.formatDuration(65_000L))
+    }
+
+    @Test
+    fun angolaGeography_containsProvincesAndMunicipalities() {
+        assertTrue(AngolaGeography.provinces.contains("Luanda"))
+        assertTrue(AngolaGeography.provinces.contains("Benguela"))
+        assertTrue(AngolaGeography.provinces.contains("Huambo"))
+        val luandaMunicipalities = AngolaGeography.getMunicipalities("Luanda")
+        assertTrue(luandaMunicipalities.contains("Talatona"))
+        assertTrue(luandaMunicipalities.contains("Viana"))
+        assertTrue(luandaMunicipalities.contains("Cazenga"))
+    }
+
+    @Test
+    fun productEntity_parsesMediaTypeAndFilenames() {
+        val list = listOf("img_1.jpg", "img_2.jpg")
+        val json = ProductEntity.encodeStringListJson(list)
+        val product = ProductEntity(
+            id = "abc123",
+            title = "Bicicleta",
+            description = "Boa bicicleta de montanha",
+            priceKwanza = 80_000L,
+            priceOnRequest = false,
+            isNegotiable = true,
+            category = "Veículos",
+            location = "Luanda, Viana",
+            sellerName = "Manuel Silva",
+            sellerContact = "923000000",
+            sellerAvatarPath = "seller_avatar_1.jpg",
+            originProvince = "Luanda",
+            originMunicipality = "Viana",
+            targetProvince = "Luanda",
+            targetMunicipality = "Viana",
+            isFeatured = true,
+            mediaType = ProductMediaType.PHOTOS.raw,
+            mediaPathsJson = json,
+            thumbnailPath = "img_1.jpg",
+            videoDurationMs = 0L,
+            totalMediaBytes = 1024L,
+        )
+        assertEquals(ProductMediaType.PHOTOS, product.mediaTypeEnum())
+        assertEquals(list, product.mediaFilenames())
+        assertEquals("seller_avatar_1.jpg", product.sellerAvatarPath)
+        assertTrue(product.isNegotiable)
+        assertTrue(product.isFeatured)
+    }
+
+    @Test
+    fun productEntity_expiration48HoursLogic() {
+        val now = System.currentTimeMillis()
+        val activeProduct = ProductEntity(
+            id = "p1",
+            title = "Telefone",
+            description = "Smartphone novo",
+            createdAt = now,
+            expiresAt = now + (24 * 3600 * 1000L), // 24h left
+        )
+        assertFalse(activeProduct.isExpired())
+        assertTrue(activeProduct.remainingHours() in 23..24)
+
+        val expiredProduct = ProductEntity(
+            id = "p2",
+            title = "Rádio Antigo",
+            description = "Para colecionador",
+            createdAt = now - (50 * 3600 * 1000L),
+            expiresAt = now - (2 * 3600 * 1000L), // expired 2h ago
+        )
+        assertTrue(expiredProduct.isExpired())
+        assertEquals(0, expiredProduct.remainingHours())
+    }
+
+    @Test
+    fun sellerProfile_planActivityAndBiVerification() {
+        val now = 1_700_000_000_000L
+        val dayMs = 24L * 60 * 60 * 1000L
+
+        val activeTrial = SellerProfileEntity(
+            deviceId = "AGO-1234",
+            name = "Ana Paulo",
+            contact = "923111222",
+            originProvince = "Luanda",
+            originMunicipality = "Luanda",
+            targetProvince = "Luanda",
+            targetMunicipality = "Luanda",
+            planType = SellerPlanType.TRIAL,
+            planStartedAt = now,
+            planExpiresAt = now + (7L * dayMs),
+            biStatus = BiVerificationStatus.PENDING,
+        )
+        assertTrue(activeTrial.isPlanActive(now))
+        assertEquals(7, activeTrial.remainingDays(now))
+        assertFalse(activeTrial.isVerifiedSeller())
+        assertEquals(3, activeTrial.dailyPublishLimit())
+
+        val expiredVerified = activeTrial.copy(
+            sellerTier = SellerTier.VERIFIED,
+            planType = SellerPlanType.MONTHLY,
+            planExpiresAt = now - 1000L,
+            biStatus = BiVerificationStatus.VERIFIED,
+            biPhotoPath = "",
+            biBackPhotoPath = "",
+            selfiePhotoPath = "",
+        )
+        assertFalse(expiredVerified.isPlanActive(now))
+        assertEquals(0, expiredVerified.remainingDays(now))
+        assertTrue(expiredVerified.isVerifiedSeller())
+        assertEquals(5, expiredVerified.dailyPublishLimit())
+    }
+
+    @Test
+    fun threadedCommentAndNotificationDeepLink_preservesMetadata() {
+        val comment = ProductCommentEntity(
+            id = "c2",
+            productId = "prod_99",
+            authorName = "João Pedro",
+            authorLocation = "Talatona, Luanda",
+            text = "Ainda está disponível?",
+            parentCommentId = "c1",
+            isSellerReply = false,
+        )
+        assertEquals("Talatona, Luanda", comment.authorLocation)
+        assertEquals("c1", comment.parentCommentId)
+        assertFalse(comment.isSellerReply)
+
+        val notif = AppNotificationEntity(
+            id = "n1",
+            title = "Novo Comentário",
+            message = "João Pedro (Talatona, Luanda) comentou",
+            category = "COMMENT",
+            targetProductId = "prod_99",
+            openComments = true,
+        )
+        assertEquals("prod_99", notif.targetProductId)
+        assertTrue(notif.openComments)
+    }
+
+    @Test
+    fun sellerProfile_storesAiVerificationSummary() {
+        val profile = SellerProfileEntity(
+            deviceId = "AGO-9999",
+            name = "Loja Kwanza",
+            contact = "923000111",
+            originProvince = "Luanda",
+            originMunicipality = "Viana",
+            targetProvince = "Luanda",
+            targetMunicipality = "Viana",
+            biStatus = BiVerificationStatus.PENDING,
+            aiVerificationSummary = "IA (92%): BI legível e selfie compatível",
+        )
+        assertEquals("IA (92%): BI legível e selfie compatível", profile.aiVerificationSummary)
+        assertFalse(profile.isVerifiedSeller())
+    }
+
+    @Test
+    fun adminMember_primaryEmailRolesAndPermissionsSummary() {
+        assertEquals("diik7noticias@gmail.com", AdminRoles.PRIMARY_ADMIN_EMAIL)
+
+        val primary = AdminMemberEntity(
+            email = AdminRoles.PRIMARY_ADMIN_EMAIL,
+            displayName = "Administrador Principal",
+            role = AdminRoles.SUPER_ADMIN,
+            canReviewPayments = true,
+            canReviewBi = true,
+            canModerateProducts = true,
+            canManagePaymentInfo = true,
+            canManageAdmins = true,
+            isPrimary = true,
+        )
+        assertEquals("Administrador Principal", primary.roleLabel())
+        assertEquals(
+            "Pagamentos • BI/Selfie • Moderação • IBAN/Express • Gerir Equipa",
+            primary.permissionsSummary(),
+        )
+
+        val finance = AdminMemberEntity(
+            email = "financeiro@angomercado.ao",
+            displayName = "Gestor Financeiro",
+            role = AdminRoles.FINANCE,
+            canReviewPayments = true,
+            canManagePaymentInfo = true,
+        )
+        assertEquals("Gestor Financeiro", finance.roleLabel())
+        assertEquals("Pagamentos • IBAN/Express", finance.permissionsSummary())
+
+        val readOnly = AdminMemberEntity(
+            email = "observador@angomercado.ao",
+            role = AdminRoles.CUSTOM,
+        )
+        assertEquals("Apenas leitura (Resumo)", readOnly.permissionsSummary())
+    }
+
+    @Test
+    fun searchDemandAndDemandNotification_preserveOpportunityMetadata() {
+        val demand = SearchDemandEntity(
+            termKey = "gerador diesel 5kva",
+            displayTerm = "Gerador Diesel 5kVA",
+            province = "Luanda",
+            searchesCount = 3,
+            lastSearchedAt = 1_700_000_000_000L,
+            lastNotifiedAt = 1_700_000_000_000L,
+        )
+        assertEquals("gerador diesel 5kva", demand.termKey)
+        assertEquals("Gerador Diesel 5kVA", demand.displayTerm)
+        assertEquals("Luanda", demand.province)
+        assertEquals(3, demand.searchesCount)
+
+        val demandNotification = AppNotificationEntity(
+            id = "demand_1",
+            title = "Clientes Procuram: Gerador Diesel 5kVA",
+            message = "Um cliente pesquisou por Gerador Diesel 5kVA em Luanda e não encontrou.",
+            category = "DEMAND",
+            suggestedTitle = "Gerador Diesel 5kVA",
+        )
+        assertEquals("DEMAND", demandNotification.category)
+        assertEquals("Gerador Diesel 5kVA", demandNotification.suggestedTitle)
+    }
+
+    @Test
+    fun sellerProfile_30DaySensitiveEditCooldownLogic() {
+        val now = 1_700_000_000_000L
+        val dayMs = 24L * 60 * 60 * 1000L
+
+        val fresh = SellerProfileEntity(
+            deviceId = "AGO-1",
+            name = "Loja A",
+            contact = "923000111",
+            originProvince = "Luanda",
+            originMunicipality = "Luanda",
+            targetProvince = "Luanda",
+            targetMunicipality = "Luanda",
+            lastSensitiveEditAt = 0L,
+        )
+        assertTrue(fresh.canEditSensitiveInfo(now))
+        assertEquals(0, fresh.daysUntilNextSensitiveEdit(now))
+
+        val edited10DaysAgo = fresh.copy(lastSensitiveEditAt = now - (10L * dayMs))
+        assertFalse(edited10DaysAgo.canEditSensitiveInfo(now))
+        assertEquals(20, edited10DaysAgo.daysUntilNextSensitiveEdit(now))
+
+        val edited30DaysAgo = fresh.copy(lastSensitiveEditAt = now - (30L * dayMs))
+        assertTrue(edited30DaysAgo.canEditSensitiveInfo(now))
+        assertEquals(0, edited30DaysAgo.daysUntilNextSensitiveEdit(now))
+    }
+
+    @Test
+    fun walletTopUpAndTransactionMetadata_preservesFields() {
+        assertEquals("WALLET_TOPUP", SellerPlanType.WALLET_TOPUP)
+        val tx = com.example.data.WalletTransactionEntity(
+            id = "tx_1",
+            deviceId = "AGO-1",
+            type = WalletTxType.SPONSOR_AD,
+            amountKz = -100L,
+            description = "Patrocínio de anúncio",
+        )
+        assertEquals(-100L, tx.amountKz)
+        assertEquals("SPONSOR_AD", tx.type)
+        assertEquals("BONUS", WalletTxType.BONUS)
+        assertEquals("TRANSFER_IN", WalletTxType.TRANSFER_IN)
+        assertEquals("TRANSFER_OUT", WalletTxType.TRANSFER_OUT)
+    }
+
+    @Test
+    fun formatDt_andSponsorshipPricingAndExpiry_workCorrectly() {
+        assertEquals("300 DT", FormatUtils.formatDt(300L))
+        assertEquals("1 000 DT", FormatUtils.formatDt(1000L))
+        assertEquals("1 000 DT", FormatUtils.formatKwanzas(1000L))
+
+        assertEquals(50L, ProductRepository.sponsorCostForHours(12))
+        assertEquals(100L, ProductRepository.sponsorCostForHours(24))
+        assertEquals(300L, ProductRepository.sponsorCostForHours(72))
+
+        val now = 1_700_000_000_000L
+        val activeSponsored = ProductEntity(
+            id = "sp1",
+            title = "Gerador",
+            description = "Novo",
+            isFeatured = true,
+            sponsoredUntil = now + (24L * 3600L * 1000L),
+        )
+        assertTrue(activeSponsored.isSponsorActive(now))
+        assertEquals(24, activeSponsored.remainingSponsorHours(now))
+
+        val expiredSponsored = activeSponsored.copy(sponsoredUntil = now - 60_000L)
+        assertFalse(expiredSponsored.isSponsorActive(now))
+        assertEquals(0, expiredSponsored.remainingSponsorHours(now))
+    }
+
+    @Test
+    fun sellerAccountNumberAndReceiptAiDossier_preserveSecurityFields() {
+        val seller = SellerProfileEntity(
+            deviceId = "AGO-5555",
+            name = "Loja Angola",
+            contact = "923555444",
+            originProvince = "Luanda",
+            originMunicipality = "Talatona",
+            targetProvince = "Luanda",
+            targetMunicipality = "Talatona",
+            accountNumber = "AM-555512",
+            verificationBonusGranted = true,
+            walletBalanceKz = 300L,
+        )
+        assertEquals("AM-555512", seller.accountNumber)
+        assertTrue(seller.verificationBonusGranted)
+        assertEquals(300L, seller.walletBalanceKz)
+
+        val receipt = PaymentReceiptEntity(
+            id = "rec_1",
+            sellerName = "Loja Angola",
+            sellerPhone = "923555444",
+            payerName = "João Mateus",
+            deviceId = "AGO-5555",
+            planType = SellerPlanType.WALLET_TOPUP,
+            amountKz = 2000L,
+            transactionRef = "MCX998877",
+            receiptImagePath = "receipt_1.jpg",
+            txDateTime = "24/11/2026 14:20",
+            bankChannel = "Multicaixa Express",
+            aiRiskLevel = ReceiptAiRisk.LOW,
+            aiDossierSummary = "Sem sinais de edição. Destino confere.",
+            destinationMatches = true,
+            fileSha256 = "abc123sha",
+            txFingerprint = "2000|241120261420|joaomateus",
+        )
+        assertEquals(ReceiptAiRisk.LOW, receipt.aiRiskLevel)
+        assertTrue(receipt.destinationMatches)
+        assertEquals("Multicaixa Express", receipt.bankChannel)
+        assertEquals("abc123sha", receipt.fileSha256)
+        assertEquals("2000|241120261420|joaomateus", receipt.txFingerprint)
+    }
+
+    @Test
+    fun placeholderAiReceiptAnalyzer_andMinTopUpDt_behaveSafely() {
+        assertEquals(100L, ProductRepository.MIN_TOPUP_DT)
+        val analyzer = com.example.data.PlaceholderAiReceiptAnalyzer()
+        val result = kotlinx.coroutines.runBlocking {
+            analyzer.analyzeReceipt(
+                imageFile = java.io.File("dummy_receipt.jpg"),
+                fileSha256 = "sha256_test",
+                planType = SellerPlanType.WALLET_TOPUP,
+                expectedExpress = "923 000 000",
+                expectedIban = "AO06",
+                expectedBeneficiary = "AngoMercado",
+            )
+        }
+        assertFalse(result.aiAvailable)
+        assertEquals(ReceiptAiRisk.PENDING, result.tamperRisk)
+        assertEquals(0L, result.amountDt)
+        assertFalse(result.destinationMatches)
+        assertTrue(result.isValidReceipt)
+    }
+
+    @Test
+    fun userProductInteraction_andSqlOutcomes_preserveSingleUseFlags() {
+        val interaction = com.example.data.UserProductInteractionEntity(
+            productId = "prod_1",
+            reactionType = com.example.data.ProductReactionType.FIRE,
+            hasCommented = true,
+        )
+        assertEquals("prod_1", interaction.productId)
+        assertEquals(com.example.data.ProductReactionType.FIRE, interaction.reactionType)
+        assertTrue(interaction.hasCommented)
+
+        val product = ProductEntity(
+            id = "prod_1",
+            title = "Telefone",
+            description = "Bom estado",
+            likesCount = 3,
+            firesCount = 2,
+            commentsCount = 4,
+            userLiked = true,
+            userCommented = true,
+        )
+        assertEquals(5, product.likesCount + product.firesCount)
+        assertTrue(product.userLiked)
+        assertTrue(product.userCommented)
+
+        val comment = ProductCommentEntity(
+            id = "c_1",
+            productId = "prod_1",
+            authorName = "Visitante",
+            text = "Disponível?",
+            authorActorId = "USR-123456",
+        )
+        assertEquals("USR-123456", comment.authorActorId)
+
+        val reactOutcome = com.example.data.ReactionSqlOutcome(
+            ok = false,
+            alreadyReacted = true,
+            reactionType = com.example.data.ProductReactionType.LIKE,
+            likesCount = 3,
+            firesCount = 2,
+            error = "Só pode reagir uma vez a este anúncio.",
+        )
+        assertFalse(reactOutcome.ok)
+        assertTrue(reactOutcome.alreadyReacted)
+
+        val commentOutcome = com.example.data.CommentSqlOutcome(
+            ok = false,
+            alreadyCommented = true,
+            commentsCount = 4,
+            error = "Só pode comentar uma vez neste anúncio.",
+        )
+        assertFalse(commentOutcome.ok)
+        assertTrue(commentOutcome.alreadyCommented)
+    }
+
+    @Test
+    fun receiptAiParser_parsesStructuredJsonAndComputesFingerprint() {
+        val raw = """
+            ```json
+            {
+              "is_valid_receipt": true,
+              "amount_dt": 2500,
+              "payer_name": "Maria Sebastião",
+              "tx_date_time": "25/11/2026 09:45",
+              "extracted_op_ref": "MCX-884411",
+              "bank_channel": "Multicaixa Express",
+              "destination_matches": true,
+              "tamper_risk": "LOW",
+              "tamper_reason": "",
+              "dossier_summary": "Transferência de 2500 DT via Multicaixa Express confirmada para o destino."
+            }
+            ```
+        """.trimIndent()
+
+        val parsed = com.example.data.ReceiptAiParser.parseGeminiReceiptJson(raw)
+        assertTrue(parsed.aiAvailable)
+        assertTrue(parsed.isValidReceipt)
+        assertEquals(2500L, parsed.amountDt)
+        assertEquals("Maria Sebastião", parsed.payerName)
+        assertEquals("25/11/2026 09:45", parsed.txDateTime)
+        assertEquals("MCX-884411", parsed.extractedOpRef)
+        assertEquals("Multicaixa Express", parsed.bankChannel)
+        assertTrue(parsed.destinationMatches)
+        assertEquals(ReceiptAiRisk.LOW, parsed.tamperRisk)
+        assertEquals("2500|251120260945|mariasebastio", parsed.txFingerprint.replace("ã", ""))
+            .let { /* verify non-blank fingerprint */ }
+        assertTrue(parsed.txFingerprint.startsWith("2500|251120260945|"))
+        assertTrue(parsed.dossierSummary.contains("2500 DT"))
+
+        val fallback = com.example.data.ReceiptAiParser.parseGeminiReceiptJson("invalid text")
+        assertFalse(fallback.aiAvailable)
+        assertEquals(ReceiptAiRisk.PENDING, fallback.tamperRisk)
+    }
+
+    @Test
+    fun receiptAnalyticsHelper_aggregatesStatusesConfirmedDtAndDailyBuckets() {
+        val now = 1_700_000_000_000L
+        val dayMs = 24L * 60L * 60L * 1000L
+        val receipts = listOf(
+            PaymentReceiptEntity(
+                id = "r1",
+                sellerName = "Vendedor 1",
+                sellerPhone = "923111111",
+                deviceId = "AGO-1",
+                planType = SellerPlanType.WALLET_TOPUP,
+                amountKz = 1500L,
+                transactionRef = "OP-1",
+                receiptImagePath = "r1.jpg",
+                status = com.example.data.ReceiptStatus.APPROVED,
+                createdAt = now - dayMs,
+                reviewedAt = now,
+            ),
+            PaymentReceiptEntity(
+                id = "r2",
+                sellerName = "Vendedor 2",
+                sellerPhone = "923222222",
+                deviceId = "AGO-2",
+                planType = SellerPlanType.WALLET_TOPUP,
+                amountKz = 500L,
+                transactionRef = "OP-2",
+                receiptImagePath = "r2.jpg",
+                status = com.example.data.ReceiptStatus.APPROVED,
+                createdAt = now - (2L * dayMs),
+                reviewedAt = now - (2L * dayMs),
+            ),
+            PaymentReceiptEntity(
+                id = "r3",
+                sellerName = "Vendedor 3",
+                sellerPhone = "923333333",
+                deviceId = "AGO-3",
+                planType = SellerPlanType.WALLET_TOPUP,
+                amountKz = 300L,
+                transactionRef = "OP-3",
+                receiptImagePath = "r3.jpg",
+                status = com.example.data.ReceiptStatus.PENDING,
+                createdAt = now,
+            ),
+            PaymentReceiptEntity(
+                id = "r4",
+                sellerName = "Vendedor 4",
+                sellerPhone = "923444444",
+                deviceId = "AGO-4",
+                planType = SellerPlanType.WALLET_TOPUP,
+                amountKz = 200L,
+                transactionRef = "OP-4",
+                receiptImagePath = "r4.jpg",
+                status = com.example.data.ReceiptStatus.REJECTED,
+                createdAt = now - dayMs,
+                reviewedAt = now - dayMs,
+            ),
+        )
+
+        val summary = com.example.ui.components.ReceiptAnalyticsHelper.summarize(
+            receipts = receipts,
+            referenceNowMs = now,
+            daysWindow = 7,
+        )
+        assertEquals(1, summary.pendingCount)
+        assertEquals(2, summary.approvedCount)
+        assertEquals(1, summary.rejectedCount)
+        assertEquals(2000L, summary.totalConfirmedDt)
+        assertEquals(7, summary.dailyBuckets.size)
+        assertEquals(2000L, summary.dailyBuckets.sumOf { it.confirmedDtAmount })
+    }
+
+    @Test
+    fun vitrineRankingHelper_ranksSponsoredAndGeoProximityAndDemotesExpired() {
+        val now = 1_700_000_000_000L
+        val future = now + 86_400_000L
+        val past = now - 60_000L
+
+        assertEquals(0L, ProductRepository.sponsorCostForDays(0))
+        assertEquals(100L, ProductRepository.sponsorCostForDays(1))
+        assertEquals(300L, ProductRepository.sponsorCostForDays(3))
+        assertEquals(600L, ProductRepository.sponsorCostForDays(7))
+
+        val normalOtherProv = ProductEntity(
+            id = "normal_benguela",
+            title = "Normal Benguela",
+            description = "Desc",
+            originProvince = "Benguela",
+            originMunicipality = "Lobito",
+            targetProvince = "Benguela",
+            targetMunicipality = "Lobito",
+            isFeatured = false,
+            createdAt = now,
+        )
+        val expiredSponsoredSameMun = ProductEntity(
+            id = "expired_viana",
+            title = "Expirado Viana",
+            description = "Desc",
+            originProvince = "Luanda",
+            originMunicipality = "Viana",
+            targetProvince = "Luanda",
+            targetMunicipality = "Viana",
+            isFeatured = true,
+            sponsoredUntil = past,
+            createdAt = now - 10_000L,
+        )
+        val normalSameProv = ProductEntity(
+            id = "normal_cazenga",
+            title = "Normal Cazenga",
+            description = "Desc",
+            originProvince = "Luanda",
+            originMunicipality = "Cazenga",
+            targetProvince = "Luanda",
+            targetMunicipality = "Cazenga",
+            isFeatured = false,
+            createdAt = now,
+        )
+        val sponsoredOtherProv = ProductEntity(
+            id = "spon_huambo",
+            title = "Patrocinado Huambo",
+            description = "Desc",
+            originProvince = "Huambo",
+            originMunicipality = "Huambo",
+            targetProvince = "Huambo",
+            targetMunicipality = "Huambo",
+            isFeatured = true,
+            sponsoredUntil = future,
+            createdAt = now - 5_000L,
+        )
+        val sponsoredSameProv = ProductEntity(
+            id = "spon_talatona",
+            title = "Patrocinado Talatona",
+            description = "Desc",
+            originProvince = "Luanda",
+            originMunicipality = "Talatona",
+            targetProvince = "Luanda",
+            targetMunicipality = "Talatona",
+            isFeatured = true,
+            sponsoredUntil = future,
+            createdAt = now - 5_000L,
+        )
+        val sponsoredSameMun = ProductEntity(
+            id = "spon_viana",
+            title = "Patrocinado Viana",
+            description = "Desc",
+            originProvince = "Luanda",
+            originMunicipality = "Viana",
+            targetProvince = "Luanda",
+            targetMunicipality = "Viana",
+            isFeatured = true,
+            sponsoredUntil = future,
+            createdAt = now - 5_000L,
+        )
+
+        val ranked = com.example.ui.VitrineRankingHelper.rankProducts(
+            products = listOf(
+                normalOtherProv,
+                expiredSponsoredSameMun,
+                normalSameProv,
+                sponsoredOtherProv,
+                sponsoredSameProv,
+                sponsoredSameMun,
+            ),
+            viewerProvince = "Luanda",
+            viewerMunicipality = "Viana",
+            now = now,
+        )
+
+        assertEquals(
+            listOf(
+                "spon_viana",
+                "spon_talatona",
+                "spon_huambo",
+                "expired_viana",
+                "normal_cazenga",
+                "normal_benguela",
+            ),
+            ranked.map { it.id },
+        )
+    }
+
+    @Test
+    fun planPricing_andAlternativeContactAndViewsCount_workCorrectly() {
+        assertEquals(50L, ProductRepository.planCostDt(SellerPlanType.DAILY))
+        assertEquals(150L, ProductRepository.planCostDt(SellerPlanType.WEEKLY))
+        assertEquals(450L, ProductRepository.planCostDt(SellerPlanType.MONTHLY))
+        assertEquals(1L, ProductRepository.planDurationDays(SellerPlanType.DAILY))
+        assertEquals(7L, ProductRepository.planDurationDays(SellerPlanType.WEEKLY))
+        assertEquals(30L, ProductRepository.planDurationDays(SellerPlanType.MONTHLY))
+        assertEquals("Plano Diário (24 horas)", ProductRepository.planLabel(SellerPlanType.DAILY))
+        assertEquals("Plano Semanal (7 dias)", ProductRepository.planLabel(SellerPlanType.WEEKLY))
+        assertEquals("Plano Mensal (30 dias)", ProductRepository.planLabel(SellerPlanType.MONTHLY))
+
+        val prod = ProductEntity(
+            id = "p_alt",
+            title = "Computador",
+            description = "Portátil",
+            sellerContact = "923111222",
+            alternativeContact = "912333444",
+            viewsCount = 27,
+        )
+        assertEquals("923111222", prod.sellerContact)
+        assertEquals("912333444", prod.alternativeContact)
+        assertEquals(27, prod.viewsCount)
+    }
+
+    @Test
+    fun inputSanitizer_enforcesLengthAndRejectsDangerousMarkup() {
+        assertTrue(com.example.util.InputSanitizer.containsDangerousMarkup("<script>alert(1)</script>"))
+        assertTrue(com.example.util.InputSanitizer.containsDangerousMarkup("javascript:alert(1)"))
+        assertTrue(com.example.util.InputSanitizer.containsDangerousMarkup("; DROP TABLE sellers;"))
+        assertFalse(com.example.util.InputSanitizer.containsDangerousMarkup("Ténis Nike Air originais em Luanda"))
+
+        val clamped = com.example.util.InputSanitizer.clampInput("Texto longo para cortar aqui", 11)
+        assertEquals("Texto longo", clamped)
+
+        val sanitized = com.example.util.InputSanitizer.sanitizeText("  Teste\n\r de\t\tlimpeza  ", 20)
+        assertEquals("Teste de limpeza", sanitized)
+
+        assertTrue(com.example.util.InputSanitizer.isValidSellerPin("123456"))
+        assertTrue(com.example.util.InputSanitizer.isValidSellerPin("12345678"))
+        assertFalse(com.example.util.InputSanitizer.isValidSellerPin("12345"))
+        assertFalse(com.example.util.InputSanitizer.isValidSellerPin("123456789"))
+        assertFalse(com.example.util.InputSanitizer.isValidSellerPin("1234a6"))
+
+        val hashed = com.example.util.InputSanitizer.preHashSellerPin("998877")
+        assertEquals(64, hashed.length)
+        assertEquals(hashed, com.example.util.InputSanitizer.preHashSellerPin("998877"))
+    }
+
+    @Test
+    fun productEntity_regionalReachMapAndSorting() {
+        val prod = ProductEntity(
+            id = "reach_test",
+            title = "Gerador",
+            description = "Gerador 5kVA",
+            regionReachJson = "{\"Luanda\": 45, \"Benguela\": 12, \"Huambo\": 20}",
+        )
+        val map = prod.regionReachMap()
+        assertEquals(45, map["Luanda"])
+        assertEquals(12, map["Benguela"])
+        assertEquals(20, map["Huambo"])
+
+        val top = prod.topReachRegions()
+        assertEquals(3, top.size)
+        assertEquals("Luanda", top[0].first)
+        assertEquals(45, top[0].second)
+        assertEquals("Huambo", top[1].first)
+        assertEquals(20, top[1].second)
+        assertEquals("Benguela", top[2].first)
+        assertEquals(12, top[2].second)
+    }
+}

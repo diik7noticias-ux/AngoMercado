@@ -1,0 +1,1306 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.VideoCameraBack
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
+import com.example.data.AngolaGeography
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.R
+import com.example.data.ProductCategories
+import com.example.data.ProductMediaType
+import com.example.data.ProductRepository
+import com.example.data.SellerProfileEntity
+import com.example.ui.PublishFormState
+import com.example.ui.components.SellerRegistrationGate
+import com.example.util.FormatUtils
+import java.io.File
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun PublishScreen(
+    form: PublishFormState,
+    onTitleChanged: (String) -> Unit,
+    onDescriptionChanged: (String) -> Unit,
+    onPriceChanged: (String) -> Unit,
+    onIsNegotiableChanged: (Boolean) -> Unit,
+    onAlternativeContactChanged: (String) -> Unit = {},
+    onCategoryChanged: (String) -> Unit,
+    onIsFeaturedChanged: (Boolean) -> Unit,
+    onSponsorDaysChanged: (Int) -> Unit,
+    onUseDefaultSponsorLocationChanged: (Boolean) -> Unit = {},
+    onSponsorTargetProvinceChanged: (String) -> Unit = {},
+    onSponsorTargetMunicipalityChanged: (String) -> Unit = {},
+    onMediaTypeChanged: (ProductMediaType) -> Unit,
+    onPhotosPicked: (List<Uri>) -> Int,
+    onVideoPicked: (Uri?) -> Unit,
+    onAddCapturedPhoto: (Uri) -> Unit,
+    onSetCapturedVideo: (Uri) -> Unit,
+    onCreateTempCameraImageUri: () -> Pair<File, Uri>,
+    onCreateTempCameraVideoUri: () -> Pair<File, Uri>,
+    onRemoveMediaAt: (Int) -> Unit,
+    onPublishClick: () -> Unit,
+    sellerProfile: SellerProfileEntity? = null,
+    todayPublishCount: Int = 0,
+    onOpenSellerPlan: () -> Unit = {},
+    onOpenWalletTopUp: () -> Unit = {},
+    onRegisterSeller: (
+        tier: String,
+        name: String,
+        contact: String,
+        province: String,
+        municipality: String,
+        securityPin: String,
+        avatarUri: Uri?,
+        biNumber: String,
+        biFrontUri: Uri?,
+        biBackUri: Uri?,
+        selfieUri: Uri?,
+        onDone: (Result<Unit>) -> Unit,
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
+    onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)? = null,
+    onLoginSeller: ((SellerProfileEntity) -> Unit)? = null,
+    onDemoLogin: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    if (sellerProfile == null) {
+        SellerRegistrationGate(
+            onCreateTempCameraImageUri = onCreateTempCameraImageUri,
+            onRegisterSeller = onRegisterSeller,
+            onVerifySellerRecovery = onVerifySellerRecovery,
+            onLoginSeller = onLoginSeller,
+            onDemoLogin = onDemoLogin,
+            isPublishGate = true,
+            modifier = modifier,
+        )
+        return
+    }
+
+    val context = LocalContext.current
+    val isVerifiedSeller = sellerProfile.isVerifiedSeller()
+    val dailyLimit = sellerProfile.dailyPublishLimit()
+    val walletBalance = sellerProfile.walletBalanceKz
+    val minSponsorCost = ProductRepository.SPONSOR_PRICE_1D_DT
+    val selectedSponsorCost = ProductRepository.sponsorCostForDays(form.sponsorDays)
+
+    var pendingCameraAction by remember { mutableStateOf<String?>(null) }
+    var currentCameraTempPair by remember { mutableStateOf<Pair<File, Uri>?>(null) }
+    var showCameraPermissionRationale by remember { mutableStateOf(false) }
+    var showInsufficientSponsorBalanceDialog by remember { mutableStateOf(false) }
+
+    // Launcher for Photo Capture
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { success ->
+        val temp = currentCameraTempPair
+        if (success && temp != null) {
+            onAddCapturedPhoto(temp.second)
+            Toast.makeText(context, "Foto adicionada à publicação!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Launcher for Video Capture
+    val captureVideoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CaptureVideo(),
+    ) { success ->
+        val temp = currentCameraTempPair
+        if (success && temp != null) {
+            onSetCapturedVideo(temp.second)
+            Toast.makeText(
+                context,
+                "Vídeo gravado! Se ultrapassar 30s, será cortado automaticamente.",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    // Camera Permission Launcher
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { isGranted ->
+        if (isGranted) {
+            when (pendingCameraAction) {
+                "PHOTO" -> {
+                    val pair = onCreateTempCameraImageUri()
+                    currentCameraTempPair = pair
+                    takePictureLauncher.launch(pair.second)
+                }
+                "VIDEO" -> {
+                    val pair = onCreateTempCameraVideoUri()
+                    currentCameraTempPair = pair
+                    captureVideoLauncher.launch(pair.second)
+                }
+            }
+            pendingCameraAction = null
+        } else {
+            showCameraPermissionRationale = true
+            pendingCameraAction = null
+        }
+    }
+
+    fun launchCameraForPhoto() {
+        val permissionCheck = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
+        if (permissionCheck == PackageManager.PERMISSION_GRANTED) {
+            val pair = onCreateTempCameraImageUri()
+            currentCameraTempPair = pair
+            takePictureLauncher.launch(pair.second)
+        } else {
+            pendingCameraAction = "PHOTO"
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    fun launchCameraForVideo() {
+        val permissionCheck = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
+        if (permissionCheck == PackageManager.PERMISSION_GRANTED) {
+            val pair = onCreateTempCameraVideoUri()
+            currentCameraTempPair = pair
+            captureVideoLauncher.launch(pair.second)
+        } else {
+            pendingCameraAction = "VIDEO"
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    // System Gallery Pickers (zero-permission on modern Android)
+    val multiPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 4),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            val dropped = onPhotosPicked(uris)
+            if (dropped > 0) {
+                Toast.makeText(
+                    context,
+                    "Limite de 4 fotos atingido. $dropped foto(s) extra ignorada(s).",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    val singlePhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            onPhotosPicked(listOf(uri))
+        }
+    }
+
+    val videoGalleryPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        onVideoPicked(uri)
+    }
+
+    fun handleToggleSponsor(wantEnabled: Boolean) {
+        if (!wantEnabled) {
+            onIsFeaturedChanged(false)
+            return
+        }
+        if (walletBalance < minSponsorCost) {
+            showInsufficientSponsorBalanceDialog = true
+            onIsFeaturedChanged(false)
+        } else {
+            onIsFeaturedChanged(true)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 680.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Clean Header (Seller data, location & contact come automatically from SellerProfile)
+            Text(
+                text = stringResource(R.string.publish_title),
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+
+            // PRODUCT BASIC INFO: TITLE, DESCRIPTION & CATEGORY
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        shape = MaterialTheme.shapes.large,
+                    ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    OutlinedTextField(
+                        value = form.title,
+                        onValueChange = onTitleChanged,
+                        label = { Text("Nome do produto *") },
+                        placeholder = { Text("Ex: Ténis Nike Air, Gerador 5kVA, Sofá 3 lugares...") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("publish_title_input"),
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedTextField(
+                            value = form.description,
+                            onValueChange = onDescriptionChanged,
+                            label = { Text("Descrição Detalhada do Produto *") },
+                            placeholder = {
+                                Text("Ex: Estado de conservação, especificações técnicas, cor, tamanho, entrega...")
+                            },
+                            minLines = 4,
+                            maxLines = 8,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("publish_description_input"),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "Descreva bem para facilitar a pesquisa e venda.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "${form.description.length} caracteres",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Categoria",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            ProductCategories.all.forEach { category ->
+                                FilterChip(
+                                    selected = form.category == category,
+                                    onClick = { onCategoryChanged(category) },
+                                    label = { Text(category) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    ),
+                                    modifier = Modifier.testTag("publish_category_$category"),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // PRICE & NEGOTIATION (No "Preço sob consulta")
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        shape = MaterialTheme.shapes.large,
+                    ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "Preço & Negociação",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+
+                    OutlinedTextField(
+                        value = form.priceInput,
+                        onValueChange = onPriceChanged,
+                        label = { Text("Preço em Kwanzas (Kz) *") },
+                        placeholder = { Text("Ex: 35000") },
+                        suffix = { Text("Kz") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("publish_price_input"),
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable { onIsNegotiableChanged(!form.isNegotiable) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Preço negociável (aberto a contrapropostas)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Mostra a etiqueta 'Negociável' na vitrine para atrair mais compradores",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = form.isNegotiable,
+                            onCheckedChange = onIsNegotiableChanged,
+                            modifier = Modifier.testTag("publish_negotiable_switch"),
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "WhatsApp principal (registado): ${sellerProfile.contact.ifBlank { "Não definido" }}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        OutlinedTextField(
+                            value = form.alternativeContact,
+                            onValueChange = onAlternativeContactChanged,
+                            label = { Text("Contacto alternativo para chamadas (opcional)") },
+                            placeholder = { Text("Ex: 923 000 000 (número sem WhatsApp)") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Phone,
+                                    contentDescription = null,
+                                )
+                            },
+                            supportingText = {
+                                Text("Ao tocar em 'Ligar', os compradores ligam para este número. O WhatsApp usa sempre o contacto registado.")
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("publish_alternative_contact_input"),
+                        )
+                    }
+                }
+            }
+
+            // MEDIA UPLOAD: PHOTOS (max 4) OR VIDEO (max 30s auto-trim, verified accounts only)
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        shape = MaterialTheme.shapes.large,
+                    ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Mídia do Produto *",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (form.selectedUris.isNotEmpty()) {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            },
+                        ) {
+                            Text(
+                                text = if (form.mediaType == ProductMediaType.PHOTOS) {
+                                    "${form.selectedUris.size} / 4 fotos"
+                                } else {
+                                    "${form.selectedUris.size} / 1 vídeo (máx. 30s)"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (form.selectedUris.isNotEmpty()) {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = form.mediaType == ProductMediaType.PHOTOS,
+                            onClick = { onMediaTypeChanged(ProductMediaType.PHOTOS) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.PhotoLibrary,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            modifier = Modifier.testTag("media_mode_photos_button"),
+                        ) {
+                            Text(stringResource(R.string.media_mode_photos))
+                        }
+
+                        SegmentedButton(
+                            selected = form.mediaType == ProductMediaType.VIDEO,
+                            onClick = { onMediaTypeChanged(ProductMediaType.VIDEO) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            icon = {
+                                Icon(
+                                    imageVector = if (isVerifiedSeller) {
+                                        Icons.Outlined.VideoLibrary
+                                    } else {
+                                        Icons.Outlined.Lock
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            modifier = Modifier.testTag("media_mode_video_button"),
+                        ) {
+                            Text("Vídeo (30s)")
+                        }
+                    }
+
+                    if (form.mediaType == ProductMediaType.PHOTOS) {
+                        if (form.selectedUris.isNotEmpty()) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(vertical = 4.dp),
+                            ) {
+                                itemsIndexed(form.selectedUris) { index, uri ->
+                                    Box(
+                                        modifier = Modifier
+                                            .size(104.dp)
+                                            .clip(MaterialTheme.shapes.medium)
+                                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    ) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(uri)
+                                                .crossfade(true)
+                                                .build(),
+                                            contentDescription = "Foto ${index + 1}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f),
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier
+                                                .align(Alignment.BottomStart)
+                                                .padding(6.dp),
+                                        ) {
+                                            Text(
+                                                text = "${index + 1}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.surface,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+
+                                        IconButton(
+                                            onClick = { onRemoveMediaAt(index) },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(32.dp)
+                                                .padding(4.dp)
+                                                .background(
+                                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+                                                    shape = CircleShape,
+                                                )
+                                                .testTag("remove_photo_$index"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Close,
+                                                contentDescription = "Remover foto ${index + 1}",
+                                                tint = MaterialTheme.colorScheme.surface,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        val remainingSlots = 4 - form.selectedUris.size
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (remainingSlots <= 0) {
+                                        Toast.makeText(context, "Máximo de 4 fotos já atingido.", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        launchCameraForPhoto()
+                                    }
+                                },
+                                enabled = !form.isPublishing && remainingSlots > 0,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("camera_photo_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CameraAlt,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Tirar Foto")
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (remainingSlots <= 0) {
+                                        Toast.makeText(context, "Máximo de 4 fotos já atingido.", Toast.LENGTH_SHORT).show()
+                                    } else if (remainingSlots == 1) {
+                                        singlePhotoPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                        )
+                                    } else {
+                                        multiPhotoPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                        )
+                                    }
+                                },
+                                enabled = !form.isPublishing && remainingSlots > 0,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("gallery_photo_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AddPhotoAlternate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Da Galeria")
+                            }
+                        }
+                    } else if (!isVerifiedSeller) {
+                        // Video exclusive for verified accounts
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Verified,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Text(
+                                        text = "Vídeos são exclusivos para contas verificadas ✓",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                }
+                                Text(
+                                    text = "Verifique a sua conta com o Bilhete de Identidade para publicar vídeos de até 30 segundos (com corte automático).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.9f),
+                                )
+                                Button(
+                                    onClick = onOpenSellerPlan,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("publish_verify_for_video_button"),
+                                ) {
+                                    Text("Verificar Conta")
+                                }
+                            }
+                        }
+                    } else {
+                        // Verified account Video Mode (max 30s auto-trim)
+                        Text(
+                            text = "Duração máxima: 30 segundos. Vídeos mais longos são cortados automaticamente pela plataforma.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        if (form.selectedUris.isNotEmpty()) {
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.CheckCircle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        )
+                                        Column {
+                                            Text(
+                                                text = "1 vídeo selecionado",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            )
+                                            Text(
+                                                text = "Será limitado a 30s ao publicar",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { onRemoveMediaAt(0) },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("remove_video_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Close,
+                                            contentDescription = "Remover vídeo",
+                                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { launchCameraForVideo() },
+                                enabled = !form.isPublishing,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("camera_video_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.VideoCameraBack,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Gravar Vídeo")
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    videoGalleryPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
+                                    )
+                                },
+                                enabled = !form.isPublishing,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("gallery_video_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Videocam,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Da Galeria")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // PATROCINAR ESTE PRODUTO (Desconto automático na carteira + escolha de dias)
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = if (form.isFeatured) {
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = if (form.isFeatured) 1.5.dp else 1.dp,
+                        color = if (form.isFeatured) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        },
+                        shape = MaterialTheme.shapes.large,
+                    ),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { handleToggleSponsor(!form.isFeatured) }
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.LocalFireDepartment,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Patrocinar este produto",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "Destaque no topo da vitrine com selo '🔥 Patrocinado' (desde ${FormatUtils.formatDt(minSponsorCost)}/dia)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = form.isFeatured,
+                            onCheckedChange = { handleToggleSponsor(it) },
+                            modifier = Modifier.testTag("publish_featured_switch"),
+                        )
+                    }
+
+                    AnimatedVisibility(visible = form.isFeatured) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                            Text(
+                                text = "Por quantos dias quer patrocinar?",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+
+                            val dayOptions = listOf(1, 3, 7)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                dayOptions.forEach { days ->
+                                    val cost = ProductRepository.sponsorCostForDays(days)
+                                    val selected = form.sponsorDays == days
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { onSponsorDaysChanged(days) },
+                                        label = {
+                                            Text(
+                                                text = "$days dia${if (days > 1) "s" else ""} • ${FormatUtils.formatDt(cost)}",
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
+                                        ),
+                                        modifier = Modifier.testTag("sponsor_days_$days"),
+                                    )
+                                }
+                            }
+
+                            // Localização prioritária do patrocínio
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "Localização prioritária do patrocínio:",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    val defaultLocName = sellerProfile?.originProvince?.ifBlank { form.originProvince } ?: form.originProvince
+                                    FilterChip(
+                                        selected = form.useDefaultSponsorLocation,
+                                        onClick = { onUseDefaultSponsorLocationChanged(true) },
+                                        label = {
+                                            Text(
+                                                text = "Padrão ($defaultLocName)",
+                                                fontWeight = if (form.useDefaultSponsorLocation) FontWeight.Bold else FontWeight.Normal,
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        ),
+                                        modifier = Modifier.weight(1f).testTag("sponsor_location_default"),
+                                    )
+                                    FilterChip(
+                                        selected = !form.useDefaultSponsorLocation,
+                                        onClick = { onUseDefaultSponsorLocationChanged(false) },
+                                        label = {
+                                            Text(
+                                                text = "Outra Província",
+                                                fontWeight = if (!form.useDefaultSponsorLocation) FontWeight.Bold else FontWeight.Normal,
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        ),
+                                        modifier = Modifier.weight(1f).testTag("sponsor_location_custom"),
+                                    )
+                                }
+
+                                if (!form.useDefaultSponsorLocation) {
+                                    var provExpanded by remember { mutableStateOf(false) }
+                                    var munExpanded by remember { mutableStateOf(false) }
+                                    val sponsorMunicipalities = remember(form.sponsorTargetProvince) {
+                                        AngolaGeography.getMunicipalities(form.sponsorTargetProvince)
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        ExposedDropdownMenuBox(
+                                            expanded = provExpanded,
+                                            onExpandedChange = { provExpanded = it },
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            OutlinedTextField(
+                                                value = form.sponsorTargetProvince,
+                                                onValueChange = {},
+                                                readOnly = true,
+                                                label = { Text("Província") },
+                                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = provExpanded) },
+                                                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, true).fillMaxWidth(),
+                                            )
+                                            ExposedDropdownMenu(
+                                                expanded = provExpanded,
+                                                onDismissRequest = { provExpanded = false },
+                                            ) {
+                                                AngolaGeography.provinces.forEach { prov ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(prov) },
+                                                        onClick = {
+                                                            onSponsorTargetProvinceChanged(prov)
+                                                            provExpanded = false
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        ExposedDropdownMenuBox(
+                                            expanded = munExpanded,
+                                            onExpandedChange = { munExpanded = it },
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            OutlinedTextField(
+                                                value = form.sponsorTargetMunicipality,
+                                                onValueChange = {},
+                                                readOnly = true,
+                                                label = { Text("Município") },
+                                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = munExpanded) },
+                                                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, true).fillMaxWidth(),
+                                            )
+                                            ExposedDropdownMenu(
+                                                expanded = munExpanded,
+                                                onDismissRequest = { munExpanded = false },
+                                            ) {
+                                                sponsorMunicipalities.forEach { mun ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(mun) },
+                                                        onClick = {
+                                                            onSponsorTargetMunicipalityChanged(mun)
+                                                            munExpanded = false
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            val hasEnoughForSelected = walletBalance >= selectedSponsorCost
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = if (hasEnoughForSelected) {
+                                    MaterialTheme.colorScheme.surface
+                                } else {
+                                    MaterialTheme.colorScheme.errorContainer
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "Saldo na carteira:",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Text(
+                                            text = FormatUtils.formatDt(walletBalance),
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "Desconto automático (${form.sponsorDays}d):",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Text(
+                                            text = "-${FormatUtils.formatDt(selectedSponsorCost)}",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.secondary,
+                                        )
+                                    }
+                                    if (hasEnoughForSelected) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = "Saldo após publicar:",
+                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                            Text(
+                                                text = FormatUtils.formatDt(walletBalance - selectedSponsorCost),
+                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    } else {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "Saldo insuficiente para ${form.sponsorDays} dias. Escolha menos dias ou carregue a carteira.",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                        )
+                                        TextButton(
+                                            onClick = onOpenWalletTopUp,
+                                            modifier = Modifier.align(Alignment.End),
+                                        ) {
+                                            Text("Carregar a Carteira")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (form.errorMessage != null) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = form.errorMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+
+            // Submit Button
+            val planOk = sellerProfile.isPlanActive()
+            val quotaOk = todayPublishCount < dailyLimit
+            val sponsorBalanceOk = !form.isFeatured || walletBalance >= selectedSponsorCost
+            if (!planOk) {
+                Button(
+                    onClick = onOpenWalletTopUp,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("publish_activate_plan_button"),
+                ) {
+                    Text(
+                        text = "Ativar Plano na Carteira",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            } else {
+                Button(
+                    onClick = onPublishClick,
+                    enabled = !form.isPublishing && quotaOk && sponsorBalanceOk,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("publish_submit_button"),
+                ) {
+                    if (form.isPublishing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.5.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("A publicar...")
+                    } else if (!quotaOk) {
+                        Text(
+                            text = "Limite de $dailyLimit produtos hoje atingido",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    } else if (!sponsorBalanceOk) {
+                        Text(
+                            text = "Saldo insuficiente para patrocínio",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    } else {
+                        Text(
+                            text = if (form.isFeatured) {
+                                "Publicar e Patrocinar (-${FormatUtils.formatDt(selectedSponsorCost)})"
+                            } else {
+                                "Publicar no AngoMercado"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+
+    if (showInsufficientSponsorBalanceDialog) {
+        AlertDialog(
+            onDismissRequest = { showInsufficientSponsorBalanceDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.AccountBalanceWallet,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            },
+            title = { Text("Saldo Insuficiente na Carteira") },
+            text = {
+                Text(
+                    "Não tem saldo suficiente para patrocinar este produto (mínimo de ${FormatUtils.formatDt(minSponsorCost)} para 1 dia; saldo atual: ${FormatUtils.formatDt(walletBalance)}).",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showInsufficientSponsorBalanceDialog = false
+                        onOpenWalletTopUp()
+                    },
+                    modifier = Modifier.testTag("sponsor_dialog_topup_button"),
+                ) {
+                    Text("Carregar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showInsufficientSponsorBalanceDialog = false }) {
+                    Text("Agora Não")
+                }
+            },
+        )
+    }
+
+    if (showCameraPermissionRationale) {
+        AlertDialog(
+            onDismissRequest = { showCameraPermissionRationale = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.CameraAlt,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            },
+            title = { Text("Permissão de Câmara Necessária") },
+            text = {
+                Text(
+                    "O AngoMercado precisa da permissão de câmara para fotografar ou gravar produtos diretamente para o seu catálogo.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showCameraPermissionRationale = false
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    },
+                ) {
+                    Text("Conceder Permissão")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCameraPermissionRationale = false }) {
+                    Text("Agora Não")
+                }
+            },
+        )
+    }
+}
