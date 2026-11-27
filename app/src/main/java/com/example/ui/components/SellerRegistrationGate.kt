@@ -889,7 +889,7 @@ private fun SellerAuthFlowContent(
                             label = { Text("Província") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = provinceExpanded) },
                             modifier = Modifier
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .menuAnchor()
                                 .fillMaxWidth(),
                         )
                         ExposedDropdownMenu(
@@ -920,7 +920,7 @@ private fun SellerAuthFlowContent(
                             label = { Text("Município") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = munExpanded) },
                             modifier = Modifier
-                                .menuAnchor(MenuAnchorType.PrimaryEditable)
+                                .menuAnchor()
                                 .fillMaxWidth(),
                         )
                         ExposedDropdownMenu(

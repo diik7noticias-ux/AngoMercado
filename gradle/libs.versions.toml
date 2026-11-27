@@ -1,7 +1,7 @@
 [versions]
-agp = "9.0.1"
-kotlin = "2.2.10"
-googleDevtoolsKsp = "2.2.10-2.0.2"
+agp = "8.2.2"
+kotlin = "1.9.22"
+googleDevtoolsKsp = "1.9.22-1.0.17"
 secretsGradlePlugin = "2.0.1"
 googleServices = "4.4.2"
 
@@ -89,7 +89,6 @@ googleid = { group = "com.google.android.libraries.identity.googleid", name = "g
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
-kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 google-devtools-ksp = { id = "com.google.devtools.ksp", version.ref = "googleDevtoolsKsp" }
 secrets = { id = "com.google.android.libraries.mapsplatform.secrets-gradle-plugin", version.ref = "secretsGradlePlugin" }
 google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }

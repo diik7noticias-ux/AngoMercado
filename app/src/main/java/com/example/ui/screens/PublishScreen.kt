@@ -1311,7 +1311,7 @@ fun PublishScreen(
                                                 readOnly = true,
                                                 label = { Text("Província") },
                                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = provExpanded) },
-                                                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, true).fillMaxWidth(),
+                                                modifier = Modifier.menuAnchor().fillMaxWidth(),
                                             )
                                             ExposedDropdownMenu(
                                                 expanded = provExpanded,
@@ -1340,7 +1340,7 @@ fun PublishScreen(
                                                 readOnly = true,
                                                 label = { Text("Município") },
                                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = munExpanded) },
-                                                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, true).fillMaxWidth(),
+                                                modifier = Modifier.menuAnchor().fillMaxWidth(),
                                             )
                                             ExposedDropdownMenu(
                                                 expanded = munExpanded,

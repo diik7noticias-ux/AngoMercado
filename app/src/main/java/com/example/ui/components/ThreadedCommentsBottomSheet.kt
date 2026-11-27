@@ -284,7 +284,7 @@ fun ThreadedCommentsBottomSheet(
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = provinceExpanded) },
                             singleLine = true,
                             modifier = Modifier
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .menuAnchor()
                                 .fillMaxWidth(),
                         )
                         ExposedDropdownMenu(
@@ -316,7 +316,7 @@ fun ThreadedCommentsBottomSheet(
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = municipalityExpanded) },
                             singleLine = true,
                             modifier = Modifier
-                                .menuAnchor(MenuAnchorType.PrimaryEditable)
+                                .menuAnchor()
                                 .fillMaxWidth(),
                         )
                         ExposedDropdownMenu(

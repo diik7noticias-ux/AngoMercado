@@ -1175,7 +1175,7 @@ private fun MenuProfileSection(
                 label = { Text("Província") },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = originProvExpanded && canEdit) },
                 modifier = Modifier
-                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    .menuAnchor()
                     .fillMaxWidth(),
             )
             ExposedDropdownMenu(
@@ -1207,7 +1207,7 @@ private fun MenuProfileSection(
                 label = { Text("Município") },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = originMunExpanded && canEdit) },
                 modifier = Modifier
-                    .menuAnchor(MenuAnchorType.PrimaryEditable)
+                    .menuAnchor()
                     .fillMaxWidth(),
             )
             ExposedDropdownMenu(
@@ -1249,7 +1249,7 @@ private fun MenuProfileSection(
                 label = { Text("Província") },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = targetProvExpanded && canEdit) },
                 modifier = Modifier
-                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    .menuAnchor()
                     .fillMaxWidth(),
             )
             ExposedDropdownMenu(
@@ -1281,7 +1281,7 @@ private fun MenuProfileSection(
                 label = { Text("Município") },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = targetMunExpanded && canEdit) },
                 modifier = Modifier
-                    .menuAnchor(MenuAnchorType.PrimaryEditable)
+                    .menuAnchor()
                     .fillMaxWidth(),
             )
             ExposedDropdownMenu(
