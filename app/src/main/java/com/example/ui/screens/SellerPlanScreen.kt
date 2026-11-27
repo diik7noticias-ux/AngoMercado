@@ -444,9 +444,16 @@ fun SellerPlanScreen(
                         }
                         if (!sellerProfile?.accountNumber.isNullOrBlank()) {
                             Text(
-                                text = "Conta ${sellerProfile?.accountNumber}",
+                                text = "Conta ${sellerProfile?.accountNumber} • ${sellerProfile?.tierLabel()}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (!sellerProfile?.companyNif.isNullOrBlank()) {
+                            Text(
+                                text = "NIF: ${sellerProfile?.companyNif}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.primary,
                             )
                         }
 
@@ -724,11 +731,7 @@ fun SellerPlanScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = if (sellerProfile?.isVerifiedSeller() == true) {
-                                        "Publicações de hoje (Verificado)"
-                                    } else {
-                                        "Publicações de hoje (Básico)"
-                                    },
+                                    text = "Publicações de hoje (${sellerProfile?.tierLabel() ?: "Básico"})",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -788,7 +791,7 @@ fun SellerPlanScreen(
                                 )
                                 Column {
                                     Text(
-                                        text = "Destaque a sua Loja no AngoMercado",
+                                        text = "Destaque a sua Loja na Konexão",
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onPrimary,
                                     )
@@ -812,8 +815,8 @@ fun SellerPlanScreen(
                             )
                             HighlightBenefitRow(
                                 icon = Icons.Outlined.Shield,
-                                title = "Conta Verificada com BI ✓",
-                                description = "Ganhe o selo azul de confiança nos seus anúncios, aumente o limite de 3 para 5 publicações por dia e apareça com prioridade na vitrine.",
+                                title = "Conta Verificada & Conta Empresa ✓",
+                                description = "Ganhe o selo azul de confiança nos seus anúncios, aumente o limite de 3 para 5 publicações/dia (Verificado) ou até 10/dia (Conta Empresa com BI) e apareça com prioridade.",
                             )
                             HighlightBenefitRow(
                                 icon = Icons.Outlined.CheckCircle,

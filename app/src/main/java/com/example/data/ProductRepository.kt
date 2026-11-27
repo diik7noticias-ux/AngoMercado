@@ -29,6 +29,7 @@ data class PublishProductRequest(
     val sponsorDays: Int = 0,
     val mediaType: ProductMediaType,
     val mediaUris: List<Uri>,
+    val postMode: String = ProductPostMode.SELL,
 )
 
 data class PublishEligibility(
@@ -472,6 +473,7 @@ class ProductRepository(
                 bio = cleanBio,
                 contact = cleanContact,
                 sellerTier = profile.sellerTier.ifBlank { existing.sellerTier },
+                companyNif = profile.companyNif.ifBlank { existing.companyNif },
                 planType = profile.planType.ifBlank { existing.planType },
                 planStartedAt = if (profile.planStartedAt > 0L) profile.planStartedAt else existing.planStartedAt,
                 planExpiresAt = if (profile.planExpiresAt > 0L) profile.planExpiresAt else existing.planExpiresAt,
@@ -905,7 +907,7 @@ class ProductRepository(
         }
 
         val updated = profile.copy(
-            sellerTier = SellerTier.VERIFIED,
+            sellerTier = if (profile.sellerTier == SellerTier.COMPANY) SellerTier.COMPANY else SellerTier.VERIFIED,
             biNumber = cleanBi,
             biPhotoPath = savedFront,
             biBackPhotoPath = savedBack,
@@ -1142,7 +1144,7 @@ class ProductRepository(
             val notif = AppNotificationEntity(
                 id = UUID.randomUUID().toString().take(12),
                 title = "Carteira Carregada!",
-                message = "Foram creditados $effectiveAmount DT na sua Carteira AngoMercado (Op. ${receipt.transactionRef}).",
+                message = "Foram creditados $effectiveAmount DT na sua Carteira Konexão (Op. ${receipt.transactionRef}).",
                 category = "PAYMENT",
                 isRead = false,
                 createdAt = now,
@@ -1412,12 +1414,33 @@ class ProductRepository(
         }
     }
 
+    private suspend fun grantVerificationBonusIfNeeded(profile: SellerProfileEntity): SellerProfileEntity {
+        if (profile.verificationBonusGranted) return profile
+        val now = System.currentTimeMillis()
+        val updated = profile.copy(
+            walletBalanceKz = profile.walletBalanceKz + VERIFIED_WELCOME_BONUS_DT,
+            verificationBonusGranted = true,
+            updatedAt = now,
+        )
+        walletTransactionDao.insertTransaction(
+            WalletTransactionEntity(
+                id = "tx_" + UUID.randomUUID().toString().take(10),
+                deviceId = profile.deviceId,
+                type = WalletTxType.BONUS,
+                amountKz = VERIFIED_WELCOME_BONUS_DT,
+                description = "Bónus de boas-vindas • Verificação BI",
+                createdAt = now,
+            ),
+        )
+        return updated
+    }
+
     suspend fun approveBiVerification() {
         val profile = sellerProfileDao.getProfileSnapshot() ?: return
         val filesToDelete = listOf(profile.biPhotoPath, profile.biBackPhotoPath, profile.selfiePhotoPath)
             .filter { it.isNotBlank() }
         var updated = profile.copy(
-            sellerTier = SellerTier.VERIFIED,
+            sellerTier = if (profile.sellerTier == SellerTier.COMPANY) SellerTier.COMPANY else SellerTier.VERIFIED,
             biPhotoPath = "",
             biBackPhotoPath = "",
             selfiePhotoPath = "",
@@ -2128,13 +2151,16 @@ class ProductRepository(
             }
         }
 
+        val isWanted = request.postMode == ProductPostMode.WANTED
         when (request.mediaType) {
             ProductMediaType.PHOTOS -> {
-                require(request.mediaUris.isNotEmpty()) {
-                    "Adicione pelo menos 1 foto do produto."
+                if (!isWanted) {
+                    require(request.mediaUris.isNotEmpty()) {
+                        "Adicione pelo menos 1 foto do produto."
+                    }
                 }
                 require(request.mediaUris.size <= 4) {
-                    "Pode adicionar no máximo 4 fotos por produto."
+                    "Pode adicionar no máximo 4 fotos por publicação."
                 }
             }
             ProductMediaType.VIDEO -> {
@@ -2148,9 +2174,17 @@ class ProductRepository(
         }
 
         val productId = UUID.randomUUID().toString().take(12)
-        val mediaBundle = when (request.mediaType) {
-            ProductMediaType.PHOTOS -> mediaStorage.savePhotos(productId, request.mediaUris)
-            ProductMediaType.VIDEO -> mediaStorage.saveVideo(productId, request.mediaUris.first())
+        val mediaBundle = when {
+            request.mediaType == ProductMediaType.PHOTOS && request.mediaUris.isEmpty() -> {
+                SavedMediaBundle(
+                    filenames = emptyList(),
+                    thumbnailFilename = "",
+                    videoDurationMs = 0L,
+                    totalBytes = 0L,
+                )
+            }
+            request.mediaType == ProductMediaType.PHOTOS -> mediaStorage.savePhotos(productId, request.mediaUris)
+            else -> mediaStorage.saveVideo(productId, request.mediaUris.first())
         }
 
         val now = System.currentTimeMillis()
@@ -2164,6 +2198,7 @@ class ProductRepository(
             priceKwanza = request.priceKwanza.coerceAtLeast(0L),
             priceOnRequest = false,
             isNegotiable = request.isNegotiable,
+            postMode = request.postMode.ifBlank { ProductPostMode.SELL },
             category = request.category.ifBlank { "Outros" },
             location = InputSanitizer.sanitizeText(request.location, InputSanitizer.MAX_LOCATION),
             sellerName = cleanSellerName,

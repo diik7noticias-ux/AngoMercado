@@ -159,7 +159,7 @@ fun OnboardingDialog(
         title = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "Bem-vindo ao AngoMercado",
+                    text = "Bem-vindo à Konexão",
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -395,7 +395,7 @@ fun OnboardingDialog(
                     .fillMaxWidth()
                     .testTag("onboarding_confirm_button"),
             ) {
-                Text("Começar no AngoMercado")
+                Text("Começar na Konexão")
             }
         },
     )
@@ -405,7 +405,7 @@ fun OnboardingDialog(
             onDismissRequest = { showCameraRationale = false },
             title = { Text("Acesso à Câmara") },
             text = {
-                Text("Para tirar a sua foto de perfil ou logótipo agora, o AngoMercado precisa da permissão da câmara.")
+                Text("Para tirar a sua foto de perfil ou logótipo agora, a Konexão precisa da permissão da câmara.")
             },
             confirmButton = {
                 Button(

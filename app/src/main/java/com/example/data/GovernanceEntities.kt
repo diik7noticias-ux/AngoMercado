@@ -117,7 +117,7 @@ data class AdminConfigEntity(
     val hasAdminPassword: Boolean = false,
     val paymentIban: String = "AO06 0000 0000 0000 0000 0000 0",
     val paymentExpressPhone: String = "923 000 000",
-    val paymentBeneficiary: String = "AngoMercado Administração",
+    val paymentBeneficiary: String = "Konexão Administração",
     val updatedAt: Long = System.currentTimeMillis(),
 )
 

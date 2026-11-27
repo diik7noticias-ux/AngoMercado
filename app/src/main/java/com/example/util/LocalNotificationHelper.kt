@@ -66,7 +66,7 @@ object LocalNotificationHelper {
             ReceiptStatus.APPROVED -> {
                 if (receipt.planType == SellerPlanType.WALLET_TOPUP) {
                     "✅ Carregamento Confirmado" to
-                        "Foram confirmados ${FormatUtils.formatDt(receipt.amountKz)} na sua Carteira AngoMercado (Op. ${receipt.transactionRef})."
+                        "Foram confirmados ${FormatUtils.formatDt(receipt.amountKz)} na sua Carteira Konexão (Op. ${receipt.transactionRef})."
                 } else {
                     val planLabel = when (receipt.planType) {
                         SellerPlanType.MONTHLY -> "Plano Mensal (30 dias)"

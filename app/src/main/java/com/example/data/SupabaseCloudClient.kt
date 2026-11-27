@@ -217,6 +217,7 @@ class SupabaseCloudClient(
                 put("price_kwanza", product.priceKwanza)
                 put("price_on_request", product.priceOnRequest)
                 put("is_negotiable", product.isNegotiable)
+                put("post_mode", product.postMode)
                 put("category", product.category)
                 put("location", product.location)
                 put("seller_name", product.sellerName)
@@ -278,6 +279,7 @@ class SupabaseCloudClient(
                     priceKwanza = obj.optLong("price_kwanza", 0L),
                     priceOnRequest = obj.optBoolean("price_on_request", false),
                     isNegotiable = obj.optBoolean("is_negotiable", false),
+                    postMode = obj.optString("post_mode", ProductPostMode.SELL).ifBlank { ProductPostMode.SELL },
                     category = obj.optString("category", "Outros"),
                     location = obj.optString("location"),
                     sellerName = obj.optString("seller_name"),
@@ -620,6 +622,7 @@ class SupabaseCloudClient(
                 put("device_id", profile.deviceId)
                 put("account_number", profile.accountNumber)
                 put("seller_tier", profile.sellerTier)
+                put("company_nif", profile.companyNif)
                 put("name", profile.name)
                 put("bio", profile.bio)
                 put("contact", profile.contact)
@@ -965,9 +968,6 @@ class SupabaseCloudClient(
                 val payload = JSONObject().apply {
                     put("bi_status", status)
                     put("bi_rejection_reason", reason)
-                    if (status == BiVerificationStatus.VERIFIED) {
-                        put("seller_tier", SellerTier.VERIFIED)
-                    }
                     put("bi_photo_path", "")
                     put("bi_back_photo_path", "")
                     put("selfie_photo_path", "")
@@ -1540,6 +1540,7 @@ class SupabaseCloudClient(
         deviceId = o.optString("device_id"),
         accountNumber = o.optString("account_number"),
         sellerTier = o.optString("seller_tier", SellerTier.BASIC),
+        companyNif = o.optString("company_nif"),
         name = o.optString("name"),
         bio = o.optString("bio"),
         contact = o.optString("contact"),
@@ -1621,7 +1622,7 @@ class SupabaseCloudClient(
                         hasAdminPassword = o.optBoolean("has_admin_password", false),
                         paymentIban = o.optString("payment_iban", "AO06 0000 0000 0000 0000 0000 0"),
                         paymentExpressPhone = o.optString("payment_express_phone", "923 000 000"),
-                        paymentBeneficiary = o.optString("payment_beneficiary", "AngoMercado Administração"),
+                        paymentBeneficiary = o.optString("payment_beneficiary", "Konexão Administração"),
                         updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
                     )
                 }
@@ -1978,4 +1979,257 @@ class SupabaseCloudClient(
             }
         }
     }
+
+    // --- COMUNIDADE & MUNDO FEEDS, CHAT (TEXTO APENAS) E AGENTES IA ---
+
+    suspend fun fetchSocialFeedPostsCloud(limit: Int = 80): Result<List<SocialFeedPostEntity>> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            runCatching {
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/feed_posts?order=created_at.desc&limit=$limit")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                val body = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro feed (${resp.code})")
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONArray(body)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(
+                            SocialFeedPostEntity(
+                                id = o.getString("id"),
+                                feedType = o.optString("feed_type", FeedType.COMUNIDADE),
+                                emotionalCategory = o.optString("emotional_category"),
+                                title = o.optString("title"),
+                                description = o.optString("description"),
+                                authorId = o.optString("author_id"),
+                                authorName = o.optString("author_name", "Participante"),
+                                authorAvatar = o.optString("author_avatar"),
+                                authorLocation = o.optString("author_location", "Luanda, AO"),
+                                authorBadge = o.optString("author_badge"),
+                                isSeed = o.optBoolean("is_seed", false),
+                                likesCount = o.optInt("likes_count", 0),
+                                commentsCount = o.optInt("comments_count", 0),
+                                createdAt = o.optLong("created_at", System.currentTimeMillis()),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+    suspend fun upsertSocialFeedPostCloud(post: SocialFeedPostEntity): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.success(Unit)
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("id", post.id)
+                    put("feed_type", post.feedType)
+                    put("emotional_category", post.emotionalCategory)
+                    put("title", post.title)
+                    put("description", post.description)
+                    put("author_id", post.authorId)
+                    put("author_name", post.authorName)
+                    put("author_avatar", post.authorAvatar)
+                    put("author_location", post.authorLocation)
+                    put("author_badge", post.authorBadge)
+                    put("is_seed", post.isSeed)
+                    put("likes_count", post.likesCount)
+                    put("comments_count", post.commentsCount)
+                    put("created_at", post.createdAt)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/feed_posts?on_conflict=id")
+                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro post social (${resp.code})")
+                }
+            }
+        }
+
+    suspend fun upsertSocialFeedCommentCloud(comment: SocialFeedCommentEntity): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.success(Unit)
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("id", comment.id)
+                    put("post_id", comment.postId)
+                    put("author_name", comment.authorName)
+                    put("author_location", comment.authorLocation)
+                    put("text", comment.text)
+                    put("is_seed_reply", comment.isSeedReply)
+                    put("created_at", comment.createdAt)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/feed_comments?on_conflict=id")
+                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro comentário social (${resp.code})")
+                }
+            }
+        }
+
+    suspend fun upsertConversationCloud(conv: ChatConversationEntity): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.success(Unit)
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("id", conv.id)
+                    put("context_type", conv.contextType)
+                    put("context_title", conv.contextTitle)
+                    put("peer_id", conv.peerId)
+                    put("peer_name", conv.peerName)
+                    put("peer_phone", conv.peerPhone)
+                    put("peer_avatar", conv.peerAvatar)
+                    put("last_message_text", conv.lastMessageText)
+                    put("last_message_at", conv.lastMessageAt)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/conversations?on_conflict=id")
+                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro conversa (${resp.code})")
+                }
+            }
+        }
+
+    suspend fun upsertTextMessageCloud(msg: ChatMessageEntity): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.success(Unit)
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("id", msg.id)
+                    put("conversation_id", msg.conversationId)
+                    put("sender_id", msg.senderId)
+                    put("sender_name", msg.senderName)
+                    put("text", msg.text)
+                    put("reply_to_text", msg.replyToText)
+                    put("reply_to_sender", msg.replyToSender)
+                    put("is_edited", msg.isEdited)
+                    put("created_at", msg.createdAt)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/messages?on_conflict=id")
+                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro mensagem (${resp.code})")
+                }
+            }
+        }
+
+    suspend fun upsertSeedAgentConfigCloud(agent: SeedAgentConfigEntity): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.success(Unit)
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("id", agent.id)
+                    put("full_name", agent.fullName)
+                    put("feed_scope", agent.feedScope)
+                    put("default_category", agent.defaultCategory)
+                    put("biography", agent.biography)
+                    put("badge", agent.badge)
+                    put("is_active", agent.isActive)
+                    put("auto_post_enabled", agent.autoPostEnabled)
+                    put("auto_reply_enabled", agent.autoReplyEnabled)
+                    put("confidence_threshold", agent.confidenceThreshold.toDouble())
+                    put("posts_count", agent.postsCount)
+                    put("replies_count", agent.repliesCount)
+                    put("updated_at", agent.updatedAt)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/seed_agents?on_conflict=id")
+                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro agente (${resp.code})")
+                }
+            }
+        }
+
+    suspend fun upsertConnectionCloud(conn: UserConnectionEntity): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.success(Unit)
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("id", conn.id)
+                    put("peer_name", conn.peerName)
+                    put("peer_phone", conn.peerPhone)
+                    put("peer_location", conn.peerLocation)
+                    put("peer_badge", conn.peerBadge)
+                    put("status", conn.status)
+                    put("created_at", conn.createdAt)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/user_connections?on_conflict=id")
+                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro conexão (${resp.code})")
+                }
+            }
+        }
+
+    suspend fun upsertSavedPostCloud(item: SavedPostEntity): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.success(Unit)
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("target_id", item.targetId)
+                    put("target_type", item.targetType)
+                    put("title", item.title)
+                    put("subtitle", item.subtitle)
+                    put("author_name", item.authorName)
+                    put("saved_at", item.savedAt)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/saved_posts?on_conflict=target_id")
+                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro guardar (${resp.code})")
+                }
+            }
+        }
+
+    suspend fun upsertFeedbackReportCloud(item: FeedbackReportEntity): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.success(Unit)
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("id", item.id)
+                    put("kind", item.kind)
+                    put("target_id", item.targetId)
+                    put("target_author", item.targetAuthor)
+                    put("reason", item.reason)
+                    put("details", item.details)
+                    put("reporter_name", item.reporterName)
+                    put("reporter_contact", item.reporterContact)
+                    put("status", item.status)
+                    put("created_at", item.createdAt)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/feedback_reports?on_conflict=id")
+                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro registo (${resp.code})")
+                }
+            }
+        }
 }

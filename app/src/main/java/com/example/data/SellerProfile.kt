@@ -19,6 +19,7 @@ object SellerPlanType {
 object SellerTier {
     const val BASIC = "BASIC"
     const val VERIFIED = "VERIFIED"
+    const val COMPANY = "COMPANY"
 }
 
 object BiVerificationStatus {
@@ -34,6 +35,7 @@ data class SellerProfileEntity(
     val deviceId: String = "",
     val accountNumber: String = "",
     val sellerTier: String = SellerTier.BASIC,
+    val companyNif: String = "",
     val name: String,
     val bio: String = "",
     val contact: String,
@@ -83,9 +85,22 @@ data class SellerProfileEntity(
         return ((remaining + dayMs - 1) / dayMs).toInt().coerceAtLeast(1)
     }
 
+    fun isCompanyAccount(): Boolean = sellerTier == SellerTier.COMPANY
+
     fun isVerifiedSeller(): Boolean = biStatus == BiVerificationStatus.VERIFIED
 
-    fun dailyPublishLimit(): Int = if (isVerifiedSeller()) 5 else 3
+    fun tierLabel(): String = when {
+        sellerTier == SellerTier.COMPANY && isVerifiedSeller() -> "Empresa Verificada"
+        sellerTier == SellerTier.COMPANY -> "Conta Empresa"
+        isVerifiedSeller() -> "Vendedor Verificado"
+        else -> "Vendedor Básico"
+    }
+
+    fun dailyPublishLimit(): Int = when {
+        isCompanyAccount() && isVerifiedSeller() -> 10
+        isVerifiedSeller() -> 5
+        else -> 3
+    }
 }
 
 @Dao

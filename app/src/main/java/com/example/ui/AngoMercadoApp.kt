@@ -1,33 +1,47 @@
 package com.example.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.FabPosition
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -51,8 +66,17 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.R
+import com.example.data.FeedType
+import com.example.data.FeedbackKind
+import com.example.data.SavedTargetType
+import com.example.ui.components.KonexaoBottomPlusButton
+import com.example.ui.components.KonexaoTopChrome
+import com.example.ui.components.NotificationsSheet
 import com.example.ui.screens.AdminScreen
+import com.example.ui.screens.ComunidadeScreen
+import com.example.ui.screens.ConversasScreen
 import com.example.ui.screens.MenuScreen
+import com.example.ui.screens.MundoScreen
 import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.PublishScreen
 import com.example.ui.screens.SellerPlanScreen
@@ -61,7 +85,10 @@ import kotlinx.coroutines.launch
 
 object AppRoutes {
     const val ROUTE_VITRINE = "vitrine"
+    const val ROUTE_COMUNIDADE = "comunidade"
     const val ROUTE_PUBLISH = "publish"
+    const val ROUTE_MUNDO = "mundo"
+    const val ROUTE_CONVERSAS = "conversas"
     const val ROUTE_MENU = "menu"
     const val ROUTE_DETAIL = "detail"
     const val ROUTE_DETAIL_PATTERN = "detail/{productId}?openComments={openComments}"
@@ -103,63 +130,81 @@ fun AngoMercadoApp(
     val isAdminAuthenticated by viewModel.isAdminAuthenticated.collectAsStateWithLifecycle()
     val currentAdminMember by viewModel.currentAdminMember.collectAsStateWithLifecycle()
     val cloudCheckStatus by viewModel.cloudCheckStatus.collectAsStateWithLifecycle()
+    val comunidadePosts by viewModel.comunidadePostsState.collectAsStateWithLifecycle()
+    val mundoPosts by viewModel.mundoPostsState.collectAsStateWithLifecycle()
+    val conversations by viewModel.conversationsState.collectAsStateWithLifecycle()
+    val seedAgents by viewModel.seedAgentsState.collectAsStateWithLifecycle()
+    val connections by viewModel.connectionsState.collectAsStateWithLifecycle()
+    val savedPosts by viewModel.savedPostsState.collectAsStateWithLifecycle()
+    val feedbackReports by viewModel.feedbackReportsState.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeModeState.collectAsStateWithLifecycle()
+    val wellbeingDailyLimit by viewModel.wellbeingDailyLimit.collectAsStateWithLifecycle()
+    val wellbeingPauseMinutes by viewModel.wellbeingPauseMinutes.collectAsStateWithLifecycle()
+    val socialSearchQuery by viewModel.socialSearchQuery.collectAsStateWithLifecycle()
+    val chatSearchQuery by viewModel.chatSearchQuery.collectAsStateWithLifecycle()
+    val unreadChatsCount = remember(conversations) { conversations.sumOf { it.unreadCount } }
+    val savedTargetIds = remember(savedPosts) { savedPosts.map { it.targetId }.toSet() }
+
     var requestedMenuSection by remember { mutableStateOf<String?>(null) }
+    var selectedConversationId by remember { mutableStateOf<String?>(null) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
+    var pendingReportTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) } // targetId, title, author
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val isDetailRoute = currentDestination?.route == AppRoutes.ROUTE_DETAIL_PATTERN
-    val isOnVitrine = currentDestination?.hierarchy?.any { it.route == AppRoutes.ROUTE_VITRINE } == true
-    val hideNavChrome = currentDestination?.route in setOf(
+    val currentRoute = currentDestination?.route
+    val isDetailRoute = currentRoute == AppRoutes.ROUTE_DETAIL_PATTERN
+    val isActiveChatThread = currentRoute == AppRoutes.ROUTE_CONVERSAS && selectedConversationId != null
+    val showTopKonexaoChrome = currentRoute in setOf(
+        AppRoutes.ROUTE_VITRINE,
+        AppRoutes.ROUTE_COMUNIDADE,
+        AppRoutes.ROUTE_MUNDO,
+    ) || (currentRoute == AppRoutes.ROUTE_CONVERSAS && !isActiveChatThread)
+    val hideNavChrome = currentRoute in setOf(
         AppRoutes.ROUTE_DETAIL_PATTERN,
         AppRoutes.ROUTE_PLAN,
         AppRoutes.ROUTE_ADMIN,
-    )
+        AppRoutes.ROUTE_MENU,
+    ) || isActiveChatThread
 
-    val isLoggedIn = sellerProfile != null
-
-    val topDestinations = remember(isLoggedIn) {
-        buildList {
-            add(
-                TopLevelDestination(
-                    route = AppRoutes.ROUTE_VITRINE,
-                    labelRes = R.string.nav_vitrine,
-                    selectedIcon = Icons.Filled.Storefront,
-                    unselectedIcon = Icons.Outlined.Storefront,
-                    testTag = "nav_vitrine",
-                ),
-            )
-            if (isLoggedIn) {
-                add(
-                    TopLevelDestination(
-                        route = AppRoutes.ROUTE_MENU,
-                        labelRes = R.string.nav_menu,
-                        selectedIcon = Icons.Filled.Menu,
-                        unselectedIcon = Icons.Outlined.Menu,
-                        testTag = "nav_menu",
-                    ),
-                )
-            }
-            add(
-                TopLevelDestination(
-                    route = AppRoutes.ROUTE_PUBLISH,
-                    labelRes = R.string.nav_publish,
-                    selectedIcon = Icons.Filled.AddCircle,
-                    unselectedIcon = Icons.Outlined.AddCircleOutline,
-                    testTag = "nav_publish",
-                ),
-            )
-        }
-    }
-
-    LaunchedEffect(isLoggedIn, currentDestination?.route) {
-        if (!isLoggedIn && currentDestination?.route == AppRoutes.ROUTE_MENU) {
-            navController.navigate(AppRoutes.ROUTE_VITRINE) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    inclusive = false
-                }
-                launchSingleTop = true
-            }
-        }
+    val topDestinations = remember {
+        listOf(
+            TopLevelDestination(
+                route = AppRoutes.ROUTE_VITRINE,
+                labelRes = R.string.nav_mercado,
+                selectedIcon = Icons.Filled.Storefront,
+                unselectedIcon = Icons.Outlined.Storefront,
+                testTag = "nav_mercado",
+            ),
+            TopLevelDestination(
+                route = AppRoutes.ROUTE_COMUNIDADE,
+                labelRes = R.string.nav_comunidade,
+                selectedIcon = Icons.Filled.Forum,
+                unselectedIcon = Icons.Outlined.Forum,
+                testTag = "nav_comunidade",
+            ),
+            TopLevelDestination(
+                route = AppRoutes.ROUTE_PUBLISH,
+                labelRes = R.string.nav_publish,
+                selectedIcon = Icons.Filled.AddCircle,
+                unselectedIcon = Icons.Outlined.AddCircleOutline,
+                testTag = "nav_publish",
+            ),
+            TopLevelDestination(
+                route = AppRoutes.ROUTE_MUNDO,
+                labelRes = R.string.nav_mundo,
+                selectedIcon = Icons.Filled.Public,
+                unselectedIcon = Icons.Outlined.Public,
+                testTag = "nav_mundo",
+            ),
+            TopLevelDestination(
+                route = AppRoutes.ROUTE_CONVERSAS,
+                labelRes = R.string.nav_conversas,
+                selectedIcon = Icons.Filled.Sms,
+                unselectedIcon = Icons.Outlined.Sms,
+                testTag = "nav_conversas",
+            ),
+        )
     }
 
     LaunchedEffect(viewModel) {
@@ -169,6 +214,9 @@ fun AngoMercadoApp(
     }
 
     fun navigateTopLevel(route: String) {
+        if (route != AppRoutes.ROUTE_CONVERSAS) {
+            selectedConversationId = null
+        }
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
@@ -178,58 +226,26 @@ fun AngoMercadoApp(
         }
     }
 
-    fun onBottomRefreshClick() {
-        if (!isOnVitrine) {
-            navigateTopLevel(AppRoutes.ROUTE_VITRINE)
-        }
-        viewModel.refreshVitrine { count ->
-            scope.launch {
-                snackbarHostState.showSnackbar(
-                    "Vitrine atualizada ($count produto${if (count == 1) "" else "s"} ativos)",
-                )
-            }
-        }
-    }
-
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
 
         Scaffold(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            bottomBar = {
-                if (!useRail && !hideNavChrome) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                    ) {
-                        topDestinations.forEach { dest ->
-                            val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTopLevel(dest.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = stringResource(dest.labelRes),
-                                    )
-                                },
-                                label = { Text(stringResource(dest.labelRes)) },
-                                modifier = Modifier.testTag(dest.testTag),
-                            )
-                        }
-                        // Right-corner Refresh Action
-                        NavigationBarItem(
-                            selected = vitrineState.isRefreshing,
-                            onClick = ::onBottomRefreshClick,
-                            icon = {
-                                Icon(
-                                    imageVector = if (vitrineState.isRefreshing) Icons.Filled.Refresh else Icons.Outlined.Refresh,
-                                    contentDescription = stringResource(R.string.nav_refresh),
-                                )
-                            },
-                            label = { Text(stringResource(R.string.nav_refresh)) },
-                            modifier = Modifier.testTag("nav_refresh"),
-                        )
-                    }
+            floatingActionButtonPosition = FabPosition.Center,
+            floatingActionButton = {
+                if (!useRail && showTopKonexaoChrome) {
+                    KonexaoBottomPlusButton(
+                        onClick = {
+                            val dest = when (currentRoute) {
+                                AppRoutes.ROUTE_COMUNIDADE -> FeedType.COMUNIDADE
+                                AppRoutes.ROUTE_MUNDO -> FeedType.MUNDO
+                                else -> "MERCADO"
+                            }
+                            viewModel.onPublishDestinationChanged(dest)
+                            navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
+                        },
+                        modifier = Modifier.navigationBarsPadding(),
+                    )
                 }
             },
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -250,33 +266,62 @@ fun AngoMercadoApp(
                             val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { navigateTopLevel(dest.route) },
+                                onClick = {
+                                    if (dest.route == AppRoutes.ROUTE_PUBLISH) {
+                                        val publishDest = when (currentRoute) {
+                                            AppRoutes.ROUTE_COMUNIDADE -> FeedType.COMUNIDADE
+                                            AppRoutes.ROUTE_MUNDO -> FeedType.MUNDO
+                                            else -> "MERCADO"
+                                        }
+                                        viewModel.onPublishDestinationChanged(publishDest)
+                                    }
+                                    navigateTopLevel(dest.route)
+                                },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = stringResource(dest.labelRes),
+                                    if (dest.route == AppRoutes.ROUTE_CONVERSAS && unreadChatsCount > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge { Text(if (unreadChatsCount > 9) "9+" else "$unreadChatsCount") }
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                contentDescription = stringResource(dest.labelRes),
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = stringResource(dest.labelRes),
+                                        )
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(dest.labelRes),
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 },
-                                label = { Text(stringResource(dest.labelRes)) },
                                 modifier = Modifier.testTag(dest.testTag),
                             )
                         }
                         NavigationRailItem(
-                            selected = vitrineState.isRefreshing,
-                            onClick = ::onBottomRefreshClick,
+                            selected = currentRoute == AppRoutes.ROUTE_MENU,
+                            onClick = { navController.navigate(AppRoutes.ROUTE_MENU) },
                             icon = {
                                 Icon(
-                                    imageVector = if (vitrineState.isRefreshing) Icons.Filled.Refresh else Icons.Outlined.Refresh,
-                                    contentDescription = stringResource(R.string.nav_refresh),
+                                    imageVector = if (currentRoute == AppRoutes.ROUTE_MENU) Icons.Filled.Menu else Icons.Outlined.Menu,
+                                    contentDescription = "Menu",
                                 )
                             },
-                            label = { Text(stringResource(R.string.nav_refresh)) },
-                            modifier = Modifier.testTag("nav_refresh"),
+                            label = { Text("Menu", maxLines = 1, softWrap = false) },
+                            modifier = Modifier.testTag("rail_menu_button"),
                         )
                     }
                 }
 
-                Box(
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxSize()
@@ -285,10 +330,57 @@ fun AngoMercadoApp(
                             else Modifier.windowInsetsPadding(WindowInsets.statusBars),
                         ),
                 ) {
-                    NavHost(
-                        navController = navController,
-                        startDestination = AppRoutes.ROUTE_VITRINE,
+                    if (showTopKonexaoChrome) {
+                        val activeSearchValue = when (currentRoute) {
+                            AppRoutes.ROUTE_COMUNIDADE, AppRoutes.ROUTE_MUNDO -> socialSearchQuery
+                            AppRoutes.ROUTE_CONVERSAS -> chatSearchQuery
+                            else -> searchDraft
+                        }
+                        KonexaoTopChrome(
+                            currentRoute = currentRoute,
+                            sellerProfile = sellerProfile,
+                            repository = viewModel.repository,
+                            searchQuery = activeSearchValue,
+                            onSearchQueryChange = { q ->
+                                when (currentRoute) {
+                                    AppRoutes.ROUTE_COMUNIDADE, AppRoutes.ROUTE_MUNDO -> viewModel.onSocialSearchChanged(q)
+                                    AppRoutes.ROUTE_CONVERSAS -> viewModel.onChatSearchChanged(q)
+                                    else -> viewModel.onSearchDraftChanged(q)
+                                }
+                            },
+                            onSubmitSearch = {
+                                if (currentRoute == AppRoutes.ROUTE_VITRINE) {
+                                    viewModel.submitSearch(null)
+                                }
+                            },
+                            onClearSearch = {
+                                when (currentRoute) {
+                                    AppRoutes.ROUTE_COMUNIDADE, AppRoutes.ROUTE_MUNDO -> viewModel.onSocialSearchChanged("")
+                                    AppRoutes.ROUTE_CONVERSAS -> viewModel.onChatSearchChanged("")
+                                    else -> viewModel.clearSearch()
+                                }
+                            },
+                            onSelectRoute = { route -> navigateTopLevel(route) },
+                            onOpenMenu = { navController.navigate(AppRoutes.ROUTE_MENU) },
+                            onOpenMyPosts = {
+                                requestedMenuSection = "SAVED_STATS"
+                                navController.navigate(AppRoutes.ROUTE_MENU)
+                            },
+                            onOpenNotifications = { showNotificationsSheet = true },
+                            unreadNotificationsCount = unreadNotificationsCount,
+                            unreadChatsCount = unreadChatsCount,
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
                     ) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = AppRoutes.ROUTE_VITRINE,
+                        ) {
                         composable(AppRoutes.ROUTE_VITRINE) {
                             VitrineScreen(
                                 uiState = vitrineState,
@@ -303,6 +395,14 @@ fun AngoMercadoApp(
                                 onClearSearch = viewModel::clearSearch,
                                 onCategorySelected = viewModel::onCategorySelected,
                                 onProvinceSelected = viewModel::onProvinceSelected,
+                                onPostModeSelected = viewModel::onPostModeSelected,
+                                onOpenMenu = { navController.navigate(AppRoutes.ROUTE_MENU) },
+                                onOpenTextChat = { product ->
+                                    viewModel.openMarketTextChat(product) { conv ->
+                                        selectedConversationId = conv.id
+                                        navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
+                                    }
+                                },
                                 onProductClick = { productId ->
                                     navController.navigate("${AppRoutes.ROUTE_DETAIL}/$productId?openComments=false")
                                 },
@@ -344,9 +444,12 @@ fun AngoMercadoApp(
                                 isCloudConfigured = viewModel.isCloudConfigured,
                                 onSyncComments = viewModel::syncCommentsForProduct,
                                 onRecordView = viewModel::recordProductView,
-                                onGoToPublish = { navigateTopLevel(AppRoutes.ROUTE_PUBLISH) },
+                                onGoToPublish = {
+                                    viewModel.onPublishDestinationChanged("MERCADO")
+                                    navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
+                                },
                                 onCreateTempCameraImageUri = viewModel::createTempCameraImageUri,
-                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, inviteCode, onDone ->
+                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, inviteCode, companyNif, onDone ->
                                     viewModel.registerSellerProfile(
                                         tier = tier,
                                         name = name,
@@ -360,6 +463,7 @@ fun AngoMercadoApp(
                                         biBackUri = biBack,
                                         selfieUri = selfie,
                                         inviteCode = inviteCode,
+                                        companyNif = companyNif,
                                     ) { res ->
                                         onDone(res.map { })
                                     }
@@ -367,6 +471,72 @@ fun AngoMercadoApp(
                                 onVerifySellerRecovery = viewModel::verifySellerRecovery,
                                 onSetSellerPin = viewModel::setSellerPin,
                                 onLoginSeller = viewModel::loginSeller,
+                                savedTargetIds = savedTargetIds,
+                                onToggleSaveProduct = { prod ->
+                                    viewModel.toggleSaveItem(
+                                        targetId = prod.id,
+                                        targetType = SavedTargetType.MERCADO,
+                                        title = prod.title,
+                                        subtitle = if (prod.priceKwanza > 0) "${prod.priceKwanza} Kz • ${prod.originProvince}" else prod.originProvince,
+                                        authorName = prod.sellerName,
+                                    )
+                                },
+                                onReportProduct = { prod ->
+                                    pendingReportTarget = Triple(prod.id, prod.title, prod.sellerName)
+                                },
+                            )
+                        }
+
+                        composable(AppRoutes.ROUTE_COMUNIDADE) {
+                            ComunidadeScreen(
+                                posts = comunidadePosts,
+                                sellerProfile = sellerProfile,
+                                notifications = notifications,
+                                unreadNotificationsCount = unreadNotificationsCount,
+                                onMarkNotificationRead = viewModel::markNotificationRead,
+                                onMarkAllNotificationsRead = viewModel::markAllNotificationsRead,
+                                onNotificationClick = { notif ->
+                                    val pid = notif.targetProductId
+                                    if (!pid.isNullOrBlank()) {
+                                        navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=${notif.openComments}")
+                                    }
+                                },
+                                onOpenMenu = { navController.navigate(AppRoutes.ROUTE_MENU) },
+                                onRefresh = viewModel::refreshFeeds,
+                                onToggleLike = viewModel::toggleSocialPostLike,
+                                onObserveComments = viewModel::observeSocialComments,
+                                onAddComment = viewModel::addSocialComment,
+                                onStartTextChat = { post ->
+                                    viewModel.openCommunityTextChat(post) { conv ->
+                                        selectedConversationId = conv.id
+                                        navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
+                                    }
+                                },
+                                onGoToPublishComunidade = {
+                                    viewModel.onPublishDestinationChanged(FeedType.COMUNIDADE)
+                                    navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
+                                },
+                                searchQuery = socialSearchQuery,
+                                savedTargetIds = savedTargetIds,
+                                onToggleSavePost = { post ->
+                                    viewModel.toggleSaveItem(
+                                        targetId = post.id,
+                                        targetType = SavedTargetType.COMUNIDADE,
+                                        title = post.title,
+                                        subtitle = post.description.take(90),
+                                        authorName = post.authorName,
+                                    )
+                                },
+                                onConnectAuthor = { post ->
+                                    viewModel.connectWithPeer(
+                                        peerName = post.authorName,
+                                        peerLocation = post.authorLocation,
+                                        peerBadge = post.authorBadge,
+                                    )
+                                },
+                                onReportPost = { post ->
+                                    pendingReportTarget = Triple(post.id, post.title, post.authorName)
+                                },
                             )
                         }
 
@@ -392,12 +562,28 @@ fun AngoMercadoApp(
                                 onCreateTempCameraImageUri = viewModel::createTempCameraImageUri,
                                 onCreateTempCameraVideoUri = viewModel::createTempCameraVideoUri,
                                 onRemoveMediaAt = viewModel::removeSelectedMediaAt,
+                                onPublishDestinationChanged = viewModel::onPublishDestinationChanged,
+                                onMarketPostModeChanged = viewModel::onMarketPostModeChanged,
+                                onSocialCategoryChanged = viewModel::onSocialCategoryChanged,
+                                onPublishSocialClick = {
+                                    viewModel.publishSocialPost { created ->
+                                        val destRoute = if (created.feedType == FeedType.MUNDO) {
+                                            AppRoutes.ROUTE_MUNDO
+                                        } else {
+                                            AppRoutes.ROUTE_COMUNIDADE
+                                        }
+                                        navigateTopLevel(destRoute)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Publicado em ${created.feedType}!")
+                                        }
+                                    }
+                                },
                                 onPublishClick = {
                                     viewModel.publishProduct { created ->
                                         navigateTopLevel(AppRoutes.ROUTE_VITRINE)
                                         scope.launch {
                                             snackbarHostState.showSnackbar(
-                                                "\"${created.title}\" publicado no AngoMercado!",
+                                                "\"${created.title}\" publicado na Konexão!",
                                             )
                                         }
                                     }
@@ -407,9 +593,9 @@ fun AngoMercadoApp(
                                 onOpenSellerPlan = { navController.navigate(AppRoutes.ROUTE_PLAN) },
                                 onOpenWalletTopUp = {
                                     requestedMenuSection = "WALLET"
-                                    navigateTopLevel(AppRoutes.ROUTE_MENU)
+                                    navController.navigate(AppRoutes.ROUTE_MENU)
                                 },
-                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, inviteCode, onDone ->
+                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, inviteCode, companyNif, onDone ->
                                     viewModel.registerSellerProfile(
                                         tier = tier,
                                         name = name,
@@ -423,6 +609,7 @@ fun AngoMercadoApp(
                                         biBackUri = biBack,
                                         selfieUri = selfie,
                                         inviteCode = inviteCode,
+                                        companyNif = companyNif,
                                     ) { res ->
                                         onDone(res.map { })
                                     }
@@ -430,6 +617,82 @@ fun AngoMercadoApp(
                                 onVerifySellerRecovery = viewModel::verifySellerRecovery,
                                 onSetSellerPin = viewModel::setSellerPin,
                                 onLoginSeller = viewModel::loginSeller,
+                            )
+                        }
+
+                        composable(AppRoutes.ROUTE_MUNDO) {
+                            MundoScreen(
+                                posts = mundoPosts,
+                                sellerProfile = sellerProfile,
+                                notifications = notifications,
+                                unreadNotificationsCount = unreadNotificationsCount,
+                                onMarkNotificationRead = viewModel::markNotificationRead,
+                                onMarkAllNotificationsRead = viewModel::markAllNotificationsRead,
+                                onNotificationClick = { notif ->
+                                    val pid = notif.targetProductId
+                                    if (!pid.isNullOrBlank()) {
+                                        navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=${notif.openComments}")
+                                    }
+                                },
+                                onOpenMenu = { navController.navigate(AppRoutes.ROUTE_MENU) },
+                                onRefresh = viewModel::refreshFeeds,
+                                onToggleLike = viewModel::toggleSocialPostLike,
+                                onObserveComments = viewModel::observeSocialComments,
+                                onAddComment = viewModel::addSocialComment,
+                                onStartTextChat = { post ->
+                                    viewModel.openCommunityTextChat(post) { conv ->
+                                        selectedConversationId = conv.id
+                                        navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
+                                    }
+                                },
+                                onGoToPublishMundo = {
+                                    viewModel.onPublishDestinationChanged(FeedType.MUNDO)
+                                    navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
+                                },
+                                searchQuery = socialSearchQuery,
+                                savedTargetIds = savedTargetIds,
+                                onToggleSavePost = { post ->
+                                    viewModel.toggleSaveItem(
+                                        targetId = post.id,
+                                        targetType = SavedTargetType.MUNDO,
+                                        title = post.title,
+                                        subtitle = post.description.take(90),
+                                        authorName = post.authorName,
+                                    )
+                                },
+                                onConnectAuthor = { post ->
+                                    viewModel.connectWithPeer(
+                                        peerName = post.authorName,
+                                        peerLocation = post.authorLocation,
+                                        peerBadge = post.authorBadge,
+                                    )
+                                },
+                                onReportPost = { post ->
+                                    pendingReportTarget = Triple(post.id, post.title, post.authorName)
+                                },
+                            )
+                        }
+
+                        composable(AppRoutes.ROUTE_CONVERSAS) {
+                            ConversasScreen(
+                                conversations = conversations,
+                                selectedConversationId = selectedConversationId,
+                                sellerProfile = sellerProfile,
+                                onSelectConversation = { id -> selectedConversationId = id },
+                                onObserveMessages = viewModel::observeChatMessages,
+                                onMarkRead = viewModel::markConversationRead,
+                                onToggleFavorite = viewModel::toggleChatFavorite,
+                                onSendMessage = viewModel::sendChatTextMessage,
+                                onEditMessage = viewModel::editChatTextMessage,
+                                onDeleteMessage = viewModel::deleteChatTextMessage,
+                                onDeleteConversation = { convId ->
+                                    if (selectedConversationId == convId) {
+                                        selectedConversationId = null
+                                    }
+                                    viewModel.deleteChatConversation(convId)
+                                },
+                                onOpenMenu = { navController.navigate(AppRoutes.ROUTE_MENU) },
+                                searchQuery = chatSearchQuery,
                             )
                         }
 
@@ -454,7 +717,7 @@ fun AngoMercadoApp(
                                 adminConfig = adminConfig,
                                 repository = viewModel.repository,
                                 onCreateTempCameraImageUri = viewModel::createTempCameraImageUri,
-                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, inviteCode, onDone ->
+                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, inviteCode, companyNif, onDone ->
                                     viewModel.registerSellerProfile(
                                         tier = tier,
                                         name = name,
@@ -468,6 +731,7 @@ fun AngoMercadoApp(
                                         biBackUri = biBack,
                                         selfieUri = selfie,
                                         inviteCode = inviteCode,
+                                        companyNif = companyNif,
                                     ) { res ->
                                         onDone(res.map { })
                                     }
@@ -489,12 +753,55 @@ fun AngoMercadoApp(
                                 },
                                 onPublishDemandClick = { term ->
                                     viewModel.prefillPublishTitle(term)
+                                    viewModel.onPublishDestinationChanged("MERCADO")
                                     navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                                 },
                                 onSyncReceipts = viewModel::syncSellerReceiptsNow,
                                 onGetReferralStats = viewModel::getReferralStats,
                                 requestedSection = requestedMenuSection,
                                 onConsumedRequestedSection = { requestedMenuSection = null },
+                                onNavigateBack = { navController.popBackStack() },
+                                comunidadePosts = comunidadePosts,
+                                mundoPosts = mundoPosts,
+                                allMarketProducts = vitrineState.products,
+                                connections = connections,
+                                savedPosts = savedPosts,
+                                feedbackReports = feedbackReports,
+                                themeMode = themeMode,
+                                wellbeingDailyLimit = wellbeingDailyLimit,
+                                wellbeingPauseMinutes = wellbeingPauseMinutes,
+                                onSelectThemeMode = viewModel::setThemeMode,
+                                onSaveWellbeing = viewModel::updateWellbeingSettings,
+                                onAddConnection = { name, phone, loc ->
+                                    viewModel.connectWithPeer(peerName = name, peerPhone = phone, peerLocation = loc)
+                                },
+                                onUpdateConnectionStatus = viewModel::updateConnectionStatus,
+                                onRemoveConnection = viewModel::removeConnection,
+                                onStartDirectChat = { conn ->
+                                    viewModel.openDirectTextChatWithConnection(conn) { conv ->
+                                        selectedConversationId = conv.id
+                                        navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
+                                    }
+                                },
+                                onRemoveSavedPost = { item ->
+                                    viewModel.toggleSaveItem(
+                                        targetId = item.targetId,
+                                        targetType = item.targetType,
+                                        title = item.title,
+                                        subtitle = item.subtitle,
+                                        authorName = item.authorName,
+                                    )
+                                },
+                                onSubmitFeedbackOrReport = { kind, reason, details, onDone ->
+                                    viewModel.submitSuggestionOrReport(
+                                        kind = kind,
+                                        reason = reason,
+                                        details = details,
+                                    ) { res ->
+                                        onDone(res.map { })
+                                    }
+                                },
+                                onOpenAdmin = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
                             )
                         }
 
@@ -530,6 +837,12 @@ fun AngoMercadoApp(
                                 openCommentsInitially = openComments,
                                 onSyncComments = viewModel::syncCommentsForProduct,
                                 onRecordView = viewModel::recordProductView,
+                                onOpenTextChat = { targetProduct ->
+                                    viewModel.openMarketTextChat(targetProduct) { conv ->
+                                        selectedConversationId = conv.id
+                                        navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
+                                    }
+                                },
                                 onDeleteProduct = { target ->
                                     viewModel.deleteProduct(target) {
                                         navController.popBackStack()
@@ -554,7 +867,7 @@ fun AngoMercadoApp(
                                 onUpdateSellerBio = viewModel::updateSellerBio,
                                 onOpenMenu = {
                                     navController.popBackStack()
-                                    navigateTopLevel(AppRoutes.ROUTE_MENU)
+                                    navController.navigate(AppRoutes.ROUTE_MENU)
                                 },
                                 onLogoutSeller = { viewModel.logoutSeller() },
                             )
@@ -590,11 +903,99 @@ fun AngoMercadoApp(
                                 cloudCheckStatus = cloudCheckStatus,
                                 onTestSupabase = viewModel::testSupabaseConnection,
                                 isCloudConfigured = viewModel.isCloudConfigured,
+                                seedAgents = seedAgents,
+                                onUpdateSeedAgent = viewModel::updateSeedAgentConfig,
+                                onTriggerSeedAgentPost = viewModel::triggerSeedAgentPost,
                             )
                         }
                     }
+                    }
                 }
             }
+        }
+
+        if (showNotificationsSheet) {
+            NotificationsSheet(
+                notifications = notifications,
+                onMarkRead = viewModel::markNotificationRead,
+                onMarkAllRead = viewModel::markAllNotificationsRead,
+                onNotificationClick = { notif ->
+                    showNotificationsSheet = false
+                    val suggested = notif.suggestedTitle
+                    val pid = notif.targetProductId
+                    if (!suggested.isNullOrBlank()) {
+                        viewModel.prefillPublishTitle(suggested)
+                        navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
+                    } else if (!pid.isNullOrBlank()) {
+                        navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=${notif.openComments}")
+                    }
+                },
+                onDismiss = { showNotificationsSheet = false },
+            )
+        }
+
+        pendingReportTarget?.let { (targetId, targetTitle, targetAuthor) ->
+            var selectedReason by remember(targetId) { mutableStateOf("Conteúdo impróprio") }
+            var reportDetails by remember(targetId) { mutableStateOf("") }
+            val reasons = listOf("Conteúdo impróprio", "Burla ou fraude", "Spam / Repetitivo", "Informação falsa")
+
+            AlertDialog(
+                onDismissRequest = { pendingReportTarget = null },
+                title = {
+                    Text(
+                        text = "Denunciar Publicação",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Alvo: \"$targetTitle\" (${targetAuthor.ifBlank { "Utilizador" }})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        reasons.forEach { reason ->
+                            FilterChip(
+                                selected = selectedReason == reason,
+                                onClick = { selectedReason = reason },
+                                label = { Text(reason) },
+                            )
+                        }
+                        OutlinedTextField(
+                            value = reportDetails,
+                            onValueChange = { reportDetails = it },
+                            label = { Text("Detalhes (opcional)") },
+                            minLines = 2,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.submitSuggestionOrReport(
+                                kind = FeedbackKind.REPORT,
+                                reason = selectedReason,
+                                details = reportDetails.trim(),
+                                targetId = targetId,
+                                targetAuthor = targetAuthor,
+                            ) {
+                                pendingReportTarget = null
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Denúncia enviada à moderação Konexão.")
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Enviar Denúncia")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingReportTarget = null }) {
+                        Text("Cancelar")
+                    }
+                },
+            )
         }
     }
 }

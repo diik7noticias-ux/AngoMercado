@@ -51,4 +51,18 @@ object FormatUtils {
         val sdf = SimpleDateFormat("dd/MM/yyyy • HH:mm", angolaLocale)
         return sdf.format(Date(timestamp))
     }
+
+    fun formatRelativeTime(timestamp: Long): String {
+        val diffMs = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
+        val minutes = diffMs / 60_000L
+        val hours = minutes / 60L
+        val days = hours / 24L
+        return when {
+            minutes < 1L -> "Agora"
+            minutes < 60L -> "${minutes}m"
+            hours < 24L -> "${hours}h"
+            days < 7L -> "${days}d"
+            else -> SimpleDateFormat("dd/MM/yyyy", angolaLocale).format(Date(timestamp))
+        }
+    }
 }

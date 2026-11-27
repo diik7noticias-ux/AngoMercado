@@ -40,10 +40,13 @@ import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.VideoCameraBack
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Videocam
@@ -92,8 +95,11 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.data.EmotionalCategory
+import com.example.data.FeedType
 import com.example.data.ProductCategories
 import com.example.data.ProductMediaType
+import com.example.data.ProductPostMode
 import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.ui.PublishFormState
@@ -124,6 +130,10 @@ fun PublishScreen(
     onCreateTempCameraImageUri: () -> Pair<File, Uri>,
     onCreateTempCameraVideoUri: () -> Pair<File, Uri>,
     onRemoveMediaAt: (Int) -> Unit,
+    onPublishDestinationChanged: (String) -> Unit = {},
+    onMarketPostModeChanged: (String) -> Unit = {},
+    onSocialCategoryChanged: (String) -> Unit = {},
+    onPublishSocialClick: () -> Unit = {},
     onPublishClick: () -> Unit,
     sellerProfile: SellerProfileEntity? = null,
     todayPublishCount: Int = 0,
@@ -142,8 +152,9 @@ fun PublishScreen(
         biBackUri: Uri?,
         selfieUri: Uri?,
         inviteCode: String,
+        companyNif: String,
         onDone: (Result<Unit>) -> Unit,
-    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
     onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)? = null,
     onSetSellerPin: ((String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit)? = null,
     onLoginSeller: ((SellerProfileEntity) -> Unit)? = null,
@@ -305,12 +316,156 @@ fun PublishScreen(
                 .padding(horizontal = 16.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Clean Header (Seller data, location & contact come automatically from SellerProfile)
+            // Clean Header + Destination Selector (Mercado / Comunidade / Mundo)
             Text(
                 text = stringResource(R.string.publish_title),
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onBackground,
             )
+
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = form.publishDestination == "MERCADO",
+                    onClick = { onPublishDestinationChanged("MERCADO") },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                    icon = { Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.testTag("publish_dest_mercado"),
+                ) {
+                    Text("Mercado")
+                }
+                SegmentedButton(
+                    selected = form.publishDestination == FeedType.COMUNIDADE,
+                    onClick = { onPublishDestinationChanged(FeedType.COMUNIDADE) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                    icon = { Icon(Icons.Outlined.Forum, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.testTag("publish_dest_comunidade"),
+                ) {
+                    Text("Comunidade")
+                }
+                SegmentedButton(
+                    selected = form.publishDestination == FeedType.MUNDO,
+                    onClick = { onPublishDestinationChanged(FeedType.MUNDO) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                    icon = { Icon(Icons.Outlined.Public, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.testTag("publish_dest_mundo"),
+                ) {
+                    Text("Mundo")
+                }
+            }
+
+            if (form.publishDestination != "MERCADO") {
+                val isMundo = form.publishDestination == FeedType.MUNDO
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Text(
+                            text = if (isMundo) "Nova Reflexão no Mundo" else "Nova Publicação na Comunidade",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+
+                        if (!isMundo) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Categoria da conversa",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(
+                                        EmotionalCategory.HUMOR to "😂 Humor",
+                                        EmotionalCategory.DEBATE to "💬 Debate",
+                                        EmotionalCategory.ALERTA to "📢 Alerta",
+                                    ).forEach { (catKey, catLabel) ->
+                                        FilterChip(
+                                            selected = form.socialCategory == catKey,
+                                            onClick = { onSocialCategoryChanged(catKey) },
+                                            label = { Text(catLabel) },
+                                            modifier = Modifier.testTag("publish_social_cat_$catKey"),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = form.title,
+                            onValueChange = onTitleChanged,
+                            label = { Text("Título *") },
+                            placeholder = {
+                                Text(if (isMundo) "Ex: Como lidar com dias intensos..." else "Ex: Alerta no trânsito ou dica do dia...")
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("publish_social_title_input"),
+                        )
+
+                        OutlinedTextField(
+                            value = form.description,
+                            onValueChange = onDescriptionChanged,
+                            label = { Text("Mensagem *") },
+                            placeholder = { Text("Escreva a sua opinião, história ou reflexão...") },
+                            minLines = 4,
+                            maxLines = 8,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("publish_social_description_input"),
+                        )
+
+                        if (form.errorMessage != null) {
+                            Text(
+                                text = form.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+
+                        Button(
+                            onClick = onPublishSocialClick,
+                            enabled = !form.isPublishing,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("publish_social_submit_button"),
+                        ) {
+                            Text(if (isMundo) "Publicar no Mundo" else "Publicar na Comunidade")
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                return@Column
+            }
+
+            // MERCADO MODE TOGGLE: Publicar Anúncio vs O que Procuras
+            val isWantedMode = form.marketPostMode == ProductPostMode.WANTED
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = !isWantedMode,
+                    onClick = { onMarketPostModeChanged(ProductPostMode.SELL) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    modifier = Modifier.testTag("publish_mode_sell"),
+                ) {
+                    Text("Publicar Anúncio")
+                }
+                SegmentedButton(
+                    selected = isWantedMode,
+                    onClick = { onMarketPostModeChanged(ProductPostMode.WANTED) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    modifier = Modifier.testTag("publish_mode_wanted"),
+                ) {
+                    Text("O que Procuras")
+                }
+            }
 
             // PRODUCT BASIC INFO: TITLE, DESCRIPTION & CATEGORY
             Surface(
@@ -331,8 +486,18 @@ fun PublishScreen(
                     OutlinedTextField(
                         value = form.title,
                         onValueChange = onTitleChanged,
-                        label = { Text("Nome do produto *") },
-                        placeholder = { Text("Ex: Ténis Nike Air, Gerador 5kVA, Sofá 3 lugares...") },
+                        label = {
+                            Text(if (isWantedMode) "O que está à procura? *" else "Nome do produto *")
+                        },
+                        placeholder = {
+                            Text(
+                                if (isWantedMode) {
+                                    "Ex: Procuro iPhone 13 usado, Gerador 5kVA..."
+                                } else {
+                                    "Ex: Ténis Nike Air, Gerador 5kVA, Sofá 3 lugares..."
+                                },
+                            )
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         modifier = Modifier
@@ -344,9 +509,17 @@ fun PublishScreen(
                         OutlinedTextField(
                             value = form.description,
                             onValueChange = onDescriptionChanged,
-                            label = { Text("Descrição Detalhada do Produto *") },
+                            label = {
+                                Text(if (isWantedMode) "Detalhes do que procura *" else "Descrição Detalhada do Produto *")
+                            },
                             placeholder = {
-                                Text("Ex: Estado de conservação, especificações técnicas, cor, tamanho, entrega...")
+                                Text(
+                                    if (isWantedMode) {
+                                        "Ex: Cor preferida, estado aceitável, zona de entrega ou urgência..."
+                                    } else {
+                                        "Ex: Estado de conservação, especificações técnicas, cor, tamanho, entrega..."
+                                    },
+                                )
                             },
                             minLines = 4,
                             maxLines = 8,
@@ -360,7 +533,7 @@ fun PublishScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = "Descreva bem para facilitar a pesquisa e venda.",
+                                text = "Descreva bem para facilitar a pesquisa e negociação.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -399,7 +572,7 @@ fun PublishScreen(
                 }
             }
 
-            // PRICE & NEGOTIATION (No "Preço sob consulta")
+            // PRICE & NEGOTIATION
             Surface(
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surface,
@@ -416,7 +589,7 @@ fun PublishScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "Preço & Negociação",
+                        text = if (isWantedMode) "Orçamento & Contacto" else "Preço & Negociação",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -424,7 +597,9 @@ fun PublishScreen(
                     OutlinedTextField(
                         value = form.priceInput,
                         onValueChange = onPriceChanged,
-                        label = { Text("Preço em Kwanzas (Kz) *") },
+                        label = {
+                            Text(if (isWantedMode) "Orçamento em Kwanzas (opcional)" else "Preço em Kwanzas (Kz) *")
+                        },
                         placeholder = { Text("Ex: 35000") },
                         suffix = { Text("Kz") },
                         singleLine = true,
@@ -517,7 +692,7 @@ fun PublishScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Mídia do Produto *",
+                            text = if (isWantedMode) "Fotos de Referência (opcional)" else "Mídia do Produto *",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -1221,10 +1396,10 @@ fun PublishScreen(
                         )
                     } else {
                         Text(
-                            text = if (form.isFeatured) {
-                                "Publicar e Patrocinar (-${FormatUtils.formatDt(selectedSponsorCost)})"
-                            } else {
-                                "Publicar no AngoMercado"
+                            text = when {
+                                form.isFeatured -> "Publicar e Patrocinar (-${FormatUtils.formatDt(selectedSponsorCost)})"
+                                isWantedMode -> "Publicar em O que Procuras"
+                                else -> "Publicar na Konexão"
                             },
                             style = MaterialTheme.typography.labelLarge,
                         )
@@ -1284,7 +1459,7 @@ fun PublishScreen(
             title = { Text("Permissão de Câmara Necessária") },
             text = {
                 Text(
-                    "O AngoMercado precisa da permissão de câmara para fotografar ou gravar produtos diretamente para o seu catálogo.",
+                    "A Konexão precisa da permissão de câmara para fotografar ou gravar produtos diretamente para o seu catálogo.",
                 )
             },
             confirmButton = {

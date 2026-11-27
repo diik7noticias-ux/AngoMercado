@@ -44,19 +44,26 @@ import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AddCard
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.Visibility
@@ -117,12 +124,23 @@ import com.example.data.ProductEntity
 import com.example.data.ProductRepository
 import com.example.data.ReceiptAiRisk
 import com.example.data.ReceiptStatus
+import com.example.data.FeedbackKind
+import com.example.data.FeedbackReportEntity
 import com.example.data.ReferralStatsOutcome
+import com.example.data.SavedPostEntity
 import com.example.data.SearchDemandEntity
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
+import com.example.data.SocialFeedPostEntity
+import com.example.data.ThemeModePreference
+import com.example.data.UserConnectionEntity
 import com.example.data.WalletTransactionEntity
 import com.example.data.WalletTxType
+import com.example.ui.components.MenuConnectionsSection
+import com.example.ui.components.MenuFeedbackReportSection
+import com.example.ui.components.MenuPrivacyPolicySection
+import com.example.ui.components.MenuSavedAndStatsSection
+import com.example.ui.components.MenuSettingsSection
 import com.example.ui.components.SellerAuthDialog
 import com.example.util.FormatUtils
 import com.example.util.LocalNotificationHelper
@@ -136,6 +154,11 @@ private enum class MenuSection {
     WALLET_TOPUP,
     MY_ADS,
     MOST_SEARCHED,
+    CONNECTIONS,
+    SAVED_STATS,
+    FEEDBACK,
+    SETTINGS,
+    PRIVACY,
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -162,6 +185,7 @@ fun MenuScreen(
         biBackUri: Uri?,
         selfieUri: Uri?,
         inviteCode: String,
+        companyNif: String,
         onDone: (Result<Unit>) -> Unit,
     ) -> Unit,
     onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)?,
@@ -198,10 +222,30 @@ fun MenuScreen(
     onGetReferralStats: (suspend () -> ReferralStatsOutcome)? = null,
     requestedSection: String? = null,
     onConsumedRequestedSection: () -> Unit = {},
+    onNavigateBack: (() -> Unit)? = null,
+    comunidadePosts: List<SocialFeedPostEntity> = emptyList(),
+    mundoPosts: List<SocialFeedPostEntity> = emptyList(),
+    allMarketProducts: List<ProductEntity> = emptyList(),
+    connections: List<UserConnectionEntity> = emptyList(),
+    savedPosts: List<SavedPostEntity> = emptyList(),
+    feedbackReports: List<FeedbackReportEntity> = emptyList(),
+    themeMode: String = ThemeModePreference.SYSTEM,
+    wellbeingDailyLimit: Int = 60,
+    wellbeingPauseMinutes: Int = 20,
+    onSelectThemeMode: (String) -> Unit = {},
+    onSaveWellbeing: (Int, Int) -> Unit = { _, _ -> },
+    onAddConnection: (String, String, String) -> Unit = { _, _, _ -> },
+    onUpdateConnectionStatus: (UserConnectionEntity, String) -> Unit = { _, _ -> },
+    onRemoveConnection: (String) -> Unit = {},
+    onStartDirectChat: (UserConnectionEntity) -> Unit = {},
+    onRemoveSavedPost: (SavedPostEntity) -> Unit = {},
+    onSubmitFeedbackOrReport: (kind: String, reason: String, details: String, onDone: (Result<Unit>) -> Unit) -> Unit = { _, _, _, cb -> cb(Result.success(Unit)) },
+    onOpenAdmin: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var currentSection by remember { mutableStateOf(MenuSection.HUB) }
+    var feedbackInitialKind by remember { mutableStateOf(FeedbackKind.SUGGESTION) }
     var showAuthDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(requestedSection) {
@@ -214,6 +258,27 @@ fun MenuScreen(
                 currentSection = MenuSection.WALLET_TOPUP
                 onConsumedRequestedSection()
             }
+            "MY_ADS" -> {
+                currentSection = MenuSection.MY_ADS
+                onConsumedRequestedSection()
+            }
+            "SAVED_STATS" -> {
+                currentSection = MenuSection.SAVED_STATS
+                onConsumedRequestedSection()
+            }
+            "CONNECTIONS" -> {
+                currentSection = MenuSection.CONNECTIONS
+                onConsumedRequestedSection()
+            }
+            "SETTINGS" -> {
+                currentSection = MenuSection.SETTINGS
+                onConsumedRequestedSection()
+            }
+            "REPORT" -> {
+                feedbackInitialKind = FeedbackKind.REPORT
+                currentSection = MenuSection.FEEDBACK
+                onConsumedRequestedSection()
+            }
         }
     }
 
@@ -223,21 +288,27 @@ fun MenuScreen(
         }
     }
 
-    BackHandler(enabled = currentSection != MenuSection.HUB) {
-        currentSection = if (currentSection == MenuSection.WALLET_TOPUP) {
-            MenuSection.WALLET
-        } else {
-            MenuSection.HUB
+    BackHandler(enabled = currentSection != MenuSection.HUB || onNavigateBack != null) {
+        when (currentSection) {
+            MenuSection.WALLET_TOPUP -> currentSection = MenuSection.WALLET
+            MenuSection.PRIVACY -> currentSection = MenuSection.SETTINGS
+            MenuSection.HUB -> onNavigateBack?.invoke()
+            else -> currentSection = MenuSection.HUB
         }
     }
 
     val topBarTitle = when (currentSection) {
-        MenuSection.HUB -> "Menu"
+        MenuSection.HUB -> "Menu Konexão"
         MenuSection.PROFILE -> "Perfil (Regra 30 dias)"
         MenuSection.WALLET -> "A Carteira"
         MenuSection.WALLET_TOPUP -> "Carregar a Carteira"
         MenuSection.MY_ADS -> "Meus Anúncios"
         MenuSection.MOST_SEARCHED -> "Mais Procurados"
+        MenuSection.CONNECTIONS -> "Konexões"
+        MenuSection.SAVED_STATS -> "Guardados & Estatísticas"
+        MenuSection.FEEDBACK -> "Sugestões & Denúncias"
+        MenuSection.SETTINGS -> "Configurações"
+        MenuSection.PRIVACY -> "Política de Privacidade"
     }
 
     Scaffold(
@@ -245,13 +316,14 @@ fun MenuScreen(
             TopAppBar(
                 title = { Text(topBarTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    if (currentSection != MenuSection.HUB) {
+                    if (currentSection != MenuSection.HUB || onNavigateBack != null) {
                         IconButton(
                             onClick = {
-                                currentSection = if (currentSection == MenuSection.WALLET_TOPUP) {
-                                    MenuSection.WALLET
-                                } else {
-                                    MenuSection.HUB
+                                when (currentSection) {
+                                    MenuSection.WALLET_TOPUP -> currentSection = MenuSection.WALLET
+                                    MenuSection.PRIVACY -> currentSection = MenuSection.SETTINGS
+                                    MenuSection.HUB -> onNavigateBack?.invoke()
+                                    else -> currentSection = MenuSection.HUB
                                 }
                             },
                             modifier = Modifier.testTag("menu_back_button"),
@@ -320,6 +392,8 @@ fun MenuScreen(
                             sellerProfile = sellerProfile,
                             myProductsCount = myProducts.size,
                             topDemandsCount = topSearchDemands.size,
+                            connectionsCount = connections.size,
+                            savedCount = savedPosts.size,
                             repository = repository,
                             onOpenAuth = { showAuthDialog = true },
                             onOpenProfile = {
@@ -335,6 +409,18 @@ fun MenuScreen(
                                 else currentSection = MenuSection.MY_ADS
                             },
                             onOpenMostSearched = { currentSection = MenuSection.MOST_SEARCHED },
+                            onOpenConnections = { currentSection = MenuSection.CONNECTIONS },
+                            onOpenSavedStats = { currentSection = MenuSection.SAVED_STATS },
+                            onOpenSuggestions = {
+                                feedbackInitialKind = FeedbackKind.SUGGESTION
+                                currentSection = MenuSection.FEEDBACK
+                            },
+                            onOpenReports = {
+                                feedbackInitialKind = FeedbackKind.REPORT
+                                currentSection = MenuSection.FEEDBACK
+                            },
+                            onOpenSettings = { currentSection = MenuSection.SETTINGS },
+                            onOpenAdmin = onOpenAdmin,
                             onLogout = {
                                 onLogoutSeller()
                                 Toast.makeText(context, "Sessão terminada.", Toast.LENGTH_SHORT).show()
@@ -405,6 +491,51 @@ fun MenuScreen(
                             onPublishDemandClick = onPublishDemandClick,
                         )
                     }
+
+                    MenuSection.CONNECTIONS -> {
+                        MenuConnectionsSection(
+                            connections = connections,
+                            onAddConnection = onAddConnection,
+                            onUpdateStatus = onUpdateConnectionStatus,
+                            onRemoveConnection = onRemoveConnection,
+                            onStartChat = onStartDirectChat,
+                        )
+                    }
+
+                    MenuSection.SAVED_STATS -> {
+                        MenuSavedAndStatsSection(
+                            savedPosts = savedPosts,
+                            marketProducts = allMarketProducts.ifEmpty { myProducts },
+                            comunidadePosts = comunidadePosts,
+                            mundoPosts = mundoPosts,
+                            onRemoveSaved = onRemoveSavedPost,
+                            onOpenProduct = onProductClick,
+                        )
+                    }
+
+                    MenuSection.FEEDBACK -> {
+                        MenuFeedbackReportSection(
+                            initialKind = feedbackInitialKind,
+                            items = feedbackReports,
+                            onSubmit = onSubmitFeedbackOrReport,
+                        )
+                    }
+
+                    MenuSection.SETTINGS -> {
+                        MenuSettingsSection(
+                            themeMode = themeMode,
+                            wellbeingDailyLimit = wellbeingDailyLimit,
+                            wellbeingPauseMinutes = wellbeingPauseMinutes,
+                            onSelectThemeMode = onSelectThemeMode,
+                            onSaveWellbeing = onSaveWellbeing,
+                            onOpenProfileSecurity = onOpenVerifyAccount,
+                            onOpenPrivacyPolicy = { currentSection = MenuSection.PRIVACY },
+                        )
+                    }
+
+                    MenuSection.PRIVACY -> {
+                        MenuPrivacyPolicySection()
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
@@ -432,12 +563,20 @@ private fun MenuHubContent(
     sellerProfile: SellerProfileEntity?,
     myProductsCount: Int,
     topDemandsCount: Int,
+    connectionsCount: Int,
+    savedCount: Int,
     repository: ProductRepository,
     onOpenAuth: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenWallet: () -> Unit,
     onOpenMyAds: () -> Unit,
     onOpenMostSearched: () -> Unit,
+    onOpenConnections: () -> Unit,
+    onOpenSavedStats: () -> Unit,
+    onOpenSuggestions: () -> Unit,
+    onOpenReports: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenAdmin: () -> Unit,
     onLogout: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -467,12 +606,12 @@ private fun MenuHubContent(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Entre na sua conta de vendedor",
+                            text = "Visitante Konexão",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         Text(
-                            text = "Aceda ao seu Perfil, Carteira, Planos e Meus Anúncios.",
+                            text = "Entre para aceder ao Perfil, Carteira DT, Planos e Meus Anúncios.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                         )
@@ -485,7 +624,7 @@ private fun MenuHubContent(
                         .minimumInteractiveComponentSize()
                         .testTag("menu_guest_login_button"),
                 ) {
-                    Text("Login / Cadastrar / Recuperar Conta")
+                    Text("Entrar / Criar Conta / Recuperar")
                 }
             }
         }
@@ -522,7 +661,7 @@ private fun MenuHubContent(
                     } else {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = sellerProfile.name.firstOrNull()?.uppercaseChar()?.toString() ?: "V",
+                                text = sellerProfile.name.firstOrNull()?.uppercaseChar()?.toString() ?: "K",
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
@@ -550,6 +689,12 @@ private fun MenuHubContent(
                         }
                     }
                     val acctStr = sellerProfile.accountNumber.takeIf { it.isNotBlank() }?.let { "Conta: $it • " } ?: ""
+                    val nifStr = sellerProfile.companyNif.takeIf { it.isNotBlank() }?.let { " • NIF: $it" } ?: ""
+                    Text(
+                        text = "${sellerProfile.tierLabel()}$nifStr",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     Text(
                         text = "$acctStr${sellerProfile.contact} • ${sellerProfile.originMunicipality}, ${sellerProfile.originProvince}",
                         style = MaterialTheme.typography.bodySmall,
@@ -560,7 +705,12 @@ private fun MenuHubContent(
         }
     }
 
-    // 4 Requested Menu Options
+    Text(
+        text = "Negócio & Carteira",
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.primary,
+    )
+
     MenuHubOptionCard(
         icon = Icons.Outlined.Person,
         title = "Perfil",
@@ -578,13 +728,13 @@ private fun MenuHubContent(
 
     MenuHubOptionCard(
         icon = Icons.Outlined.AccountBalanceWallet,
-        title = "A Carteira",
+        title = "A Carteira DT",
         subtitle = if (sellerProfile == null) {
             "Carregue saldo para comprar planos e patrocinar anúncios"
         } else {
             "Saldo: ${FormatUtils.formatDt(sellerProfile.walletBalanceKz)} • Planos, Patrocínios e Convites (+100 DT)"
         },
-        accentColor = Color(0xFF2E7D32),
+        accentColor = Color(0xFF10B981),
         onClick = onOpenWallet,
         testTag = "menu_option_wallet",
     )
@@ -592,7 +742,7 @@ private fun MenuHubContent(
     MenuHubOptionCard(
         icon = Icons.Outlined.Storefront,
         title = "Meus Anúncios",
-        subtitle = "$myProductsCount publicação(ões) • Patrocinar desde 50 DT (100 DT/dia)",
+        subtitle = "$myProductsCount publicação(ões) • Patrocinar desde 50 DT",
         accentColor = MaterialTheme.colorScheme.secondary,
         onClick = onOpenMyAds,
         testTag = "menu_option_my_ads",
@@ -601,10 +751,76 @@ private fun MenuHubContent(
     MenuHubOptionCard(
         icon = Icons.AutoMirrored.Outlined.TrendingUp,
         title = "Mais Procurados",
-        subtitle = "$topDemandsCount termo(s) que compradores procuraram sem oferta",
-        accentColor = Color(0xFF1565C0),
+        subtitle = "$topDemandsCount termo(s) com procura no mercado",
+        accentColor = Color(0xFF0284C7),
         onClick = onOpenMostSearched,
         testTag = "menu_option_most_searched",
+    )
+
+    Text(
+        text = "Social & Conteúdo",
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.primary,
+    )
+
+    MenuHubOptionCard(
+        icon = Icons.Outlined.PeopleOutline,
+        title = "Konexões",
+        subtitle = "$connectionsCount contacto(s) • Conectados, pedidos e bloqueios",
+        accentColor = MaterialTheme.colorScheme.primary,
+        onClick = onOpenConnections,
+        testTag = "menu_option_connections",
+    )
+
+    MenuHubOptionCard(
+        icon = Icons.Outlined.BarChart,
+        title = "Guardados & Estatísticas",
+        subtitle = "$savedCount guardado(s) • Métricas entre Mercado, Comunidade e Mundo",
+        accentColor = MaterialTheme.colorScheme.secondary,
+        onClick = onOpenSavedStats,
+        testTag = "menu_option_saved_stats",
+    )
+
+    Text(
+        text = "Sistema & Suporte",
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.primary,
+    )
+
+    MenuHubOptionCard(
+        icon = Icons.Outlined.Lightbulb,
+        title = "Sugestões",
+        subtitle = "Enviar ideias e melhorias para a equipa Konexão",
+        accentColor = Color(0xFFD97706),
+        onClick = onOpenSuggestions,
+        testTag = "menu_option_suggestions",
+    )
+
+    MenuHubOptionCard(
+        icon = Icons.Outlined.Flag,
+        title = "Denúncias",
+        subtitle = "Reportar burlas, spam ou comportamento inadequado",
+        accentColor = MaterialTheme.colorScheme.error,
+        onClick = onOpenReports,
+        testTag = "menu_option_reports",
+    )
+
+    MenuHubOptionCard(
+        icon = Icons.Outlined.Settings,
+        title = "Configurações",
+        subtitle = "Tema Claro/Escuro, Bem-estar, PIN e Política de Privacidade",
+        accentColor = MaterialTheme.colorScheme.primary,
+        onClick = onOpenSettings,
+        testTag = "menu_option_settings",
+    )
+
+    MenuHubOptionCard(
+        icon = Icons.Outlined.Shield,
+        title = "Administração",
+        subtitle = "Recibos IA, Verificação BI, Agentes IA e Moderação",
+        accentColor = MaterialTheme.colorScheme.primary,
+        onClick = onOpenAdmin,
+        testTag = "menu_option_admin",
     )
 
     if (sellerProfile != null) {
@@ -2089,7 +2305,7 @@ private fun MenuWalletTopUpSection(
 
     val expressVal = adminConfig?.paymentExpressPhone ?: "923 000 000"
     val ibanVal = adminConfig?.paymentIban ?: "AO06 0000 0000 0000 0000 0000 0"
-    val beneficiaryVal = adminConfig?.paymentBeneficiary ?: "AngoMercado Administração"
+    val beneficiaryVal = adminConfig?.paymentBeneficiary ?: "Konexão Administração"
 
     val myTopUpReceipts = remember(receipts, profile.deviceId) {
         receipts.filter {

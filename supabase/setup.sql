@@ -438,7 +438,11 @@ begin
     if tg_op = 'INSERT' then
         new.wallet_balance_kz := 0;
         new.verification_bonus_granted := false;
-        new.seller_tier := 'BASIC';
+        if upper(coalesce(new.seller_tier, 'BASIC')) = 'COMPANY' then
+            new.seller_tier := 'COMPANY';
+        else
+            new.seller_tier := 'BASIC';
+        end if;
         new.referred_by := '';
         if new.bi_status = 'VERIFIED' then
             new.bi_status := 'NONE';
@@ -1767,7 +1771,7 @@ begin
     v_new_balance := coalesce(v_seller.wallet_balance_kz, 0) + v_bonus;
 
     update public.sellers
-    set seller_tier = 'VERIFIED',
+    set seller_tier = case when upper(coalesce(v_seller.seller_tier, 'BASIC')) = 'COMPANY' then 'COMPANY' else 'VERIFIED' end,
         bi_status = 'VERIFIED',
         bi_rejection_reason = '',
         bi_photo_path = '',
@@ -2225,4 +2229,125 @@ grant execute on function public.add_product_comment(text, text, text, text, tex
 grant execute on function public.get_receipt_dashboard_stats(integer) to anon, authenticated;
 grant execute on function public.record_product_view(text, text, text) to anon, authenticated;
 grant execute on function public.get_products_reach_by_region(text[]) to anon, authenticated;
+
+-- 18. Extensões da Nova Estrutura: Conta Empresa (NIF), Modo Mercado (SELL/WANTED), Comunidade, Mundo, Chat (Texto) e Agentes IA
+alter table public.sellers add column if not exists company_nif text not null default '';
+alter table public.products add column if not exists post_mode text not null default 'SELL';
+create index if not exists idx_products_post_mode on public.products(post_mode, created_at desc);
+
+create table if not exists public.feed_posts (
+    id text primary key,
+    feed_type text not null default 'COMUNIDADE',
+    emotional_category text not null default '',
+    title text not null default '',
+    description text not null,
+    author_id text not null default '',
+    author_name text not null,
+    author_avatar text not null default '',
+    author_location text not null default 'Luanda, AO',
+    author_badge text not null default '',
+    is_seed boolean not null default false,
+    likes_count integer not null default 0,
+    comments_count integer not null default 0,
+    created_at bigint not null default 0
+);
+create index if not exists idx_feed_posts_type on public.feed_posts(feed_type, created_at desc);
+
+create table if not exists public.feed_comments (
+    id text primary key,
+    post_id text not null references public.feed_posts(id) on delete cascade,
+    author_name text not null,
+    author_location text not null default '',
+    text text not null,
+    is_seed_reply boolean not null default false,
+    created_at bigint not null default 0
+);
+create index if not exists idx_feed_comments_post on public.feed_comments(post_id, created_at asc);
+
+create table if not exists public.conversations (
+    id text primary key,
+    context_type text not null default 'MARKET',
+    context_title text not null default '',
+    peer_id text not null default '',
+    peer_name text not null,
+    peer_phone text not null default '',
+    peer_avatar text not null default '',
+    last_message_text text not null default '',
+    last_message_at bigint not null default 0
+);
+create index if not exists idx_conversations_last_msg on public.conversations(last_message_at desc);
+
+-- Chat estritamente baseado em texto (sem áudio, vídeo ou chamadas)
+create table if not exists public.messages (
+    id text primary key,
+    conversation_id text not null references public.conversations(id) on delete cascade,
+    sender_id text not null,
+    sender_name text not null,
+    text text not null,
+    reply_to_text text not null default '',
+    reply_to_sender text not null default '',
+    is_edited boolean not null default false,
+    created_at bigint not null default 0
+);
+create index if not exists idx_messages_conv on public.messages(conversation_id, created_at asc);
+
+create table if not exists public.seed_agents (
+    id text primary key,
+    full_name text not null,
+    feed_scope text not null default 'COMUNIDADE',
+    default_category text not null default '',
+    biography text not null default '',
+    badge text not null default '',
+    is_active boolean not null default true,
+    auto_post_enabled boolean not null default true,
+    auto_reply_enabled boolean not null default true,
+    confidence_threshold double precision not null default 0.72,
+    posts_count integer not null default 0,
+    replies_count integer not null default 0,
+    updated_at bigint not null default 0
+);
+
+insert into public.seed_agents (
+    id, full_name, feed_scope, default_category, biography, badge,
+    is_active, auto_post_enabled, auto_reply_enabled, confidence_threshold
+) values
+    ('seed_carlos', 'Carlos Mendes', 'COMUNIDADE', 'debate', 'Observador do dia-a-dia em Luanda, humor urbano angolano, debates sociais e alertas comunitários.', 'Voz da Comunidade', true, true, true, 0.72),
+    ('seed_marta', 'Marta Fernandes', 'MUNDO', '', 'Psicologia prática, relações saudáveis, desenvolvimento pessoal e reflexões do mundo contemporâneo.', 'Colunista Mundo', true, true, true, 0.75),
+    ('seed_joao', 'João Baptista', 'MERCADO', '', 'Especialista em comércio local, segurança nas trocas e dicas práticas para vendedores e compradores.', 'Mentor de Vendas', true, true, false, 0.70)
+on conflict (id) do nothing;
+
+create table if not exists public.user_connections (
+    id text primary key,
+    peer_name text not null,
+    peer_phone text not null default '',
+    peer_location text not null default 'Angola',
+    peer_badge text not null default '',
+    status text not null default 'ACCEPTED',
+    created_at bigint not null default 0
+);
+
+create table if not exists public.saved_posts (
+    target_id text primary key,
+    target_type text not null default 'MERCADO',
+    title text not null,
+    subtitle text not null default '',
+    author_name text not null default '',
+    saved_at bigint not null default 0
+);
+
+create table if not exists public.feedback_reports (
+    id text primary key,
+    kind text not null default 'SUGGESTION',
+    target_id text not null default '',
+    target_author text not null default '',
+    reason text not null,
+    details text not null default '',
+    reporter_name text not null default 'Visitante Konexão',
+    reporter_contact text not null default '',
+    status text not null default 'OPEN',
+    created_at bigint not null default 0
+);
+
+grant all on all tables in schema public to anon, authenticated;
+grant all on all sequences in schema public to anon, authenticated;
 notify pgrst, 'reload schema';

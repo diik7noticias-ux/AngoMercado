@@ -49,6 +49,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
@@ -135,6 +136,7 @@ fun ProductDetailScreen(
     openCommentsInitially: Boolean = false,
     onSyncComments: (String) -> Unit = {},
     onRecordView: (String) -> Unit = {},
+    onOpenTextChat: (ProductEntity) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -396,6 +398,19 @@ fun ProductDetailScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                             )
+                        }
+                        if (product.isWantedRequest()) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                            ) {
+                                Text(
+                                    text = "O QUE PROCURAS",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                )
+                            }
                         }
                         if (product.isSponsorActive()) {
                             Surface(
@@ -756,6 +771,25 @@ fun ProductDetailScreen(
                         }
                     }
 
+                    Button(
+                        onClick = { onOpenTextChat(product) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("detail_text_chat_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Sms,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (product.isWantedRequest()) "Responder à Procura (Texto)" else "Negociar por Texto",
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+
                     // Contact Actions: WhatsApp (registered number) & Call (alternative number if set)
                     val whatsappNumber = product.sellerContact.trim()
                     val callNumber = product.alternativeContact.trim().ifBlank { whatsappNumber }
@@ -771,7 +805,7 @@ fun ProductDetailScreen(
 
                         Button(
                             onClick = {
-                                val message = "Olá ${product.sellerName}! Vi o teu anúncio \"${product.title}\" no AngoMercado."
+                                val message = "Olá ${product.sellerName}! Vi o teu anúncio \"${product.title}\" na Konexão."
                                 val waIntent = Intent(
                                     Intent.ACTION_VIEW,
                                     Uri.parse("https://wa.me/$internationalPhone?text=${Uri.encode(message)}"),

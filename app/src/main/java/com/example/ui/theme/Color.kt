@@ -2,41 +2,45 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// AngoMercado Warm Terracotta, Saffron Gold & Palm Leaf Palette
-val TerracottaPrimary = Color(0xFFB0391B)
-val TerracottaDark = Color(0xFF8C2A12)
-val TerracottaContainer = Color(0xFFFFDAD1)
-val OnTerracottaContainer = Color(0xFF3E0A00)
+// AngoMercado Indigo & Slate Palette (Modern Web Structure Match)
+val IndigoPrimary = Color(0xFF4F46E5)        // indigo-600
+val IndigoDark = Color(0xFF3730A3)           // indigo-800
+val IndigoContainer = Color(0xFFE0E7FF)      // indigo-100
+val OnIndigoContainer = Color(0xFF1E1B4B)    // indigo-950
 
-val SaffronSecondary = Color(0xFFD98218)
-val SaffronContainer = Color(0xFFFFE5C2)
-val OnSaffronContainer = Color(0xFF3A1F00)
+val SkySecondary = Color(0xFF0284C7)         // sky-600
+val SkyContainer = Color(0xFFE0F2FE)         // sky-100
+val OnSkyContainer = Color(0xFF0C4A6E)       // sky-900
 
-val PalmGreenTertiary = Color(0xFF1E6B52)
-val PalmGreenContainer = Color(0xFFC4F1DF)
-val OnPalmGreenContainer = Color(0xFF002116)
+val EmeraldTertiary = Color(0xFF10B981)      // emerald-500
+val EmeraldContainer = Color(0xFFD1FAE5)     // emerald-100
+val OnEmeraldContainer = Color(0xFF064E3B)   // emerald-900
 
-val WarmSandBackground = Color(0xFFFBF7F2)
-val WarmSandSurface = Color(0xFFFFFFFF)
-val WarmSandSurfaceVariant = Color(0xFFF2E8DD)
-val WarmOutline = Color(0xFFD9CBBF)
-val EspressoOnSurface = Color(0xFF211A16)
-val EspressoMuted = Color(0xFF6B5D54)
+val AmberAccent = Color(0xFFF59E0B)          // amber-500
+val RoseAlert = Color(0xFFE11D48)            // rose-600
 
-// Dark Theme Tokens
-val TerracottaPrimaryDark = Color(0xFFFFB4A1)
-val TerracottaContainerDark = Color(0xFF88230A)
-val SaffronSecondaryDark = Color(0xFFFFB966)
-val SaffronContainerDark = Color(0xFF5A3400)
-val PalmGreenTertiaryDark = Color(0xFF89D5B9)
-val PalmGreenContainerDark = Color(0xFF00513B)
+val SlateBackground = Color(0xFFF8FAFC)      // slate-50
+val SlateSurface = Color(0xFFFFFFFF)         // white
+val SlateSurfaceVariant = Color(0xFFF1F5F9)  // slate-100
+val SlateOutline = Color(0xFFCBD5E1)         // slate-300
+val SlateOutlineVariant = Color(0xFFE2E8F0)  // slate-200
+val SlateOnSurface = Color(0xFF0F172A)       // slate-900
+val SlateMuted = Color(0xFF64748B)           // slate-500
 
-val CharcoalBackground = Color(0xFF16120F)
-val CharcoalSurface = Color(0xFF211B17)
-val CharcoalSurfaceVariant = Color(0xFF312822)
-val CharcoalOutline = Color(0xFF4D4037)
-val CreamOnSurface = Color(0xFFF5ECE4)
-val CreamMuted = Color(0xFFC3B3A7)
+// Dark Theme Tokens (Slate-950 / Indigo-400)
+val IndigoPrimaryDark = Color(0xFF818CF8)    // indigo-400
+val IndigoContainerDark = Color(0xFF312E81)  // indigo-900
+val SkySecondaryDark = Color(0xFF38BDF8)     // sky-400
+val SkyContainerDark = Color(0xFF075985)     // sky-800
+val EmeraldTertiaryDark = Color(0xFF34D399)  // emerald-400
+val EmeraldContainerDark = Color(0xFF065F46) // emerald-800
 
-val ErrorRed = Color(0xFFBA1A1A)
-val ErrorContainer = Color(0xFFFFDAD6)
+val SlateDarkBackground = Color(0xFF020617)  // slate-950
+val SlateDarkSurface = Color(0xFF0F172A)     // slate-900
+val SlateDarkSurfaceVariant = Color(0xFF1E293B) // slate-800
+val SlateDarkOutline = Color(0xFF334155)     // slate-700
+val SlateDarkOnSurface = Color(0xFFF8FAFC)   // slate-50
+val SlateDarkMuted = Color(0xFF94A3B8)       // slate-400
+
+val ErrorRed = Color(0xFFDC2626)             // red-600
+val ErrorContainer = Color(0xFFFEE2E2)       // red-100

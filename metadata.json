@@ -1,6 +1,6 @@
 {
   "name": "Konexão",
-  "description": "Rede social e mercado comunitário com conexão global, chamadas de voz, feed de mercado, mensagens e comunidade local.",
-  "requestFramePermissions": ["camera", "microphone"],
+  "description": "Plataforma angolana de mercado, comunidade local, reflexões no Mundo e conversas seguras em texto com Carteira DT.",
+  "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

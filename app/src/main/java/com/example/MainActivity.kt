@@ -4,7 +4,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.ThemeModePreference
 import com.example.ui.AngoMercadoApp
+import com.example.ui.AngoMercadoViewModel
 import com.example.ui.theme.AngoMercadoTheme
 
 class MainActivity : ComponentActivity() {
@@ -12,8 +18,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            AngoMercadoTheme {
-                AngoMercadoApp()
+            val appViewModel: AngoMercadoViewModel = viewModel()
+            val themeMode by appViewModel.themeModeState.collectAsStateWithLifecycle()
+            val darkTheme = when (themeMode) {
+                ThemeModePreference.LIGHT -> false
+                ThemeModePreference.DARK -> true
+                else -> isSystemInDarkTheme()
+            }
+            AngoMercadoTheme(darkTheme = darkTheme) {
+                AngoMercadoApp(viewModel = appViewModel)
             }
         }
     }

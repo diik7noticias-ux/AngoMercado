@@ -10,24 +10,40 @@ import com.example.data.AdminMemberEntity
 import com.example.data.AngolaGeography
 import com.example.data.AngoMercadoDatabase
 import com.example.data.AppNotificationEntity
+import com.example.data.ChatContextType
+import com.example.data.ChatConversationEntity
+import com.example.data.ChatMessageEntity
+import com.example.data.ConnectionStatus
 import com.example.data.DtTransferCloudResult
+import com.example.data.EmotionalCategory
+import com.example.data.FeedType
+import com.example.data.FeedbackReportEntity
 import com.example.data.GeminiReceiptAnalyzer
+import com.example.data.GeneratedAgentPost
 import com.example.data.LocalMediaStorage
 import com.example.data.PaymentReceiptEntity
 import com.example.data.ProductCategories
 import com.example.data.ProductCommentEntity
 import com.example.data.ProductEntity
 import com.example.data.ProductMediaType
+import com.example.data.ProductPostMode
 import com.example.data.ProductRepository
 import com.example.data.PublishEligibility
 import com.example.data.PublishProductRequest
 import com.example.data.ReferralStatsOutcome
+import com.example.data.SavedPostEntity
 import com.example.data.SearchDemandEntity
+import com.example.data.SeedAgentConfigEntity
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
 import com.example.data.SellerRecoverySqlOutcome
 import com.example.data.SellerTier
+import com.example.data.SocialAndChatRepository
+import com.example.data.SocialFeedCommentEntity
+import com.example.data.SocialFeedPostEntity
 import com.example.data.SupabaseCloudClient
+import com.example.data.ThemeModePreference
+import com.example.data.UserConnectionEntity
 import com.example.data.WalletTransactionEntity
 import com.example.util.InputSanitizer
 import com.example.util.LocalNotificationHelper
@@ -72,6 +88,9 @@ data class PublishFormState(
     val useMemoryProfile: Boolean = true,
     val hasMemoryProfile: Boolean = false,
     val memoryProfileSummary: String = "",
+    val publishDestination: String = "MERCADO",
+    val marketPostMode: String = ProductPostMode.SELL,
+    val socialCategory: String = EmotionalCategory.DEBATE,
     val mediaType: ProductMediaType = ProductMediaType.PHOTOS,
     val selectedUris: List<Uri> = emptyList(),
     val isPublishing: Boolean = false,
@@ -84,6 +103,7 @@ data class VitrineUiState(
     val searchQuery: String = "",
     val selectedCategory: String = "Todos",
     val selectedProvince: String = "Todas",
+    val selectedPostMode: String = "ALL",
     val totalStorageBytes: Long = 0L,
     val isRefreshing: Boolean = false,
 )
@@ -118,6 +138,18 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         },
     )
 
+    val socialChatRepository = SocialAndChatRepository(
+        database.socialFeedPostDao(),
+        database.socialFeedCommentDao(),
+        database.chatDao(),
+        database.seedAgentDao(),
+        database.sellerProfileDao(),
+        database.userConnectionDao(),
+        database.savedPostDao(),
+        database.feedbackReportDao(),
+        cloudClient,
+    )
+
     val isCloudConfigured: Boolean
         get() = repository.isCloudConfigured
 
@@ -128,6 +160,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     val isSearchBarOpen: StateFlow<Boolean> = _isSearchBarOpen.asStateFlow()
     private val selectedCategory = MutableStateFlow("Todos")
     private val selectedProvince = MutableStateFlow("Todas")
+    private val selectedPostMode = MutableStateFlow("ALL")
     private val storageBytes = MutableStateFlow(0L)
     private val isRefreshing = MutableStateFlow(false)
 
@@ -246,14 +279,78 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         initialValue = emptyList(),
     )
 
+    val comunidadePostsState: StateFlow<List<SocialFeedPostEntity>> = socialChatRepository.comunidadePosts.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val mundoPostsState: StateFlow<List<SocialFeedPostEntity>> = socialChatRepository.mundoPosts.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val conversationsState: StateFlow<List<ChatConversationEntity>> = socialChatRepository.conversations.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val seedAgentsState: StateFlow<List<SeedAgentConfigEntity>> = socialChatRepository.seedAgents.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val connectionsState: StateFlow<List<UserConnectionEntity>> = socialChatRepository.connections.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val savedPostsState: StateFlow<List<SavedPostEntity>> = socialChatRepository.savedPosts.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val feedbackReportsState: StateFlow<List<FeedbackReportEntity>> = socialChatRepository.feedbackReports.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    private val _themeModeState = MutableStateFlow(
+        guestPrefs.getString("theme_mode", ThemeModePreference.SYSTEM) ?: ThemeModePreference.SYSTEM,
+    )
+    val themeModeState: StateFlow<String> = _themeModeState.asStateFlow()
+
+    private val _wellbeingDailyLimit = MutableStateFlow(
+        guestPrefs.getInt("wellbeing_daily_limit", 60),
+    )
+    val wellbeingDailyLimit: StateFlow<Int> = _wellbeingDailyLimit.asStateFlow()
+
+    private val _wellbeingPauseMinutes = MutableStateFlow(
+        guestPrefs.getInt("wellbeing_pause_minutes", 20),
+    )
+    val wellbeingPauseMinutes: StateFlow<Int> = _wellbeingPauseMinutes.asStateFlow()
+
+    private val _socialSearchQuery = MutableStateFlow("")
+    val socialSearchQuery: StateFlow<String> = _socialSearchQuery.asStateFlow()
+
+    private val _chatSearchQuery = MutableStateFlow("")
+    val chatSearchQuery: StateFlow<String> = _chatSearchQuery.asStateFlow()
+
     val vitrineState: StateFlow<VitrineUiState> = combine(
         combine(
             repository.allProducts,
             submittedSearchQuery,
             selectedCategory,
             selectedProvince,
-        ) { products, query, category, province ->
-            QuadFilter(products, query, category, province)
+            selectedPostMode,
+        ) { products, query, category, province, postMode ->
+            QuadFilter(products, query, category, province, postMode)
         },
         storageBytes,
         isRefreshing,
@@ -264,8 +361,10 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         val query = filterData.query
         val category = filterData.category
         val province = filterData.province
+        val postMode = filterData.postMode
         val trimmed = query.trim().lowercase()
         val filtered = products.filter { item ->
+            val matchesPostMode = postMode == "ALL" || item.postMode == postMode
             val matchesCategory = category == "Todos" || item.category == category
             val matchesProvince = province == "Todas" ||
                 item.originProvince.equals(province, ignoreCase = true) ||
@@ -278,7 +377,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 item.originMunicipality.lowercase().contains(trimmed) ||
                 item.originProvince.lowercase().contains(trimmed) ||
                 item.category.lowercase().contains(trimmed)
-            matchesCategory && matchesProvince && matchesQuery
+            matchesPostMode && matchesCategory && matchesProvince && matchesQuery
         }
         val viewerProvince = if (province != "Todas") {
             province
@@ -305,6 +404,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             searchQuery = query,
             selectedCategory = category,
             selectedProvince = province,
+            selectedPostMode = postMode,
             totalStorageBytes = bytes,
             isRefreshing = refreshing,
         )
@@ -320,8 +420,10 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         observeSellerProfile()
         viewModelScope.launch {
             repository.ensurePrimaryAdminSeeded()
+            socialChatRepository.ensureSeedDataInitialized()
             if (repository.isCloudConfigured) {
                 repository.syncVitrineFromCloud(currentActorIds())
+                socialChatRepository.syncFeedsFromCloud()
                 refreshStorageBytes()
             }
         }
@@ -355,6 +457,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         biBackUri: Uri? = null,
         selfieUri: Uri? = null,
         inviteCode: String = "",
+        companyNif: String = "",
         onResult: (Result<SellerProfileEntity>) -> Unit = {},
     ) {
         viewModelScope.launch {
@@ -373,8 +476,14 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 }
 
                 val isVerifiedFlow = tier == SellerTier.VERIFIED
+                val isCompanyFlow = tier == SellerTier.COMPANY
                 val cleanBi = InputSanitizer.sanitizeBiNumber(biNumber)
-                if (isVerifiedFlow) {
+                val cleanNif = if (isCompanyFlow) InputSanitizer.sanitizeText(companyNif, 30) else ""
+                val companySubmittedAnyBi = isCompanyFlow && (
+                    cleanBi.isNotEmpty() || biFrontUri != null || biBackUri != null || selfieUri != null
+                    )
+
+                if (isVerifiedFlow || companySubmittedAnyBi) {
                     require(cleanBi.length >= 6) { "Informe um número de BI válido." }
                     require(biFrontUri != null) { "Adicione a foto da Frente do BI." }
                     require(biBackUri != null) { "Adicione a foto do Verso do BI." }
@@ -387,9 +496,16 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     ""
                 }
 
+                val resolvedTier = when {
+                    isCompanyFlow -> SellerTier.COMPANY
+                    isVerifiedFlow -> SellerTier.VERIFIED
+                    else -> SellerTier.BASIC
+                }
+
                 val now = System.currentTimeMillis()
                 val baseEntity = SellerProfileEntity(
-                    sellerTier = if (isVerifiedFlow) SellerTier.VERIFIED else SellerTier.BASIC,
+                    sellerTier = resolvedTier,
+                    companyNif = cleanNif,
                     name = cleanName,
                     contact = cleanContact,
                     originProvince = province,
@@ -403,12 +519,26 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 )
                 repository.saveSellerProfile(baseEntity, rawPin = cleanPin, inviteCode = inviteCode)
 
-                val finalProfile = if (isVerifiedFlow && biFrontUri != null && biBackUri != null && selfieUri != null) {
+                val finalProfile = if ((isVerifiedFlow || companySubmittedAnyBi) &&
+                    biFrontUri != null &&
+                    biBackUri != null &&
+                    selfieUri != null
+                ) {
                     repository.submitBiVerification(cleanBi, biFrontUri, biBackUri, selfieUri)
                 } else {
+                    val tierMsgTitle = if (isCompanyFlow) {
+                        "Bem-vindo, Conta Empresa!"
+                    } else {
+                        "Bem-vindo, Vendedor Básico!"
+                    }
+                    val tierMsgBody = if (isCompanyFlow) {
+                        "O seu Teste Grátis de 7 dias começou agora. Verifique o seu BI em Plano/Carteira para desbloquear até 10 anúncios/dia e selo Empresa Verificada ✓."
+                    } else {
+                        "O seu Teste Grátis de 7 dias começou agora (até ${ProductRepository.BASIC_DAILY_LIMIT} publicações/dia). Pode verificar o seu BI quando quiser para subir para 5/dia e ganhar o selo ✓!"
+                    }
                     repository.addNotification(
-                        title = "Bem-vindo, Vendedor Básico!",
-                        message = "O seu Teste Grátis de 7 dias começou agora (até ${ProductRepository.BASIC_DAILY_LIMIT} publicações/dia). Pode verificar o seu BI quando quiser para subir para 5/dia e ganhar o selo ✓!",
+                        title = tierMsgTitle,
+                        message = tierMsgBody,
                         category = "SYSTEM",
                     )
                     repository.getSellerProfile() ?: baseEntity
@@ -750,6 +880,22 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         selectedProvince.value = province
     }
 
+    fun onPostModeSelected(mode: String) {
+        selectedPostMode.value = mode
+    }
+
+    fun onPublishDestinationChanged(destination: String) {
+        _publishForm.update { it.copy(publishDestination = destination, errorMessage = null) }
+    }
+
+    fun onMarketPostModeChanged(mode: String) {
+        _publishForm.update { it.copy(marketPostMode = mode, errorMessage = null) }
+    }
+
+    fun onSocialCategoryChanged(category: String) {
+        _publishForm.update { it.copy(socialCategory = category, errorMessage = null) }
+    }
+
     fun onPublishTitleChanged(value: String) {
         _publishForm.update {
             it.copy(
@@ -989,9 +1135,12 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         val form = _publishForm.value
         if (form.isPublishing) return
 
+        val isWanted = form.marketPostMode == ProductPostMode.WANTED
         val rawTitle = form.title.trim()
         if (rawTitle.isEmpty()) {
-            _publishForm.update { it.copy(errorMessage = "Escreva o título do produto.") }
+            _publishForm.update {
+                it.copy(errorMessage = if (isWanted) "Escreva o que está à procura." else "Escreva o título do produto.")
+            }
             return
         }
         if (InputSanitizer.containsDangerousMarkup(rawTitle)) {
@@ -1002,7 +1151,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
 
         val rawDescription = form.description.trim()
         if (rawDescription.isEmpty()) {
-            _publishForm.update { it.copy(errorMessage = "Escreva a descrição detalhada do produto.") }
+            _publishForm.update { it.copy(errorMessage = "Escreva a descrição detalhada.") }
             return
         }
         if (InputSanitizer.containsDangerousMarkup(rawDescription)) {
@@ -1012,14 +1161,14 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         val description = InputSanitizer.sanitizeText(rawDescription, InputSanitizer.MAX_PRODUCT_DESCRIPTION)
 
         val price = form.priceInput.toLongOrNull() ?: 0L
-        if (price <= 0L) {
+        if (!isWanted && price <= 0L) {
             _publishForm.update {
                 it.copy(errorMessage = "Informe o preço em Kwanzas (Kz).")
             }
             return
         }
 
-        if (form.selectedUris.isEmpty()) {
+        if (!isWanted && form.selectedUris.isEmpty()) {
             val msg = if (form.mediaType == ProductMediaType.PHOTOS) {
                 "Adicione pelo menos 1 foto (máximo 4 fotos)."
             } else {
@@ -1068,7 +1217,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                         title = title,
                         description = description,
                         priceKwanza = price,
-                        priceOnRequest = false,
+                        priceOnRequest = isWanted && price <= 0L,
                         isNegotiable = form.isNegotiable,
                         category = form.category,
                         location = locationText,
@@ -1085,6 +1234,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                         sponsorDays = if (form.isFeatured) form.sponsorDays else 0,
                         mediaType = form.mediaType,
                         mediaUris = form.selectedUris,
+                        postMode = form.marketPostMode,
                     ),
                 )
                 refreshStorageBytes()
@@ -1113,6 +1263,41 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     it.copy(
                         isPublishing = false,
                         errorMessage = e.message ?: "Erro ao guardar o produto no telefone.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun publishSocialPost(onSuccess: (SocialFeedPostEntity) -> Unit) {
+        val form = _publishForm.value
+        if (form.isPublishing) return
+        val targetFeed = if (form.publishDestination == FeedType.MUNDO) FeedType.MUNDO else FeedType.COMUNIDADE
+
+        viewModelScope.launch {
+            _publishForm.update { it.copy(isPublishing = true, errorMessage = null) }
+            runCatching {
+                socialChatRepository.publishSocialPost(
+                    feedType = targetFeed,
+                    emotionalCategory = form.socialCategory,
+                    title = form.title,
+                    description = form.description,
+                )
+            }.onSuccess { post ->
+                _publishForm.update {
+                    it.copy(
+                        title = "",
+                        description = "",
+                        isPublishing = false,
+                        errorMessage = null,
+                    )
+                }
+                onSuccess(post)
+            }.onFailure { err ->
+                _publishForm.update {
+                    it.copy(
+                        isPublishing = false,
+                        errorMessage = err.message ?: "Erro ao publicar.",
                     )
                 }
             }
@@ -1355,6 +1540,288 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             onSaved()
         }
     }
+
+    // --- Comunidade, Mundo, Strictly Text-Only Conversas & Seed Agents ---
+
+    fun observeSocialComments(postId: String): Flow<List<SocialFeedCommentEntity>> =
+        socialChatRepository.observeCommentsForPost(postId)
+
+    fun observeChatMessages(conversationId: String): Flow<List<ChatMessageEntity>> =
+        socialChatRepository.observeMessages(conversationId)
+
+    fun refreshFeeds() {
+        viewModelScope.launch {
+            socialChatRepository.ensureSeedDataInitialized()
+            if (repository.isCloudConfigured) {
+                socialChatRepository.syncFeedsFromCloud()
+            }
+        }
+    }
+
+    fun toggleSocialPostLike(post: SocialFeedPostEntity) {
+        viewModelScope.launch {
+            socialChatRepository.toggleLikePost(post)
+        }
+    }
+
+    fun addSocialComment(
+        post: SocialFeedPostEntity,
+        authorName: String,
+        authorLocation: String,
+        text: String,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                socialChatRepository.addSocialComment(post, authorName, authorLocation, text)
+            }
+            onResult(res)
+        }
+    }
+
+    fun openMarketTextChat(
+        product: ProductEntity,
+        onOpened: (ChatConversationEntity) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val conv = socialChatRepository.openOrCreateTextConversation(
+                contextType = ChatContextType.MARKET,
+                contextTitle = product.title,
+                peerId = product.sellerContact.ifBlank { product.sellerName },
+                peerName = product.sellerName.ifBlank { "Anunciante" },
+                peerPhone = product.sellerContact,
+                initialSystemHint = if (product.isWantedRequest()) {
+                    "Procura: ${product.title}"
+                } else {
+                    "Negociação: ${product.title}"
+                },
+            )
+            onOpened(conv)
+        }
+    }
+
+    fun openCommunityTextChat(
+        post: SocialFeedPostEntity,
+        onOpened: (ChatConversationEntity) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val conv = socialChatRepository.openOrCreateTextConversation(
+                contextType = ChatContextType.COMMUNITY,
+                contextTitle = post.title.ifBlank { post.feedType },
+                peerId = post.authorId.ifBlank { post.authorName },
+                peerName = post.authorName,
+                initialSystemHint = "Tema: ${post.title}",
+            )
+            onOpened(conv)
+        }
+    }
+
+    fun markConversationRead(conversationId: String) {
+        viewModelScope.launch {
+            socialChatRepository.markConversationRead(conversationId)
+        }
+    }
+
+    fun toggleChatFavorite(conv: ChatConversationEntity) {
+        viewModelScope.launch {
+            socialChatRepository.toggleConversationFavorite(conv)
+        }
+    }
+
+    fun sendChatTextMessage(
+        conversation: ChatConversationEntity,
+        rawText: String,
+        replyTo: ChatMessageEntity? = null,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val profile = repository.getSellerProfile()
+                val senderId = currentActorId()
+                val senderName = profile?.name?.ifBlank { "Eu" } ?: "Eu"
+                socialChatRepository.sendTextMessage(
+                    conversation = conversation,
+                    rawText = rawText,
+                    senderId = senderId,
+                    senderName = senderName,
+                    replyTo = replyTo,
+                )
+                Unit
+            }
+            onResult(res)
+        }
+    }
+
+    fun editChatTextMessage(
+        message: ChatMessageEntity,
+        newText: String,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                socialChatRepository.editTextMessage(message, newText)
+            }
+            onResult(res)
+        }
+    }
+
+    fun deleteChatTextMessage(message: ChatMessageEntity) {
+        viewModelScope.launch {
+            socialChatRepository.deleteTextMessage(message)
+        }
+    }
+
+    fun deleteChatConversation(conversationId: String) {
+        viewModelScope.launch {
+            socialChatRepository.deleteConversation(conversationId)
+        }
+    }
+
+    fun updateSeedAgentConfig(agent: SeedAgentConfigEntity) {
+        viewModelScope.launch {
+            socialChatRepository.updateSeedAgentConfig(agent)
+        }
+    }
+
+    fun triggerSeedAgentPost(
+        agentId: String,
+        topic: String,
+        category: String,
+        onResult: (Result<GeneratedAgentPost>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                socialChatRepository.triggerSeedAgentPost(agentId, topic, category)
+            }
+            onResult(res)
+        }
+    }
+
+    // --- TEMA, BEM-ESTAR, PESQUISAS CONTEXTUAIS, KONEXÕES, GUARDADOS & SUGESTÕES/DENÚNCIAS ---
+
+    fun setThemeMode(mode: String) {
+        _themeModeState.value = mode
+        guestPrefs.edit().putString("theme_mode", mode).apply()
+    }
+
+    fun updateWellbeingSettings(dailyLimitMinutes: Int, pauseIntervalMinutes: Int) {
+        val safeLimit = dailyLimitMinutes.coerceIn(15, 240)
+        val safePause = pauseIntervalMinutes.coerceIn(5, 90)
+        _wellbeingDailyLimit.value = safeLimit
+        _wellbeingPauseMinutes.value = safePause
+        guestPrefs.edit()
+            .putInt("wellbeing_daily_limit", safeLimit)
+            .putInt("wellbeing_pause_minutes", safePause)
+            .apply()
+        viewModelScope.launch {
+            _reactionFeedback.emit("Definições de bem-estar guardadas ($safeLimit min/dia).")
+        }
+    }
+
+    fun onSocialSearchChanged(query: String) {
+        _socialSearchQuery.value = query
+    }
+
+    fun onChatSearchChanged(query: String) {
+        _chatSearchQuery.value = query
+    }
+
+    fun connectWithPeer(
+        peerName: String,
+        peerPhone: String = "",
+        peerLocation: String = "Angola",
+        peerBadge: String = "",
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                socialChatRepository.requestOrAcceptConnection(
+                    peerName = peerName,
+                    peerPhone = peerPhone,
+                    peerLocation = peerLocation,
+                    peerBadge = peerBadge,
+                    status = ConnectionStatus.ACCEPTED,
+                )
+            }.onSuccess {
+                _reactionFeedback.emit("Conectado com ${it.peerName} em Konexões!")
+            }
+        }
+    }
+
+    fun updateConnectionStatus(conn: UserConnectionEntity, newStatus: String) {
+        viewModelScope.launch {
+            socialChatRepository.updateConnectionStatus(conn, newStatus)
+        }
+    }
+
+    fun removeConnection(id: String) {
+        viewModelScope.launch {
+            socialChatRepository.removeConnection(id)
+        }
+    }
+
+    fun openDirectTextChatWithConnection(
+        conn: UserConnectionEntity,
+        onOpened: (ChatConversationEntity) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val conv = socialChatRepository.openOrCreateTextConversation(
+                contextType = ChatContextType.DIRECT,
+                contextTitle = "Konexão Direta",
+                peerId = conn.id,
+                peerName = conn.peerName,
+                peerPhone = conn.peerPhone,
+                initialSystemHint = "Conversa direta • ${conn.peerLocation}",
+            )
+            onOpened(conv)
+        }
+    }
+
+    fun toggleSaveItem(
+        targetId: String,
+        targetType: String,
+        title: String,
+        subtitle: String = "",
+        authorName: String = "",
+    ) {
+        viewModelScope.launch {
+            val saved = socialChatRepository.toggleSaveItem(
+                targetId = targetId,
+                targetType = targetType,
+                title = title,
+                subtitle = subtitle,
+                authorName = authorName,
+            )
+            _reactionFeedback.emit(if (saved) "Guardado nos favoritos!" else "Removido dos guardados.")
+        }
+    }
+
+    fun submitSuggestionOrReport(
+        kind: String,
+        reason: String,
+        details: String = "",
+        targetId: String = "",
+        targetAuthor: String = "",
+        onResult: (Result<FeedbackReportEntity>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                socialChatRepository.submitSuggestionOrReport(
+                    kind = kind,
+                    reason = reason,
+                    details = details,
+                    targetId = targetId,
+                    targetAuthor = targetAuthor,
+                )
+            }
+            onResult(res)
+        }
+    }
+
+    fun resolveFeedbackReport(id: String) {
+        viewModelScope.launch {
+            socialChatRepository.resolveFeedbackReport(id)
+        }
+    }
 }
 
 private data class QuadFilter(
@@ -1362,6 +1829,7 @@ private data class QuadFilter(
     val query: String,
     val category: String,
     val province: String,
+    val postMode: String,
 )
 
 object VitrineRankingHelper {

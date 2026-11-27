@@ -1,20 +1,24 @@
 <resources>
-    <string name="app_name">AngoMercado</string>
+    <string name="app_name">Konexão</string>
     <string name="app_tagline">Um ponto de conexão</string>
+    <string name="nav_mercado">Mercado</string>
     <string name="nav_vitrine">Vitrine</string>
+    <string name="nav_comunidade">Comunidade</string>
+    <string name="nav_mundo">Mundo</string>
+    <string name="nav_conversas">Conversas</string>
     <string name="nav_publish">Publicar</string>
     <string name="nav_menu">Menu</string>
     <string name="nav_refresh">Atualizar</string>
-    <string name="search_placeholder">Pesquisar produtos, categorias...</string>
-    <string name="empty_vitrine_title">A tua vitrine está vazia</string>
-    <string name="empty_vitrine_subtitle">Publica o teu primeiro produto para mostrar aos compradores em toda Angola.</string>
-    <string name="empty_vitrine_cta">Publicar Produto</string>
-    <string name="publish_title">Publicar Produto</string>
-    <string name="publish_subtitle">Adiciona até 4 fotos ou 1 vídeo para a vitrine.</string>
+    <string name="search_placeholder">Pesquisar produtos, procuras, categorias...</string>
+    <string name="empty_vitrine_title">O mercado está vazio</string>
+    <string name="empty_vitrine_subtitle">Publica o teu primeiro anúncio ou indica o que procuras em toda Angola.</string>
+    <string name="empty_vitrine_cta">Publicar no Mercado</string>
+    <string name="publish_title">Publicar</string>
+    <string name="publish_subtitle">Anuncia no Mercado, partilha na Comunidade ou inspira no Mundo.</string>
     <string name="media_mode_photos">Fotos (máx. 4)</string>
     <string name="media_mode_video">Vídeo (máx. 1)</string>
-    <string name="delete_confirm_title">Apagar produto?</string>
-    <string name="delete_confirm_message">O produto e as respetivas fotos ou vídeo guardados no telefone serão removidos.</string>
+    <string name="delete_confirm_title">Apagar publicação?</string>
+    <string name="delete_confirm_message">O item e os respetivos ficheiros de mídia guardados no telefone serão removidos.</string>
     <string name="cancel">Cancelar</string>
     <string name="delete">Apagar</string>
 </resources>

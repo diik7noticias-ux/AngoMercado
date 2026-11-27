@@ -42,7 +42,7 @@ object ShareHelper {
             if (product.description.isNotBlank()) {
                 append("\n📝 *Descrição:*\n${product.description}\n")
             }
-            append("\n🇦🇴 Publicado via AngoMercado (Sem cadastro central • Guardado no telefone)")
+            append("\n🇦🇴 Publicado via Konexão (Sem cadastro central • Guardado no telefone)")
         }
 
         val filenames = product.mediaFilenames()
@@ -94,7 +94,7 @@ object ShareHelper {
     }
 
     fun shareServerUrl(context: Context, url: String) {
-        val text = "🛍️ Veja os meus produtos no AngoMercado (servidor direto do meu telemóvel):\n$url\n\nConecte-se ao meu Wi-Fi/Hotspot para abrir a vitrine completa com fotos e vídeos!"
+        val text = "🛍️ Veja os meus produtos na Konexão (servidor direto do meu telemóvel):\n$url\n\nConecte-se ao meu Wi-Fi/Hotspot para abrir a vitrine completa com fotos e vídeos!"
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
@@ -105,7 +105,7 @@ object ShareHelper {
     fun shareInviteCode(context: Context, sellerName: String, inviteCode: String) {
         val cleanCode = inviteCode.trim().uppercase()
         val text = buildString {
-            append("🇦🇴 Vem vender e comprar no *AngoMercado*!\n\n")
+            append("🇦🇴 Vem vender e comprar na *Konexão*!\n\n")
             if (sellerName.isNotBlank()) {
                 append("Fui convidado por *$sellerName*.\n")
             }
@@ -117,6 +117,6 @@ object ShareHelper {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        context.startActivity(Intent.createChooser(intent, "Convidar amigo para o AngoMercado"))
+        context.startActivity(Intent.createChooser(intent, "Convidar amigo para a Konexão"))
     }
 }

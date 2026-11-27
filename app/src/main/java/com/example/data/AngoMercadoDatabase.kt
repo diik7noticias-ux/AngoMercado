@@ -17,8 +17,16 @@ import androidx.room.RoomDatabase
         SearchDemandEntity::class,
         WalletTransactionEntity::class,
         UserProductInteractionEntity::class,
+        SocialFeedPostEntity::class,
+        SocialFeedCommentEntity::class,
+        ChatConversationEntity::class,
+        ChatMessageEntity::class,
+        SeedAgentConfigEntity::class,
+        UserConnectionEntity::class,
+        SavedPostEntity::class,
+        FeedbackReportEntity::class,
     ],
-    version = 16,
+    version = 18,
     exportSchema = false,
 )
 abstract class AngoMercadoDatabase : RoomDatabase() {
@@ -32,6 +40,13 @@ abstract class AngoMercadoDatabase : RoomDatabase() {
     abstract fun searchDemandDao(): SearchDemandDao
     abstract fun walletTransactionDao(): WalletTransactionDao
     abstract fun userInteractionDao(): UserInteractionDao
+    abstract fun socialFeedPostDao(): SocialFeedPostDao
+    abstract fun socialFeedCommentDao(): SocialFeedCommentDao
+    abstract fun chatDao(): ChatDao
+    abstract fun seedAgentDao(): SeedAgentDao
+    abstract fun userConnectionDao(): UserConnectionDao
+    abstract fun savedPostDao(): SavedPostDao
+    abstract fun feedbackReportDao(): FeedbackReportDao
 
     companion object {
         @Volatile

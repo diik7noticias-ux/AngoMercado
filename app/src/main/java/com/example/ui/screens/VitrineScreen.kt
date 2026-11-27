@@ -42,23 +42,21 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.WorkspacePremium
@@ -127,6 +125,7 @@ import com.example.data.ProductCategories
 import com.example.data.ProductCommentEntity
 import com.example.data.ProductEntity
 import com.example.data.ProductMediaType
+import com.example.data.ProductPostMode
 import com.example.data.ProductRepository
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
@@ -155,6 +154,9 @@ fun VitrineScreen(
     onClearSearch: () -> Unit = {},
     onCategorySelected: (String) -> Unit,
     onProvinceSelected: (String) -> Unit,
+    onPostModeSelected: (String) -> Unit = {},
+    onOpenMenu: () -> Unit = {},
+    onOpenTextChat: (ProductEntity) -> Unit = {},
     onProductClick: (String) -> Unit,
     onToggleLike: (ProductEntity) -> Unit,
     onToggleFire: (ProductEntity) -> Unit,
@@ -199,404 +201,58 @@ fun VitrineScreen(
         biBackUri: Uri?,
         selfieUri: Uri?,
         inviteCode: String,
+        companyNif: String,
         onDone: (Result<Unit>) -> Unit,
     ) -> Unit)? = null,
     onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)? = null,
     onSetSellerPin: ((String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit)? = null,
     onLoginSeller: ((SellerProfileEntity) -> Unit)? = null,
+    savedTargetIds: Set<String> = emptySet(),
+    onToggleSaveProduct: (ProductEntity) -> Unit = {},
+    onReportProduct: (ProductEntity) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val searchFocusRequester = remember { FocusRequester() }
     val categories = listOf("Todos") + ProductCategories.all
     val provinces = listOf("Todas") + AngolaGeography.provinces
 
     var activeCommentProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var activeContactProduct by remember { mutableStateOf<ProductEntity?>(null) }
-    var showNotificationsSheet by remember { mutableStateOf(false) }
-
-    // Hidden 10-tap admin trigger on the "AngoMercado" title
-    var brandTapCount by remember { mutableIntStateOf(0) }
-    var lastBrandTapTime by remember { mutableLongStateOf(0L) }
-
-    LaunchedEffect(isSearchBarOpen) {
-        if (isSearchBarOpen) {
-            searchFocusRequester.requestFocus()
-            keyboardController?.show()
-        } else {
-            keyboardController?.hide()
-        }
-    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Branded Header Banner
-        var showSellerAuthModal by remember { mutableStateOf(false) }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primary,
-                            MaterialTheme.colorScheme.secondary,
-                        ),
-                    ),
-                )
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
-            // Left: App Brand & Tagline
-            Column(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .widthIn(max = 150.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {
-                        val now = System.currentTimeMillis()
-                        if (now - lastBrandTapTime > 2500L) {
-                            brandTapCount = 1
-                        } else {
-                            brandTapCount++
-                        }
-                        lastBrandTapTime = now
-                        if (brandTapCount >= 10) {
-                            brandTapCount = 0
-                            onOpenAdmin()
-                        }
-                    }
-                    .testTag("vitrine_brand_title"),
-            ) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    maxLines = 1,
-                )
-                Text(
-                    text = stringResource(R.string.app_tagline),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            // EXACT CENTER: Profile Avatar (when logged in) OR Key Icon (when guest)
-            val profileAvatarFile = remember(sellerProfile?.avatarPath) {
-                sellerProfile?.avatarPath?.let { repository.resolveMediaFile(it) }?.takeIf { it.exists() }
-            }
-            val profileInitial = sellerProfile?.name?.firstOrNull()?.uppercaseChar()?.toString() ?: "🔑"
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .minimumInteractiveComponentSize()
-                    .clickable {
-                        if (sellerProfile != null) {
-                            onOpenSellerPlan()
-                        } else {
-                            showSellerAuthModal = true
-                        }
-                    }
-                    .testTag("vitrine_top_profile_avatar"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = if (sellerProfile != null) MaterialTheme.colorScheme.primaryContainer else Color(0xFFFFF3E0),
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .border(
-                            width = 2.dp,
-                            color = if (sellerProfile != null) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f) else Color(0xFFFFB74D),
-                            shape = CircleShape,
-                        ),
-                    tonalElevation = 4.dp,
-                ) {
-                    if (sellerProfile != null && profileAvatarFile != null) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(profileAvatarFile)
-                                .crossfade(true)
-                                .build(),
-                            contentDescription = "Abrir perfil de ${sellerProfile.name}",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else if (sellerProfile != null) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = profileInitial,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                    } else {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.Key,
-                                contentDescription = "Chave de Acesso / Entrar",
-                                tint = Color(0xFFE65100),
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                }
-                if (sellerProfile?.isVerifiedSeller() == true) {
-                    Icon(
-                        imageVector = Icons.Filled.Verified,
-                        contentDescription = "Vendedor Verificado",
-                        tint = Color(0xFF42A5F5),
-                        modifier = Modifier
-                            .size(16.dp)
-                            .align(Alignment.BottomEnd)
-                            .offset(x = 2.dp, y = 2.dp)
-                            .background(Color.White, CircleShape),
-                    )
-                }
-            }
-
-            // Right: Notifications & Search
-            Row(
-                modifier = Modifier.align(Alignment.CenterEnd),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                // Notification Bell 🔔
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .clickable { showNotificationsSheet = true }
-                        .testTag("vitrine_notifications_button"),
-                ) {
-                    Box(
-                        modifier = Modifier.padding(10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                if (unreadNotificationsCount > 0) {
-                                    Badge(
-                                        containerColor = Color(0xFFE53935),
-                                        contentColor = Color.White,
-                                    ) {
-                                        Text(
-                                            text = if (unreadNotificationsCount > 9) "9+" else "$unreadNotificationsCount",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                        )
-                                    }
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Notifications,
-                                contentDescription = "Notificações",
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                            )
-                        }
-                    }
-                }
-
-                // Search Button 🔍
-                Surface(
-                    shape = CircleShape,
-                    color = if (isSearchBarOpen || uiState.searchQuery.isNotEmpty()) {
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)
-                    },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .clickable(onClick = onToggleSearch)
-                        .testTag("vitrine_search_button"),
-                ) {
-                    Box(
-                        modifier = Modifier.padding(10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Search,
-                            contentDescription = "Pesquisar produtos",
-                            modifier = Modifier.size(20.dp),
-                            tint = if (isSearchBarOpen || uiState.searchQuery.isNotEmpty()) {
-                                MaterialTheme.colorScheme.onTertiaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onPrimary
-                            },
-                        )
-                    }
-                }
-            }
-        }
-
-        if (showSellerAuthModal) {
-            SellerAuthDialog(
-                onDismissRequest = { showSellerAuthModal = false },
-                onCreateTempCameraImageUri = onCreateTempCameraImageUri ?: {
-                    val file = File(context.cacheDir, "temp_cam_${System.currentTimeMillis()}.jpg")
-                    Pair(file, Uri.fromFile(file))
-                },
-                onRegisterSeller = onRegisterSeller ?: { _, _, _, _, _, _, _, _, _, _, _, _, done -> done(Result.success(Unit)) },
-                onVerifySellerRecovery = onVerifySellerRecovery,
-                onSetSellerPin = onSetSellerPin,
-                onLoginSeller = { profile ->
-                    showSellerAuthModal = false
-                    onLoginSeller?.invoke(profile)
-                },
-            )
-        }
-
-        // Manual Search (collapsible via top bar magnifying glass) & Filter Controls
+        // Filter Controls (Top Navbar + SubTopbar Search live in KonexaoTopChrome)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 6.dp),
         ) {
-            AnimatedVisibility(
-                visible = isSearchBarOpen,
-                enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+
+            // Post-Mode Filter (Todos / À Venda / O que Procuras)
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = searchDraft,
-                            onValueChange = onSearchDraftChanged,
-                            placeholder = { Text("O que procura? (ex: iPhone, Gerador...)") },
-                            trailingIcon = {
-                                if (searchDraft.isNotEmpty() || uiState.searchQuery.isNotEmpty()) {
-                                    IconButton(
-                                        onClick = {
-                                            keyboardController?.hide()
-                                            onClearSearch()
-                                        },
-                                        modifier = Modifier.testTag("clear_search_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Close,
-                                            contentDescription = "Limpar pesquisa",
-                                        )
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(
-                                onSearch = {
-                                    keyboardController?.hide()
-                                    onSubmitSearch(null)
-                                },
-                            ),
-                            shape = MaterialTheme.shapes.medium,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .focusRequester(searchFocusRequester)
-                                .testTag("vitrine_search_input"),
-                        )
-
-                        FilledTonalIconButton(
-                            onClick = {
-                                keyboardController?.hide()
-                                onSubmitSearch(null)
-                            },
-                            modifier = Modifier
-                                .size(52.dp)
-                                .testTag("submit_search_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Search,
-                                contentDescription = "Acionar pesquisa",
-                            )
-                        }
-                    }
-
-                    if (recentSearches.isNotEmpty()) {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            items(recentSearches) { term ->
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .clickable {
-                                            keyboardController?.hide()
-                                            onSubmitSearch(term)
-                                        },
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Search,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(13.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(
-                                            text = term,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (!isSearchBarOpen && uiState.searchQuery.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                val modes = listOf(
+                    "ALL" to "Todos",
+                    ProductPostMode.SELL to "À Venda",
+                    ProductPostMode.WANTED to "O que Procuras",
+                )
+                items(modes) { (modeKey, label) ->
                     FilterChip(
-                        selected = true,
-                        onClick = onToggleSearch,
-                        label = { Text("Pesquisa: \"${uiState.searchQuery}\"") },
-                        trailingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "Limpar filtro de pesquisa",
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clickable(onClick = onClearSearch),
-                            )
-                        },
-                        modifier = Modifier.testTag("active_search_chip"),
+                        selected = uiState.selectedPostMode == modeKey,
+                        onClick = { onPostModeSelected(modeKey) },
+                        label = { Text(label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        ),
+                        modifier = Modifier.testTag("post_mode_chip_$modeKey"),
                     )
                 }
             }
@@ -687,7 +343,7 @@ fun VitrineScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
@@ -702,6 +358,7 @@ fun VitrineScreen(
                                 product = product,
                                 repository = repository,
                                 isOwner = isOwner,
+                                isSaved = savedTargetIds.contains(product.id),
                                 onClick = {
                                     onRecordView(product.id)
                                     onProductClick(product.id)
@@ -716,7 +373,13 @@ fun VitrineScreen(
                                     onRecordView(product.id)
                                     activeContactProduct = product
                                 },
+                                onOpenTextChat = {
+                                    onRecordView(product.id)
+                                    onOpenTextChat(product)
+                                },
                                 onRenewProduct = { onRenewProduct(product) },
+                                onToggleSave = { onToggleSaveProduct(product) },
+                                onReportProduct = { onReportProduct(product) },
                             )
                         }
                     }
@@ -762,20 +425,6 @@ fun VitrineScreen(
             onDismiss = { activeContactProduct = null },
         )
     }
-
-    // Notifications Sheet 🔔
-    if (showNotificationsSheet) {
-        NotificationsSheet(
-            notifications = notifications,
-            onMarkRead = onMarkNotificationRead,
-            onMarkAllRead = onMarkAllNotificationsRead,
-            onNotificationClick = { notif ->
-                showNotificationsSheet = false
-                onNotificationClick(notif)
-            },
-            onDismiss = { showNotificationsSheet = false },
-        )
-    }
 }
 
 /**
@@ -784,19 +433,23 @@ fun VitrineScreen(
  *    À direita: Selo "🔥 Patrocinado" (se ativo), alcance ("👁 X alcances") e horas restantes apenas para o proprietário.
  * 2. Mídia central: Fotos lado a lado ou vídeo.
  * 3. Informações: Preço em Kz, Negociável, Categoria, Título e Descrição expansível.
- * 4. Margem inferior: Comentários, Contactar e Reações (❤️ e 🔥).
+ * 4. Margem inferior: Comentários, Guardar, Denunciar e Reações (❤️ e 🔥).
  */
 @Composable
 private fun ProductSocialCard(
     product: ProductEntity,
     repository: ProductRepository,
     isOwner: Boolean = false,
+    isSaved: Boolean = false,
     onClick: () -> Unit,
     onToggleLike: () -> Unit,
     onToggleFire: () -> Unit,
     onOpenComments: () -> Unit,
     onOpenContact: () -> Unit,
+    onOpenTextChat: () -> Unit = {},
     onRenewProduct: () -> Unit,
+    onToggleSave: () -> Unit = {},
+    onReportProduct: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val filenames = product.mediaFilenames()
@@ -878,7 +531,7 @@ private fun ProductSocialCard(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = product.sellerName.ifBlank { "Vendedor AngoMercado" },
+                                text = product.sellerName.ifBlank { "Vendedor Konexão" },
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -1085,6 +738,19 @@ private fun ProductSocialCard(
                             )
                         }
                     }
+                    if (product.isWantedRequest()) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Text(
+                                text = "O QUE PROCURAS",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                     Surface(
                         shape = RoundedCornerShape(4.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
@@ -1150,16 +816,69 @@ private fun ProductSocialCard(
                 }
             }
 
+            // 3.5 Acções directas (Conversar em texto + Ligar/WhatsApp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onOpenTextChat,
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("chat_button_${product.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Sms,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (product.isWantedRequest()) "Responder (Texto)" else "Conversar",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                    )
+                }
+
+                Button(
+                    onClick = onOpenContact,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("contact_button_${product.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Phone,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Contactar",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                    )
+                }
+            }
+
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 thickness = 1.dp,
             )
 
-            // 4. MARGEM INFERIOR (Ações Interativas)
+            // 4. MARGEM INFERIOR (Ações Interativas: Comentários e Reações)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -1179,26 +898,6 @@ private fun ProductSocialCard(
                         text = if (product.commentsCount > 0) "${product.commentsCount}" else "Comentar",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                // Centro: Contactar (📞 Contactar)
-                Button(
-                    onClick = onOpenContact,
-                    shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    modifier = Modifier.testTag("contact_button_${product.id}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Phone,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Contactar",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     )
                 }
 
@@ -1255,6 +954,32 @@ private fun ProductSocialCard(
                                 )
                             }
                         }
+                    }
+
+                    // Guardar publicação nos favoritos
+                    IconButton(
+                        onClick = onToggleSave,
+                        modifier = Modifier.testTag("save_product_${product.id}"),
+                    ) {
+                        Icon(
+                            imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = if (isSaved) "Remover dos guardados" else "Guardar produto",
+                            tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    // Denunciar anúncio
+                    IconButton(
+                        onClick = onReportProduct,
+                        modifier = Modifier.testTag("report_product_${product.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Flag,
+                            contentDescription = "Denunciar produto",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
                     }
                 }
             }
@@ -1355,7 +1080,7 @@ private fun ContactOwnerDialog(
             if (waInternational.isNotBlank()) {
                 OutlinedButton(
                     onClick = {
-                        val waUrl = "https://wa.me/$waInternational?text=${Uri.encode("Olá! Vi o produto \"${product.title}\" no AngoMercado e gostaria de mais informações.")}"
+                        val waUrl = "https://wa.me/$waInternational?text=${Uri.encode("Olá! Vi o produto \"${product.title}\" na Konexão e gostaria de mais informações.")}"
                         val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse(waUrl))
                         runCatching {
                             context.startActivity(waIntent)

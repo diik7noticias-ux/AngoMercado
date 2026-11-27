@@ -135,6 +135,7 @@ fun SellerRegistrationGate(
         biBackUri: Uri?,
         selfieUri: Uri?,
         inviteCode: String,
+        companyNif: String,
         onDone: (Result<Unit>) -> Unit,
     ) -> Unit,
     onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)? = null,
@@ -185,6 +186,7 @@ fun SellerAuthDialog(
         biBackUri: Uri?,
         selfieUri: Uri?,
         inviteCode: String,
+        companyNif: String,
         onDone: (Result<Unit>) -> Unit,
     ) -> Unit,
     onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)? = null,
@@ -274,6 +276,7 @@ private fun SellerAuthFlowContent(
         biBackUri: Uri?,
         selfieUri: Uri?,
         inviteCode: String,
+        companyNif: String,
         onDone: (Result<Unit>) -> Unit,
     ) -> Unit,
     onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)?,
@@ -296,6 +299,7 @@ private fun SellerAuthFlowContent(
     var province by remember { mutableStateOf("Luanda") }
     var municipality by remember { mutableStateOf("Luanda") }
     var inviteCode by remember { mutableStateOf("") }
+    var companyNif by remember { mutableStateOf("") }
     var avatarUri by remember { mutableStateOf<Uri?>(null) }
     var biNumber by remember { mutableStateOf("") }
     var biFrontUri by remember { mutableStateOf<Uri?>(null) }
@@ -384,7 +388,7 @@ private fun SellerAuthFlowContent(
     fun sendWhatsAppVerification(rawPhone: String, code: String): Boolean {
         val cleanDigits = rawPhone.filter { it.isDigit() }
         val angolaPhone = if (cleanDigits.startsWith("244")) cleanDigits else "244$cleanDigits"
-        val message = "AngoMercado: O meu código de confirmação é $code"
+        val message = "Konexão: O meu código de confirmação é $code"
         val whatsappUri = Uri.parse("https://api.whatsapp.com/send?phone=$angolaPhone&text=${Uri.encode(message)}")
         val intent = Intent(Intent.ACTION_VIEW, whatsappUri)
         return try {
@@ -689,24 +693,25 @@ private fun SellerAuthFlowContent(
             }
 
             // ==========================================
-            // 3. REGISTER TIERS: Vendedor Básico vs Vendedor Verificado
+            // 3. REGISTER TIERS: Básico vs Verificado vs Empresa
             // ==========================================
             "REGISTER_TIERS" -> {
                 AuthStepHeader(
-                    title = "Escolha o Tipo de Vendedor",
-                    subtitle = "Selecione o plano desejado para começar a vender com 7 dias grátis:",
+                    title = "Escolha o Tipo de Conta",
+                    subtitle = "Selecione o plano desejado para começar com 7 dias grátis:",
                     onBack = { mode = "CHOICE" },
                 )
 
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     TierChoiceCard(
                         title = "1. Vendedor Básico",
                         quota = "${ProductRepository.BASIC_DAILY_LIMIT} anúncios / dia",
                         perks = "Ativa na hora • 7 dias grátis • Sem enviar BI",
                         isVerified = false,
+                        isCompany = false,
                         selected = selectedTier == SellerTier.BASIC,
                         onClick = {
                             selectedTier = SellerTier.BASIC
@@ -714,14 +719,15 @@ private fun SellerAuthFlowContent(
                             mode = "REGISTER_FORM"
                         },
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .testTag("auth_tier_basic_button"),
                     )
                     TierChoiceCard(
                         title = "2. Vendedor Verificado",
                         quota = "${ProductRepository.VERIFIED_DAILY_LIMIT} anúncios / dia",
-                        perks = "Selo azul ✓ • Prioridade Vitrine • BI + Selfie",
+                        perks = "Selo azul ✓ • Prioridade Vitrine • BI + Selfie ao vivo",
                         isVerified = true,
+                        isCompany = false,
                         selected = selectedTier == SellerTier.VERIFIED,
                         onClick = {
                             selectedTier = SellerTier.VERIFIED
@@ -729,8 +735,24 @@ private fun SellerAuthFlowContent(
                             mode = "REGISTER_FORM"
                         },
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .testTag("auth_tier_verified_button"),
+                    )
+                    TierChoiceCard(
+                        title = "3. Conta Empresa",
+                        quota = "Até 10 anúncios / dia",
+                        perks = "Perfil comercial / Loja • NIF opcional • Selo Empresa Verificada ✓ após BI",
+                        isVerified = false,
+                        isCompany = true,
+                        selected = selectedTier == SellerTier.COMPANY,
+                        onClick = {
+                            selectedTier = SellerTier.COMPANY
+                            errorMessage = null
+                            mode = "REGISTER_FORM"
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_tier_company_button"),
                     )
                 }
 
@@ -746,8 +768,13 @@ private fun SellerAuthFlowContent(
             // 3.1 REGISTER FORM: Fill form tailored to selected tier
             // ==========================================
             "REGISTER_FORM" -> {
+                val formHeaderTitle = when (selectedTier) {
+                    SellerTier.VERIFIED -> "Formulário - Vendedor Verificado"
+                    SellerTier.COMPANY -> "Formulário - Conta Empresa"
+                    else -> "Formulário - Vendedor Básico"
+                }
                 AuthStepHeader(
-                    title = if (selectedTier == SellerTier.VERIFIED) "Formulário - Vendedor Verificado" else "Formulário - Vendedor Básico",
+                    title = formHeaderTitle,
                     subtitle = "Preencha os seus dados para ativar os seus 7 dias grátis:",
                     onBack = { mode = "REGISTER_TIERS" },
                 )
@@ -930,8 +957,28 @@ private fun SellerAuthFlowContent(
                         .testTag("gate_invite_code_input"),
                 )
 
-                // VERIFIED ONLY: STRICT BI CAMERA VERIFICATION (NO GALLERY ALLOWED)
-                AnimatedVisibility(visible = selectedTier == SellerTier.VERIFIED) {
+                AnimatedVisibility(visible = selectedTier == SellerTier.COMPANY) {
+                    OutlinedTextField(
+                        value = companyNif,
+                        onValueChange = { raw ->
+                            companyNif = InputSanitizer.clampInput(raw, 30)
+                            errorMessage = null
+                        },
+                        label = { Text("NIF da Empresa (opcional)") },
+                        placeholder = { Text("Ex: 5401234567") },
+                        supportingText = {
+                            Text("Destaque comercial para lojas e empresas em Angola.")
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("gate_company_nif_input"),
+                    )
+                }
+
+                // VERIFIED & OPTIONAL COMPANY: STRICT BI CAMERA VERIFICATION (NO GALLERY ALLOWED)
+                AnimatedVisibility(visible = selectedTier == SellerTier.VERIFIED || selectedTier == SellerTier.COMPANY) {
+                    val biRequired = selectedTier == SellerTier.VERIFIED
                     Card(
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -949,12 +996,20 @@ private fun SellerAuthFlowContent(
                             ) {
                                 Icon(Icons.Outlined.Badge, contentDescription = null, tint = Color(0xFF1E88E5))
                                 Text(
-                                    text = "Documentos BI & Selfie (Apenas Câmara na hora)",
+                                    text = if (biRequired) {
+                                        "Documentos BI & Selfie (Apenas Câmara na hora)"
+                                    } else {
+                                        "BI do Responsável (opcional agora — libera 10 anúncios/dia)"
+                                    },
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 )
                             }
                             Text(
-                                text = "Por segurança, fotos da galeria ou PDF NÃO são permitidos. Tire as fotos da Frente, Verso e Selfie ao vivo.",
+                                text = if (biRequired) {
+                                    "Por segurança, fotos da galeria ou PDF NÃO são permitidos. Tire as fotos da Frente, Verso e Selfie ao vivo."
+                                } else {
+                                    "Pode enviar o BI agora pela câmara ou mais tarde em Menu > Plano para ativar 10 anúncios/dia e selo Empresa Verificada ✓."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1076,7 +1131,10 @@ private fun SellerAuthFlowContent(
                             errorMessage = "Por favor, insira um número de WhatsApp válido com 9 dígitos."
                             return@Button
                         }
-                        if (selectedTier == SellerTier.VERIFIED) {
+                        val companyStartedBi = selectedTier == SellerTier.COMPANY && (
+                            biNumber.trim().isNotEmpty() || biFrontUri != null || biBackUri != null || selfieUri != null
+                            )
+                        if (selectedTier == SellerTier.VERIFIED || companyStartedBi) {
                             if (biNumber.trim().length < 6) {
                                 errorMessage = "Por favor, insira o número do Bilhete de Identidade válido."
                                 return@Button
@@ -1340,6 +1398,7 @@ private fun SellerAuthFlowContent(
                             biBackUri,
                             selfieUri,
                             inviteCode,
+                            companyNif,
                         ) { res ->
                             isLoading = false
                             res.onSuccess {
@@ -1722,11 +1781,16 @@ private fun TierChoiceCard(
     quota: String,
     perks: String,
     isVerified: Boolean,
+    isCompany: Boolean = false,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = if (isVerified) Color(0xFF1E88E5) else MaterialTheme.colorScheme.primary
+    val accent = when {
+        isCompany -> MaterialTheme.colorScheme.secondary
+        isVerified -> Color(0xFF1E88E5)
+        else -> MaterialTheme.colorScheme.primary
+    }
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = if (selected) accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
@@ -1745,7 +1809,7 @@ private fun TierChoiceCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = title,
@@ -1757,6 +1821,13 @@ private fun TierChoiceCard(
                         imageVector = Icons.Filled.Verified,
                         contentDescription = null,
                         tint = Color(0xFF1E88E5),
+                        modifier = Modifier.size(16.dp),
+                    )
+                } else if (isCompany) {
+                    Icon(
+                        imageVector = Icons.Outlined.Storefront,
+                        contentDescription = null,
+                        tint = accent,
                         modifier = Modifier.size(16.dp),
                     )
                 }

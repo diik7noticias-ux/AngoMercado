@@ -86,15 +86,18 @@ import com.example.data.AdminConfigEntity
 import com.example.data.AdminMemberEntity
 import com.example.data.AdminRoles
 import com.example.data.BiVerificationStatus
+import com.example.data.GeneratedAgentPost
 import com.example.data.PaymentReceiptEntity
 import com.example.data.ProductEntity
 import com.example.data.ProductRepository
 import com.example.data.ReceiptAiRisk
 import com.example.data.ReceiptStatus
+import com.example.data.SeedAgentConfigEntity
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
 import com.example.ui.components.AdminReceiptsDashboard
 import com.example.ui.components.AdminTeamTab
+import com.example.ui.components.SeedAgentsAdminTab
 import com.example.util.FormatUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -136,6 +139,9 @@ fun AdminScreen(
     cloudCheckStatus: String? = null,
     onTestSupabase: () -> Unit = {},
     isCloudConfigured: Boolean = false,
+    seedAgents: List<SeedAgentConfigEntity> = emptyList(),
+    onUpdateSeedAgent: (SeedAgentConfigEntity) -> Unit = {},
+    onTriggerSeedAgentPost: (String, String, String, (Result<GeneratedAgentPost>) -> Unit) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     BackHandler {
@@ -228,6 +234,9 @@ fun AdminScreen(
                     cloudCheckStatus = cloudCheckStatus,
                     onTestSupabase = onTestSupabase,
                     isCloudConfigured = isCloudConfigured,
+                    seedAgents = seedAgents,
+                    onUpdateSeedAgent = onUpdateSeedAgent,
+                    onTriggerSeedAgentPost = onTriggerSeedAgentPost,
                     modifier = Modifier
                         .widthIn(max = 760.dp)
                         .fillMaxSize(),
@@ -363,7 +372,7 @@ private fun AdminLoginPane(
     }
 }
 
-private enum class AdminTabKey { SUMMARY, PAYMENTS, BI_PRODUCTS, TEAM }
+private enum class AdminTabKey { SUMMARY, PAYMENTS, BI_PRODUCTS, TEAM, AI_AGENTS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -399,6 +408,9 @@ private fun AdminDashboardPane(
     cloudCheckStatus: String?,
     onTestSupabase: () -> Unit,
     isCloudConfigured: Boolean = false,
+    seedAgents: List<SeedAgentConfigEntity> = emptyList(),
+    onUpdateSeedAgent: (SeedAgentConfigEntity) -> Unit = {},
+    onTriggerSeedAgentPost: (String, String, String, (Result<GeneratedAgentPost>) -> Unit) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -414,6 +426,7 @@ private fun AdminDashboardPane(
             if (canReviewPayments) add(AdminTabKey.PAYMENTS)
             if (canReviewBi || canModerateProducts) add(AdminTabKey.BI_PRODUCTS)
             if (canManageAdmins) add(AdminTabKey.TEAM)
+            add(AdminTabKey.AI_AGENTS)
         }
     }
     var selectedTabIdx by remember(visibleTabs) { mutableIntStateOf(0) }
@@ -438,6 +451,7 @@ private fun AdminDashboardPane(
                     AdminTabKey.PAYMENTS -> if (pendingReceiptsCount > 0) "Recibos ($pendingReceiptsCount)" else "Recibos"
                     AdminTabKey.BI_PRODUCTS -> if (pendingBiCount > 0) "BI ($pendingBiCount) & Itens" else "BI & Itens"
                     AdminTabKey.TEAM -> "Equipa (${adminMembers.size})"
+                    AdminTabKey.AI_AGENTS -> "Agentes IA"
                 }
                 Tab(
                     selected = selectedTabIdx == idx,
@@ -464,7 +478,7 @@ private fun AdminDashboardPane(
                     mutableStateOf(adminConfig?.paymentExpressPhone ?: "923 000 000")
                 }
                 var beneficiary by remember(adminConfig?.paymentBeneficiary) {
-                    mutableStateOf(adminConfig?.paymentBeneficiary ?: "AngoMercado Administração")
+                    mutableStateOf(adminConfig?.paymentBeneficiary ?: "Konexão Administração")
                 }
 
                 Column(
@@ -1172,6 +1186,14 @@ private fun AdminDashboardPane(
                     members = adminMembers,
                     onSaveMember = onSaveAdminMember,
                     onRemoveMember = onRemoveAdminMember,
+                )
+            }
+
+            AdminTabKey.AI_AGENTS -> {
+                SeedAgentsAdminTab(
+                    agents = seedAgents,
+                    onUpdateAgent = onUpdateSeedAgent,
+                    onTriggerAgentPost = onTriggerSeedAgentPost,
                 )
             }
         }

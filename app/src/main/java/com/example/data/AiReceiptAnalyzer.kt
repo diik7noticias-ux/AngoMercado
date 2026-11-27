@@ -136,7 +136,7 @@ class GeminiReceiptAnalyzer(
                 (Multicaixa Express, BAI Directo, BFA Net, Banco Atlântico, BIC, Millennium Atlântico, Sol, Unitel Money, Afrimoney).
 
                 Analisa a imagem submetida para: $expectedGoal.
-                Dados esperados do destinatário AngoMercado:
+                Dados esperados do destinatário Konexão:
                 - Express / Carteira: ${expectedExpress.ifBlank { "Não informado" }}
                 - IBAN: ${expectedIban.ifBlank { "Não informado" }}
                 - Titular: ${expectedBeneficiary.ifBlank { "Não informado" }}
@@ -325,7 +325,7 @@ object ReceiptAiParser {
         val valStr = if (amountDt > 0L) "$amountDt DT" else "valor não lido"
         val payerStr = payerName.ifBlank { "pagador não identificado" }
         val channelStr = bankChannel.ifBlank { "canal bancário" }
-        val destStr = if (destinationMatches) "destino confere com a conta AngoMercado" else "confirmar conta de destino"
+        val destStr = if (destinationMatches) "destino confere com a conta Konexão" else "confirmar conta de destino"
         return "Leitura automática ($channelStr): $valStr por $payerStr; $destStr (risco $risk)."
     }
 

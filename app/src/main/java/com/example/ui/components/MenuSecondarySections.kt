@@ -1,0 +1,579 @@
+package com.example.ui.components
+
+import android.widget.Toast
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PeopleOutline
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.SelfImprovement
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.data.ConnectionStatus
+import com.example.data.FeedbackKind
+import com.example.data.FeedbackReportEntity
+import com.example.data.ProductEntity
+import com.example.data.SavedPostEntity
+import com.example.data.SocialFeedPostEntity
+import com.example.data.ThemeModePreference
+import com.example.data.UserConnectionEntity
+import com.example.util.FormatUtils
+
+@Composable
+fun MenuConnectionsSection(
+    connections: List<UserConnectionEntity>,
+    onAddConnection: (name: String, phone: String, location: String) -> Unit,
+    onUpdateStatus: (UserConnectionEntity, String) -> Unit,
+    onRemoveConnection: (String) -> Unit,
+    onStartChat: (UserConnectionEntity) -> Unit,
+) {
+    var tab by remember { mutableStateOf("ACCEPTED") }
+    var newPeerName by remember { mutableStateOf("") }
+    var newPeerPhone by remember { mutableStateOf("") }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = tab == "ACCEPTED",
+            onClick = { tab = "ACCEPTED" },
+            label = { Text("Conectados (${connections.count { it.status == ConnectionStatus.ACCEPTED }})") },
+        )
+        FilterChip(
+            selected = tab == "PENDING",
+            onClick = { tab = "PENDING" },
+            label = { Text("Pedidos (${connections.count { it.status == ConnectionStatus.PENDING_INCOMING }})") },
+        )
+        FilterChip(
+            selected = tab == "BLOCKED",
+            onClick = { tab = "BLOCKED" },
+            label = { Text("Bloqueios") },
+        )
+    }
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Adicionar Nova Konexão",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            )
+            OutlinedTextField(
+                value = newPeerName,
+                onValueChange = { newPeerName = it },
+                label = { Text("Nome do contacto") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = newPeerPhone,
+                onValueChange = { newPeerPhone = it },
+                label = { Text("Telefone (opcional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = {
+                    if (newPeerName.isNotBlank()) {
+                        onAddConnection(newPeerName.trim(), newPeerPhone.trim(), "Angola")
+                        newPeerName = ""
+                        newPeerPhone = ""
+                    }
+                },
+                enabled = newPeerName.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize(),
+            ) {
+                Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Conectar")
+            }
+        }
+    }
+
+    val filtered = remember(connections, tab) {
+        when (tab) {
+            "PENDING" -> connections.filter { it.status == ConnectionStatus.PENDING_INCOMING || it.status == ConnectionStatus.PENDING_OUTGOING }
+            "BLOCKED" -> connections.filter { it.status == ConnectionStatus.BLOCKED }
+            else -> connections.filter { it.status == ConnectionStatus.ACCEPTED }
+        }
+    }
+
+    if (filtered.isEmpty()) {
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Outlined.PeopleOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("Nenhuma pessoa nesta lista.", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    } else {
+        filtered.forEach { conn ->
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(42.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = conn.peerName.firstOrNull()?.uppercaseChar()?.toString() ?: "K",
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(conn.peerName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        Text(
+                            text = listOf(conn.peerBadge, conn.peerLocation, conn.peerPhone).filter { it.isNotBlank() }.joinToString(" • "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    when (conn.status) {
+                        ConnectionStatus.PENDING_INCOMING -> {
+                            TextButton(onClick = { onUpdateStatus(conn, ConnectionStatus.ACCEPTED) }) { Text("Aceitar") }
+                            TextButton(onClick = { onRemoveConnection(conn.id) }) { Text("Recusar") }
+                        }
+                        ConnectionStatus.BLOCKED -> {
+                            OutlinedButton(onClick = { onUpdateStatus(conn, ConnectionStatus.ACCEPTED) }) { Text("Desbloquear") }
+                        }
+                        else -> {
+                            IconButton(onClick = { onStartChat(conn) }) {
+                                Icon(Icons.Outlined.Sms, contentDescription = "Conversar em texto", tint = MaterialTheme.colorScheme.primary)
+                            }
+                            IconButton(onClick = { onUpdateStatus(conn, ConnectionStatus.BLOCKED) }) {
+                                Icon(Icons.Outlined.Block, contentDescription = "Bloquear", tint = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MenuSavedAndStatsSection(
+    savedPosts: List<SavedPostEntity>,
+    marketProducts: List<ProductEntity>,
+    comunidadePosts: List<SocialFeedPostEntity>,
+    mundoPosts: List<SocialFeedPostEntity>,
+    onRemoveSaved: (SavedPostEntity) -> Unit,
+    onOpenProduct: (String) -> Unit,
+) {
+    val totalMarketLikes = marketProducts.sumOf { it.likesCount }
+    val totalSocialLikes = comunidadePosts.sumOf { it.likesCount } + mundoPosts.sumOf { it.likesCount }
+    val totalComments = marketProducts.sumOf { it.commentsCount } +
+        comunidadePosts.sumOf { it.commentsCount } +
+        mundoPosts.sumOf { it.commentsCount }
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.BarChart, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("Estatísticas Globais Konexão", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                StatChip("Mercado", "${marketProducts.size}")
+                StatChip("Comunidade", "${comunidadePosts.size}")
+                StatChip("Mundo", "${mundoPosts.size}")
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                StatChip("Curtidas", "${totalMarketLikes + totalSocialLikes}")
+                StatChip("Comentários", "$totalComments")
+                StatChip("Guardados", "${savedPosts.size}")
+            }
+        }
+    }
+
+    Text(
+        text = "Publicações Guardadas (${savedPosts.size})",
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+    )
+
+    if (savedPosts.isEmpty()) {
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Outlined.BookmarkBorder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("Ainda não guardou nenhuma publicação.", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    } else {
+        savedPosts.forEach { saved ->
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Text(
+                                text = saved.targetType,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                        Text(saved.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        if (saved.subtitle.isNotBlank()) {
+                            Text(saved.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            text = "${saved.authorName} • ${FormatUtils.formatRelativeTime(saved.savedAt)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (saved.targetType == "MERCADO") {
+                        TextButton(onClick = { onOpenProduct(saved.targetId) }) { Text("Ver") }
+                    }
+                    IconButton(onClick = { onRemoveSaved(saved) }) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remover dos guardados", tint = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatChip(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun MenuFeedbackReportSection(
+    initialKind: String,
+    items: List<FeedbackReportEntity>,
+    onSubmit: (kind: String, reason: String, details: String, onDone: (Result<Unit>) -> Unit) -> Unit,
+) {
+    val context = LocalContext.current
+    var kind by remember(initialKind) { mutableStateOf(initialKind) }
+    var reason by remember { mutableStateOf("") }
+    var details by remember { mutableStateOf("") }
+    var submitting by remember { mutableStateOf(false) }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = kind == FeedbackKind.SUGGESTION,
+            onClick = { kind = FeedbackKind.SUGGESTION },
+            label = { Text("Sugestão") },
+            leadingIcon = { Icon(Icons.Outlined.Lightbulb, contentDescription = null, modifier = Modifier.size(16.dp)) },
+        )
+        FilterChip(
+            selected = kind == FeedbackKind.REPORT,
+            onClick = { kind = FeedbackKind.REPORT },
+            label = { Text("Denúncia") },
+            leadingIcon = { Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(16.dp)) },
+        )
+    }
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = if (kind == FeedbackKind.SUGGESTION) "Enviar Sugestão à Equipa Konexão" else "Denunciar Conteúdo ou Utilizador",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            )
+            OutlinedTextField(
+                value = reason,
+                onValueChange = { reason = it },
+                label = { Text(if (kind == FeedbackKind.SUGGESTION) "Assunto da sugestão" else "Motivo da denúncia (ex: Burla, Spam)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("feedback_reason_input"),
+            )
+            OutlinedTextField(
+                value = details,
+                onValueChange = { details = it },
+                label = { Text("Detalhes") },
+                minLines = 3,
+                maxLines = 5,
+                modifier = Modifier.fillMaxWidth().testTag("feedback_details_input"),
+            )
+            Button(
+                onClick = {
+                    submitting = true
+                    onSubmit(kind, reason, details) { res ->
+                        submitting = false
+                        res.onSuccess {
+                            reason = ""
+                            details = ""
+                            Toast.makeText(context, "Registo enviado com sucesso!", Toast.LENGTH_SHORT).show()
+                        }.onFailure { err ->
+                            Toast.makeText(context, err.message ?: "Erro ao enviar.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                enabled = !submitting && reason.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("feedback_submit_button"),
+            ) {
+                Text(if (kind == FeedbackKind.SUGGESTION) "Enviar Sugestão" else "Enviar Denúncia")
+            }
+        }
+    }
+
+    if (items.isNotEmpty()) {
+        Text("Histórico recente", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+        items.take(8).forEach { entry ->
+            Card(
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            text = if (entry.kind == FeedbackKind.SUGGESTION) "💡 Sugestão" else "🚩 Denúncia",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Text(
+                            text = if (entry.status == "RESOLVED") "Resolvido ✓" else "Em análise",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (entry.status == "RESOLVED") Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Text(entry.reason, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                    if (entry.details.isNotBlank()) {
+                        Text(entry.details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MenuSettingsSection(
+    themeMode: String,
+    wellbeingDailyLimit: Int,
+    wellbeingPauseMinutes: Int,
+    onSelectThemeMode: (String) -> Unit,
+    onSaveWellbeing: (dailyLimitMinutes: Int, pauseIntervalMinutes: Int) -> Unit,
+    onOpenProfileSecurity: () -> Unit,
+    onOpenPrivacyPolicy: () -> Unit,
+) {
+    var limitSlider by remember(wellbeingDailyLimit) { mutableFloatStateOf(wellbeingDailyLimit.toFloat()) }
+    var pauseSlider by remember(wellbeingPauseMinutes) { mutableFloatStateOf(wellbeingPauseMinutes.toFloat()) }
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Aparência da Aplicação", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = themeMode == ThemeModePreference.LIGHT,
+                    onClick = { onSelectThemeMode(ThemeModePreference.LIGHT) },
+                    label = { Text("Claro") },
+                    leadingIcon = { Icon(Icons.Outlined.LightMode, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.testTag("settings_theme_light"),
+                )
+                FilterChip(
+                    selected = themeMode == ThemeModePreference.DARK,
+                    onClick = { onSelectThemeMode(ThemeModePreference.DARK) },
+                    label = { Text("Escuro") },
+                    leadingIcon = { Icon(Icons.Outlined.DarkMode, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.testTag("settings_theme_dark"),
+                )
+                FilterChip(
+                    selected = themeMode == ThemeModePreference.SYSTEM,
+                    onClick = { onSelectThemeMode(ThemeModePreference.SYSTEM) },
+                    label = { Text("Sistema") },
+                    leadingIcon = { Icon(Icons.Outlined.BrightnessAuto, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.testTag("settings_theme_system"),
+                )
+            }
+        }
+    }
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.SelfImprovement, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+                Text("Bem-Estar Digital", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+            }
+            Text("Limite diário recomendado: ${limitSlider.toInt()} min", style = MaterialTheme.typography.bodySmall)
+            Slider(
+                value = limitSlider,
+                onValueChange = { limitSlider = it },
+                valueRange = 15f..180f,
+            )
+            Text("Lembrete de pausa a cada: ${pauseSlider.toInt()} min", style = MaterialTheme.typography.bodySmall)
+            Slider(
+                value = pauseSlider,
+                onValueChange = { pauseSlider = it },
+                valueRange = 5f..60f,
+            )
+            Button(
+                onClick = { onSaveWellbeing(limitSlider.toInt(), pauseSlider.toInt()) },
+                modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize(),
+            ) {
+                Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Guardar Bem-Estar")
+            }
+        }
+    }
+
+    OutlinedButton(
+        onClick = onOpenProfileSecurity,
+        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize(),
+    ) {
+        Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Conta, PIN de Segurança & Verificação BI")
+    }
+
+    OutlinedButton(
+        onClick = onOpenPrivacyPolicy,
+        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize(),
+    ) {
+        Icon(Icons.Outlined.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Política de Privacidade Konexão")
+    }
+}
+
+@Composable
+fun MenuPrivacyPolicySection() {
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Política de Privacidade — Konexão", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+            HorizontalDivider()
+            Text(
+                text = "1. Recolha Mínima de Dados: A Konexão guarda apenas os dados necessários para o funcionamento do Mercado, Comunidade, Mundo e Carteira DT (nome, telefone, localização e NIF opcional para Contas Empresa).",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                text = "2. Segurança e PIN: O PIN pessoal (6 a 8 dígitos) é protegido com hash SHA-256 + salt no servidor e nunca é exibido em texto simples. A verificação de BI destina-se apenas à atribuição do selo de confiança e desbloqueio de limites.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                text = "3. Conversas de Texto: As mensagens em Conversas são estritamente baseadas em texto, sem chamadas de voz/vídeo ocultas nem partilha automática de ficheiros do dispositivo.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                text = "4. Controlo do Utilizador: Pode editar o seu perfil, gerir bloqueios em Konexões, ajustar lembretes de Bem-Estar e terminar sessão a qualquer momento.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}

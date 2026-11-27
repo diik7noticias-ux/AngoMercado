@@ -3,6 +3,11 @@ package com.example.data
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
+object ProductPostMode {
+    const val SELL = "SELL"
+    const val WANTED = "WANTED"
+}
+
 enum class ProductMediaType(val raw: String) {
     PHOTOS("PHOTOS"),
     VIDEO("VIDEO");
@@ -21,6 +26,7 @@ data class ProductEntity(
     val priceKwanza: Long = 0L,
     val priceOnRequest: Boolean = false,
     val isNegotiable: Boolean = false,
+    val postMode: String = ProductPostMode.SELL,
     val category: String = "Outros",
     val location: String = "Luanda",
     val sellerName: String = "",
@@ -50,6 +56,8 @@ data class ProductEntity(
     val viewsCount: Int = 0,
     val regionReachJson: String = "{}",
 ) {
+    fun isWantedRequest(): Boolean = postMode == ProductPostMode.WANTED
+
     fun mediaTypeEnum(): ProductMediaType = ProductMediaType.fromRaw(mediaType)
 
     fun mediaFilenames(): List<String> = decodeStringListJson(mediaPathsJson)
