@@ -40,7 +40,7 @@ import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Phone
@@ -337,7 +337,7 @@ fun PublishScreen(
                     selected = form.publishDestination == FeedType.COMUNIDADE,
                     onClick = { onPublishDestinationChanged(FeedType.COMUNIDADE) },
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                    icon = { Icon(Icons.Outlined.Forum, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    icon = { Icon(Icons.Outlined.Groups, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     modifier = Modifier.testTag("publish_dest_comunidade"),
                 ) {
                     Text("Comunidade")
@@ -420,6 +420,114 @@ fun PublishScreen(
                                 .fillMaxWidth()
                                 .testTag("publish_social_description_input"),
                         )
+
+                        // Fotos opcionais (até 4 fotos — organizadas em mosaico no feed)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Fotos (opcional)",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                )
+                                Text(
+                                    text = "${form.selectedUris.size} / 4 fotos",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (form.selectedUris.isNotEmpty()) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(vertical = 4.dp),
+                                ) {
+                                    itemsIndexed(form.selectedUris) { index, uri ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(92.dp)
+                                                .clip(MaterialTheme.shapes.medium)
+                                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                                        ) {
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(context)
+                                                    .data(uri)
+                                                    .crossfade(true)
+                                                    .build(),
+                                                contentDescription = "Foto ${index + 1}",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            IconButton(
+                                                onClick = { onRemoveMediaAt(index) },
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(28.dp)
+                                                    .padding(4.dp)
+                                                    .background(
+                                                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+                                                        shape = CircleShape,
+                                                    ),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Close,
+                                                    contentDescription = "Remover foto ${index + 1}",
+                                                    tint = MaterialTheme.colorScheme.surface,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            val socialRemainingSlots = 4 - form.selectedUris.size
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (socialRemainingSlots <= 0) {
+                                            Toast.makeText(context, "Máximo de 4 fotos já atingido.", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            launchCameraForPhoto()
+                                        }
+                                    },
+                                    enabled = !form.isPublishing && socialRemainingSlots > 0,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize(),
+                                ) {
+                                    Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Tirar Foto")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (socialRemainingSlots <= 0) {
+                                            Toast.makeText(context, "Máximo de 4 fotos já atingido.", Toast.LENGTH_SHORT).show()
+                                        } else if (socialRemainingSlots == 1) {
+                                            singlePhotoPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                            )
+                                        } else {
+                                            multiPhotoPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                            )
+                                        }
+                                    },
+                                    enabled = !form.isPublishing && socialRemainingSlots > 0,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize(),
+                                ) {
+                                    Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Da Galeria")
+                                }
+                            }
+                        }
 
                         if (form.errorMessage != null) {
                             Text(

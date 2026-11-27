@@ -15,13 +15,13 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Sms
@@ -66,10 +66,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.R
+import com.example.data.ConnectionStatus
 import com.example.data.FeedType
 import com.example.data.FeedbackKind
 import com.example.data.SavedTargetType
-import com.example.ui.components.KonexaoBottomPlusButton
+import com.example.ui.components.KonexaoBottomBar
 import com.example.ui.components.KonexaoTopChrome
 import com.example.ui.components.NotificationsSheet
 import com.example.ui.screens.AdminScreen
@@ -142,8 +143,23 @@ fun AngoMercadoApp(
     val wellbeingPauseMinutes by viewModel.wellbeingPauseMinutes.collectAsStateWithLifecycle()
     val socialSearchQuery by viewModel.socialSearchQuery.collectAsStateWithLifecycle()
     val chatSearchQuery by viewModel.chatSearchQuery.collectAsStateWithLifecycle()
+    val selectedProvince by viewModel.selectedProvinceState.collectAsStateWithLifecycle()
     val unreadChatsCount = remember(conversations) { conversations.sumOf { it.unreadCount } }
     val savedTargetIds = remember(savedPosts) { savedPosts.map { it.targetId }.toSet() }
+    val connectedPeerNames = remember(connections) {
+        connections
+            .filter { it.status == ConnectionStatus.ACCEPTED }
+            .map { it.peerName.trim().lowercase() }
+            .toSet()
+    }
+    val myMarketAdsCount = remember(vitrineState.products, sellerProfile) {
+        val prof = sellerProfile
+        if (prof == null) 0
+        else vitrineState.products.count { item ->
+            (prof.contact.isNotBlank() && item.sellerContact == prof.contact) ||
+                item.sellerName.equals(prof.name, ignoreCase = true)
+        }
+    }
 
     var requestedMenuSection by remember { mutableStateOf<String?>(null) }
     var selectedConversationId by remember { mutableStateOf<String?>(null) }
@@ -179,8 +195,8 @@ fun AngoMercadoApp(
             TopLevelDestination(
                 route = AppRoutes.ROUTE_COMUNIDADE,
                 labelRes = R.string.nav_comunidade,
-                selectedIcon = Icons.Filled.Forum,
-                unselectedIcon = Icons.Outlined.Forum,
+                selectedIcon = Icons.Filled.Groups,
+                unselectedIcon = Icons.Outlined.Groups,
                 testTag = "nav_comunidade",
             ),
             TopLevelDestination(
@@ -231,11 +247,37 @@ fun AngoMercadoApp(
 
         Scaffold(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            floatingActionButtonPosition = FabPosition.Center,
-            floatingActionButton = {
-                if (!useRail && showTopKonexaoChrome) {
-                    KonexaoBottomPlusButton(
-                        onClick = {
+            bottomBar = {
+                if (!useRail && showTopKonexaoChrome && sellerProfile != null) {
+                    val contextualPubCount = when (currentRoute) {
+                        AppRoutes.ROUTE_MUNDO -> mundoPosts.size
+                        AppRoutes.ROUTE_VITRINE -> myMarketAdsCount
+                        else -> 0
+                    }
+                    val showContextCounts = currentRoute == AppRoutes.ROUTE_VITRINE ||
+                        currentRoute == AppRoutes.ROUTE_MUNDO
+                    KonexaoBottomBar(
+                        currentRoute = currentRoute,
+                        sellerProfile = sellerProfile,
+                        repository = viewModel.repository,
+                        publicationsBadgeCount = contextualPubCount,
+                        notificationsBadgeCount = if (showContextCounts) unreadNotificationsCount else 0,
+                        showContextCounts = showContextCounts,
+                        onOpenPublications = {
+                            requestedMenuSection = when (currentRoute) {
+                                AppRoutes.ROUTE_MUNDO -> "MY_POSTS_MUNDO"
+                                AppRoutes.ROUTE_COMUNIDADE -> "MY_POSTS_COMUNIDADE"
+                                else -> "MY_ADS"
+                            }
+                            navController.navigate(AppRoutes.ROUTE_MENU)
+                        },
+                        onOpenNotifications = { showNotificationsSheet = true },
+                        onOpenMenu = { navController.navigate(AppRoutes.ROUTE_MENU) },
+                        onOpenWallet = {
+                            requestedMenuSection = "WALLET"
+                            navController.navigate(AppRoutes.ROUTE_MENU)
+                        },
+                        onPublishClick = {
                             val dest = when (currentRoute) {
                                 AppRoutes.ROUTE_COMUNIDADE -> FeedType.COMUNIDADE
                                 AppRoutes.ROUTE_MUNDO -> FeedType.MUNDO
@@ -244,7 +286,6 @@ fun AngoMercadoApp(
                             viewModel.onPublishDestinationChanged(dest)
                             navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                         },
-                        modifier = Modifier.navigationBarsPadding(),
                     )
                 }
             },
@@ -338,8 +379,8 @@ fun AngoMercadoApp(
                         }
                         KonexaoTopChrome(
                             currentRoute = currentRoute,
-                            sellerProfile = sellerProfile,
-                            repository = viewModel.repository,
+                            isSearchOpen = isSearchBarOpen,
+                            onToggleSearchOpen = { viewModel.setSearchBarOpen(!isSearchBarOpen) },
                             searchQuery = activeSearchValue,
                             onSearchQueryChange = { q ->
                                 when (currentRoute) {
@@ -360,15 +401,11 @@ fun AngoMercadoApp(
                                     else -> viewModel.clearSearch()
                                 }
                             },
+                            selectedProvince = selectedProvince,
+                            onProvinceSelected = viewModel::onProvinceSelected,
                             onSelectRoute = { route -> navigateTopLevel(route) },
-                            onOpenMenu = { navController.navigate(AppRoutes.ROUTE_MENU) },
-                            onOpenMyPosts = {
-                                requestedMenuSection = "SAVED_STATS"
-                                navController.navigate(AppRoutes.ROUTE_MENU)
-                            },
-                            onOpenNotifications = { showNotificationsSheet = true },
-                            unreadNotificationsCount = unreadNotificationsCount,
                             unreadChatsCount = unreadChatsCount,
+                            isLoggedIn = sellerProfile != null,
                         )
                     }
 
@@ -385,18 +422,10 @@ fun AngoMercadoApp(
                             VitrineScreen(
                                 uiState = vitrineState,
                                 repository = viewModel.repository,
-                                searchDraft = searchDraft,
-                                recentSearches = recentSearches,
-                                onSearchDraftChanged = viewModel::onSearchDraftChanged,
-                                onSubmitSearch = viewModel::submitSearch,
                                 isSearchBarOpen = isSearchBarOpen,
-                                onToggleSearch = { viewModel.setSearchBarOpen(!isSearchBarOpen) },
                                 onCollapseSearchKeepText = viewModel::collapseSearchBarKeepText,
                                 onClearSearch = viewModel::clearSearch,
-                                onCategorySelected = viewModel::onCategorySelected,
                                 onProvinceSelected = viewModel::onProvinceSelected,
-                                onPostModeSelected = viewModel::onPostModeSelected,
-                                onOpenMenu = { navController.navigate(AppRoutes.ROUTE_MENU) },
                                 onOpenTextChat = { product ->
                                     viewModel.openMarketTextChat(product) { conv ->
                                         selectedConversationId = conv.id
@@ -415,23 +444,6 @@ fun AngoMercadoApp(
                                 onObserveComments = viewModel::observeComments,
                                 sellerProfile = sellerProfile,
                                 guestCommenter = guestCommenter,
-                                todayPublishCount = todayPublishCount,
-                                notifications = notifications,
-                                unreadNotificationsCount = unreadNotificationsCount,
-                                onMarkNotificationRead = viewModel::markNotificationRead,
-                                onMarkAllNotificationsRead = viewModel::markAllNotificationsRead,
-                                onNotificationClick = { notif ->
-                                    val suggested = notif.suggestedTitle
-                                    val pid = notif.targetProductId
-                                    if (!suggested.isNullOrBlank()) {
-                                        viewModel.prefillPublishTitle(suggested)
-                                        navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
-                                    } else if (!pid.isNullOrBlank()) {
-                                        navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=${notif.openComments}")
-                                    }
-                                },
-                                onOpenSellerPlan = { navController.navigate(AppRoutes.ROUTE_PLAN) },
-                                onOpenAdmin = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
                                 onRefresh = {
                                     viewModel.refreshVitrine { count ->
                                         scope.launch {
@@ -441,37 +453,22 @@ fun AngoMercadoApp(
                                         }
                                     }
                                 },
-                                isCloudConfigured = viewModel.isCloudConfigured,
                                 onSyncComments = viewModel::syncCommentsForProduct,
                                 onRecordView = viewModel::recordProductView,
                                 onGoToPublish = {
                                     viewModel.onPublishDestinationChanged("MERCADO")
                                     navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                                 },
-                                onCreateTempCameraImageUri = viewModel::createTempCameraImageUri,
-                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, inviteCode, companyNif, onDone ->
-                                    viewModel.registerSellerProfile(
-                                        tier = tier,
-                                        name = name,
-                                        contact = contact,
-                                        province = prov,
-                                        municipality = mun,
-                                        securityPin = securityPin,
-                                        avatarUri = avatarUri,
-                                        biNumber = biNum,
-                                        biFrontUri = biFront,
-                                        biBackUri = biBack,
-                                        selfieUri = selfie,
-                                        inviteCode = inviteCode,
-                                        companyNif = companyNif,
-                                    ) { res ->
-                                        onDone(res.map { })
-                                    }
-                                },
-                                onVerifySellerRecovery = viewModel::verifySellerRecovery,
-                                onSetSellerPin = viewModel::setSellerPin,
-                                onLoginSeller = viewModel::loginSeller,
                                 savedTargetIds = savedTargetIds,
+                                connectedPeerNames = connectedPeerNames,
+                                onConnectSeller = { prod ->
+                                    viewModel.connectWithPeer(
+                                        peerName = prod.sellerName,
+                                        peerPhone = prod.sellerContact,
+                                        peerLocation = "${prod.originMunicipality}, ${prod.originProvince}",
+                                        peerBadge = if (prod.sellerVerified) "Verificado" else "Mercado",
+                                    )
+                                },
                                 onToggleSaveProduct = { prod ->
                                     viewModel.toggleSaveItem(
                                         targetId = prod.id,
@@ -490,19 +487,12 @@ fun AngoMercadoApp(
                         composable(AppRoutes.ROUTE_COMUNIDADE) {
                             ComunidadeScreen(
                                 posts = comunidadePosts,
+                                repository = viewModel.repository,
                                 sellerProfile = sellerProfile,
-                                notifications = notifications,
-                                unreadNotificationsCount = unreadNotificationsCount,
-                                onMarkNotificationRead = viewModel::markNotificationRead,
-                                onMarkAllNotificationsRead = viewModel::markAllNotificationsRead,
-                                onNotificationClick = { notif ->
-                                    val pid = notif.targetProductId
-                                    if (!pid.isNullOrBlank()) {
-                                        navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=${notif.openComments}")
-                                    }
-                                },
-                                onOpenMenu = { navController.navigate(AppRoutes.ROUTE_MENU) },
+                                isSearchBarOpen = isSearchBarOpen,
+                                onCollapseSearchKeepText = viewModel::collapseSearchBarKeepText,
                                 onRefresh = viewModel::refreshFeeds,
+                                onRecordPostView = viewModel::recordSocialPostView,
                                 onToggleLike = viewModel::toggleSocialPostLike,
                                 onObserveComments = viewModel::observeSocialComments,
                                 onAddComment = viewModel::addSocialComment,
@@ -517,7 +507,9 @@ fun AngoMercadoApp(
                                     navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                                 },
                                 searchQuery = socialSearchQuery,
+                                selectedProvince = selectedProvince,
                                 savedTargetIds = savedTargetIds,
+                                connectedPeerNames = connectedPeerNames,
                                 onToggleSavePost = { post ->
                                     viewModel.toggleSaveItem(
                                         targetId = post.id,
@@ -623,19 +615,12 @@ fun AngoMercadoApp(
                         composable(AppRoutes.ROUTE_MUNDO) {
                             MundoScreen(
                                 posts = mundoPosts,
+                                repository = viewModel.repository,
                                 sellerProfile = sellerProfile,
-                                notifications = notifications,
-                                unreadNotificationsCount = unreadNotificationsCount,
-                                onMarkNotificationRead = viewModel::markNotificationRead,
-                                onMarkAllNotificationsRead = viewModel::markAllNotificationsRead,
-                                onNotificationClick = { notif ->
-                                    val pid = notif.targetProductId
-                                    if (!pid.isNullOrBlank()) {
-                                        navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=${notif.openComments}")
-                                    }
-                                },
-                                onOpenMenu = { navController.navigate(AppRoutes.ROUTE_MENU) },
+                                isSearchBarOpen = isSearchBarOpen,
+                                onCollapseSearchKeepText = viewModel::collapseSearchBarKeepText,
                                 onRefresh = viewModel::refreshFeeds,
+                                onRecordPostView = viewModel::recordSocialPostView,
                                 onToggleLike = viewModel::toggleSocialPostLike,
                                 onObserveComments = viewModel::observeSocialComments,
                                 onAddComment = viewModel::addSocialComment,
@@ -650,7 +635,9 @@ fun AngoMercadoApp(
                                     navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                                 },
                                 searchQuery = socialSearchQuery,
+                                selectedProvince = selectedProvince,
                                 savedTargetIds = savedTargetIds,
+                                connectedPeerNames = connectedPeerNames,
                                 onToggleSavePost = { post ->
                                     viewModel.toggleSaveItem(
                                         targetId = post.id,

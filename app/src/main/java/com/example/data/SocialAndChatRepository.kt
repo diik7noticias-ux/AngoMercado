@@ -34,46 +34,27 @@ class SocialAndChatRepository(
         if (seedAgentDao.getAllSnapshot().isEmpty()) {
             seedAgentDao.upsertAll(seedAgentsService.defaultAgents())
         }
-        if (feedPostDao.countAll() == 0) {
-            val now = System.currentTimeMillis()
-            feedPostDao.upsertAll(seedAgentsService.initialSeedFeedPosts(now))
-            feedCommentDao.upsertAll(seedAgentsService.initialSeedComments(now))
-        }
-        if (connectionDao.countAll() == 0) {
-            val now = System.currentTimeMillis()
-            connectionDao.upsertAll(
-                listOf(
-                    UserConnectionEntity(
-                        id = "conn_seed_carlos",
-                        peerName = "Carlos Mendes",
-                        peerLocation = "Luanda, Maianga",
-                        peerBadge = "Comunidade",
-                        status = ConnectionStatus.ACCEPTED,
-                        createdAt = now - 7_200_000L,
-                    ),
-                    UserConnectionEntity(
-                        id = "conn_seed_marta",
-                        peerName = "Marta Fernandes",
-                        peerLocation = "Benguela, Centro",
-                        peerBadge = "Mundo",
-                        status = ConnectionStatus.ACCEPTED,
-                        createdAt = now - 5_400_000L,
-                    ),
-                    UserConnectionEntity(
-                        id = "conn_seed_joao",
-                        peerName = "João Baptista",
-                        peerLocation = "Huambo",
-                        peerBadge = "Mercado",
-                        status = ConnectionStatus.PENDING_INCOMING,
-                        createdAt = now - 1_800_000L,
-                    ),
-                ),
-            )
+        // Limpar conexões com agentes IA (agentes não têm opção de conectar)
+        connectionDao.deleteSeedConnections()
+        // Limpar comentários em publicações de agentes IA (agentes têm apenas reações)
+        feedCommentDao.deleteSeedComments()
+        feedPostDao.resetSeedCommentsCount()
+
+        // Gerar 3 publicações diárias automáticas por agente (Manhã 08h, Tarde 13h, Noite 19h)
+        val dailyPosts = seedAgentsService.generateDailyAgentPosts()
+        if (dailyPosts.isNotEmpty()) {
+            feedPostDao.upsertAll(dailyPosts)
         }
     }
 
     suspend fun syncFeedsFromCloud() {
+        ensureSeedDataInitialized()
         val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        // Sincronizar publicações diárias dos agentes para o Supabase
+        val dailySeeds = seedAgentsService.generateDailyAgentPosts()
+        dailySeeds.forEach { seedPost ->
+            cloud.upsertSocialFeedPostCloud(seedPost)
+        }
         cloud.fetchSocialFeedPostsCloud().onSuccess { remote ->
             if (remote.isNotEmpty()) {
                 val merged = remote.map { r ->
@@ -83,6 +64,12 @@ class SocialAndChatRepository(
                             userLiked = local.userLiked,
                             likesCount = maxOf(r.likesCount, local.likesCount),
                             commentsCount = maxOf(r.commentsCount, local.commentsCount),
+                            viewsCount = maxOf(r.viewsCount, local.viewsCount),
+                            mediaPathsJson = if (r.mediaPathsJson == "[]" && local.mediaPathsJson != "[]") {
+                                local.mediaPathsJson
+                            } else {
+                                r.mediaPathsJson
+                            },
                         )
                     } else {
                         r
@@ -98,6 +85,7 @@ class SocialAndChatRepository(
         emotionalCategory: String,
         title: String,
         description: String,
+        mediaFilenames: List<String> = emptyList(),
         authorLocationOverride: String = "",
     ): SocialFeedPostEntity {
         val cleanTitle = InputSanitizer.requireSafeText(title, "Título", 90, required = true)
@@ -114,6 +102,7 @@ class SocialAndChatRepository(
             },
             title = cleanTitle,
             description = cleanDesc,
+            mediaPathsJson = ProductEntity.encodeStringListJson(mediaFilenames),
             authorId = profile?.deviceId.orEmpty(),
             authorName = profile?.name?.ifBlank { "Participante Konexão" } ?: "Participante Konexão",
             authorAvatar = profile?.avatarPath.orEmpty(),
@@ -125,11 +114,16 @@ class SocialAndChatRepository(
             likesCount = 0,
             userLiked = false,
             commentsCount = 0,
+            viewsCount = 0,
             createdAt = now,
         )
         feedPostDao.upsert(post)
         cloudClient?.takeIf { it.isConfigured }?.upsertSocialFeedPostCloud(post)
         return post
+    }
+
+    suspend fun incrementPostViews(postId: String) {
+        feedPostDao.incrementViews(postId)
     }
 
     suspend fun toggleLikePost(post: SocialFeedPostEntity) {

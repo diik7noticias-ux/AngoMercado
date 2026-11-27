@@ -40,6 +40,7 @@ data class SocialFeedPostEntity(
     val emotionalCategory: String = "",
     val title: String = "",
     val description: String,
+    val mediaPathsJson: String = "[]",
     val authorId: String = "",
     val authorName: String,
     val authorAvatar: String = "",
@@ -49,8 +50,11 @@ data class SocialFeedPostEntity(
     val likesCount: Int = 0,
     val userLiked: Boolean = false,
     val commentsCount: Int = 0,
+    val viewsCount: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
-)
+) {
+    fun mediaFilenames(): List<String> = ProductEntity.decodeStringListJson(mediaPathsJson)
+}
 
 @Entity(tableName = "social_feed_comments")
 data class SocialFeedCommentEntity(
@@ -134,8 +138,14 @@ interface SocialFeedPostDao {
     @Query("UPDATE social_feed_posts SET commentsCount = :count WHERE id = :id")
     suspend fun updateCommentsCount(id: String, count: Int)
 
+    @Query("UPDATE social_feed_posts SET viewsCount = viewsCount + 1 WHERE id = :id")
+    suspend fun incrementViews(id: String)
+
     @Query("DELETE FROM social_feed_posts WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("UPDATE social_feed_posts SET commentsCount = 0 WHERE isSeed = 1")
+    suspend fun resetSeedCommentsCount()
 }
 
 @Dao
@@ -154,6 +164,9 @@ interface SocialFeedCommentDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(comments: List<SocialFeedCommentEntity>)
+
+    @Query("DELETE FROM social_feed_comments WHERE isSeedReply = 1 OR id LIKE 'seed_comm_%'")
+    suspend fun deleteSeedComments()
 }
 
 @Dao
@@ -294,6 +307,9 @@ interface UserConnectionDao {
 
     @Query("DELETE FROM user_connections WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM user_connections WHERE id LIKE 'conn_seed_%'")
+    suspend fun deleteSeedConnections()
 }
 
 @Dao

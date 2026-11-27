@@ -2006,6 +2006,7 @@ class SupabaseCloudClient(
                                 emotionalCategory = o.optString("emotional_category"),
                                 title = o.optString("title"),
                                 description = o.optString("description"),
+                                mediaPathsJson = o.optString("media_paths_json", "[]").ifBlank { "[]" },
                                 authorId = o.optString("author_id"),
                                 authorName = o.optString("author_name", "Participante"),
                                 authorAvatar = o.optString("author_avatar"),
@@ -2014,6 +2015,7 @@ class SupabaseCloudClient(
                                 isSeed = o.optBoolean("is_seed", false),
                                 likesCount = o.optInt("likes_count", 0),
                                 commentsCount = o.optInt("comments_count", 0),
+                                viewsCount = o.optInt("views_count", 0),
                                 createdAt = o.optLong("created_at", System.currentTimeMillis()),
                             ),
                         )
@@ -2026,7 +2028,7 @@ class SupabaseCloudClient(
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.success(Unit)
             runCatching {
-                val payload = JSONObject().apply {
+                fun buildPayload(includeExtended: Boolean) = JSONObject().apply {
                     put("id", post.id)
                     put("feed_type", post.feedType)
                     put("emotional_category", post.emotionalCategory)
@@ -2040,15 +2042,32 @@ class SupabaseCloudClient(
                     put("is_seed", post.isSeed)
                     put("likes_count", post.likesCount)
                     put("comments_count", post.commentsCount)
+                    if (includeExtended) {
+                        put("views_count", post.viewsCount)
+                        put("media_paths_json", post.mediaPathsJson)
+                    }
                     put("created_at", post.createdAt)
                 }
                 val req = Request.Builder()
                     .url("$baseUrl/rest/v1/feed_posts?on_conflict=id")
                     .withSupabaseHeaders("resolution=merge-duplicates")
-                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .post(buildPayload(true).toString().toRequestBody(jsonMediaType))
                     .build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("Erro post social (${resp.code})")
+                val firstCode = client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) return@runCatching
+                    resp.code
+                }
+                if (firstCode == 400 || firstCode == 404) {
+                    val fallbackReq = Request.Builder()
+                        .url("$baseUrl/rest/v1/feed_posts?on_conflict=id")
+                        .withSupabaseHeaders("resolution=merge-duplicates")
+                        .post(buildPayload(false).toString().toRequestBody(jsonMediaType))
+                        .build()
+                    client.newCall(fallbackReq).execute().use { resp ->
+                        if (!resp.isSuccessful) throw IllegalStateException("Erro post social (${resp.code})")
+                    }
+                } else {
+                    throw IllegalStateException("Erro post social ($firstCode)")
                 }
             }
         }

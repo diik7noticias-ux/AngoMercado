@@ -159,7 +159,8 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     private val _isSearchBarOpen = MutableStateFlow(false)
     val isSearchBarOpen: StateFlow<Boolean> = _isSearchBarOpen.asStateFlow()
     private val selectedCategory = MutableStateFlow("Todos")
-    private val selectedProvince = MutableStateFlow("Todas")
+    private val selectedProvince = MutableStateFlow("Luanda")
+    val selectedProvinceState: StateFlow<String> = selectedProvince.asStateFlow()
     private val selectedPostMode = MutableStateFlow("ALL")
     private val storageBytes = MutableStateFlow(0L)
     private val isRefreshing = MutableStateFlow(false)
@@ -799,7 +800,9 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun onSearchDraftChanged(query: String) {
-        _searchDraft.value = InputSanitizer.clampInput(query, InputSanitizer.MAX_SEARCH_QUERY)
+        val clamped = InputSanitizer.clampInput(query, InputSanitizer.MAX_SEARCH_QUERY)
+        _searchDraft.value = clamped
+        submittedSearchQuery.value = InputSanitizer.sanitizeText(clamped, InputSanitizer.MAX_SEARCH_QUERY)
     }
 
     fun setSearchBarOpen(open: Boolean) {
@@ -1277,17 +1280,28 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             _publishForm.update { it.copy(isPublishing = true, errorMessage = null) }
             runCatching {
+                val savedPhotos = if (form.selectedUris.isNotEmpty()) {
+                    mediaStorage.savePhotos(
+                        productId = "soc_${System.currentTimeMillis()}",
+                        uris = form.selectedUris.take(4),
+                    ).filenames
+                } else {
+                    emptyList()
+                }
                 socialChatRepository.publishSocialPost(
                     feedType = targetFeed,
                     emotionalCategory = form.socialCategory,
                     title = form.title,
                     description = form.description,
+                    mediaFilenames = savedPhotos,
                 )
             }.onSuccess { post ->
+                refreshStorageBytes()
                 _publishForm.update {
                     it.copy(
                         title = "",
                         description = "",
+                        selectedUris = emptyList(),
                         isPublishing = false,
                         errorMessage = null,
                     )
@@ -1301,6 +1315,12 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     )
                 }
             }
+        }
+    }
+
+    fun recordSocialPostView(postId: String) {
+        viewModelScope.launch {
+            socialChatRepository.incrementPostViews(postId)
         }
     }
 

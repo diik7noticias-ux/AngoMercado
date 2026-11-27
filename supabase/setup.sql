@@ -2249,8 +2249,12 @@ create table if not exists public.feed_posts (
     is_seed boolean not null default false,
     likes_count integer not null default 0,
     comments_count integer not null default 0,
+    views_count integer not null default 0,
+    media_paths_json text not null default '[]',
     created_at bigint not null default 0
 );
+alter table public.feed_posts add column if not exists media_paths_json text not null default '[]';
+alter table public.feed_posts add column if not exists views_count integer not null default 0;
 create index if not exists idx_feed_posts_type on public.feed_posts(feed_type, created_at desc);
 
 create table if not exists public.feed_comments (

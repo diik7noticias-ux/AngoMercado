@@ -245,6 +245,7 @@ fun MenuScreen(
 ) {
     val context = LocalContext.current
     var currentSection by remember { mutableStateOf(MenuSection.HUB) }
+    var requestedAdsTab by remember { mutableStateOf("MERCADO") }
     var feedbackInitialKind by remember { mutableStateOf(FeedbackKind.SUGGESTION) }
     var showAuthDialog by remember { mutableStateOf(false) }
 
@@ -259,6 +260,17 @@ fun MenuScreen(
                 onConsumedRequestedSection()
             }
             "MY_ADS" -> {
+                requestedAdsTab = "MERCADO"
+                currentSection = MenuSection.MY_ADS
+                onConsumedRequestedSection()
+            }
+            "MY_POSTS_MUNDO" -> {
+                requestedAdsTab = "MUNDO"
+                currentSection = MenuSection.MY_ADS
+                onConsumedRequestedSection()
+            }
+            "MY_POSTS_COMUNIDADE" -> {
+                requestedAdsTab = "COMUNIDADE"
                 currentSection = MenuSection.MY_ADS
                 onConsumedRequestedSection()
             }
@@ -406,7 +418,10 @@ fun MenuScreen(
                             },
                             onOpenMyAds = {
                                 if (sellerProfile == null) showAuthDialog = true
-                                else currentSection = MenuSection.MY_ADS
+                                else {
+                                    requestedAdsTab = "MERCADO"
+                                    currentSection = MenuSection.MY_ADS
+                                }
                             },
                             onOpenMostSearched = { currentSection = MenuSection.MOST_SEARCHED },
                             onOpenConnections = { currentSection = MenuSection.CONNECTIONS },
@@ -477,6 +492,9 @@ fun MenuScreen(
                     MenuSection.MY_ADS -> {
                         MenuMyAdsSection(
                             myProducts = myProducts,
+                            comunidadePosts = comunidadePosts,
+                            mundoPosts = mundoPosts,
+                            initialTab = requestedAdsTab,
                             walletBalanceKz = sellerProfile?.walletBalanceKz ?: 0L,
                             onProductClick = onProductClick,
                             onRenewProduct = onRenewProduct,
@@ -580,6 +598,85 @@ private fun MenuHubContent(
     onLogout: () -> Unit,
 ) {
     val context = LocalContext.current
+    var adminTapCount by remember { mutableIntStateOf(0) }
+    var lastAdminTapAt by remember { mutableStateOf(0L) }
+
+    // Cabeçalho da Marca Konexão (10 toques rápidos abrem a Administração secreta)
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable {
+                val now = System.currentTimeMillis()
+                val nextCount = if (now - lastAdminTapAt > 2500L) 1 else adminTapCount + 1
+                lastAdminTapAt = now
+                if (nextCount >= 10) {
+                    adminTapCount = 0
+                    onOpenAdmin()
+                } else {
+                    adminTapCount = nextCount
+                    if (nextCount >= 7) {
+                        Toast.makeText(
+                            context,
+                            "Faltam ${10 - nextCount} toque(s) para Administração",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            }
+            .testTag("menu_brand_secret_admin_header"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(34.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "K",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = "Konexão",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    )
+                    Text(
+                        text = "Mercado, Comunidade & Mundo",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Text(
+                    text = "Angola",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
 
     if (sellerProfile == null) {
         Card(
@@ -711,116 +808,131 @@ private fun MenuHubContent(
         color = MaterialTheme.colorScheme.primary,
     )
 
-    MenuHubOptionCard(
-        icon = Icons.Outlined.Person,
-        title = "Perfil",
-        subtitle = if (sellerProfile == null) {
-            "Editar nome, número e localização (30 em 30 dias)"
-        } else if (sellerProfile.canEditSensitiveInfo()) {
-            "Nome, número e localização • Edição disponível agora"
-        } else {
-            "Nome, número e localização • Faltam ${sellerProfile.daysUntilNextSensitiveEdit()} dias"
-        },
-        accentColor = MaterialTheme.colorScheme.primary,
-        onClick = onOpenProfile,
-        testTag = "menu_option_profile",
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        MenuHubGridCard(
+            icon = Icons.Outlined.Person,
+            title = "Perfil",
+            subtitle = if (sellerProfile == null) {
+                "Regra 30 dias"
+            } else if (sellerProfile.canEditSensitiveInfo()) {
+                "Edição livre agora"
+            } else {
+                "Faltam ${sellerProfile.daysUntilNextSensitiveEdit()}d"
+            },
+            accentColor = MaterialTheme.colorScheme.primary,
+            onClick = onOpenProfile,
+            testTag = "menu_option_profile",
+            modifier = Modifier.weight(1f),
+        )
+        MenuHubGridCard(
+            icon = Icons.Outlined.AccountBalanceWallet,
+            title = "Carteira DT",
+            subtitle = if (sellerProfile == null) {
+                "Planos & Saldo"
+            } else {
+                FormatUtils.formatDt(sellerProfile.walletBalanceKz)
+            },
+            accentColor = Color(0xFF10B981),
+            onClick = onOpenWallet,
+            testTag = "menu_option_wallet",
+            modifier = Modifier.weight(1f),
+        )
+    }
 
-    MenuHubOptionCard(
-        icon = Icons.Outlined.AccountBalanceWallet,
-        title = "A Carteira DT",
-        subtitle = if (sellerProfile == null) {
-            "Carregue saldo para comprar planos e patrocinar anúncios"
-        } else {
-            "Saldo: ${FormatUtils.formatDt(sellerProfile.walletBalanceKz)} • Planos, Patrocínios e Convites (+100 DT)"
-        },
-        accentColor = Color(0xFF10B981),
-        onClick = onOpenWallet,
-        testTag = "menu_option_wallet",
-    )
-
-    MenuHubOptionCard(
-        icon = Icons.Outlined.Storefront,
-        title = "Meus Anúncios",
-        subtitle = "$myProductsCount publicação(ões) • Patrocinar desde 50 DT",
-        accentColor = MaterialTheme.colorScheme.secondary,
-        onClick = onOpenMyAds,
-        testTag = "menu_option_my_ads",
-    )
-
-    MenuHubOptionCard(
-        icon = Icons.AutoMirrored.Outlined.TrendingUp,
-        title = "Mais Procurados",
-        subtitle = "$topDemandsCount termo(s) com procura no mercado",
-        accentColor = Color(0xFF0284C7),
-        onClick = onOpenMostSearched,
-        testTag = "menu_option_most_searched",
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        MenuHubGridCard(
+            icon = Icons.Outlined.Storefront,
+            title = "Publicações",
+            subtitle = "$myProductsCount anúncio(s)",
+            accentColor = MaterialTheme.colorScheme.secondary,
+            onClick = onOpenMyAds,
+            testTag = "menu_option_my_ads",
+            modifier = Modifier.weight(1f),
+        )
+        MenuHubGridCard(
+            icon = Icons.AutoMirrored.Outlined.TrendingUp,
+            title = "Procurados",
+            subtitle = "$topDemandsCount termo(s)",
+            accentColor = Color(0xFF0284C7),
+            onClick = onOpenMostSearched,
+            testTag = "menu_option_most_searched",
+            modifier = Modifier.weight(1f),
+        )
+    }
 
     Text(
-        text = "Social & Conteúdo",
+        text = "Rede & Conteúdo",
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.primary,
     )
 
-    MenuHubOptionCard(
-        icon = Icons.Outlined.PeopleOutline,
-        title = "Konexões",
-        subtitle = "$connectionsCount contacto(s) • Conectados, pedidos e bloqueios",
-        accentColor = MaterialTheme.colorScheme.primary,
-        onClick = onOpenConnections,
-        testTag = "menu_option_connections",
-    )
-
-    MenuHubOptionCard(
-        icon = Icons.Outlined.BarChart,
-        title = "Guardados & Estatísticas",
-        subtitle = "$savedCount guardado(s) • Métricas entre Mercado, Comunidade e Mundo",
-        accentColor = MaterialTheme.colorScheme.secondary,
-        onClick = onOpenSavedStats,
-        testTag = "menu_option_saved_stats",
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        MenuHubGridCard(
+            icon = Icons.Outlined.PeopleOutline,
+            title = "Konexões",
+            subtitle = "$connectionsCount contacto(s)",
+            accentColor = MaterialTheme.colorScheme.primary,
+            onClick = onOpenConnections,
+            testTag = "menu_option_connections",
+            modifier = Modifier.weight(1f),
+        )
+        MenuHubGridCard(
+            icon = Icons.Outlined.BarChart,
+            title = "Guardados",
+            subtitle = "$savedCount item(ns) e métricas",
+            accentColor = MaterialTheme.colorScheme.secondary,
+            onClick = onOpenSavedStats,
+            testTag = "menu_option_saved_stats",
+            modifier = Modifier.weight(1f),
+        )
+    }
 
     Text(
-        text = "Sistema & Suporte",
+        text = "Sistema & Apoio",
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.primary,
     )
 
-    MenuHubOptionCard(
-        icon = Icons.Outlined.Lightbulb,
-        title = "Sugestões",
-        subtitle = "Enviar ideias e melhorias para a equipa Konexão",
-        accentColor = Color(0xFFD97706),
-        onClick = onOpenSuggestions,
-        testTag = "menu_option_suggestions",
-    )
-
-    MenuHubOptionCard(
-        icon = Icons.Outlined.Flag,
-        title = "Denúncias",
-        subtitle = "Reportar burlas, spam ou comportamento inadequado",
-        accentColor = MaterialTheme.colorScheme.error,
-        onClick = onOpenReports,
-        testTag = "menu_option_reports",
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        MenuHubGridCard(
+            icon = Icons.Outlined.Lightbulb,
+            title = "Sugestões",
+            subtitle = "Ideias e melhorias",
+            accentColor = Color(0xFFD97706),
+            onClick = onOpenSuggestions,
+            testTag = "menu_option_suggestions",
+            modifier = Modifier.weight(1f),
+        )
+        MenuHubGridCard(
+            icon = Icons.Outlined.Flag,
+            title = "Denúncias",
+            subtitle = "Reportar burlas/spam",
+            accentColor = MaterialTheme.colorScheme.error,
+            onClick = onOpenReports,
+            testTag = "menu_option_reports",
+            modifier = Modifier.weight(1f),
+        )
+    }
 
     MenuHubOptionCard(
         icon = Icons.Outlined.Settings,
         title = "Configurações",
-        subtitle = "Tema Claro/Escuro, Bem-estar, PIN e Política de Privacidade",
+        subtitle = "Tema Claro/Escuro, Bem-estar, PIN e Privacidade",
         accentColor = MaterialTheme.colorScheme.primary,
         onClick = onOpenSettings,
         testTag = "menu_option_settings",
-    )
-
-    MenuHubOptionCard(
-        icon = Icons.Outlined.Shield,
-        title = "Administração",
-        subtitle = "Recibos IA, Verificação BI, Agentes IA e Moderação",
-        accentColor = MaterialTheme.colorScheme.primary,
-        onClick = onOpenAdmin,
-        testTag = "menu_option_admin",
     )
 
     if (sellerProfile != null) {
@@ -835,6 +947,65 @@ private fun MenuHubContent(
             Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text("Terminar Sessão nesta Conta")
+        }
+    }
+}
+
+@Composable
+private fun MenuHubGridCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accentColor: Color,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = modifier
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = accentColor.copy(alpha = 0.14f),
+                modifier = Modifier.size(40.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -2520,6 +2691,9 @@ private fun MenuWalletTopUpSection(
 @Composable
 private fun MenuMyAdsSection(
     myProducts: List<ProductEntity>,
+    comunidadePosts: List<SocialFeedPostEntity> = emptyList(),
+    mundoPosts: List<SocialFeedPostEntity> = emptyList(),
+    initialTab: String = "MERCADO",
     walletBalanceKz: Long,
     onProductClick: (String) -> Unit,
     onRenewProduct: (ProductEntity) -> Unit,
@@ -2528,6 +2702,91 @@ private fun MenuMyAdsSection(
 ) {
     val context = LocalContext.current
     var productToSponsor by remember { mutableStateOf<ProductEntity?>(null) }
+    var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf(
+            "MERCADO" to "Mercado (${myProducts.size})",
+            "COMUNIDADE" to "Comunidade (${comunidadePosts.size})",
+            "MUNDO" to "Mundo (${mundoPosts.size})",
+        ).forEach { (tabKey, tabLabel) ->
+            val active = selectedTab == tabKey
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable { selectedTab = tabKey },
+            ) {
+                Text(
+                    text = tabLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+
+    if (selectedTab != "MERCADO") {
+        val targetPosts = if (selectedTab == "MUNDO") mundoPosts else comunidadePosts
+        if (targetPosts.isEmpty()) {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = if (selectedTab == "MUNDO") "Sem publicações no Mundo" else "Sem publicações na Comunidade",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                    Text(
+                        text = "Toque em + Publicar para partilhar conteúdo neste espaço.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            targetPosts.forEach { post ->
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = post.title.ifBlank { post.authorName },
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${post.authorName} • ${post.authorLocation} • ❤️ ${post.likesCount} • 💬 ${post.commentsCount} • 👁 ${post.viewsCount}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = post.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
 
     if (myProducts.isEmpty()) {
         Card(

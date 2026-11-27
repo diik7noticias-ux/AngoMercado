@@ -9,6 +9,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 data class GeneratedAgentPost(
@@ -38,10 +40,10 @@ class SeedAgentsService(
             badge = "Voz da Comunidade",
             isActive = true,
             autoPostEnabled = true,
-            autoReplyEnabled = true,
+            autoReplyEnabled = false,
             confidenceThreshold = 0.72f,
-            postsCount = 3,
-            repliesCount = 2,
+            postsCount = 9,
+            repliesCount = 0,
         ),
         SeedAgentConfigEntity(
             id = "seed_marta",
@@ -52,10 +54,10 @@ class SeedAgentsService(
             badge = "Colunista Mundo",
             isActive = true,
             autoPostEnabled = true,
-            autoReplyEnabled = true,
+            autoReplyEnabled = false,
             confidenceThreshold = 0.75f,
-            postsCount = 2,
-            repliesCount = 1,
+            postsCount = 9,
+            repliesCount = 0,
         ),
         SeedAgentConfigEntity(
             id = "seed_joao",
@@ -68,115 +70,320 @@ class SeedAgentsService(
             autoPostEnabled = true,
             autoReplyEnabled = false,
             confidenceThreshold = 0.70f,
-            postsCount = 1,
+            postsCount = 9,
             repliesCount = 0,
         ),
     )
 
-    fun initialSeedFeedPosts(now: Long = System.currentTimeMillis()): List<SocialFeedPostEntity> = listOf(
-        SocialFeedPostEntity(
-            id = "seed_post_carlos_humor_1",
-            feedType = FeedType.COMUNIDADE,
-            emotionalCategory = EmotionalCategory.HUMOR,
-            title = "Quando o vendedor diz 'está novinho em folha'...",
-            description = "Quem nunca foi ver um telemóvel 'usado só 2 semanas' e descobriu que já passou por três gerações da família? Contem aqui as vossas histórias mais engraçadas de negociação!",
-            authorId = "seed_carlos",
-            authorName = "Carlos Mendes",
-            authorLocation = "Maianga, Luanda",
-            authorBadge = "Voz da Comunidade",
-            isSeed = true,
-            likesCount = 14,
-            commentsCount = 1,
-            createdAt = now - 3 * 3_600_000L,
-        ),
-        SocialFeedPostEntity(
-            id = "seed_post_carlos_debate_1",
-            feedType = FeedType.COMUNIDADE,
-            emotionalCategory = EmotionalCategory.DEBATE,
-            title = "Pagamento na entrega vs Sinal antecipado: o que funciona melhor?",
-            description = "Para proteger comprador e vendedor aqui em Angola, devemos combinar encontro em locais movimentados (ex: shoppings ou bombas) ou pedir sinal? Qual tem sido a vossa regra de ouro?",
-            authorId = "seed_carlos",
-            authorName = "Carlos Mendes",
-            authorLocation = "Talatona, Luanda",
-            authorBadge = "Voz da Comunidade",
-            isSeed = true,
-            likesCount = 21,
-            commentsCount = 1,
-            createdAt = now - 6 * 3_600_000L,
-        ),
-        SocialFeedPostEntity(
-            id = "seed_post_carlos_alerta_1",
-            feedType = FeedType.COMUNIDADE,
-            emotionalCategory = EmotionalCategory.ALERTA,
-            title = "Atenção aos comprovativos falsos por PDF editado",
-            description = "Antes de entregar qualquer artigo, confirme sempre a entrada efetiva no saldo do Multicaixa Express ou conta bancária — nunca aceite apenas captura de ecrã enviada à pressa.",
-            authorId = "seed_carlos",
-            authorName = "Carlos Mendes",
-            authorLocation = "Kilamba, Luanda",
-            authorBadge = "Voz da Comunidade",
-            isSeed = true,
-            likesCount = 33,
-            commentsCount = 0,
-            createdAt = now - 10 * 3_600_000L,
-        ),
-        SocialFeedPostEntity(
-            id = "seed_post_marta_mundo_1",
-            feedType = FeedType.MUNDO,
-            emotionalCategory = "",
-            title = "Limites saudáveis não afastam quem te respeita",
-            description = "Muitas vezes confundimos disponibilidade constante com afeto ou profissionalismo. Saber dizer 'hoje não consigo' ou 'amanhã respondo com calma' protege a tua saúde mental e melhora qualquer relação.",
-            authorId = "seed_marta",
-            authorName = "Marta Fernandes",
-            authorLocation = "Benguela, AO",
-            authorBadge = "Colunista Mundo",
-            isSeed = true,
-            likesCount = 29,
-            commentsCount = 1,
-            createdAt = now - 4 * 3_600_000L,
-        ),
-        SocialFeedPostEntity(
-            id = "seed_post_marta_mundo_2",
-            feedType = FeedType.MUNDO,
-            emotionalCategory = "",
-            title = "O poder das pequenas conquistas diárias",
-            description = "Não esperes pelo grande momento para celebrar progresso. Organizar o teu espaço, responder a um cliente com paciência ou terminar um livro já muda o rumo da tua semana.",
-            authorId = "seed_marta",
-            authorName = "Marta Fernandes",
-            authorLocation = "Lisboa / Luanda",
-            authorBadge = "Colunista Mundo",
-            isSeed = true,
-            likesCount = 19,
-            commentsCount = 0,
-            createdAt = now - 14 * 3_600_000L,
-        ),
+    fun initialSeedFeedPosts(now: Long = System.currentTimeMillis()): List<SocialFeedPostEntity> =
+        generateDailyAgentPosts(now)
+
+    fun initialSeedComments(now: Long = System.currentTimeMillis()): List<SocialFeedCommentEntity> =
+        emptyList()
+
+    /**
+     * Algoritmo determinístico, ultrarrápido e sem custos de API:
+     * Publica 3 vezes por dia (Manhã 08h, Tarde 13h, Noite 19h) para cada agente temático.
+     * Cobre o dia atual (conforme a hora atual) e os últimos 2 dias com rotação rica de temas angolanos.
+     */
+    fun generateDailyAgentPosts(now: Long = System.currentTimeMillis()): List<SocialFeedPostEntity> {
+        val result = mutableListOf<SocialFeedPostEntity>()
+        val timeZone = TimeZone.getTimeZone("GMT+1") // Fuso horário de Angola (WAT)
+
+        val cal = Calendar.getInstance(timeZone)
+        cal.timeInMillis = now
+
+        for (dayOffset in 2 downTo 0) {
+            val targetTime = now - (dayOffset * 86_400_000L)
+            val dayCal = Calendar.getInstance(timeZone).apply { timeInMillis = targetTime }
+            val year = dayCal.get(Calendar.YEAR)
+            val dayOfYear = dayCal.get(Calendar.DAY_OF_YEAR)
+
+            dayCal.set(Calendar.HOUR_OF_DAY, 0)
+            dayCal.set(Calendar.MINUTE, 0)
+            dayCal.set(Calendar.SECOND, 0)
+            dayCal.set(Calendar.MILLISECOND, 0)
+            val midnight = dayCal.timeInMillis
+
+            // Slot 1: Manhã (08:00)
+            val slot1Time = midnight + 8 * 3_600_000L
+            if (slot1Time <= now) {
+                result.addAll(buildSlotPosts(year, dayOfYear, slot = 1, timestamp = slot1Time))
+            }
+
+            // Slot 2: Tarde (13:00)
+            val slot2Time = midnight + 13 * 3_600_000L
+            if (slot2Time <= now) {
+                result.addAll(buildSlotPosts(year, dayOfYear, slot = 2, timestamp = slot2Time))
+            }
+
+            // Slot 3: Noite (19:00)
+            val slot3Time = midnight + 19 * 3_600_000L
+            if (slot3Time <= now) {
+                result.addAll(buildSlotPosts(year, dayOfYear, slot = 3, timestamp = slot3Time))
+            }
+        }
+
+        return result
+    }
+
+    private fun buildSlotPosts(
+        year: Int,
+        dayOfYear: Int,
+        slot: Int,
+        timestamp: Long,
+    ): List<SocialFeedPostEntity> {
+        val posts = mutableListOf<SocialFeedPostEntity>()
+
+        // 1. Carlos Mendes (Comunidade)
+        val (carlosCat, carlosArticle) = when (slot) {
+            1 -> EmotionalCategory.HUMOR to carlosMorningHumor[(dayOfYear + slot) % carlosMorningHumor.size]
+            2 -> EmotionalCategory.DEBATE to carlosAfternoonDebate[(dayOfYear + slot) % carlosAfternoonDebate.size]
+            else -> EmotionalCategory.ALERTA to carlosEveningAlert[(dayOfYear + slot) % carlosEveningAlert.size]
+        }
+        val carlosLikes = 18 + ((dayOfYear * 7 + slot * 11) % 25)
+        val carlosViews = 65 + ((dayOfYear * 13 + slot * 17) % 120)
+        posts.add(
+            SocialFeedPostEntity(
+                id = "seed_daily_carlos_${year}_d${dayOfYear}_s${slot}",
+                feedType = FeedType.COMUNIDADE,
+                emotionalCategory = carlosCat,
+                title = carlosArticle.first,
+                description = carlosArticle.second,
+                authorId = "seed_carlos",
+                authorName = "Carlos Mendes",
+                authorLocation = when (slot) {
+                    1 -> "Maianga, Luanda"
+                    2 -> "Talatona, Luanda"
+                    else -> "Kilamba, Luanda"
+                },
+                authorBadge = "Voz da Comunidade",
+                isSeed = true,
+                likesCount = carlosLikes,
+                commentsCount = 0,
+                viewsCount = carlosViews,
+                createdAt = timestamp,
+            ),
+        )
+
+        // 2. Marta Fernandes (Mundo - Reflexões e Psicologia)
+        val martaArticle = when (slot) {
+            1 -> martaMorningPsychology[(dayOfYear + slot) % martaMorningPsychology.size]
+            2 -> martaAfternoonRelations[(dayOfYear + slot) % martaAfternoonRelations.size]
+            else -> martaEveningReflection[(dayOfYear + slot) % martaEveningReflection.size]
+        }
+        val martaLikes = 22 + ((dayOfYear * 9 + slot * 13) % 28)
+        val martaViews = 80 + ((dayOfYear * 17 + slot * 19) % 140)
+        posts.add(
+            SocialFeedPostEntity(
+                id = "seed_daily_marta_${year}_d${dayOfYear}_s${slot}",
+                feedType = FeedType.MUNDO,
+                emotionalCategory = "",
+                title = martaArticle.first,
+                description = martaArticle.second,
+                authorId = "seed_marta",
+                authorName = "Marta Fernandes",
+                authorLocation = when (slot) {
+                    1 -> "Benguela, Centro"
+                    2 -> "Luanda / Benguela"
+                    else -> "Lobito, Benguela"
+                },
+                authorBadge = "Colunista Mundo",
+                isSeed = true,
+                likesCount = martaLikes,
+                commentsCount = 0,
+                viewsCount = martaViews,
+                createdAt = timestamp,
+            ),
+        )
+
+        // 3. João Baptista (Mercado & Mentoria de Negócios)
+        val joaoArticle = when (slot) {
+            1 -> joaoMorningSales[(dayOfYear + slot) % joaoMorningSales.size]
+            2 -> joaoAfternoonFinance[(dayOfYear + slot) % joaoAfternoonFinance.size]
+            else -> joaoEveningEthics[(dayOfYear + slot) % joaoEveningEthics.size]
+        }
+        val joaoLikes = 15 + ((dayOfYear * 5 + slot * 7) % 22)
+        val joaoViews = 55 + ((dayOfYear * 11 + slot * 15) % 110)
+        posts.add(
+            SocialFeedPostEntity(
+                id = "seed_daily_joao_${year}_d${dayOfYear}_s${slot}",
+                feedType = FeedType.COMUNIDADE,
+                emotionalCategory = EmotionalCategory.DEBATE,
+                title = joaoArticle.first,
+                description = joaoArticle.second,
+                authorId = "seed_joao",
+                authorName = "João Baptista",
+                authorLocation = when (slot) {
+                    1 -> "Huambo, Centro"
+                    2 -> "Lubango, Huíla"
+                    else -> "Viana, Luanda"
+                },
+                authorBadge = "Mentor de Vendas",
+                isSeed = true,
+                likesCount = joaoLikes,
+                commentsCount = 0,
+                viewsCount = joaoViews,
+                createdAt = timestamp,
+            ),
+        )
+
+        return posts
+    }
+
+    // --- REPOSITÓRIO EDITORIAL RICO DE ARTIGOS ANGOLANOS ---
+
+    private val carlosMorningHumor = listOf(
+        "O enigma do candongueiro que só arranca quando está 'quase a encher'" to
+            "Quem nunca ouviu o cobrador gritar 'só falta um' e quando entra repara que o carro ainda está vazio? O luandense tem uma paciência invejável no trânsito matinal! Deixem a vossa reação de quem já viveu isso.",
+        "A arte de pedir desconto no São Paulo com um sorriso no rosto" to
+            "Dizer 'tia faz só um preço de parente' já salvou o orçamento de muita gente. O comércio informal em Luanda é uma verdadeira escola de diplomacia, carisma e amizade espontânea.",
+        "O amigo que manda 'já estou a sair' mas ainda está a procurar meias" to
+            "Em Angola devíamos patentear o 'tempo do amigo'. Quando dizem que já estão a dobrar a esquina, é sinal de que o ferro de engomar ainda está a aquecer!",
+        "A saga do gerador silencioso que acorda o bairro inteiro" to
+            "Comprado com a promessa de não fazer barulho, mas quando arranca parece que aterrou um Boeing na varanda. Quem tem vizinho com esse gerador deixe aqui um coração de apoio!",
+        "Reuniões de condomínio no WhatsApp às 6 da manhã" to
+            "Mensagens de 'Bom dia com Deus' em letras brilhantes e, logo a seguir, um debate acalorado sobre quem deixou o tanque sem água. A convivência urbana em Luanda não para!",
+        "Quando o pão quentinho da padaria não sobrevive até casa" to
+            "Comprar dez pães na esquina e chegar a casa com sete porque três foram comidos pelo caminho ainda quentes. Tradição inegociável de quem madruga em Angola!",
+        "A previsão do tempo em Luanda: calor com probabilidade de kizomba" to
+            "Não importa o calor nem o trânsito da Deolinda Rodrigues: se o táxi tiver uma boa música a tocar, metade do cansaço do dia desaparece logo.",
     )
 
-    fun initialSeedComments(now: Long = System.currentTimeMillis()): List<SocialFeedCommentEntity> = listOf(
-        SocialFeedCommentEntity(
-            id = "seed_comm_1",
-            postId = "seed_post_carlos_humor_1",
-            authorName = "Ana Patrícia",
-            authorLocation = "Viana, Luanda",
-            text = "Aconteceu-me com um gerador 'silencioso' que parecia um avião a descolar 😂",
-            createdAt = now - 2 * 3_600_000L,
-        ),
-        SocialFeedCommentEntity(
-            id = "seed_comm_2",
-            postId = "seed_post_carlos_debate_1",
-            authorName = "João Baptista",
-            authorLocation = "Luanda",
-            text = "Selo de conta verificada + encontro em local público resolve 95% dos problemas!",
-            isSeedReply = true,
-            createdAt = now - 5 * 3_600_000L,
-        ),
-        SocialFeedCommentEntity(
-            id = "seed_comm_3",
-            postId = "seed_post_marta_mundo_1",
-            authorName = "Sérgio Mateus",
-            authorLocation = "Huambo",
-            text = "Verdade pura. Quando aprendi a colocar horários claros, até os clientes passaram a valorizar mais o meu trabalho.",
-            createdAt = now - 3 * 3_600_000L,
-        ),
+    private val carlosAfternoonDebate = listOf(
+        "Sinal antecipado vs Pagamento no ato: qual protege melhor o vendedor?" to
+            "Para quem vende no Mercado, exigir sinal evita desistências à última hora ou afasta compradores honestos? Qual tem sido a vossa experiência prática nas províncias?",
+        "Reciclagem de plástico e limpeza comunitária: o poder dos bairros" to
+            "Se cada rua organizasse um ponto de recolha e separação de garrafas, Luanda e Benguela seriam muito mais limpas. A mudança começa na nossa porta antes de cobrar os outros.",
+        "Microcrédito e Kixiquila: como alavancar negócios locais sem juros bancários" to
+            "O sistema tradicional de kixiquila já financiou milhares de bancas e lojas em Angola. Como podemos modernizar esse modelo com apoio digital e transparência?",
+        "Feiras de artesanato e produção nacional: consumir o que é nosso" to
+            "Valorizar o calçado, o vestuário e os produtos feitos em Angola é o caminho mais rápido para gerar emprego jovem sustentável fora do setor petrolífero.",
+        "Água e energia nos municípios: como gerir cisternas e painéis solares" to
+            "Com o custo do combustível e manutenção, a energia solar residencial já compensa em muitas zonas de Talatona e Viana. Vamos debater custos e retorno!",
+        "Transportes públicos vs Mobilidade partilhada: o futuro da cidade" to
+            "Mais autocarros articulados ou frotas de carrinhas organizadas por rotas fixas? O que faria a diferença real no dia-a-dia de quem estuda e trabalha longe?",
+        "Capacitação técnica para jovens: profissões práticas que nunca faltam trabalho" to
+            "Canalização, eletricidade, soldadura e mecânica moderna têm procura garantida em todas as províncias. Devemos incentivar mais os cursos profissionais.",
+    )
+
+    private val carlosEveningAlert = listOf(
+        "Atenção ao golpe do falso comprovativo de Multicaixa Express em PDF" to
+            "Nunca entregue mercadoria sem consultar o saldo disponível diretamente no seu aplicativo bancário ou terminal. Capturas de ecrã e PDFs editados são comuns à noite!",
+        "Entregas em locais movimentados: a regra que salva vidas e negócios" to
+            "Evite becos escuros ou endereços desconhecidos após o pôr do sol. Combine sempre em bombas de combustível, entradas de shoppings ou esquadras policiais.",
+        "Proteja os dados do seu Bilhete de Identidade e conta bancária" to
+            "Nunca envie fotografias do seu BI a perfis não verificados nem compartilhe códigos de segurança recebidos por SMS. A segurança digital é responsabilidade de todos.",
+        "Verificação de identidade e credibilidade nas compras pela internet" to
+            "Desconfie de preços muito abaixo do valor de mercado para produtos caros. Vendedores verificados com telefone confirmado oferecem muito mais segurança.",
+        "Compras de segunda mão: teste aparelhos eletrónicos antes de pagar" to
+            "Ao comprar telemóveis, televisores ou geradores usados, exija testar o funcionamento completo e verifique se o número de série corresponde à fatura original.",
+        "Como agir em caso de burla ou perda de encomendas" to
+            "Guarde sempre capturas de ecrã da negociação, número de telefone do vendedor e comprovativo da transação. Apresente queixa formal junto das autoridades competentes.",
+        "Solidariedade comunitária: zelar pela segurança dos vizinhos" to
+            "Iluminar a frente das nossas residências e avisar o grupo da rua sobre movimentos suspeitos fortalece a segurança de todo o bairro.",
+    )
+
+    private val martaMorningPsychology = listOf(
+        "Começar o dia sem redes sociais: 20 minutos de paz mental" to
+            "Antes de ler mensagens ou notícias urgentes, respire fundo, tome um copo de água e defina a prioridade do seu dia. A mente calma toma decisões muito mais inteligentes.",
+        "A síndrome da pressa: descansar não é perder tempo" to
+            "Muitas pessoas sentem culpa quando param para repousar. O descanso estratégico é parte indispensável da alta produtividade e da saúde física.",
+        "O poder das pequenas vitórias matinais para a autoconfiança" to
+            "Fazer a cama, organizar a mesa de trabalho e beber água parecem detalhes pequenos, mas enviam ao cérebro o sinal de que você está no comando do seu dia.",
+        "Como transformar ansiedade em ação focada" to
+            "A ansiedade alimenta-se da incerteza e da paralisia. Quando sentir a mente acelerada, escreva tudo num papel e escolha apenas o primeiro passo para resolver.",
+        "Aceitar os dias menos bons com serenidade e compaixão" to
+            "Nem todos os dias serão de rendimento máximo. Ter paciência consigo próprio nos momentos difíceis é o segredo para manter a constância a longo prazo.",
+        "Foco nas coisas que você controla: libertar energia mental" to
+            "Você não controla o trânsito nem o humor dos outros, mas controla a sua reação e a sua atitude. Economize energia para o que depende de si.",
+        "Cultivar a curiosidade em vez do medo do julgamento alheio" to
+            "Errar faz parte de qualquer aprendizagem. Olhe para os obstáculos do dia como experiências de crescimento e não como sentenças definitivas.",
+    )
+
+    private val martaAfternoonRelations = listOf(
+        "Saber dizer 'não' sem culpa protege a sua saúde mental" to
+            "Dizer sim a toda a gente por medo de magoar significa dizer não a si mesmo e às suas próprias prioridades. Limites saudáveis fortalecem o respeito mútuo.",
+        "Escuta ativa: ouvir para compreender em vez de ouvir para rebater" to
+            "A maior parte dos desentendimentos nasce da pressa em responder antes de entender o sentimento do outro. Pratique o silêncio atencioso nas suas conversas.",
+        "Como lidar com pessoas negativas sem absorver o pessimismo" to
+            "Seja empático, mas estabeleça um filtro emocional. O problema dos outros não precisa de se transformar na sua angústia.",
+        "O valor das amizades que celebram as suas conquistas sem inveja" to
+            "Cultive laços com pessoas que vibram verdadeiramente com o seu progresso. Relações genuínas constroem-se na reciprocidade e na lealdade.",
+        "Resolução de conflitos em família: separar os factos da emoção" to
+            "No calor de uma discussão, foque no problema prático e evite atacar o caráter da pessoa. A harmonia familiar vale mais do que ter sempre razão.",
+        "Comunicação não violenta no ambiente de trabalho e nas vendas" to
+            "Expressar necessidades claras com educação e firmeza resolve impasses muito mais rápido do que a agressividade ou o ressentimento.",
+        "Perdoar para libertar espaço na sua própria vida" to
+            "O perdão não significa esquecer nem justificar o erro do outro; significa retirar o poder que a mágoa tinha de controlar o seu presente.",
+    )
+
+    private val martaEveningReflection = listOf(
+        "Desligar os ecrãs antes de dormir para um sono reparador" to
+            "A luz azul dos telemóveis engana o cérebro e impede a produção de melatonina. Experimente ler algumas páginas de um livro físico antes de apagar a luz.",
+        "Praticar gratidão: três coisas boas que aconteceram hoje" to
+            "Não importa o quão difícil tenha sido o dia, há sempre pequenas bênçãos que merecem ser reconhecidas. A gratidão transforma o que temos em suficiente.",
+        "O silêncio da noite como espaço de cura e reflexão" to
+            "Aproveite a tranquilidade do fim do dia para se desligar do ruído exterior e ouvir os seus próprios pensamentos com calma.",
+        "Deixar ir as preocupações de amanhã: cada dia com a sua aflição" to
+            "Preocupar-se à noite não resolve os desafios do dia seguinte; apenas rouba a força de que vai precisar para os enfrentar com clareza.",
+        "O impacto do perdão a si mesmo pelos erros do passado" to
+            "Você fez o melhor que podia com a consciência e as ferramentas que tinha na época. Abrace a sua evolução e siga em frente com leveza.",
+        "A importância dos rituais de descompressão em família" to
+            "Partilhar uma refeição à mesa sem telemóveis e rir com quem amamos é o melhor remédio contra o cansaço do trabalho.",
+        "Amanhã é uma nova oportunidade para recomeçar com calma" to
+            "O encerramento do dia é a promessa de que a página pode ser virada. Durma em paz, confiante no seu potencial.",
+    )
+
+    private val joaoMorningSales = listOf(
+        "Fotografias bem iluminadas vendem o dobro no Mercado" to
+            "Aproveite a luz natural da manhã para fotografar os seus artigos. Limpe as lentes do telemóvel e mostre o produto de vários ângulos para gerar confiança imediata.",
+        "A resposta rápida no chat fecha negócios antes da concorrência" to
+            "Compradores online são decididos: quem responde em minutos com educação e clareza tem 80% mais hipóteses de fechar a venda no mesmo dia.",
+        "Descrição honesta: mencione detalhes e estado real do artigo" to
+            "Nunca esconda pequenos riscos ou desgastes de itens em segunda mão. A transparência fideliza clientes que voltarão a comprar consigo sempre.",
+        "Como fixar preços competitivos sem estragar a sua margem" to
+            "Estude os preços praticados na sua província, considere os custos de transporte e ofereça pequenas vantagens em vez de cortar o preço pela metade.",
+        "O poder da primeira impressão no atendimento a novos clientes" to
+            "Um cumprimento cordial como 'Bom dia, estimadíssimo! Em que posso ajudar?' cria uma ponte de respeito imediata no chat da Konexão.",
+        "Kits e vendas casadas: aumente o valor médio de cada transação" to
+            "Se vende telemóveis, ofereça capa e película com um pequeno desconto conjunto. O cliente economiza tempo e você aumenta o volume de faturação.",
+        "Organização do catálogo: títulos claros e categorias certas" to
+            "Títulos como 'Samsung A54 128GB Impecável com Caixa' são encontrados muito mais rápido na pesquisa do que apenas 'Telemóvel para vender'.",
+    )
+
+    private val joaoAfternoonFinance = listOf(
+        "Separe a conta da loja da conta de despesas de casa" to
+            "Misturar o lucro do negócio com o dinheiro da feira de casa é a causa número um do fecho de pequenos comércios. Estabeleça um pró-labore fixo para si.",
+        "Criar uma reserva de emergência para reposição de mercadoria" to
+            "Guarde pelo menos 15% de cada margem de lucro para garantir stock mesmo quando os preços de importação e câmbio sofrem variações.",
+        "Como negociar com fornecedores para obter prazos melhores" to
+            "A pontualidade nos pagamentos constrói um histórico limpo. Fornecedores preferem dar margens a quem cumpre a palavra com rigor.",
+        "Controle de despesas no caderno ou no telemóvel: anote cada Kwanza" to
+            "Não confie apenas na memória. Registar entradas e saídas todos os dias permite identificar onde o dinheiro está a escorrer sem perceber.",
+        "Kixiquila entre comerciantes: poupança coletiva com disciplina" to
+            "Participar em grupos de entreajuda confiáveis permite comprar lotes maiores de mercadoria com descontos de atacado vantajosos.",
+        "A armadilha das vendas fiadas sem garantia de cobrança" to
+            "Vender fiado a conhecidos sem limites claros corrói o capital de giro. Defina políticas amigáveis mas firmes de pagamento na entrega.",
+        "Reinvestimento contínuo: o segredo dos negócios que prosperam" to
+            "Nos primeiros dois anos, o maior volume do lucro deve ser reinvestido em variedade de produtos e melhoria do atendimento.",
+    )
+
+    private val joaoEveningEthics = listOf(
+        "Mensagem de pós-venda: o detalhe simples que traz novos clientes" to
+            "Dois dias após a entrega, pergunte: 'Olá! O produto está a funcionar como esperado?'. Esse carinho gera recomendações espontâneas para familiares e amigos.",
+        "Como transformar uma reclamação numa oportunidade de ouro" to
+            "Se um cliente teve problemas, resolva depressa com humildade e empatia. Clientes bem atendidos após um imprevisto tornam-se os mais fiéis defensores da sua loja.",
+        "A reputação de vendedor verificado vale mais do que qualquer promoção" to
+            "Completar a verificação de BI e manter o número de contacto sempre ativo na Konexão transmite a segurança que fecha grandes negócios.",
+        "Embalagem cuidada e limpa: o respeito que o cliente nota" to
+            "Mesmo para entregas simples em mão, um saco limpo e bem fechado valoriza o produto e demonstra profissionalismo autêntico.",
+        "Construir uma rede de parcerias com outros vendedores da zona" to
+            "Se um cliente procura algo que você não tem no momento, recomende um colega de confiança. A generosidade comercial sempre volta em dobro.",
+        "Planeamento da semana comercial: organize as entregas por rotas" to
+            "Agrupar entregas no mesmo município ou bairro poupa tempo precioso no trânsito e reduz custos de combustível e táxi.",
+        "Ética e palavra dada: o verdadeiro património do empreendedor" to
+            "Em Angola, quem cumpre o que promete às horas marcadas conquista o mercado. Seja o vendedor em quem todos confiam de olhos fechados.",
     )
 
     suspend fun generatePostForAgent(
