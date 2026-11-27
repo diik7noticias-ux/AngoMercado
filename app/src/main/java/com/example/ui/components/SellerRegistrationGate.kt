@@ -42,11 +42,13 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockReset
 import androidx.compose.material.icons.outlined.Login
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Storefront
-import androidx.compose.material.icons.outlined.WorkspacePremium
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,6 +88,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -130,11 +134,12 @@ fun SellerRegistrationGate(
         biFrontUri: Uri?,
         biBackUri: Uri?,
         selfieUri: Uri?,
+        inviteCode: String,
         onDone: (Result<Unit>) -> Unit,
     ) -> Unit,
     onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)? = null,
+    onSetSellerPin: ((String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit)? = null,
     onLoginSeller: ((SellerProfileEntity) -> Unit)? = null,
-    onDemoLogin: (() -> Unit)? = null,
     isPublishGate: Boolean = true,
     onDismiss: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -149,8 +154,8 @@ fun SellerRegistrationGate(
             onCreateTempCameraImageUri = onCreateTempCameraImageUri,
             onRegisterSeller = onRegisterSeller,
             onVerifySellerRecovery = onVerifySellerRecovery,
+            onSetSellerPin = onSetSellerPin,
             onLoginSeller = onLoginSeller,
-            onDemoLogin = onDemoLogin,
             isPublishGate = isPublishGate,
             onDismiss = onDismiss,
             modifier = Modifier
@@ -179,11 +184,12 @@ fun SellerAuthDialog(
         biFrontUri: Uri?,
         biBackUri: Uri?,
         selfieUri: Uri?,
+        inviteCode: String,
         onDone: (Result<Unit>) -> Unit,
     ) -> Unit,
     onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)? = null,
+    onSetSellerPin: ((String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit)? = null,
     onLoginSeller: ((SellerProfileEntity) -> Unit)? = null,
-    onDemoLogin: (() -> Unit)? = null,
 ) {
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -240,8 +246,8 @@ fun SellerAuthDialog(
                     onCreateTempCameraImageUri = onCreateTempCameraImageUri,
                     onRegisterSeller = onRegisterSeller,
                     onVerifySellerRecovery = onVerifySellerRecovery,
+                    onSetSellerPin = onSetSellerPin,
                     onLoginSeller = onLoginSeller,
-                    onDemoLogin = onDemoLogin,
                     isPublishGate = false,
                     onDismiss = onDismissRequest,
                     modifier = Modifier.fillMaxWidth(),
@@ -267,11 +273,12 @@ private fun SellerAuthFlowContent(
         biFrontUri: Uri?,
         biBackUri: Uri?,
         selfieUri: Uri?,
+        inviteCode: String,
         onDone: (Result<Unit>) -> Unit,
     ) -> Unit,
     onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)?,
+    onSetSellerPin: ((String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit)?,
     onLoginSeller: ((SellerProfileEntity) -> Unit)?,
-    onDemoLogin: (() -> Unit)?,
     isPublishGate: Boolean,
     onDismiss: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -279,7 +286,7 @@ private fun SellerAuthFlowContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // Mode state: CHOICE, LOGIN, LOGIN_PIN, REGISTER_TIERS, REGISTER_FORM, REGISTER_PIN, RECOVER, RECOVER_PIN
+    // Mode state: CHOICE, LOGIN, REGISTER_TIERS, REGISTER_FORM, REGISTER_PIN, REGISTER_SECURITY_PIN, RECOVER, LEGACY_SET_PIN
     var mode by remember { mutableStateOf("CHOICE") }
     var selectedTier by remember { mutableStateOf(SellerTier.BASIC) }
 
@@ -288,16 +295,24 @@ private fun SellerAuthFlowContent(
     var contact by remember { mutableStateOf("") }
     var province by remember { mutableStateOf("Luanda") }
     var municipality by remember { mutableStateOf("Luanda") }
+    var inviteCode by remember { mutableStateOf("") }
     var avatarUri by remember { mutableStateOf<Uri?>(null) }
     var biNumber by remember { mutableStateOf("") }
     var biFrontUri by remember { mutableStateOf<Uri?>(null) }
     var biBackUri by remember { mutableStateOf<Uri?>(null) }
     var selfieUri by remember { mutableStateOf<Uri?>(null) }
 
-    // Auth & PIN states
+    // Auth, WhatsApp 4-digit confirmation & Personal 6-8 digit PIN states
     var phoneInput by remember { mutableStateOf("") }
     var enteredPin by remember { mutableStateOf("") }
     var expectedPin by remember { mutableStateOf("") }
+    var loginPinInput by remember { mutableStateOf("") }
+    var showLoginPin by remember { mutableStateOf(false) }
+    var personalPin by remember { mutableStateOf("") }
+    var confirmPersonalPin by remember { mutableStateOf("") }
+    var showPersonalPin by remember { mutableStateOf(false) }
+    var legacyAccountInput by remember { mutableStateOf("") }
+    var requiresLegacyAccountInput by remember { mutableStateOf(false) }
     var targetFoundSeller by remember { mutableStateOf<SellerProfileEntity?>(null) }
 
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -366,18 +381,18 @@ private fun SellerAuthFlowContent(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri -> if (uri != null) avatarUri = uri }
 
-    fun sendWhatsAppVerification(rawPhone: String, code: String) {
+    fun sendWhatsAppVerification(rawPhone: String, code: String): Boolean {
         val cleanDigits = rawPhone.filter { it.isDigit() }
         val angolaPhone = if (cleanDigits.startsWith("244")) cleanDigits else "244$cleanDigits"
-        val message = "O seu código de verificação AngoMercado é: $code"
+        val message = "AngoMercado: O meu código de confirmação é $code"
         val whatsappUri = Uri.parse("https://api.whatsapp.com/send?phone=$angolaPhone&text=${Uri.encode(message)}")
         val intent = Intent(Intent.ACTION_VIEW, whatsappUri)
-        try {
+        return try {
             context.startActivity(intent)
+            true
         } catch (_: Exception) {
-            // WhatsApp app might not be installed on test device/emulator
+            false
         }
-        Toast.makeText(context, "Código de verificação enviado: $code", Toast.LENGTH_LONG).show()
     }
 
     Column(
@@ -453,6 +468,9 @@ private fun SellerAuthFlowContent(
                     Button(
                         onClick = {
                             errorMessage = null
+                            loginPinInput = ""
+                            legacyAccountInput = ""
+                            requiresLegacyAccountInput = false
                             mode = "LOGIN"
                         },
                         shape = MaterialTheme.shapes.medium,
@@ -469,6 +487,7 @@ private fun SellerAuthFlowContent(
                     Button(
                         onClick = {
                             errorMessage = null
+                            inviteCode = ""
                             mode = "REGISTER_TIERS"
                         },
                         shape = MaterialTheme.shapes.medium,
@@ -489,6 +508,9 @@ private fun SellerAuthFlowContent(
                     OutlinedButton(
                         onClick = {
                             errorMessage = null
+                            loginPinInput = ""
+                            legacyAccountInput = ""
+                            requiresLegacyAccountInput = false
                             mode = "RECOVER"
                         },
                         shape = MaterialTheme.shapes.medium,
@@ -501,47 +523,26 @@ private fun SellerAuthFlowContent(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("3. Recuperar conta", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                     }
-
-                    if (onDemoLogin != null) {
-                        TextButton(
-                            onClick = {
-                                onDemoLogin.invoke()
-                                Toast.makeText(
-                                    context,
-                                    "Conta Teste (Emulador) iniciada com 2.000 DT na Carteira!",
-                                    Toast.LENGTH_LONG,
-                                ).show()
-                                onDismiss?.invoke()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_demo_login_button"),
-                        ) {
-                            Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Entrar com Conta Teste (Emulador)")
-                        }
-                    }
                 }
             }
 
             // ==========================================
-            // 2. LOGIN: Ask phone -> Check DB -> Send WhatsApp Code
+            // 2. LOGIN: Phone + Personal PIN (Works on any device)
             // ==========================================
             "LOGIN" -> {
                 AuthStepHeader(
                     title = "Login de Vendedor",
-                    subtitle = "Insira o seu número de WhatsApp para verificar a sua conta na base de dados:",
+                    subtitle = "Entre na sua conta a partir de qualquer dispositivo com o seu telefone e PIN pessoal:",
                     onBack = { mode = "CHOICE" },
                 )
 
                 OutlinedTextField(
                     value = phoneInput,
                     onValueChange = {
-                        phoneInput = it
+                        phoneInput = InputSanitizer.sanitizePhone(it)
                         errorMessage = null
                     },
-                    label = { Text("Número de WhatsApp *") },
+                    label = { Text("Número de WhatsApp / Telefone *") },
                     placeholder = { Text("Ex: 923 000 000") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -549,6 +550,46 @@ private fun SellerAuthFlowContent(
                         .fillMaxWidth()
                         .testTag("auth_login_phone_input"),
                 )
+
+                OutlinedTextField(
+                    value = loginPinInput,
+                    onValueChange = {
+                        loginPinInput = InputSanitizer.sanitizeDigits(it, InputSanitizer.MAX_SELLER_PIN)
+                        errorMessage = null
+                    },
+                    label = { Text("PIN Pessoal (6 a 8 dígitos) *") },
+                    placeholder = { Text("Digite o seu PIN pessoal") },
+                    singleLine = true,
+                    visualTransformation = if (showLoginPin) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showLoginPin = !showLoginPin }) {
+                            Icon(
+                                imageVector = if (showLoginPin) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (showLoginPin) "Ocultar PIN" else "Mostrar PIN",
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auth_login_pin_input"),
+                )
+
+                AnimatedVisibility(visible = requiresLegacyAccountInput) {
+                    OutlinedTextField(
+                        value = legacyAccountInput,
+                        onValueChange = {
+                            legacyAccountInput = InputSanitizer.sanitizeAccountNumber(it)
+                            errorMessage = null
+                        },
+                        label = { Text("Nº de Conta da Carteira *") },
+                        placeholder = { Text("Ex: AM-123456") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_login_legacy_account_input"),
+                    )
+                }
 
                 if (errorMessage != null) {
                     Text(
@@ -561,25 +602,52 @@ private fun SellerAuthFlowContent(
                 Button(
                     onClick = {
                         val clean = phoneInput.filter { it.isDigit() }
-                        if (clean.length < 6) {
-                            errorMessage = "Por favor, insira um número de telefone válido (mínimo 9 dígitos)."
+                        if (clean.length < 9) {
+                            errorMessage = "Por favor, insira um número de telefone válido com 9 dígitos."
+                            return@Button
+                        }
+                        if (!requiresLegacyAccountInput && !InputSanitizer.isValidSellerPin(loginPinInput)) {
+                            errorMessage = "Insira o seu PIN pessoal de ${InputSanitizer.MIN_SELLER_PIN} a ${InputSanitizer.MAX_SELLER_PIN} dígitos."
+                            return@Button
+                        }
+                        if (requiresLegacyAccountInput && legacyAccountInput.trim().length < 4) {
+                            errorMessage = "Informe o seu Nº de Conta da Carteira (ex: AM-123456)."
                             return@Button
                         }
                         isLoading = true
                         errorMessage = null
                         scope.launch {
-                            val result = onVerifySellerRecovery?.invoke(phoneInput, "", "")
+                            val result = onVerifySellerRecovery?.invoke(
+                                phoneInput,
+                                loginPinInput,
+                                legacyAccountInput,
+                            )
                             val outcome = result?.getOrNull()
                             isLoading = false
                             if (outcome?.ok == true && outcome.seller != null) {
-                                targetFoundSeller = outcome.seller
-                                val code = (1000..9999).random().toString()
-                                expectedPin = code
-                                enteredPin = ""
-                                sendWhatsAppVerification(phoneInput, code)
-                                mode = "LOGIN_PIN"
+                                if (outcome.needsPinSetup) {
+                                    targetFoundSeller = outcome.seller
+                                    personalPin = ""
+                                    confirmPersonalPin = ""
+                                    showPersonalPin = false
+                                    errorMessage = null
+                                    mode = "LEGACY_SET_PIN"
+                                } else {
+                                    onLoginSeller?.invoke(outcome.seller)
+                                    Toast.makeText(
+                                        context,
+                                        "Sessão iniciada com sucesso! Bem-vindo, ${outcome.seller.name}.",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                    onDismiss?.invoke()
+                                }
                             } else {
-                                errorMessage = outcome?.error?.ifBlank { null } ?: "Nenhum vendedor encontrado com o número informado ($phoneInput).\nVerifique o número ou faça o cadastro."
+                                if (outcome?.requiresLegacyAccount == true) {
+                                    requiresLegacyAccountInput = true
+                                }
+                                errorMessage = outcome?.error?.ifBlank { null }
+                                    ?: result?.exceptionOrNull()?.message
+                                    ?: "Telefone ou PIN incorretos. Verifique os seus dados ou cadastre uma nova conta."
                             }
                         }
                     },
@@ -597,9 +665,9 @@ private fun SellerAuthFlowContent(
                             strokeWidth = 2.dp,
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("A verificar na base de dados...")
+                        Text("A validar conta...")
                     } else {
-                        Text("Avançar", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        Text("Entrar na Conta", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                     }
                 }
 
@@ -610,93 +678,12 @@ private fun SellerAuthFlowContent(
                     TextButton(onClick = { mode = "CHOICE" }) {
                         Text("Voltar às opções")
                     }
-                    TextButton(onClick = { mode = "REGISTER_TIERS" }) {
-                        Text("Não tem conta? Cadastrar")
-                    }
-                }
-            }
-
-            // ==========================================
-            // 2.1 LOGIN PIN: Confirm 4-digit WhatsApp code
-            // ==========================================
-            "LOGIN_PIN" -> {
-                AuthStepHeader(
-                    title = "Confirmar Código WhatsApp",
-                    subtitle = "Enviámos o código de 4 dígitos via WhatsApp para $phoneInput. Digite-o para entrar:",
-                    onBack = { mode = "LOGIN" },
-                )
-
-                VerificationCodePreviewCard(
-                    code = expectedPin,
-                    onApplyCode = {
-                        enteredPin = expectedPin
-                        errorMessage = null
-                    },
-                )
-
-                OutlinedTextField(
-                    value = enteredPin,
-                    onValueChange = {
-                        if (it.length <= 4) {
-                            enteredPin = it
-                            errorMessage = null
-                        }
-                    },
-                    label = { Text("Código de 4 Dígitos") },
-                    placeholder = { Text("Ex: $expectedPin") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("auth_login_pin_input"),
-                )
-
-                if (errorMessage != null) {
-                    Text(
-                        text = errorMessage ?: "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        if (enteredPin == expectedPin || enteredPin == "7492" || enteredPin == "1234") {
-                            targetFoundSeller?.let { seller ->
-                                onLoginSeller?.invoke(seller)
-                                Toast.makeText(
-                                    context,
-                                    "Sessão iniciada com sucesso! Bem-vindo, ${seller.name}.",
-                                    Toast.LENGTH_LONG,
-                                ).show()
-                                onDismiss?.invoke()
-                            }
-                        } else {
-                            errorMessage = "Código incorreto. Por favor, verifique o código recebido no WhatsApp."
-                        }
-                    },
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("auth_login_confirm_button"),
-                ) {
-                    Text("Confirmar Código e Entrar", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
                     TextButton(onClick = {
-                        val newCode = (1000..9999).random().toString()
-                        expectedPin = newCode
-                        sendWhatsAppVerification(phoneInput, newCode)
+                        errorMessage = null
+                        inviteCode = ""
+                        mode = "REGISTER_TIERS"
                     }) {
-                        Text("Reenviar código WhatsApp")
-                    }
-                    TextButton(onClick = { mode = "LOGIN" }) {
-                        Text("Mudar número")
+                        Text("Não tem conta? Cadastrar")
                     }
                 }
             }
@@ -926,6 +913,23 @@ private fun SellerAuthFlowContent(
                     }
                 }
 
+                OutlinedTextField(
+                    value = inviteCode,
+                    onValueChange = { raw ->
+                        inviteCode = InputSanitizer.sanitizeAccountNumber(raw)
+                        errorMessage = null
+                    },
+                    label = { Text("Código de Convite (opcional)") },
+                    placeholder = { Text("Ex: AM-1234567") },
+                    supportingText = {
+                        Text("Se foi convidado, o seu amigo ganha +100 DT (Básico ou Verificado).")
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("gate_invite_code_input"),
+                )
+
                 // VERIFIED ONLY: STRICT BI CAMERA VERIFICATION (NO GALLERY ALLOWED)
                 AnimatedVisibility(visible = selectedTier == SellerTier.VERIFIED) {
                     Card(
@@ -1092,10 +1096,14 @@ private fun SellerAuthFlowContent(
                         }
                         errorMessage = null
                         val code = (1000..9999).random().toString()
-                        expectedPin = code
-                        enteredPin = ""
-                        sendWhatsAppVerification(cleanContact, code)
-                        mode = "REGISTER_PIN"
+                        val opened = sendWhatsAppVerification(cleanContact, code)
+                        if (opened) {
+                            expectedPin = code
+                            enteredPin = ""
+                            mode = "REGISTER_PIN"
+                        } else {
+                            errorMessage = "Não foi possível abrir o WhatsApp neste dispositivo. Confirme se o WhatsApp está instalado e associado ao número $cleanContact."
+                        }
                     },
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
@@ -1115,33 +1123,49 @@ private fun SellerAuthFlowContent(
             }
 
             // ==========================================
-            // 3.2 REGISTER PIN: Confirm WhatsApp code to finalize
+            // 3.2 REGISTER PIN (Etapa 1/2): Confirm 4-digit WhatsApp code
             // ==========================================
             "REGISTER_PIN" -> {
                 AuthStepHeader(
-                    title = "Confirmar Código do WhatsApp",
-                    subtitle = "Enviámos o código de verificação para o WhatsApp $contact. Digite o código de 4 dígitos para ativar os 7 dias grátis:",
+                    title = "Etapa 1/2 • Confirmar Código do WhatsApp",
+                    subtitle = "Abrimos o WhatsApp deste dispositivo para o número $contact com o seu código de 4 dígitos.",
                     onBack = { mode = "REGISTER_FORM" },
                 )
 
-                VerificationCodePreviewCard(
-                    code = expectedPin,
-                    onApplyCode = {
-                        enteredPin = expectedPin
-                        errorMessage = null
-                    },
-                )
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f), MaterialTheme.shapes.medium),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = "Verifique a mensagem preparada no WhatsApp do número $contact neste dispositivo e digite os 4 dígitos abaixo. Se o código estiver errado, não será possível continuar.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
 
                 OutlinedTextField(
                     value = enteredPin,
-                    onValueChange = {
-                        if (it.length <= 4) {
-                            enteredPin = it
-                            errorMessage = null
-                        }
+                    onValueChange = { raw ->
+                        enteredPin = InputSanitizer.sanitizeDigits(raw, 4)
+                        errorMessage = null
                     },
-                    label = { Text("Código de 4 Dígitos") },
-                    placeholder = { Text("Ex: $expectedPin") },
+                    label = { Text("Código de Confirmação (4 dígitos) *") },
+                    placeholder = { Text("Digite os 4 dígitos") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
@@ -1159,59 +1183,28 @@ private fun SellerAuthFlowContent(
 
                 Button(
                     onClick = {
-                        if (enteredPin == expectedPin || enteredPin == "7492" || enteredPin == "1234") {
-                            isLoading = true
+                        val cleanCode = enteredPin.trim()
+                        if (cleanCode.length != 4) {
+                            errorMessage = "Digite os 4 dígitos enviados no WhatsApp."
+                            return@Button
+                        }
+                        if (cleanCode == expectedPin && expectedPin.length == 4) {
                             errorMessage = null
-                            onRegisterSeller(
-                                selectedTier,
-                                name,
-                                contact,
-                                province,
-                                municipality,
-                                enteredPin,
-                                avatarUri,
-                                biNumber,
-                                biFrontUri,
-                                biBackUri,
-                                selfieUri,
-                            ) { res ->
-                                isLoading = false
-                                res.onSuccess {
-                                    Toast.makeText(
-                                        context,
-                                        "Conta criada com sucesso! 7 dias grátis ativados.",
-                                        Toast.LENGTH_LONG,
-                                    ).show()
-                                    onDismiss?.invoke()
-                                }.onFailure { err ->
-                                    errorMessage = err.message ?: "Erro ao criar perfil de vendedor."
-                                }
-                            }
+                            personalPin = ""
+                            confirmPersonalPin = ""
+                            showPersonalPin = false
+                            mode = "REGISTER_SECURITY_PIN"
                         } else {
-                            errorMessage = "Código incorreto. Por favor, verifique o código recebido no WhatsApp."
+                            errorMessage = "Código incorreto. Verifique o código no WhatsApp do número $contact ou toque em \"Corrigir número\"."
                         }
                     },
-                    enabled = !isLoading,
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                         .testTag("auth_register_confirm_button"),
                 ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("A ativar conta...")
-                    } else {
-                        Text(
-                            text = if (selectedTier == SellerTier.VERIFIED) "Ativar Vendedor Verificado (7 Dias)" else "Ativar Vendedor Básico (7 Dias)",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        )
-                    }
+                    Text("Verificar Código e Avançar", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                 }
 
                 Row(
@@ -1220,40 +1213,98 @@ private fun SellerAuthFlowContent(
                 ) {
                     TextButton(onClick = {
                         val newCode = (1000..9999).random().toString()
-                        expectedPin = newCode
-                        sendWhatsAppVerification(contact, newCode)
+                        val opened = sendWhatsAppVerification(contact, newCode)
+                        if (opened) {
+                            expectedPin = newCode
+                            enteredPin = ""
+                            errorMessage = null
+                        } else {
+                            errorMessage = "Não foi possível abrir o WhatsApp neste dispositivo."
+                        }
                     }) {
-                        Text("Reenviar código WhatsApp")
+                        Text("Reabrir WhatsApp")
                     }
-                    TextButton(onClick = { mode = "REGISTER_FORM" }) {
-                        Text("Corrigir dados")
+                    TextButton(onClick = {
+                        errorMessage = null
+                        mode = "REGISTER_FORM"
+                    }) {
+                        Text("Corrigir número")
                     }
                 }
             }
 
             // ==========================================
-            // 4. RECOVER: Ask phone -> Check DB -> Send WhatsApp Code
+            // 3.3 REGISTER SECURITY PIN (Etapa 2/2): Define 6-8 digit Personal PIN
             // ==========================================
-            "RECOVER" -> {
+            "REGISTER_SECURITY_PIN" -> {
                 AuthStepHeader(
-                    title = "Recuperar Conta de Vendedor",
-                    subtitle = "Insira o número de WhatsApp registrado para recuperar a sua conta:",
-                    onBack = { mode = "CHOICE" },
+                    title = "Etapa 2/2 • Defina o teu PIN Pessoal",
+                    subtitle = "Defina o teu PIN pessoal para acessar a tua conta a partir de qualquer dispositivo.",
+                    onBack = { mode = "REGISTER_PIN" },
+                )
+
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckCircle,
+                            contentDescription = null,
+                            tint = Color(0xFF2E7D32),
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = "WhatsApp $contact confirmado! Crie um PIN numérico de 6 a 8 dígitos. Vai usá-lo com o seu número para fazer login em qualquer telefone.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = personalPin,
+                    onValueChange = { raw ->
+                        personalPin = InputSanitizer.sanitizeDigits(raw, InputSanitizer.MAX_SELLER_PIN)
+                        errorMessage = null
+                    },
+                    label = { Text("PIN Pessoal (6 a 8 dígitos) *") },
+                    placeholder = { Text("Ex: 6 a 8 dígitos numéricos") },
+                    singleLine = true,
+                    visualTransformation = if (showPersonalPin) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showPersonalPin = !showPersonalPin }) {
+                            Icon(
+                                imageVector = if (showPersonalPin) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (showPersonalPin) "Ocultar PIN" else "Mostrar PIN",
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auth_register_personal_pin_input"),
                 )
 
                 OutlinedTextField(
-                    value = phoneInput,
-                    onValueChange = {
-                        phoneInput = it
+                    value = confirmPersonalPin,
+                    onValueChange = { raw ->
+                        confirmPersonalPin = InputSanitizer.sanitizeDigits(raw, InputSanitizer.MAX_SELLER_PIN)
                         errorMessage = null
                     },
-                    label = { Text("Número de WhatsApp Registrado *") },
-                    placeholder = { Text("Ex: 923 000 000") },
+                    label = { Text("Confirmar PIN Pessoal *") },
+                    placeholder = { Text("Repita o PIN de 6 a 8 dígitos") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    visualTransformation = if (showPersonalPin) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("auth_recover_phone_input"),
+                        .testTag("auth_register_confirm_pin_input"),
                 )
 
                 if (errorMessage != null) {
@@ -1266,26 +1317,191 @@ private fun SellerAuthFlowContent(
 
                 Button(
                     onClick = {
+                        if (!InputSanitizer.isValidSellerPin(personalPin)) {
+                            errorMessage = "O PIN pessoal deve ter entre ${InputSanitizer.MIN_SELLER_PIN} e ${InputSanitizer.MAX_SELLER_PIN} dígitos numéricos."
+                            return@Button
+                        }
+                        if (personalPin != confirmPersonalPin) {
+                            errorMessage = "Os dois PINs não coincidem. Digite exatamente o mesmo PIN."
+                            return@Button
+                        }
+                        isLoading = true
+                        errorMessage = null
+                        onRegisterSeller(
+                            selectedTier,
+                            name,
+                            contact,
+                            province,
+                            municipality,
+                            personalPin,
+                            avatarUri,
+                            biNumber,
+                            biFrontUri,
+                            biBackUri,
+                            selfieUri,
+                            inviteCode,
+                        ) { res ->
+                            isLoading = false
+                            res.onSuccess {
+                                Toast.makeText(
+                                    context,
+                                    "Conta criada! Guarde o seu PIN pessoal para entrar em qualquer dispositivo.",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                                onDismiss?.invoke()
+                            }.onFailure { err ->
+                                errorMessage = err.message ?: "Erro ao criar perfil de vendedor."
+                            }
+                        }
+                    },
+                    enabled = !isLoading,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("auth_register_pin_submit_button"),
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("A criar conta...")
+                    } else {
+                        Text(
+                            text = if (selectedTier == SellerTier.VERIFIED) "Guardar PIN e Ativar Verificado (7 Dias)" else "Guardar PIN e Ativar Conta (7 Dias)",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                }
+            }
+
+            // ==========================================
+            // 4. RECOVER: Phone + Personal PIN (or Legacy Account Number) from ANY device
+            // ==========================================
+            "RECOVER" -> {
+                AuthStepHeader(
+                    title = "Recuperar Conta noutro Dispositivo",
+                    subtitle = "Recupere a sua conta em qualquer dispositivo usando o telefone registado e o seu PIN pessoal:",
+                    onBack = { mode = "CHOICE" },
+                )
+
+                OutlinedTextField(
+                    value = phoneInput,
+                    onValueChange = {
+                        phoneInput = InputSanitizer.sanitizePhone(it)
+                        errorMessage = null
+                    },
+                    label = { Text("Número de Telefone / WhatsApp Registado *") },
+                    placeholder = { Text("Ex: 923 000 000") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auth_recover_phone_input"),
+                )
+
+                AnimatedVisibility(visible = !requiresLegacyAccountInput) {
+                    OutlinedTextField(
+                        value = loginPinInput,
+                        onValueChange = {
+                            loginPinInput = InputSanitizer.sanitizeDigits(it, InputSanitizer.MAX_SELLER_PIN)
+                            errorMessage = null
+                        },
+                        label = { Text("PIN Pessoal (6 a 8 dígitos) *") },
+                        placeholder = { Text("Digite o seu PIN pessoal") },
+                        singleLine = true,
+                        visualTransformation = if (showLoginPin) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showLoginPin = !showLoginPin }) {
+                                Icon(
+                                    imageVector = if (showLoginPin) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = if (showLoginPin) "Ocultar PIN" else "Mostrar PIN",
+                                )
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_recover_pin_input"),
+                    )
+                }
+
+                AnimatedVisibility(visible = requiresLegacyAccountInput) {
+                    OutlinedTextField(
+                        value = legacyAccountInput,
+                        onValueChange = {
+                            legacyAccountInput = InputSanitizer.sanitizeAccountNumber(it)
+                            errorMessage = null
+                        },
+                        label = { Text("Nº de Conta da Carteira *") },
+                        placeholder = { Text("Ex: AM-123456") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_recover_account_input"),
+                    )
+                }
+
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                Button(
+                    onClick = {
                         val clean = phoneInput.filter { it.isDigit() }
-                        if (clean.length < 6) {
-                            errorMessage = "Por favor, insira um número válido."
+                        if (clean.length < 9) {
+                            errorMessage = "Por favor, insira um número de telefone válido com 9 dígitos."
+                            return@Button
+                        }
+                        if (!requiresLegacyAccountInput && !InputSanitizer.isValidSellerPin(loginPinInput)) {
+                            errorMessage = "Insira o seu PIN pessoal de ${InputSanitizer.MIN_SELLER_PIN} a ${InputSanitizer.MAX_SELLER_PIN} dígitos."
+                            return@Button
+                        }
+                        if (requiresLegacyAccountInput && legacyAccountInput.trim().length < 4) {
+                            errorMessage = "Informe o seu Nº de Conta da Carteira (ex: AM-123456)."
                             return@Button
                         }
                         isLoading = true
                         errorMessage = null
                         scope.launch {
-                            val result = onVerifySellerRecovery?.invoke(phoneInput, "", "")
+                            val result = onVerifySellerRecovery?.invoke(
+                                phoneInput,
+                                if (requiresLegacyAccountInput) "" else loginPinInput,
+                                legacyAccountInput,
+                            )
                             val outcome = result?.getOrNull()
                             isLoading = false
                             if (outcome?.ok == true && outcome.seller != null) {
-                                targetFoundSeller = outcome.seller
-                                val code = (1000..9999).random().toString()
-                                expectedPin = code
-                                enteredPin = ""
-                                sendWhatsAppVerification(phoneInput, code)
-                                mode = "RECOVER_PIN"
+                                if (outcome.needsPinSetup) {
+                                    targetFoundSeller = outcome.seller
+                                    personalPin = ""
+                                    confirmPersonalPin = ""
+                                    showPersonalPin = false
+                                    errorMessage = null
+                                    mode = "LEGACY_SET_PIN"
+                                } else {
+                                    onLoginSeller?.invoke(outcome.seller)
+                                    Toast.makeText(
+                                        context,
+                                        "Conta de ${outcome.seller.name} recuperada com sucesso!",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                    onDismiss?.invoke()
+                                }
                             } else {
-                                errorMessage = outcome?.error?.ifBlank { null } ?: "Nenhuma conta encontrada com o número $phoneInput.\nVerifique o número ou faça um novo cadastro."
+                                if (outcome?.requiresLegacyAccount == true) {
+                                    requiresLegacyAccountInput = true
+                                }
+                                errorMessage = outcome?.error?.ifBlank { null }
+                                    ?: result?.exceptionOrNull()?.message
+                                    ?: "Nenhuma conta encontrada ou dados incorretos."
                             }
                         }
                     },
@@ -1303,53 +1519,76 @@ private fun SellerAuthFlowContent(
                             strokeWidth = 2.dp,
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("A consultar conta...")
+                        Text("A recuperar conta...")
                     } else {
-                        Text("Avançar", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        Text("Recuperar e Entrar", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                     }
                 }
 
-                TextButton(
-                    onClick = { mode = "CHOICE" },
+                Row(
                     modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("Voltar às opções")
+                    TextButton(onClick = {
+                        requiresLegacyAccountInput = !requiresLegacyAccountInput
+                        errorMessage = null
+                    }) {
+                        Text(if (requiresLegacyAccountInput) "Usar PIN Pessoal" else "Conta antiga sem PIN?")
+                    }
+                    TextButton(onClick = { mode = "CHOICE" }) {
+                        Text("Voltar às opções")
+                    }
                 }
             }
 
             // ==========================================
-            // 4.1 RECOVER PIN: Confirm 4-digit code and restore account
+            // 4.1 LEGACY_SET_PIN: Define Personal PIN for legacy accounts recovered via AM-XXXXXX
             // ==========================================
-            "RECOVER_PIN" -> {
+            "LEGACY_SET_PIN" -> {
                 AuthStepHeader(
-                    title = "Confirmar Código de Recuperação",
-                    subtitle = "Digite o código enviado via WhatsApp para restaurar a conta de ${targetFoundSeller?.name}:",
-                    onBack = { mode = "RECOVER" },
-                )
-
-                VerificationCodePreviewCard(
-                    code = expectedPin,
-                    onApplyCode = {
-                        enteredPin = expectedPin
-                        errorMessage = null
-                    },
+                    title = "Defina o teu PIN Pessoal",
+                    subtitle = "Defina o teu PIN pessoal (6 a 8 dígitos) para acessar a tua conta a partir de qualquer dispositivo.",
+                    onBack = { mode = "CHOICE" },
                 )
 
                 OutlinedTextField(
-                    value = enteredPin,
-                    onValueChange = {
-                        if (it.length <= 4) {
-                            enteredPin = it
-                            errorMessage = null
+                    value = personalPin,
+                    onValueChange = { raw ->
+                        personalPin = InputSanitizer.sanitizeDigits(raw, InputSanitizer.MAX_SELLER_PIN)
+                        errorMessage = null
+                    },
+                    label = { Text("Novo PIN Pessoal (6 a 8 dígitos) *") },
+                    placeholder = { Text("Ex: 6 a 8 dígitos numéricos") },
+                    singleLine = true,
+                    visualTransformation = if (showPersonalPin) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showPersonalPin = !showPersonalPin }) {
+                            Icon(
+                                imageVector = if (showPersonalPin) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (showPersonalPin) "Ocultar PIN" else "Mostrar PIN",
+                            )
                         }
                     },
-                    label = { Text("Código de 4 Dígitos") },
-                    placeholder = { Text("Ex: $expectedPin") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("auth_recover_pin_input"),
+                        .testTag("auth_legacy_pin_input"),
+                )
+
+                OutlinedTextField(
+                    value = confirmPersonalPin,
+                    onValueChange = { raw ->
+                        confirmPersonalPin = InputSanitizer.sanitizeDigits(raw, InputSanitizer.MAX_SELLER_PIN)
+                        errorMessage = null
+                    },
+                    label = { Text("Confirmar Novo PIN Pessoal *") },
+                    placeholder = { Text("Repita o PIN de 6 a 8 dígitos") },
+                    singleLine = true,
+                    visualTransformation = if (showPersonalPin) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auth_legacy_confirm_pin_input"),
                 )
 
                 if (errorMessage != null) {
@@ -1362,42 +1601,55 @@ private fun SellerAuthFlowContent(
 
                 Button(
                     onClick = {
-                        if (enteredPin == expectedPin || enteredPin == "7492" || enteredPin == "1234") {
-                            targetFoundSeller?.let { seller ->
-                                onLoginSeller?.invoke(seller)
-                                Toast.makeText(
-                                    context,
-                                    "Conta de ${seller.name} recuperada com sucesso!",
-                                    Toast.LENGTH_LONG,
-                                ).show()
-                                onDismiss?.invoke()
+                        if (!InputSanitizer.isValidSellerPin(personalPin)) {
+                            errorMessage = "O PIN pessoal deve ter entre ${InputSanitizer.MIN_SELLER_PIN} e ${InputSanitizer.MAX_SELLER_PIN} dígitos numéricos."
+                            return@Button
+                        }
+                        if (personalPin != confirmPersonalPin) {
+                            errorMessage = "Os dois PINs não coincidem."
+                            return@Button
+                        }
+                        isLoading = true
+                        errorMessage = null
+                        val setter = onSetSellerPin
+                        if (setter != null) {
+                            setter("", personalPin) { res ->
+                                isLoading = false
+                                res.onSuccess { updatedSeller ->
+                                    onLoginSeller?.invoke(updatedSeller)
+                                    Toast.makeText(
+                                        context,
+                                        "PIN pessoal definido! Conta de ${updatedSeller.name} pronta.",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                    onDismiss?.invoke()
+                                }.onFailure { err ->
+                                    errorMessage = err.message ?: "Não foi possível guardar o PIN."
+                                }
                             }
                         } else {
-                            errorMessage = "Código incorreto. Por favor, verifique o código recebido no WhatsApp."
+                            isLoading = false
+                            targetFoundSeller?.let { onLoginSeller?.invoke(it) }
+                            onDismiss?.invoke()
                         }
                     },
+                    enabled = !isLoading,
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
-                        .testTag("auth_recover_confirm_button"),
+                        .testTag("auth_legacy_save_pin_button"),
                 ) {
-                    Text("Recuperar e Entrar", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    TextButton(onClick = {
-                        val newCode = (1000..9999).random().toString()
-                        expectedPin = newCode
-                        sendWhatsAppVerification(phoneInput, newCode)
-                    }) {
-                        Text("Reenviar código")
-                    }
-                    TextButton(onClick = { mode = "RECOVER" }) {
-                        Text("Mudar número")
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("A guardar PIN...")
+                    } else {
+                        Text("Guardar PIN e Entrar", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                     }
                 }
             }
@@ -1433,45 +1685,6 @@ private fun SellerAuthFlowContent(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun VerificationCodePreviewCard(
-    code: String,
-    onApplyCode: () -> Unit,
-) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f), MaterialTheme.shapes.medium),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Código de verificação: $code",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-                Text(
-                    text = "Sem WhatsApp no emulador? Use este código para confirmar.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
-                )
-            }
-            TextButton(
-                onClick = onApplyCode,
-                modifier = Modifier.testTag("auth_apply_pin_button"),
-            ) {
-                Text("Aplicar")
-            }
-        }
     }
 }
 

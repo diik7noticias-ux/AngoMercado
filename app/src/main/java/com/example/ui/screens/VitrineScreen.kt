@@ -198,11 +198,12 @@ fun VitrineScreen(
         biFrontUri: Uri?,
         biBackUri: Uri?,
         selfieUri: Uri?,
+        inviteCode: String,
         onDone: (Result<Unit>) -> Unit,
     ) -> Unit)? = null,
     onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)? = null,
+    onSetSellerPin: ((String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit)? = null,
     onLoginSeller: ((SellerProfileEntity) -> Unit)? = null,
-    onDemoLogin: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -448,17 +449,12 @@ fun VitrineScreen(
                     val file = File(context.cacheDir, "temp_cam_${System.currentTimeMillis()}.jpg")
                     Pair(file, Uri.fromFile(file))
                 },
-                onRegisterSeller = onRegisterSeller ?: { _, _, _, _, _, _, _, _, _, _, _, done -> done(Result.success(Unit)) },
+                onRegisterSeller = onRegisterSeller ?: { _, _, _, _, _, _, _, _, _, _, _, _, done -> done(Result.success(Unit)) },
                 onVerifySellerRecovery = onVerifySellerRecovery,
+                onSetSellerPin = onSetSellerPin,
                 onLoginSeller = { profile ->
                     showSellerAuthModal = false
                     onLoginSeller?.invoke(profile)
-                },
-                onDemoLogin = onDemoLogin?.let { demo ->
-                    {
-                        showSellerAuthModal = false
-                        demo()
-                    }
                 },
             )
         }

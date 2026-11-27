@@ -36,6 +36,7 @@ alter table public.sellers add column if not exists bio text not null default ''
 alter table public.sellers add column if not exists wallet_balance_kz bigint not null default 0;
 alter table public.sellers add column if not exists verification_bonus_granted boolean not null default false;
 alter table public.sellers add column if not exists last_sensitive_edit_at bigint not null default 0;
+alter table public.sellers add column if not exists referred_by text not null default '';
 create unique index if not exists idx_sellers_account_number_unique on public.sellers (account_number) where account_number <> '';
 
 -- 1b. Tabela privada para PIN de Segurança de Vendedores (nunca exposta via REST)
@@ -180,6 +181,24 @@ alter table public.wallet_transactions add column if not exists amount_kz bigint
 alter table public.wallet_transactions add column if not exists description text not null default '';
 alter table public.wallet_transactions add column if not exists created_at bigint not null default 0;
 create index if not exists idx_wallet_tx_device on public.wallet_transactions(device_id);
+
+-- 4c. Tabela de Convites / Referências (+100 DT por novo vendedor válido, Básico ou Verificado)
+create table if not exists public.referral_claims (
+    id text primary key,
+    inviter_device_id text not null references public.sellers(device_id) on delete cascade,
+    inviter_account_number text not null default '',
+    invited_device_id text not null references public.sellers(device_id) on delete cascade,
+    invited_phone_digits text not null default '',
+    bonus_dt bigint not null default 100,
+    created_at bigint not null default 0
+);
+create unique index if not exists idx_referral_invited_device_unique
+    on public.referral_claims (invited_device_id);
+create unique index if not exists idx_referral_invited_phone_unique
+    on public.referral_claims (invited_phone_digits)
+    where invited_phone_digits <> '';
+create index if not exists idx_referral_inviter_device
+    on public.referral_claims (inviter_device_id, created_at desc);
 
 -- 5. Tabela de Notificações
 create table if not exists public.app_notifications (
@@ -337,10 +356,14 @@ alter table public.app_config enable row level security;
 alter table public.admin_members enable row level security;
 alter table public.search_demands enable row level security;
 alter table public.wallet_transactions enable row level security;
+alter table public.referral_claims enable row level security;
 
 -- Tabelas privadas / credenciais: bloqueio total de acesso REST direto
 drop policy if exists "seller_secrets_deny_direct" on public.seller_secrets;
 create policy "seller_secrets_deny_direct" on public.seller_secrets for all using (false) with check (false);
+
+drop policy if exists "referral_claims_deny_direct" on public.referral_claims;
+create policy "referral_claims_deny_direct" on public.referral_claims for all using (false) with check (false);
 
 drop policy if exists "public_rw_config" on public.app_config;
 drop policy if exists "app_config_deny_direct" on public.app_config;
@@ -413,17 +436,17 @@ begin
     end if;
 
     if tg_op = 'INSERT' then
-        if new.device_id <> 'AGO-TEST-EMULATOR' then
-            new.wallet_balance_kz := 0;
-            new.verification_bonus_granted := false;
-            new.seller_tier := 'BASIC';
-            if new.bi_status = 'VERIFIED' then
-                new.bi_status := 'NONE';
-            end if;
+        new.wallet_balance_kz := 0;
+        new.verification_bonus_granted := false;
+        new.seller_tier := 'BASIC';
+        new.referred_by := '';
+        if new.bi_status = 'VERIFIED' then
+            new.bi_status := 'NONE';
         end if;
     elsif tg_op = 'UPDATE' then
         new.wallet_balance_kz := old.wallet_balance_kz;
         new.verification_bonus_granted := old.verification_bonus_granted;
+        new.referred_by := old.referred_by;
         if old.bi_status <> 'VERIFIED' and new.bi_status = 'VERIFIED' then
             new.bi_status := old.bi_status;
             new.seller_tier := old.seller_tier;
@@ -441,6 +464,25 @@ drop trigger if exists trg_guard_sellers_mutations on public.sellers;
 create trigger trg_guard_sellers_mutations
 before insert or update on public.sellers
 for each row execute function public.guard_sellers_mutations();
+
+-- Trigger de proteção da tabela wallet_transactions (impede criação/alteração de movimentos via REST fora de RPCs seguras)
+create or replace function public.guard_wallet_transactions_mutations()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+    if current_setting('app.trusted_rpc', true) = 'true' then
+        return case when tg_op = 'DELETE' then old else new end;
+    end if;
+    raise exception 'Movimentos da carteira só podem ser registados por funções seguras do servidor.';
+end;
+$$;
+
+drop trigger if exists trg_guard_wallet_tx_mutations on public.wallet_transactions;
+create trigger trg_guard_wallet_tx_mutations
+before insert or update or delete on public.wallet_transactions
+for each row execute function public.guard_wallet_transactions_mutations();
 
 -- Trigger de proteção da tabela payment_receipts (impede aprovação/rejeição via REST fora de RPC admin)
 create or replace function public.guard_receipts_mutations()
@@ -1254,6 +1296,164 @@ begin
 end;
 $$;
 
+-- 10c. Política de Convites (+100 DT para quem convida — válido para Básico e Verificado)
+create or replace function public.claim_referral_bonus(
+    p_invited_device_id text,
+    p_inviter_code text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_invited public.sellers%rowtype;
+    v_inviter public.sellers%rowtype;
+    v_code text := upper(trim(coalesce(p_inviter_code, '')));
+    v_invited_phone text;
+    v_inviter_phone text;
+    v_now bigint := (extract(epoch from now()) * 1000)::bigint;
+    v_bonus bigint := 100;
+    v_inviter_new_balance bigint;
+    v_claim_id text := 'ref_' || substr(md5(random()::text || v_now::text), 1, 12);
+    v_tx_id text := 'tx_ref_' || substr(md5(random()::text || (v_now + 1)::text), 1, 12);
+    v_notif_id text := 'notif_ref_' || substr(md5(random()::text || (v_now + 2)::text), 1, 12);
+begin
+    perform set_config('app.trusted_rpc', 'true', true);
+
+    if trim(coalesce(p_invited_device_id, '')) = '' or length(v_code) < 4 then
+        return jsonb_build_object('ok', false, 'error', 'Código de convite inválido.');
+    end if;
+
+    select * into v_invited from public.sellers where device_id = p_invited_device_id for update;
+    if not found then
+        return jsonb_build_object('ok', false, 'error', 'Conta recém-criada não encontrada.');
+    end if;
+
+    if coalesce(v_invited.referred_by, '') <> '' or exists(
+        select 1 from public.referral_claims where invited_device_id = v_invited.device_id
+    ) then
+        return jsonb_build_object('ok', false, 'error', 'Esta conta já utilizou um código de convite.');
+    end if;
+
+    v_invited_phone := right(regexp_replace(coalesce(v_invited.contact, ''), '\D', '', 'g'), 9);
+    if v_invited_phone <> '' and exists(
+        select 1 from public.referral_claims where invited_phone_digits = v_invited_phone
+    ) then
+        return jsonb_build_object('ok', false, 'error', 'Este número de telefone já gerou um bónus de convite anteriormente.');
+    end if;
+
+    select * into v_inviter
+    from public.sellers
+    where upper(account_number) = v_code
+       or upper(device_id) = v_code
+    limit 1
+    for update;
+
+    if not found then
+        return jsonb_build_object('ok', false, 'error', 'Código de convite não encontrado. Verifique o código (ex: AM-123456).');
+    end if;
+
+    v_inviter_phone := right(regexp_replace(coalesce(v_inviter.contact, ''), '\D', '', 'g'), 9);
+    if v_inviter.device_id = v_invited.device_id or (v_inviter_phone <> '' and v_inviter_phone = v_invited_phone) then
+        return jsonb_build_object('ok', false, 'error', 'Não pode utilizar o seu próprio código de convite ou o mesmo telefone.');
+    end if;
+
+    v_inviter_new_balance := coalesce(v_inviter.wallet_balance_kz, 0) + v_bonus;
+
+    update public.sellers
+    set wallet_balance_kz = v_inviter_new_balance,
+        updated_at = v_now
+    where device_id = v_inviter.device_id;
+
+    update public.sellers
+    set referred_by = coalesce(nullif(v_inviter.account_number, ''), v_inviter.device_id),
+        updated_at = v_now
+    where device_id = v_invited.device_id;
+
+    insert into public.referral_claims(
+        id, inviter_device_id, inviter_account_number, invited_device_id, invited_phone_digits, bonus_dt, created_at
+    )
+    values (
+        v_claim_id,
+        v_inviter.device_id,
+        coalesce(nullif(v_inviter.account_number, ''), v_inviter.device_id),
+        v_invited.device_id,
+        v_invited_phone,
+        v_bonus,
+        v_now
+    );
+
+    insert into public.wallet_transactions(id, device_id, type, amount_kz, description, created_at)
+    values (
+        v_tx_id,
+        v_inviter.device_id,
+        'REFERRAL_BONUS',
+        v_bonus,
+        'Bónus de Convite (+100 DT): ' || v_invited.name,
+        v_now
+    );
+
+    insert into public.app_notifications(id, device_id, title, message, category, is_read, created_at)
+    values (
+        v_notif_id,
+        v_inviter.device_id,
+        'Ganhou +100 DT por Convite!',
+        v_invited.name || ' cadastrou-se com o seu código e ganhou +100 DT na sua carteira!',
+        'PAYMENT',
+        false,
+        v_now
+    );
+
+    return jsonb_build_object(
+        'ok', true,
+        'inviter_name', v_inviter.name,
+        'inviter_account', coalesce(nullif(v_inviter.account_number, ''), v_inviter.device_id),
+        'bonus_dt', v_bonus
+    );
+exception
+    when unique_violation then
+        return jsonb_build_object('ok', false, 'error', 'Este convite já foi contabilizado anteriormente.');
+end;
+$$;
+
+create or replace function public.get_referral_stats(
+    p_device_id text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_total_invites integer := 0;
+    v_total_bonus bigint := 0;
+    v_referred_by text := '';
+begin
+    if trim(coalesce(p_device_id, '')) = '' then
+        return jsonb_build_object('ok', false, 'total_invites', 0, 'total_bonus_dt', 0, 'referred_by', '');
+    end if;
+
+    select count(*)::integer, coalesce(sum(bonus_dt), 0)::bigint
+    into v_total_invites, v_total_bonus
+    from public.referral_claims
+    where inviter_device_id = p_device_id;
+
+    select coalesce(referred_by, '')
+    into v_referred_by
+    from public.sellers
+    where device_id = p_device_id
+    limit 1;
+
+    return jsonb_build_object(
+        'ok', true,
+        'total_invites', v_total_invites,
+        'total_bonus_dt', v_total_bonus,
+        'referred_by', coalesce(v_referred_by, '')
+    );
+end;
+$$;
+
 -- 11. Função SQL atómica para submissão de comprovativo com bloqueio anti-reutilização em 3 camadas
 create or replace function public.submit_receipt_dossier(
     p_id text,
@@ -2013,6 +2213,8 @@ grant execute on function public.verify_seller_recovery(text, text, text) to ano
 grant execute on function public.transfer_dt(text, text, bigint, text) to anon, authenticated;
 grant execute on function public.purchase_plan_with_wallet(text, text) to anon, authenticated;
 grant execute on function public.sponsor_product_with_wallet(text, text, integer) to anon, authenticated;
+grant execute on function public.claim_referral_bonus(text, text) to anon, authenticated;
+grant execute on function public.get_referral_stats(text) to anon, authenticated;
 grant execute on function public.submit_receipt_dossier(text, text, text, text, text, text, bigint, text, text, text, text, text, text, boolean, text, text, bigint) to anon, authenticated;
 grant execute on function public.approve_receipt_and_credit(text, bigint, text, text) to anon, authenticated;
 grant execute on function public.reject_receipt_secure(text, text, text, text) to anon, authenticated;

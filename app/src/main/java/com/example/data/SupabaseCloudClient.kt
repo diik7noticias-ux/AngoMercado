@@ -68,6 +68,21 @@ data class AdminAuthSqlOutcome(
     val error: String = "",
 )
 
+data class ReferralClaimOutcome(
+    val ok: Boolean,
+    val inviterName: String = "",
+    val inviterAccount: String = "",
+    val bonusDt: Long = 0L,
+    val error: String = "",
+)
+
+data class ReferralStatsOutcome(
+    val ok: Boolean,
+    val totalInvites: Int = 0,
+    val totalBonusDt: Long = 0L,
+    val referredBy: String = "",
+)
+
 class SupabaseCloudClient(
     private val mediaStorage: LocalMediaStorage,
 ) {
@@ -634,7 +649,10 @@ class SupabaseCloudClient(
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("Erro ao sincronizar vendedor (${resp.code})")
+                if (!resp.isSuccessful) {
+                    val errBody = resp.body?.string().orEmpty()
+                    throw IllegalStateException("Erro ao sincronizar vendedor (${resp.code}): $errBody")
+                }
             }
         }
     }
@@ -794,6 +812,77 @@ class SupabaseCloudClient(
                     ok = json.optBoolean("ok", false),
                     error = json.optString("error"),
                     newBalance = json.optLong("new_balance", 0L),
+                )
+            }
+        }
+    }
+
+    suspend fun claimReferralBonusSql(
+        invitedDeviceId: String,
+        inviterCode: String,
+    ): Result<ReferralClaimOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured || invitedDeviceId.isBlank() || inviterCode.isBlank()) {
+            return@withContext Result.success(ReferralClaimOutcome(ok = false, error = "Convite ignorado."))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_invited_device_id", invitedDeviceId)
+                put("p_inviter_code", inviterCode.trim().uppercase())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/claim_referral_bonus")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    return@runCatching ReferralClaimOutcome(ok = false, error = "RPC_NOT_FOUND")
+                }
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro ao aplicar convite (${resp.code}): $bodyStr")
+                }
+                val json = JSONObject(bodyStr)
+                ReferralClaimOutcome(
+                    ok = json.optBoolean("ok", false),
+                    inviterName = json.optString("inviter_name"),
+                    inviterAccount = json.optString("inviter_account"),
+                    bonusDt = json.optLong("bonus_dt", 0L),
+                    error = json.optString("error"),
+                )
+            }
+        }
+    }
+
+    suspend fun getReferralStatsSql(
+        deviceId: String,
+    ): Result<ReferralStatsOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured || deviceId.isBlank()) {
+            return@withContext Result.success(ReferralStatsOutcome(ok = false))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_device_id", deviceId)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/get_referral_stats")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    return@runCatching ReferralStatsOutcome(ok = false)
+                }
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@runCatching ReferralStatsOutcome(ok = false)
+                }
+                val json = JSONObject(bodyStr)
+                ReferralStatsOutcome(
+                    ok = json.optBoolean("ok", false),
+                    totalInvites = json.optInt("total_invites", 0),
+                    totalBonusDt = json.optLong("total_bonus_dt", 0L),
+                    referredBy = json.optString("referred_by"),
                 )
             }
         }
@@ -1371,34 +1460,7 @@ class SupabaseCloudClient(
             val arr = JSONArray(body)
             if (arr.length() == 0) return@runCatching null
             val o = arr.getJSONObject(0)
-            SellerProfileEntity(
-                id = 1,
-                deviceId = o.optString("device_id", deviceId),
-                accountNumber = o.optString("account_number"),
-                sellerTier = o.optString("seller_tier", SellerTier.BASIC),
-                name = o.optString("name"),
-                bio = o.optString("bio"),
-                contact = o.optString("contact"),
-                originProvince = o.optString("origin_province", "Luanda"),
-                originMunicipality = o.optString("origin_municipality", "Luanda"),
-                targetProvince = o.optString("target_province", "Luanda"),
-                targetMunicipality = o.optString("target_municipality", "Luanda"),
-                avatarPath = o.optString("avatar_path"),
-                planType = o.optString("plan_type", SellerPlanType.TRIAL),
-                planStartedAt = o.optLong("plan_started_at", System.currentTimeMillis()),
-                planExpiresAt = o.optLong("plan_expires_at", System.currentTimeMillis()),
-                walletBalanceKz = o.optLong("wallet_balance_kz", 0L),
-                verificationBonusGranted = o.optBoolean("verification_bonus_granted", false),
-                lastSensitiveEditAt = o.optLong("last_sensitive_edit_at", 0L),
-                biNumber = o.optString("bi_number"),
-                biPhotoPath = o.optString("bi_photo_path"),
-                biBackPhotoPath = o.optString("bi_back_photo_path"),
-                selfiePhotoPath = o.optString("selfie_photo_path"),
-                biStatus = o.optString("bi_status", BiVerificationStatus.NONE),
-                biRejectionReason = o.optString("bi_rejection_reason"),
-                aiVerificationSummary = o.optString("ai_verification_summary"),
-                updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
-            )
+            parseSellerJson(o)
         }
     }
 
@@ -1500,6 +1562,7 @@ class SupabaseCloudClient(
         biRejectionReason = o.optString("bi_rejection_reason"),
         aiVerificationSummary = o.optString("ai_verification_summary"),
         updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
+        referredBy = o.optString("referred_by"),
     )
 
     suspend fun fetchNotificationsCloud(deviceId: String): Result<List<AppNotificationEntity>> =

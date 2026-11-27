@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+@variant dark (&:where([data-theme="Escuro"], [data-theme="Escuro"] *));
+
+:root {
+  --theme-bg: #f9fafb;
+  --theme-card-bg: #ffffff;
+  --theme-text: #111827;
+  --theme-text-muted: #4b5563;
+  --theme-border: #f3f4f6;
+}
+
+[data-theme="Claro"] {
+  --theme-bg: #f9fafb;
+  --theme-card-bg: #ffffff;
+  --theme-text: #111827;
+  --theme-text-muted: #4b5563;
+  --theme-border: #f3f4f6;
+}
+
+[data-theme="Escuro"] {
+  --theme-bg: #111827;      /* bg-gray-900 */
+  --theme-card-bg: #1f2937;  /* bg-gray-800 */
+  --theme-text: #f3f4f6;     /* text-gray-100 */
+  --theme-text-muted: #9ca3af; /* text-gray-400 */
+  --theme-border: #374151;   /* border-gray-700 */
+}
+
+/* Global theme variables applied to body */
+body {
+  background-color: var(--theme-bg);
+  color: var(--theme-text);
+  transition: background-color 0.2s, color 0.2s;
+}
+
+/* Platform-wide overrides for dark theme */
+[data-theme="Escuro"] {
+  color: var(--theme-text);
+}
+
+[data-theme="Escuro"] .bg-white {
+  background-color: var(--theme-card-bg) !important;
+  color: var(--theme-text);
+}
+
+[data-theme="Escuro"] .bg-gray-50,
+[data-theme="Escuro"] .bg-gray-100,
+[data-theme="Escuro"] .bg-gray-200\/60 {
+  background-color: var(--theme-bg) !important;
+}
+
+[data-theme="Escuro"] .text-gray-900,
+[data-theme="Escuro"] .text-gray-800,
+[data-theme="Escuro"] .text-gray-700 {
+  color: var(--theme-text) !important;
+}
+
+[data-theme="Escuro"] .text-gray-500,
+[data-theme="Escuro"] .text-gray-600 {
+  color: var(--theme-text-muted) !important;
+}
+
+[data-theme="Escuro"] .border-gray-100,
+[data-theme="Escuro"] .border-gray-200 {
+  border-color: var(--theme-border) !important;
+}
+
+[data-theme="Escuro"] input,
+[data-theme="Escuro"] textarea {
+  background-color: var(--theme-bg) !important;
+  color: var(--theme-text) !important;
+  border-color: var(--theme-border) !important;
+}
+

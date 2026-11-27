@@ -141,11 +141,12 @@ fun PublishScreen(
         biFrontUri: Uri?,
         biBackUri: Uri?,
         selfieUri: Uri?,
+        inviteCode: String,
         onDone: (Result<Unit>) -> Unit,
-    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
     onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)? = null,
+    onSetSellerPin: ((String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit)? = null,
     onLoginSeller: ((SellerProfileEntity) -> Unit)? = null,
-    onDemoLogin: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (sellerProfile == null) {
@@ -153,8 +154,8 @@ fun PublishScreen(
             onCreateTempCameraImageUri = onCreateTempCameraImageUri,
             onRegisterSeller = onRegisterSeller,
             onVerifySellerRecovery = onVerifySellerRecovery,
+            onSetSellerPin = onSetSellerPin,
             onLoginSeller = onLoginSeller,
-            onDemoLogin = onDemoLogin,
             isPublishGate = true,
             modifier = modifier,
         )

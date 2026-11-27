@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AddCard
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.History
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.Visibility
@@ -115,6 +117,7 @@ import com.example.data.ProductEntity
 import com.example.data.ProductRepository
 import com.example.data.ReceiptAiRisk
 import com.example.data.ReceiptStatus
+import com.example.data.ReferralStatsOutcome
 import com.example.data.SearchDemandEntity
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
@@ -123,6 +126,7 @@ import com.example.data.WalletTxType
 import com.example.ui.components.SellerAuthDialog
 import com.example.util.FormatUtils
 import com.example.util.LocalNotificationHelper
+import com.example.util.ShareHelper
 import java.io.File
 
 private enum class MenuSection {
@@ -157,12 +161,12 @@ fun MenuScreen(
         biFrontUri: Uri?,
         biBackUri: Uri?,
         selfieUri: Uri?,
+        inviteCode: String,
         onDone: (Result<Unit>) -> Unit,
     ) -> Unit,
     onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)?,
     onSetSellerPin: (String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit,
     onLoginSeller: (SellerProfileEntity) -> Unit,
-    onDemoLogin: () -> Unit,
     onLogoutSeller: () -> Unit,
     onUpdateSensitiveProfile: (
         name: String,
@@ -191,6 +195,7 @@ fun MenuScreen(
     onProductClick: (String) -> Unit,
     onPublishDemandClick: (String) -> Unit,
     onSyncReceipts: () -> Unit = {},
+    onGetReferralStats: (suspend () -> ReferralStatsOutcome)? = null,
     requestedSection: String? = null,
     onConsumedRequestedSection: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -359,6 +364,7 @@ fun MenuScreen(
                                 onTransferDt = onTransferDt,
                                 onPurchasePlanWithWallet = onPurchasePlanWithWallet,
                                 onSponsorProductWithWallet = onSponsorProductWithWallet,
+                                onGetReferralStats = onGetReferralStats,
                             )
                         }
                     }
@@ -412,13 +418,10 @@ fun MenuScreen(
             onCreateTempCameraImageUri = onCreateTempCameraImageUri,
             onRegisterSeller = onRegisterSeller,
             onVerifySellerRecovery = onVerifySellerRecovery,
+            onSetSellerPin = onSetSellerPin,
             onLoginSeller = { profile ->
                 showAuthDialog = false
                 onLoginSeller(profile)
-            },
-            onDemoLogin = {
-                showAuthDialog = false
-                onDemoLogin()
             },
         )
     }
@@ -579,7 +582,7 @@ private fun MenuHubContent(
         subtitle = if (sellerProfile == null) {
             "Carregue saldo para comprar planos e patrocinar anúncios"
         } else {
-            "Saldo: ${FormatUtils.formatKwanzas(sellerProfile.walletBalanceKz)} • Carregar, Planos e Patrocínios"
+            "Saldo: ${FormatUtils.formatDt(sellerProfile.walletBalanceKz)} • Planos, Patrocínios e Convites (+100 DT)"
         },
         accentColor = Color(0xFF2E7D32),
         onClick = onOpenWallet,
@@ -993,6 +996,7 @@ private fun MenuWalletSection(
     ) -> Unit,
     onPurchasePlanWithWallet: (planType: String, onResult: (Result<Unit>) -> Unit) -> Unit,
     onSponsorProductWithWallet: (productId: String, durationHours: Int, onResult: (Result<Unit>) -> Unit) -> Unit,
+    onGetReferralStats: (suspend () -> ReferralStatsOutcome)? = null,
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -1009,6 +1013,15 @@ private fun MenuWalletSection(
     var productToSponsor by remember { mutableStateOf<ProductEntity?>(null) }
     var planPendingConfirmation by remember { mutableStateOf<String?>(null) }
     var isTransactionsExpanded by remember { mutableStateOf(false) }
+    var referralStats by remember(profile.deviceId) {
+        mutableStateOf(ReferralStatsOutcome(ok = false, referredBy = profile.referredBy))
+    }
+
+    LaunchedEffect(profile.deviceId, onGetReferralStats) {
+        if (onGetReferralStats != null) {
+            referralStats = onGetReferralStats()
+        }
+    }
 
     val myWalletReceipts = remember(receipts, profile.deviceId) {
         receipts.filter {
@@ -1126,6 +1139,100 @@ private fun MenuWalletSection(
                     Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Verificar BI (+300 DT Bónus)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                }
+            }
+        }
+    }
+
+    // 1.25 Invite Friends & Earn +100 DT (Available for BOTH Basic and Verified sellers)
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Outlined.CardGiftcard, contentDescription = null, tint = Color(0xFF2E7D32))
+                Text(
+                    text = "Convidar Amigos (+100 DT)",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
+            }
+            Text(
+                text = "Partilhe o seu código pessoal com outros vendedores. Quando um amigo criar uma nova conta (Básica ou Verificada) com o seu código, você ganha +${ProductRepository.REFERRAL_BONUS_DT} DT na carteira!",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = Color(0xFF2E7D32).copy(alpha = 0.10f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "Seu Código de Convite: $displayAccount",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFF1B5E20),
+                    )
+                    Text(
+                        text = "${referralStats.totalInvites} amigo(s) convidado(s) • Total ganho: +${FormatUtils.formatDt(referralStats.totalBonusDt)}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = Color(0xFF2E7D32),
+                    )
+                    val inviterRef = referralStats.referredBy.ifBlank { profile.referredBy }
+                    if (inviterRef.isNotBlank()) {
+                        Text(
+                            text = "Convidado por: $inviterRef",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        clipboardManager.setText(AnnotatedString(displayAccount))
+                        Toast.makeText(context, "Código de convite copiado: $displayAccount", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("wallet_referral_copy_button"),
+                ) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Copiar Código", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+
+                Button(
+                    onClick = {
+                        ShareHelper.shareInviteCode(context, profile.name, displayAccount)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("wallet_referral_share_button"),
+                ) {
+                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Convidar", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -1635,6 +1742,7 @@ private fun MenuWalletSection(
                         walletTransactions.forEach { tx ->
                             val isCredit = tx.type == WalletTxType.TOPUP ||
                                 tx.type == WalletTxType.BONUS ||
+                                tx.type == WalletTxType.REFERRAL_BONUS ||
                                 tx.type == WalletTxType.TRANSFER_IN ||
                                 tx.amountKz > 0L
                             Surface(

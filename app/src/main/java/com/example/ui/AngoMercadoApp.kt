@@ -346,7 +346,7 @@ fun AngoMercadoApp(
                                 onRecordView = viewModel::recordProductView,
                                 onGoToPublish = { navigateTopLevel(AppRoutes.ROUTE_PUBLISH) },
                                 onCreateTempCameraImageUri = viewModel::createTempCameraImageUri,
-                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, onDone ->
+                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, inviteCode, onDone ->
                                     viewModel.registerSellerProfile(
                                         tier = tier,
                                         name = name,
@@ -359,13 +359,14 @@ fun AngoMercadoApp(
                                         biFrontUri = biFront,
                                         biBackUri = biBack,
                                         selfieUri = selfie,
+                                        inviteCode = inviteCode,
                                     ) { res ->
                                         onDone(res.map { })
                                     }
                                 },
                                 onVerifySellerRecovery = viewModel::verifySellerRecovery,
+                                onSetSellerPin = viewModel::setSellerPin,
                                 onLoginSeller = viewModel::loginSeller,
-                                onDemoLogin = { viewModel.loginAsDemoTester() },
                             )
                         }
 
@@ -408,7 +409,7 @@ fun AngoMercadoApp(
                                     requestedMenuSection = "WALLET"
                                     navigateTopLevel(AppRoutes.ROUTE_MENU)
                                 },
-                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, onDone ->
+                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, inviteCode, onDone ->
                                     viewModel.registerSellerProfile(
                                         tier = tier,
                                         name = name,
@@ -421,13 +422,14 @@ fun AngoMercadoApp(
                                         biFrontUri = biFront,
                                         biBackUri = biBack,
                                         selfieUri = selfie,
+                                        inviteCode = inviteCode,
                                     ) { res ->
                                         onDone(res.map { })
                                     }
                                 },
                                 onVerifySellerRecovery = viewModel::verifySellerRecovery,
+                                onSetSellerPin = viewModel::setSellerPin,
                                 onLoginSeller = viewModel::loginSeller,
-                                onDemoLogin = { viewModel.loginAsDemoTester() },
                             )
                         }
 
@@ -452,7 +454,7 @@ fun AngoMercadoApp(
                                 adminConfig = adminConfig,
                                 repository = viewModel.repository,
                                 onCreateTempCameraImageUri = viewModel::createTempCameraImageUri,
-                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, onDone ->
+                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, inviteCode, onDone ->
                                     viewModel.registerSellerProfile(
                                         tier = tier,
                                         name = name,
@@ -465,6 +467,7 @@ fun AngoMercadoApp(
                                         biFrontUri = biFront,
                                         biBackUri = biBack,
                                         selfieUri = selfie,
+                                        inviteCode = inviteCode,
                                     ) { res ->
                                         onDone(res.map { })
                                     }
@@ -472,7 +475,6 @@ fun AngoMercadoApp(
                                 onVerifySellerRecovery = viewModel::verifySellerRecovery,
                                 onSetSellerPin = viewModel::setSellerPin,
                                 onLoginSeller = { profile -> viewModel.loginSeller(profile) },
-                                onDemoLogin = { viewModel.loginAsDemoTester() },
                                 onLogoutSeller = { viewModel.logoutSeller() },
                                 onUpdateSensitiveProfile = viewModel::updateSensitiveProfile,
                                 onSubmitWalletTopUp = viewModel::submitWalletTopUp,
@@ -490,6 +492,7 @@ fun AngoMercadoApp(
                                     navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                                 },
                                 onSyncReceipts = viewModel::syncSellerReceiptsNow,
+                                onGetReferralStats = viewModel::getReferralStats,
                                 requestedSection = requestedMenuSection,
                                 onConsumedRequestedSection = { requestedMenuSection = null },
                             )

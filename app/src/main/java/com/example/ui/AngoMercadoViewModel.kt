@@ -21,6 +21,7 @@ import com.example.data.ProductMediaType
 import com.example.data.ProductRepository
 import com.example.data.PublishEligibility
 import com.example.data.PublishProductRequest
+import com.example.data.ReferralStatsOutcome
 import com.example.data.SearchDemandEntity
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
@@ -353,6 +354,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         biFrontUri: Uri? = null,
         biBackUri: Uri? = null,
         selfieUri: Uri? = null,
+        inviteCode: String = "",
         onResult: (Result<SellerProfileEntity>) -> Unit = {},
     ) {
         viewModelScope.launch {
@@ -399,7 +401,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     planStartedAt = now,
                     planExpiresAt = now + (7L * 24 * 60 * 60 * 1000L),
                 )
-                repository.saveSellerProfile(baseEntity, rawPin = cleanPin)
+                repository.saveSellerProfile(baseEntity, rawPin = cleanPin, inviteCode = inviteCode)
 
                 val finalProfile = if (isVerifiedFlow && biFrontUri != null && biBackUri != null && selfieUri != null) {
                     repository.submitBiVerification(cleanBi, biFrontUri, biBackUri, selfieUri)
@@ -448,14 +450,6 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun loginAsDemoTester(onDone: () -> Unit = {}) {
-        viewModelScope.launch {
-            repository.loginAsDemoTester()
-            refreshStorageBytes()
-            onDone()
-        }
-    }
-
     fun logoutSeller(onDone: () -> Unit = {}) {
         viewModelScope.launch {
             repository.logoutSeller()
@@ -463,6 +457,9 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             onDone()
         }
     }
+
+    suspend fun getReferralStats(): ReferralStatsOutcome =
+        repository.getReferralStats()
 
     fun updateBasicAvatar(avatarUri: Uri, onResult: (Result<Unit>) -> Unit = {}) {
         viewModelScope.launch {

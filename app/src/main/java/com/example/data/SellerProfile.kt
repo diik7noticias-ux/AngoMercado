@@ -57,6 +57,7 @@ data class SellerProfileEntity(
     val aiVerificationSummary: String = "",
     val pinHash: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
+    val referredBy: String = "",
 ) {
     fun isPlanActive(now: Long = System.currentTimeMillis()): Boolean = now < planExpiresAt
 

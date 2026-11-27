@@ -18,7 +18,7 @@ import androidx.room.RoomDatabase
         WalletTransactionEntity::class,
         UserProductInteractionEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = false,
 )
 abstract class AngoMercadoDatabase : RoomDatabase() {

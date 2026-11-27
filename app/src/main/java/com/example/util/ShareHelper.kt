@@ -101,4 +101,22 @@ object ShareHelper {
         }
         context.startActivity(Intent.createChooser(intent, "Partilhar link da vitrine local"))
     }
+
+    fun shareInviteCode(context: Context, sellerName: String, inviteCode: String) {
+        val cleanCode = inviteCode.trim().uppercase()
+        val text = buildString {
+            append("🇦🇴 Vem vender e comprar no *AngoMercado*!\n\n")
+            if (sellerName.isNotBlank()) {
+                append("Fui convidado por *$sellerName*.\n")
+            }
+            append("Ao criar a sua conta de vendedor (Básico ou Verificado), use o meu Código de Convite:\n")
+            append("🎟️ *$cleanCode*\n\n")
+            append("Comece com 7 dias grátis para publicar em toda Angola!")
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(intent, "Convidar amigo para o AngoMercado"))
+    }
 }

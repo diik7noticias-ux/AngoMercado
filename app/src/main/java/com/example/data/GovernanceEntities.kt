@@ -52,6 +52,7 @@ data class PaymentReceiptEntity(
 object WalletTxType {
     const val TOPUP = "TOPUP"
     const val BONUS = "BONUS"
+    const val REFERRAL_BONUS = "REFERRAL_BONUS"
     const val TRANSFER_IN = "TRANSFER_IN"
     const val TRANSFER_OUT = "TRANSFER_OUT"
     const val PLAN_PURCHASE = "PLAN_PURCHASE"

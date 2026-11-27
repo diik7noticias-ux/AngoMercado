@@ -72,7 +72,9 @@ class ProductRepository(
         const val SPONSOR_PRICE_7D_DT = 600L
         const val SPONSOR_AD_PRICE_KZ = 100L
         const val MIN_TRANSFER_DT = 10L
+        const val REFERRAL_BONUS_DT = 100L
         const val DEMAND_NOTIFY_COOLDOWN_MS = 12L * 60L * 60L * 1000L
+        private val SECURE_RANDOM = java.security.SecureRandom()
 
         fun planCostDt(planType: String): Long = when (planType) {
             SellerPlanType.MONTHLY -> MONTHLY_PRICE_KZ
@@ -275,7 +277,7 @@ class ProductRepository(
                 val ensuredAccount = remoteProfile.accountNumber.ifBlank {
                     localProfile.accountNumber.ifBlank { generateAccountNumber(remoteProfile.deviceId) }
                 }
-                var cleaned = remoteProfile.copy(
+                val cleaned = remoteProfile.copy(
                     id = 1,
                     accountNumber = ensuredAccount,
                     avatarPath = localProfile.avatarPath.ifBlank { remoteProfile.avatarPath },
@@ -283,7 +285,6 @@ class ProductRepository(
                     biBackPhotoPath = if (keepBiFiles) localProfile.biBackPhotoPath else "",
                     selfiePhotoPath = if (keepBiFiles) localProfile.selfiePhotoPath else "",
                 )
-                cleaned = grantVerificationBonusIfNeeded(cleaned)
                 sellerProfileDao.saveProfile(cleaned)
                 dao.updateAllSellerVerified(cleaned.isVerifiedSeller())
                 if (!keepBiFiles) {
@@ -437,12 +438,16 @@ class ProductRepository(
 
     // --- SELLER PROFILE & BI ---
 
-    suspend fun saveSellerProfile(profile: SellerProfileEntity, rawPin: String = "") {
+    suspend fun saveSellerProfile(
+        profile: SellerProfileEntity,
+        rawPin: String = "",
+        inviteCode: String = "",
+    ) {
         val existing = sellerProfileDao.getProfileSnapshot()
         val deviceId = profile.deviceId.ifBlank {
             existing?.deviceId?.ifBlank { generateDeviceId() } ?: generateDeviceId()
         }
-        val accountNumber = profile.accountNumber.ifBlank {
+        val initialAccountNumber = profile.accountNumber.ifBlank {
             existing?.accountNumber?.ifBlank { generateAccountNumber(deviceId) } ?: generateAccountNumber(deviceId)
         }
         val computedPinHash = if (rawPin.isNotBlank()) {
@@ -457,11 +462,12 @@ class ProductRepository(
         val cleanBio = InputSanitizer.requireSafeText(profile.bio, "Biografia", InputSanitizer.MAX_BIO, required = false, allowNewlines = true)
         val cleanContact = InputSanitizer.sanitizePhone(profile.contact)
         val cleanBi = InputSanitizer.sanitizeBiNumber(profile.biNumber)
+        val cleanInvite = InputSanitizer.sanitizeAccountNumber(inviteCode)
 
-        val normalized = if (existing != null) {
+        var normalized = if (existing != null) {
             profile.copy(
                 deviceId = deviceId,
-                accountNumber = accountNumber,
+                accountNumber = initialAccountNumber,
                 name = cleanName,
                 bio = cleanBio,
                 contact = cleanContact,
@@ -480,11 +486,12 @@ class ProductRepository(
                 biRejectionReason = profile.biRejectionReason.ifBlank { existing.biRejectionReason },
                 aiVerificationSummary = profile.aiVerificationSummary.ifBlank { existing.aiVerificationSummary },
                 pinHash = computedPinHash,
+                referredBy = profile.referredBy.ifBlank { existing.referredBy },
             )
         } else {
             profile.copy(
                 deviceId = deviceId,
-                accountNumber = accountNumber,
+                accountNumber = initialAccountNumber,
                 name = cleanName,
                 bio = cleanBio,
                 contact = cleanContact,
@@ -492,14 +499,70 @@ class ProductRepository(
                 pinHash = computedPinHash,
             )
         }
+
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud != null) {
+            try {
+                var synced = false
+                var attempt = 0
+                var lastErr: Throwable? = null
+                while (!synced && attempt < 3) {
+                    val res = cloud.upsertSeller(normalized)
+                    if (res.isSuccess) {
+                        synced = true
+                    } else {
+                        val msg = res.exceptionOrNull()?.message.orEmpty()
+                        val isAccountCollision = existing == null &&
+                            (msg.contains("409") || msg.contains("23505")) &&
+                            msg.contains("account_number", ignoreCase = true)
+                        if (isAccountCollision) {
+                            normalized = normalized.copy(accountNumber = generateAccountNumber(deviceId))
+                            attempt++
+                        } else {
+                            lastErr = res.exceptionOrNull()
+                            break
+                        }
+                    }
+                }
+                if (!synced) {
+                    throw (lastErr ?: IllegalStateException("Não foi possível guardar a conta no servidor."))
+                }
+
+                if (computedPinHash.isNotBlank()) {
+                    val pinRes = cloud.setSellerPinSql(
+                        deviceId = normalized.deviceId,
+                        oldClientHash = existing?.pinHash.orEmpty(),
+                        newClientHash = computedPinHash,
+                    ).getOrThrow()
+                    if (!pinRes.ok && pinRes.error != "RPC_NOT_FOUND") {
+                        throw IllegalStateException(pinRes.error.ifBlank { "Não foi possível guardar o PIN pessoal no servidor." })
+                    }
+                }
+            } catch (t: Throwable) {
+                if (existing == null) {
+                    sellerProfileDao.clearProfile()
+                }
+                throw t
+            }
+        }
+
         sellerProfileDao.saveProfile(normalized)
-        cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
-            cloud.upsertSeller(normalized)
-            if (computedPinHash.isNotBlank()) {
-                cloud.setSellerPinSql(
-                    deviceId = normalized.deviceId,
-                    oldClientHash = existing?.pinHash.orEmpty(),
-                    newClientHash = computedPinHash,
+
+        if (cloud != null && existing == null && cleanInvite.length >= 4) {
+            val claimRes = cloud.claimReferralBonusSql(normalized.deviceId, cleanInvite).getOrNull()
+            if (claimRes != null && claimRes.ok) {
+                normalized = normalized.copy(referredBy = claimRes.inviterAccount)
+                sellerProfileDao.saveProfile(normalized)
+                addNotification(
+                    title = "Código de Convite Aplicado!",
+                    message = "O seu convite (${claimRes.inviterName}) foi validado e ${claimRes.inviterAccount} recebeu +$REFERRAL_BONUS_DT DT na carteira!",
+                    category = "SYSTEM",
+                )
+            } else if (claimRes != null && claimRes.error != "RPC_NOT_FOUND" && claimRes.error.isNotBlank()) {
+                addNotification(
+                    title = "Convite não aplicado",
+                    message = claimRes.error,
+                    category = "SYSTEM",
                 )
             }
         }
@@ -678,16 +741,31 @@ class ProductRepository(
 
     suspend fun loginWithExistingSeller(profile: SellerProfileEntity) {
         val currentDevice = profile.deviceId.ifBlank { generateDeviceId() }
+        val wasMissingAccount = profile.accountNumber.isBlank()
         val accountNum = profile.accountNumber.ifBlank { generateAccountNumber(currentDevice) }
-        var updated = profile.copy(
+        val updated = profile.copy(
+            id = 1,
             deviceId = currentDevice,
             accountNumber = accountNum,
             updatedAt = System.currentTimeMillis(),
         )
-        updated = grantVerificationBonusIfNeeded(updated)
         sellerProfileDao.saveProfile(updated)
         dao.updateAllSellerVerified(updated.isVerifiedSeller())
-        cloudClient?.takeIf { it.isConfigured }?.upsertSeller(updated)
+        if (wasMissingAccount) {
+            cloudClient?.takeIf { it.isConfigured }?.upsertSeller(updated)
+        }
+        syncSellerReceiptsAndWalletFromCloud()
+    }
+
+    suspend fun getReferralStats(): ReferralStatsOutcome {
+        val profile = sellerProfileDao.getProfileSnapshot() ?: return ReferralStatsOutcome(ok = false)
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return ReferralStatsOutcome(
+            ok = false,
+            referredBy = profile.referredBy,
+        )
+        return cloud.getReferralStatsSql(profile.deviceId).getOrElse {
+            ReferralStatsOutcome(ok = false, referredBy = profile.referredBy)
+        }
     }
 
     suspend fun findRecipientByAccount(accountQuery: String): Result<SellerProfileEntity?> {
@@ -1136,12 +1214,30 @@ class ProductRepository(
         require(profile.walletBalanceKz >= cost) {
             "Saldo insuficiente na carteira ($cost DT necessários)."
         }
+
         val now = System.currentTimeMillis()
-        val newBalance = profile.walletBalanceKz - cost
+        var effectiveNewBalance = profile.walletBalanceKz - cost
         val baseTime = maxOf(now, profile.planExpiresAt)
         val targetExpiry = baseTime + (days * 24L * 60L * 60L * 1000L)
+
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        var legacyFallbackNeeded = false
+        if (cloud != null) {
+            val rpcRes = cloud.purchasePlanWithWalletSql(profile.deviceId, planType).getOrThrow()
+            if (!rpcRes.ok) {
+                if (rpcRes.error == "RPC_NOT_FOUND") {
+                    legacyFallbackNeeded = true
+                } else {
+                    syncSellerReceiptsAndWalletFromCloud()
+                    throw IllegalStateException(rpcRes.error.ifBlank { "Não foi possível ativar o plano." })
+                }
+            } else {
+                effectiveNewBalance = rpcRes.newBalance
+            }
+        }
+
         val updated = profile.copy(
-            walletBalanceKz = newBalance,
+            walletBalanceKz = effectiveNewBalance,
             planType = planType,
             planStartedAt = now,
             planExpiresAt = targetExpiry,
@@ -1170,15 +1266,14 @@ class ProductRepository(
         )
         notificationDao.insertNotification(notif)
 
-        cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
-            val rpcRes = cloud.purchasePlanWithWalletSql(updated.deviceId, planType).getOrNull()
-            if (rpcRes != null && !rpcRes.ok && rpcRes.error == "RPC_NOT_FOUND") {
-                cloud.upsertSeller(updated)
-                cloud.upsertWalletTransactionCloud(tx)
-                cloud.pushNotificationCloud(updated.deviceId, notif)
-            }
+        if (cloud != null && legacyFallbackNeeded) {
+            cloud.upsertSeller(updated)
+            cloud.upsertWalletTransactionCloud(tx)
+            cloud.pushNotificationCloud(updated.deviceId, notif)
+        } else if (cloud != null) {
+            syncSellerReceiptsAndWalletFromCloud()
         }
-        return updated
+        return sellerProfileDao.getProfileSnapshot() ?: updated
     }
 
     suspend fun sponsorProductWithWallet(productId: String, durationHours: Int = 24): SellerProfileEntity {
@@ -1194,9 +1289,26 @@ class ProductRepository(
 
         val now = System.currentTimeMillis()
         val sponsoredUntil = now + (durationHours * 60L * 60L * 1000L)
-        val newBalance = profile.walletBalanceKz - cost
+        var effectiveNewBalance = profile.walletBalanceKz - cost
+
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        var legacyFallbackNeeded = false
+        if (cloud != null) {
+            val rpcRes = cloud.sponsorProductWithWalletSql(profile.deviceId, productId, durationHours).getOrThrow()
+            if (!rpcRes.ok) {
+                if (rpcRes.error == "RPC_NOT_FOUND") {
+                    legacyFallbackNeeded = true
+                } else {
+                    syncSellerReceiptsAndWalletFromCloud()
+                    throw IllegalStateException(rpcRes.error.ifBlank { "Não foi possível patrocinar o anúncio." })
+                }
+            } else {
+                effectiveNewBalance = rpcRes.newBalance
+            }
+        }
+
         val updated = profile.copy(
-            walletBalanceKz = newBalance,
+            walletBalanceKz = effectiveNewBalance,
             updatedAt = now,
         )
         sellerProfileDao.saveProfile(updated)
@@ -1228,21 +1340,20 @@ class ProductRepository(
         )
         notificationDao.insertNotification(notif)
 
-        cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
-            val rpcRes = cloud.sponsorProductWithWalletSql(updated.deviceId, productId, durationHours).getOrNull()
-            if (rpcRes != null && !rpcRes.ok && rpcRes.error == "RPC_NOT_FOUND") {
-                cloud.patchProductFields(
-                    productId,
-                    JSONObject()
-                        .put("is_featured", true)
-                        .put("sponsored_until", sponsoredUntil),
-                )
-                cloud.updateSellerWalletCloud(updated.deviceId, newBalance)
-                cloud.upsertWalletTransactionCloud(tx)
-            }
+        if (cloud != null && legacyFallbackNeeded) {
+            cloud.patchProductFields(
+                productId,
+                JSONObject()
+                    .put("is_featured", true)
+                    .put("sponsored_until", sponsoredUntil),
+            )
+            cloud.updateSellerWalletCloud(updated.deviceId, effectiveNewBalance)
+            cloud.upsertWalletTransactionCloud(tx)
             cloud.pushNotificationCloud(updated.deviceId, notif)
+        } else if (cloud != null) {
+            syncSellerReceiptsAndWalletFromCloud()
         }
-        return updated
+        return sellerProfileDao.getProfileSnapshot() ?: updated
     }
 
     suspend fun rejectPaymentReceipt(receipt: PaymentReceiptEntity, reason: String) {
@@ -1465,34 +1576,6 @@ class ProductRepository(
                 ),
             )
         }
-    }
-
-    suspend fun loginAsDemoTester(): SellerProfileEntity {
-        val now = System.currentTimeMillis()
-        val demoSeller = SellerProfileEntity(
-            id = 1,
-            deviceId = "AGO-TEST-EMULATOR",
-            accountNumber = "AM-900001",
-            sellerTier = SellerTier.VERIFIED,
-            name = "Loja Teste Emulador",
-            contact = "923 000 001",
-            originProvince = "Luanda",
-            originMunicipality = "Luanda",
-            targetProvince = "Luanda",
-            targetMunicipality = "Luanda",
-            biNumber = "001234567LA041",
-            biStatus = BiVerificationStatus.VERIFIED,
-            planType = SellerPlanType.TRIAL,
-            planStartedAt = now,
-            planExpiresAt = now + (14L * 24 * 60 * 60 * 1000L),
-            walletBalanceKz = 2000L,
-            verificationBonusGranted = true,
-            updatedAt = now,
-        )
-        sellerProfileDao.saveProfile(demoSeller)
-        dao.updateAllSellerVerified(true)
-        cloudClient?.takeIf { it.isConfigured }?.upsertSeller(demoSeller)
-        return demoSeller
     }
 
     suspend fun setupAdminAccount(email: String, password: String): AdminMemberEntity {
@@ -2110,49 +2193,111 @@ class ProductRepository(
         )
 
         dao.insertProduct(entity)
-        cloudClient?.takeIf { it.isConfigured }?.uploadProduct(entity)
+        val cloud = cloudClient?.takeIf { it.isConfigured }
 
         if (isSponsored && profileSnapshot != null) {
-            val newBalance = (profileSnapshot.walletBalanceKz - sponsorCost).coerceAtLeast(0L)
-            val updatedProfile = profileSnapshot.copy(
-                walletBalanceKz = newBalance,
-                updatedAt = now,
-            )
-            sellerProfileDao.saveProfile(updatedProfile)
-
-            val tx = WalletTransactionEntity(
-                id = "tx_" + UUID.randomUUID().toString().take(10),
-                deviceId = updatedProfile.deviceId,
-                type = WalletTxType.SPONSOR_AD,
-                amountKz = -sponsorCost,
-                description = "Patrocínio ($sponsorDays dia${if (sponsorDays == 1) "" else "s"}): $cleanTitle",
-                createdAt = now,
-            )
-            walletTransactionDao.insertTransaction(tx)
-
-            val notif = AppNotificationEntity(
-                id = UUID.randomUUID().toString().take(12),
-                title = "Produto Patrocinado na Vitrine!",
-                message = "\"$cleanTitle\" foi publicado com patrocínio de $sponsorDays dia(s) (-$sponsorCost DT).",
-                category = "SYSTEM",
-                targetProductId = productId,
-                isRead = false,
-                createdAt = now,
-            )
-            notificationDao.insertNotification(notif)
-
-            cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
+            if (cloud != null) {
+                // Garante publicação sem auto-patrocínio direto; só patrocina se a RPC atómica aprovar no servidor
+                cloud.uploadProduct(entity.copy(isFeatured = false, sponsoredUntil = 0L))
                 val rpcRes = cloud.sponsorProductWithWalletSql(
-                    deviceId = updatedProfile.deviceId,
+                    deviceId = profileSnapshot.deviceId,
                     productId = productId,
                     durationHours = sponsorDays * 24,
                 ).getOrNull()
-                if (rpcRes != null && !rpcRes.ok && rpcRes.error == "RPC_NOT_FOUND") {
-                    cloud.updateSellerWalletCloud(updatedProfile.deviceId, newBalance)
-                    cloud.upsertWalletTransactionCloud(tx)
+
+                when {
+                    rpcRes != null && rpcRes.ok -> {
+                        val updatedProfile = profileSnapshot.copy(
+                            walletBalanceKz = rpcRes.newBalance,
+                            updatedAt = now,
+                        )
+                        sellerProfileDao.saveProfile(updatedProfile)
+                        val notif = AppNotificationEntity(
+                            id = UUID.randomUUID().toString().take(12),
+                            title = "Produto Patrocinado na Vitrine!",
+                            message = "\"$cleanTitle\" foi publicado com patrocínio de $sponsorDays dia(s) (-$sponsorCost DT).",
+                            category = "SYSTEM",
+                            targetProductId = productId,
+                            isRead = false,
+                            createdAt = now,
+                        )
+                        notificationDao.insertNotification(notif)
+                        cloud.pushNotificationCloud(updatedProfile.deviceId, notif)
+                        syncSellerReceiptsAndWalletFromCloud()
+                        return entity
+                    }
+                    rpcRes != null && !rpcRes.ok && rpcRes.error == "RPC_NOT_FOUND" -> {
+                        val newBalance = (profileSnapshot.walletBalanceKz - sponsorCost).coerceAtLeast(0L)
+                        val updatedProfile = profileSnapshot.copy(
+                            walletBalanceKz = newBalance,
+                            updatedAt = now,
+                        )
+                        sellerProfileDao.saveProfile(updatedProfile)
+                        cloud.patchProductFields(
+                            productId,
+                            JSONObject()
+                                .put("is_featured", true)
+                                .put("sponsored_until", sponsoredUntil),
+                        )
+                        val tx = WalletTransactionEntity(
+                            id = "tx_" + UUID.randomUUID().toString().take(10),
+                            deviceId = updatedProfile.deviceId,
+                            type = WalletTxType.SPONSOR_AD,
+                            amountKz = -sponsorCost,
+                            description = "Patrocínio ($sponsorDays dia${if (sponsorDays == 1) "" else "s"}): $cleanTitle",
+                            createdAt = now,
+                        )
+                        walletTransactionDao.insertTransaction(tx)
+                        cloud.updateSellerWalletCloud(updatedProfile.deviceId, newBalance)
+                        cloud.upsertWalletTransactionCloud(tx)
+                        return entity
+                    }
+                    else -> {
+                        // Saldo no servidor insuficiente ou erro na RPC: mantém o anúncio publicado normalmente sem patrocínio
+                        val unfeatured = entity.copy(isFeatured = false, sponsoredUntil = 0L)
+                        dao.insertProduct(unfeatured)
+                        syncSellerReceiptsAndWalletFromCloud()
+                        addNotification(
+                            title = "Publicado sem Patrocínio",
+                            message = rpcRes?.error?.ifBlank { null }
+                                ?: "Não foi possível confirmar o patrocínio no servidor. O anúncio \"$cleanTitle\" foi publicado normalmente.",
+                            category = "SYSTEM",
+                            targetProductId = productId,
+                        )
+                        return unfeatured
+                    }
                 }
-                cloud.pushNotificationCloud(updatedProfile.deviceId, notif)
+            } else {
+                val newBalance = (profileSnapshot.walletBalanceKz - sponsorCost).coerceAtLeast(0L)
+                val updatedProfile = profileSnapshot.copy(
+                    walletBalanceKz = newBalance,
+                    updatedAt = now,
+                )
+                sellerProfileDao.saveProfile(updatedProfile)
+
+                val tx = WalletTransactionEntity(
+                    id = "tx_" + UUID.randomUUID().toString().take(10),
+                    deviceId = updatedProfile.deviceId,
+                    type = WalletTxType.SPONSOR_AD,
+                    amountKz = -sponsorCost,
+                    description = "Patrocínio ($sponsorDays dia${if (sponsorDays == 1) "" else "s"}): $cleanTitle",
+                    createdAt = now,
+                )
+                walletTransactionDao.insertTransaction(tx)
+
+                val notif = AppNotificationEntity(
+                    id = UUID.randomUUID().toString().take(12),
+                    title = "Produto Patrocinado na Vitrine!",
+                    message = "\"$cleanTitle\" foi publicado com patrocínio de $sponsorDays dia(s) (-$sponsorCost DT).",
+                    category = "SYSTEM",
+                    targetProductId = productId,
+                    isRead = false,
+                    createdAt = now,
+                )
+                notificationDao.insertNotification(notif)
             }
+        } else {
+            cloud?.uploadProduct(entity)
         }
 
         return entity
@@ -2178,33 +2323,12 @@ class ProductRepository(
         }
     }
 
-    private suspend fun grantVerificationBonusIfNeeded(profile: SellerProfileEntity): SellerProfileEntity {
-        if (!profile.isVerifiedSeller() || profile.verificationBonusGranted) return profile
-        val now = System.currentTimeMillis()
-        val credited = profile.copy(
-            walletBalanceKz = profile.walletBalanceKz + VERIFIED_WELCOME_BONUS_DT,
-            verificationBonusGranted = true,
-            updatedAt = now,
-        )
-        val bonusTx = WalletTransactionEntity(
-            id = "tx_bonus_${profile.deviceId.take(8)}",
-            deviceId = profile.deviceId,
-            type = WalletTxType.BONUS,
-            amountKz = VERIFIED_WELCOME_BONUS_DT,
-            description = "Bónus de Conta Verificada (+$VERIFIED_WELCOME_BONUS_DT DT)",
-            createdAt = now,
-        )
-        walletTransactionDao.insertTransaction(bonusTx)
-        cloudClient?.takeIf { it.isConfigured }?.upsertWalletTransactionCloud(bonusTx)
-        return credited
-    }
-
     private fun generateDeviceId(): String =
         "AGO-" + UUID.randomUUID().toString().replace("-", "").take(10).uppercase()
 
-    private fun generateAccountNumber(deviceId: String): String {
-        val hash = kotlin.math.abs(deviceId.hashCode()) % 900_000 + 100_000
-        return "AM-$hash"
+    private fun generateAccountNumber(@Suppress("UNUSED_PARAMETER") deviceId: String): String {
+        val digits = 1_000_000 + SECURE_RANDOM.nextInt(9_000_000)
+        return "AM-$digits"
     }
 
     private fun computeFileSha256(file: File): String = runCatching {
