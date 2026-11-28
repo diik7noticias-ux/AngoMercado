@@ -59,9 +59,12 @@ import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedCommentEntity
 import com.example.data.SocialFeedPostEntity
+import com.example.ui.SocialRankingHelper
 import com.example.ui.components.AuthorProfileBottomSheet
 import com.example.ui.components.AuthorProfileSheetData
+import com.example.ui.components.KonexaoFeedSkeletonList
 import com.example.ui.components.UnifiedSocialCard
+import com.example.ui.components.inferAuthorAccountTier
 import kotlinx.coroutines.flow.Flow
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,45 +78,63 @@ fun ComunidadeScreen(
     onRefresh: () -> Unit = {},
     onRecordPostView: (String) -> Unit = {},
     onToggleLike: (SocialFeedPostEntity) -> Unit,
+    onToggleDislike: (SocialFeedPostEntity) -> Unit = {},
     onObserveComments: (String) -> Flow<List<SocialFeedCommentEntity>>,
     onAddComment: (SocialFeedPostEntity, String, String, String, (Result<Unit>) -> Unit) -> Unit,
     onStartTextChat: (SocialFeedPostEntity) -> Unit,
     onGoToPublishComunidade: () -> Unit,
     searchQuery: String = "",
     selectedProvince: String = "Todas",
+    selectedMunicipality: String = "Todos",
+    isLoading: Boolean = false,
+    isRefreshing: Boolean = false,
     savedTargetIds: Set<String> = emptySet(),
     connectedPeerNames: Set<String> = emptySet(),
     onToggleSavePost: (SocialFeedPostEntity) -> Unit = {},
-    onConnectAuthor: (SocialFeedPostEntity) -> Unit = {},
+    onConnectAuthor: (SocialFeedPostEntity, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
+    onUnfollowAgent: (SocialFeedPostEntity) -> Unit = {},
     onReportPost: (SocialFeedPostEntity) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var selectedCategory by remember { mutableStateOf(EmotionalCategory.ALL) }
+    var onlyConnected by remember { mutableStateOf(false) }
+    val activeMunicipality = remember(selectedMunicipality, sellerProfile) {
+        when {
+            selectedMunicipality != "Todos" && selectedMunicipality.isNotBlank() -> selectedMunicipality
+            sellerProfile?.originMunicipality?.isNotBlank() == true -> sellerProfile.originMunicipality
+            else -> "Luanda"
+        }
+    }
+    var geoScope by remember { mutableStateOf("MUNICIPIO") } // MUNICIPIO | PROVINCIA | TODOS
     var activeCommentPost by remember { mutableStateOf<SocialFeedPostEntity?>(null) }
     var activeAuthorPost by remember { mutableStateOf<SocialFeedPostEntity?>(null) }
-    var isRefreshing by remember { mutableStateOf(false) }
 
-    val filteredPosts = remember(posts, selectedCategory, searchQuery, selectedProvince) {
-        val byCat = if (selectedCategory == EmotionalCategory.ALL) {
+    val filteredPosts = remember(posts, selectedCategory, searchQuery, selectedProvince, activeMunicipality, onlyConnected, connectedPeerNames) {
+        val byConnected = if (onlyConnected) {
+            posts.filter { it.authorName.trim().lowercase() in connectedPeerNames }
+        } else {
             posts
-        } else {
-            posts.filter { it.emotionalCategory.equals(selectedCategory, ignoreCase = true) }
         }
-        val byProvince = if (selectedProvince == "Todas") {
-            byCat
+        val byCat = if (selectedCategory == EmotionalCategory.ALL) {
+            byConnected
         } else {
-            byCat.filter { it.authorLocation.contains(selectedProvince, ignoreCase = true) }
+            byConnected.filter { it.emotionalCategory.equals(selectedCategory, ignoreCase = true) }
         }
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) byProvince
-        else byProvince.filter {
+        val matching = if (q.isEmpty()) byCat else byCat.filter {
             it.title.lowercase().contains(q) ||
                 it.description.lowercase().contains(q) ||
                 it.authorName.lowercase().contains(q) ||
                 it.authorLocation.lowercase().contains(q)
         }
+        SocialRankingHelper.rankCommunityPosts(
+            posts = matching,
+            viewerMunicipality = activeMunicipality,
+            viewerProvince = selectedProvince,
+            connectedNames = connectedPeerNames,
+        )
     }
 
     val categoryOptions = listOf(
@@ -129,9 +150,23 @@ fun ComunidadeScreen(
             .background(MaterialTheme.colorScheme.background),
     ) {
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (connectedPeerNames.isNotEmpty() || onlyConnected) {
+                item {
+                    FilterChip(
+                        selected = onlyConnected,
+                        onClick = { onlyConnected = !onlyConnected },
+                        label = { Text("🤝 Só Conectados") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                        modifier = Modifier.testTag("comunidade_filter_connected"),
+                    )
+                }
+            }
             items(categoryOptions) { (key, label) ->
                 val selected = selectedCategory == key
                 FilterChip(
@@ -149,11 +184,7 @@ fun ComunidadeScreen(
 
         PullToRefreshBox(
             isRefreshing = isRefreshing,
-            onRefresh = {
-                isRefreshing = true
-                onRefresh()
-                isRefreshing = false
-            },
+            onRefresh = onRefresh,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -167,7 +198,13 @@ fun ComunidadeScreen(
                     }
                 },
         ) {
-            if (filteredPosts.isEmpty()) {
+            if ((isLoading || isRefreshing) && posts.isEmpty()) {
+                KonexaoFeedSkeletonList(
+                    showMediaPlaceholder = false,
+                    testTag = "comunidade_shimmer_skeleton",
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (filteredPosts.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -186,9 +223,20 @@ fun ComunidadeScreen(
                             modifier = Modifier.size(44.dp),
                         )
                         Text(
-                            text = "Ainda sem publicações nesta categoria",
+                            text = if (geoScope == "MUNICIPIO") {
+                                "Sem publicações em $activeMunicipality por agora"
+                            } else {
+                                "Ainda sem publicações nesta categoria"
+                            },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
+                        if (geoScope == "MUNICIPIO") {
+                            FilterChip(
+                                selected = false,
+                                onClick = { geoScope = "TODOS" },
+                                label = { Text("Ver de Toda Angola") },
+                            )
+                        }
                         Button(onClick = onGoToPublishComunidade) {
                             Text("Iniciar Debate ou Humor")
                         }
@@ -210,13 +258,10 @@ fun ComunidadeScreen(
                                 activeAuthorPost = post
                             },
                             onToggleLike = { onToggleLike(post) },
+                            onToggleDislike = { onToggleDislike(post) },
                             onOpenComments = {
                                 onRecordPostView(post.id)
                                 activeCommentPost = post
-                            },
-                            onStartTextChat = {
-                                onRecordPostView(post.id)
-                                onStartTextChat(post)
                             },
                             onToggleSave = { onToggleSavePost(post) },
                             onReportPost = { onReportPost(post) },
@@ -255,19 +300,46 @@ fun ComunidadeScreen(
             posts.filter { it.authorName.equals(post.authorName, ignoreCase = true) }
         }
         val totalViews = remember(authorPosts) { authorPosts.sumOf { it.viewsCount } }
+        val totalReactions = remember(authorPosts) {
+            authorPosts.sumOf { it.likesCount + it.dislikesCount }
+        }
         val isConnected = post.authorName.trim().lowercase() in connectedPeerNames
+        val isSelf = !post.isSeed && sellerProfile != null && (
+            (post.authorId.isNotBlank() && post.authorId == sellerProfile.deviceId) ||
+                (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(post.authorName, ignoreCase = true))
+            )
+        val isVerifiedBadge = post.authorBadge.contains("Verificad", ignoreCase = true)
+        val initialTier = inferAuthorAccountTier(
+            badge = post.authorBadge,
+            isVerified = isVerifiedBadge,
+            isSeed = post.isSeed,
+            remoteProfile = if (isSelf) sellerProfile else null,
+        )
         AuthorProfileBottomSheet(
             author = AuthorProfileSheetData(
                 name = post.authorName,
                 location = post.authorLocation,
-                badge = post.authorBadge.ifBlank { "Comunidade" },
+                badge = post.authorBadge.ifBlank { "Básico" },
                 avatarPath = post.authorAvatar,
-                isVerified = post.authorBadge.contains("Verificad", ignoreCase = true),
+                accountTier = initialTier,
+                isVerified = isVerifiedBadge,
+                companyNif = if (isSelf) sellerProfile?.companyNif.orEmpty() else "",
+                bio = if (isSelf) sellerProfile?.bio.orEmpty() else "",
+                sourceArea = "Comunidade",
+                lookupDeviceId = post.authorId,
                 postsCount = authorPosts.size.coerceAtLeast(1),
                 totalViews = totalViews,
+                totalReactions = totalReactions,
+                connectionsCount = if (isSelf) {
+                    maxOf(post.authorConnectionsCount, sellerProfile?.connectionsCount ?: 0)
+                } else {
+                    post.authorConnectionsCount
+                },
                 isConnected = isConnected,
                 isSeed = post.isSeed,
-                onConnect = { onConnectAuthor(post) },
+                isSelf = isSelf,
+                onConnect = { onDone -> onConnectAuthor(post, onDone) },
+                onUnfollowAgent = { onUnfollowAgent(post) },
                 onStartChat = { onStartTextChat(post) },
             ),
             repository = repository,

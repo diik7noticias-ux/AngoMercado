@@ -26,25 +26,36 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -58,6 +69,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +82,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,20 +93,64 @@ import com.example.data.FeedType
 import com.example.data.ProductEntity
 import com.example.data.ProductMediaType
 import com.example.data.ProductRepository
+import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedPostEntity
 import com.example.util.FormatUtils
+
+enum class AuthorAccountTier {
+    BASIC,
+    VERIFIED,
+    COMPANY,
+    COMPANY_VERIFIED,
+    EDITORIAL_AI,
+}
+
+fun inferAuthorAccountTier(
+    badge: String,
+    isVerified: Boolean,
+    isSeed: Boolean = false,
+    remoteProfile: SellerProfileEntity? = null,
+): AuthorAccountTier {
+    if (isSeed) return AuthorAccountTier.EDITORIAL_AI
+    if (remoteProfile != null) {
+        return when {
+            remoteProfile.isCompanyAccount() && remoteProfile.isVerifiedSeller() -> AuthorAccountTier.COMPANY_VERIFIED
+            remoteProfile.isCompanyAccount() -> AuthorAccountTier.COMPANY
+            remoteProfile.isVerifiedSeller() -> AuthorAccountTier.VERIFIED
+            else -> AuthorAccountTier.BASIC
+        }
+    }
+    val hasCompanyBadge = badge.contains("Empresa", ignoreCase = true)
+    val hasVerifiedBadge = isVerified || badge.contains("Verificad", ignoreCase = true)
+    return when {
+        hasCompanyBadge && hasVerifiedBadge -> AuthorAccountTier.COMPANY_VERIFIED
+        hasCompanyBadge -> AuthorAccountTier.COMPANY
+        hasVerifiedBadge -> AuthorAccountTier.VERIFIED
+        else -> AuthorAccountTier.BASIC
+    }
+}
 
 data class AuthorProfileSheetData(
     val name: String,
     val location: String,
     val badge: String,
     val avatarPath: String,
+    val accountTier: AuthorAccountTier = AuthorAccountTier.BASIC,
     val isVerified: Boolean,
+    val companyNif: String = "",
+    val bio: String = "",
+    val sourceArea: String = "",
+    val lookupDeviceId: String = "",
+    val lookupContact: String = "",
     val postsCount: Int,
     val totalViews: Int,
+    val totalReactions: Int = 0,
+    val connectionsCount: Int = 0,
     val isConnected: Boolean,
     val isSeed: Boolean = false,
-    val onConnect: () -> Unit,
+    val isSelf: Boolean = false,
+    val onConnect: ((Boolean) -> Unit) -> Unit,
+    val onUnfollowAgent: () -> Unit = {},
     val onStartChat: () -> Unit,
 )
 
@@ -363,7 +420,6 @@ fun ProductSocialCard(
     onToggleFire: () -> Unit,
     onOpenComments: () -> Unit,
     onOpenContact: () -> Unit,
-    onOpenTextChat: () -> Unit = {},
     onRenewProduct: () -> Unit,
     onToggleSave: () -> Unit = {},
     onReportProduct: () -> Unit = {},
@@ -464,21 +520,30 @@ fun ProductSocialCard(
                             }
                         }
 
-                        // Localização por baixo do nome
+                        // Conexões por baixo do nome
+                        val connLabel = if (product.authorConnectionsCount == 1) {
+                            "1 conexão"
+                        } else {
+                            "${product.authorConnectionsCount} conexões"
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.LocationOn,
-                                contentDescription = null,
+                                imageVector = Icons.Outlined.Group,
+                                contentDescription = "Conexões do anunciante",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(12.dp),
                             )
                             Text(
-                                text = "${product.originMunicipality}, ${product.originProvince}",
+                                text = when {
+                                    isOwner && isExpired -> "Expirado • $connLabel"
+                                    isOwner -> "⏳ ${remainingHours}h • $connLabel"
+                                    else -> connLabel
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isOwner && isExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -488,60 +553,76 @@ fun ProductSocialCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // Canto Direito: Tipo de conta em cima (Básico/Verificado/Empresa) + Alcances em baixo
+                // Canto Direito: Patrocínio / Tier em cima + Localização em baixo
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    val tierLabel = when {
-                        product.sellerVerified -> "Verificado"
-                        isSponsored -> "🔥 Destaque"
-                        else -> "Básico"
-                    }
-                    val tierBg = when {
-                        product.sellerVerified -> Color(0xFF1E88E5).copy(alpha = 0.15f)
-                        isSponsored -> sponsorAmber.copy(alpha = 0.15f)
-                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                    }
-                    val tierColor = when {
-                        product.sellerVerified -> Color(0xFF1565C0)
-                        isSponsored -> sponsorAmber
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = tierBg,
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = tierLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp,
-                            ),
-                            color = tierColor,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                        )
+                        if (isSponsored) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = sponsorAmber.copy(alpha = 0.16f),
+                            ) {
+                                Text(
+                                    text = "🔥 Patrocinado",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                    ),
+                                    color = sponsorAmber,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+
+                        val tierLabel = if (product.sellerVerified) "Verificado ✓" else "Básico"
+                        val tierBg = if (product.sellerVerified) {
+                            Color(0xFF1E88E5).copy(alpha = 0.15f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                        }
+                        val tierColor = if (product.sellerVerified) {
+                            Color(0xFF1565C0)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = tierBg,
+                        ) {
+                            Text(
+                                text = tierLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                ),
+                                color = tierColor,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
                     }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Visibility,
+                            imageVector = Icons.Outlined.LocationOn,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(11.dp),
                         )
                         Text(
-                            text = when {
-                                isOwner && isExpired -> "Expirado"
-                                isOwner -> "⏳ ${remainingHours}h • ${product.viewsCount} alc."
-                                else -> "${product.viewsCount} alcances"
-                            },
+                            text = "${product.originMunicipality}, ${product.originProvince}",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = if (isOwner && isExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -653,7 +734,8 @@ fun ProductSocialCard(
                 thickness = 1.dp,
             )
 
-            // 4. Rodapé: 💬 | Contactar + Conversar | ❤️ 🔥 Guardar Denunciar
+            // 4. Rodapé: 👁 Alcances + 💬 (esq) | Contactar (centro) | ❤️ 🔥 + ⋮ Guardar/Denunciar (dir)
+            var showMoreMenu by remember { mutableStateOf(false) }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -661,145 +743,206 @@ fun ProductSocialCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Esquerda: Comentários + Guardar
+                // Esquerda: Alcances desta publicação + Comentários
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    IconButton(
-                        onClick = onOpenComments,
-                        modifier = Modifier.testTag("open_comments_button_${product.id}"),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ChatBubbleOutline,
-                                contentDescription = "Comentários",
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (product.commentsCount > 0) {
-                                Text(
-                                    text = "${product.commentsCount}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-
-                    IconButton(
-                        onClick = onToggleSave,
-                        modifier = Modifier.testTag("save_product_${product.id}"),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .padding(start = 4.dp, end = 4.dp)
+                            .testTag("product_views_${product.id}"),
                     ) {
                         Icon(
-                            imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = if (isSaved) "Remover dos guardados" else "Guardar produto",
-                            tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
+                            imageVector = Icons.Outlined.Visibility,
+                            contentDescription = "Alcances desta publicação",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = "${product.viewsCount}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
                         )
                     }
-                }
 
-                // Centro: Contactar (pill destaque) + Conversar (texto)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onOpenTextChat,
+                    Surface(
+                        onClick = onOpenComments,
                         shape = RoundedCornerShape(999.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        color = Color.Transparent,
                         modifier = Modifier
-                            .height(36.dp)
-                            .testTag("chat_button_${product.id}"),
-                    ) {
-                        Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Chat", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
-                    }
-
-                    Button(
-                        onClick = onOpenContact,
-                        shape = RoundedCornerShape(999.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFE8C4AE),
-                            contentColor = Color(0xFF2B1B12),
-                        ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .height(36.dp)
-                            .testTag("contact_button_${product.id}"),
-                    ) {
-                        Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Contactar", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
-                    }
-                }
-
-                // Direita: ❤️ 🔥 + Denunciar
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = onToggleLike,
-                        modifier = Modifier.testTag("like_button_${product.id}"),
+                            .minimumInteractiveComponentSize()
+                            .testTag("open_comments_button_${product.id}"),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ChatBubbleOutline,
+                                contentDescription = "Comentários",
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "${product.commentsCount}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                // Centro: Apenas Contactar (Chat de texto só ao abrir perfil de utilizador conectado)
+                Button(
+                    onClick = onOpenContact,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFE8C4AE),
+                        contentColor = Color(0xFF2B1B12),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .height(34.dp)
+                        .testTag("contact_button_${product.id}"),
+                ) {
+                    Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Contactar",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                    )
+                }
+
+                // Direita: ❤️ + numeração | 🔥 + numeração | ⋮ (Guardar / Denunciar)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    Surface(
+                        onClick = onToggleLike,
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (product.userLiked) {
+                            Color(0xFFE53935).copy(alpha = 0.12f)
+                        } else {
+                            Color.Transparent
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("like_button_${product.id}"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
                         ) {
                             Icon(
                                 imageVector = if (product.userLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                                 contentDescription = "Curtir",
                                 tint = if (product.userLiked) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(19.dp),
+                                modifier = Modifier.size(17.dp),
                             )
-                            if (product.likesCount > 0) {
-                                Text(
-                                    text = "${product.likesCount}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (product.userLiked) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Text(
+                                text = "${product.likesCount}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (product.userLiked) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
                         }
                     }
 
-                    IconButton(
+                    Surface(
                         onClick = onToggleFire,
-                        modifier = Modifier.testTag("fire_button_${product.id}"),
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (product.userFired) {
+                            sponsorAmber.copy(alpha = 0.14f)
+                        } else {
+                            Color.Transparent
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("fire_button_${product.id}"),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
                         ) {
                             Icon(
                                 imageVector = if (product.userFired) Icons.Filled.LocalFireDepartment else Icons.Outlined.LocalFireDepartment,
                                 contentDescription = "Recomendar",
                                 tint = if (product.userFired) sponsorAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(19.dp),
+                                modifier = Modifier.size(17.dp),
                             )
-                            if (product.firesCount > 0) {
-                                Text(
-                                    text = "${product.firesCount}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (product.userFired) sponsorAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Text(
+                                text = "${product.firesCount}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (product.userFired) sponsorAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
                         }
                     }
 
-                    IconButton(
-                        onClick = onReportProduct,
-                        modifier = Modifier.testTag("report_product_${product.id}"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Flag,
-                            contentDescription = "Denunciar",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(17.dp),
-                        )
+                    Box {
+                        IconButton(
+                            onClick = { showMoreMenu = true },
+                            modifier = Modifier.testTag("more_options_${product.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = "Mais opções",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (isSaved) "Remover dos guardados" else "Guardar nos favoritos")
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                        contentDescription = null,
+                                        tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onToggleSave()
+                                },
+                                modifier = Modifier.testTag("save_product_${product.id}"),
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Denunciar",
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Flag,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onReportProduct()
+                                },
+                                modifier = Modifier.testTag("report_product_${product.id}"),
+                            )
+                        }
                     }
                 }
             }
@@ -809,7 +952,7 @@ fun ProductSocialCard(
 
 /**
  * Cartão unificado para Comunidade e Mundo (mesma estrutura limpa do cartão do Mercado + mosaico de fotos).
- * O botão Conectar fica dentro do Perfil do Autor ao tocar no cabeçalho do autor.
+ * O botão Conectar e o Chat (desbloqueado após conexão) ficam no Perfil do Autor ao tocar no cabeçalho do autor.
  */
 @Composable
 fun UnifiedSocialCard(
@@ -818,8 +961,8 @@ fun UnifiedSocialCard(
     isSaved: Boolean = false,
     onAuthorClick: () -> Unit,
     onToggleLike: () -> Unit,
+    onToggleDislike: () -> Unit = {},
     onOpenComments: () -> Unit,
-    onStartTextChat: () -> Unit,
     onToggleSave: () -> Unit,
     onReportPost: () -> Unit,
 ) {
@@ -929,19 +1072,23 @@ fun UnifiedSocialCard(
                             }
                         }
 
-                        // Localização por baixo do nome
+                        // Conexões por baixo do nome
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.LocationOn,
-                                contentDescription = null,
+                                imageVector = if (post.isSeed) Icons.Outlined.AutoAwesome else Icons.Outlined.Group,
+                                contentDescription = if (post.isSeed) "Coluna Editorial" else "Conexões do autor",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(12.dp),
                             )
                             Text(
-                                text = post.authorLocation.ifBlank { "Angola" },
+                                text = when {
+                                    post.isSeed -> "Coluna Editorial"
+                                    post.authorConnectionsCount == 1 -> "1 conexão"
+                                    else -> "${post.authorConnectionsCount} conexões"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -953,7 +1100,7 @@ fun UnifiedSocialCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // Canto Direito: Tipo de conta em cima (Básico/Verificado/Empresa/Badge) + Alcances em baixo
+                // Canto Direito: Tipo de conta em cima + Localização em baixo
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -992,18 +1139,20 @@ fun UnifiedSocialCard(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Visibility,
+                            imageVector = Icons.Outlined.LocationOn,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(11.dp),
                         )
                         Text(
-                            text = "${post.viewsCount} alcances",
+                            text = post.authorLocation.ifBlank { "Angola" },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -1074,127 +1223,176 @@ fun UnifiedSocialCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-            // 4. Rodapé: Guardar / Comentários | Conversar | Reações
+            // 4. Rodapé: 👁 Alcances (esq) | Comentar (centro único) | ❤️ 👎 + ⋮ Guardar/Denunciar (dir)
+            var showMoreMenu by remember { mutableStateOf(false) }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                if (!post.isSeed) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onOpenComments,
-                            modifier = Modifier.testTag("social_comments_${post.id}"),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ChatBubbleOutline,
-                                    contentDescription = "Comentários",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                if (post.commentsCount > 0) {
-                                    Text(
-                                        text = "${post.commentsCount}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-
-                        IconButton(
-                            onClick = onToggleSave,
-                            modifier = Modifier.testTag("social_save_${post.id}"),
-                        ) {
-                            Icon(
-                                imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                                contentDescription = if (isSaved) "Remover dos guardados" else "Guardar publicação",
-                                tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = onStartTextChat,
-                        shape = RoundedCornerShape(999.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .height(36.dp)
-                            .testTag("social_chat_${post.id}"),
-                    ) {
-                        Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Comentar", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
-                    }
-                } else {
-                    // Para agentes IA: apenas reações permitidas, sem comentários nem opção de chat
-                    IconButton(
-                        onClick = onToggleSave,
-                        modifier = Modifier.testTag("social_save_${post.id}"),
-                    ) {
-                        Icon(
-                            imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = if (isSaved) "Remover dos guardados" else "Guardar publicação",
-                            tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .padding(start = 2.dp)
+                        .testTag("social_views_${post.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Visibility,
+                        contentDescription = "Alcances desta publicação",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "${post.viewsCount}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
+                OutlinedButton(
+                    onClick = onOpenComments,
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .height(34.dp)
+                        .testTag("social_comments_${post.id}"),
+                ) {
+                    Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = if (post.commentsCount > 0) "Comentar (${post.commentsCount})" else "Comentar",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    Surface(
                         onClick = onToggleLike,
-                        modifier = Modifier.testTag("social_like_${post.id}"),
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (post.userLiked) {
+                            Color(0xFFE53935).copy(alpha = 0.12f)
+                        } else {
+                            Color.Transparent
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("social_like_${post.id}"),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
                         ) {
                             Icon(
                                 imageVector = if (post.userLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                                 contentDescription = "Gostei",
                                 tint = if (post.userLiked) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(19.dp),
+                                modifier = Modifier.size(17.dp),
                             )
-                            if (post.likesCount > 0) {
-                                Text(
-                                    text = "${post.likesCount}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (post.userLiked) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Text(
+                                text = "${post.likesCount}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (post.userLiked) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
                         }
                     }
 
-                    IconButton(
-                        onClick = onToggleLike,
-                        modifier = Modifier.testTag("social_dislike_${post.id}"),
+                    val dislikeTint = Color(0xFFD97706)
+                    Surface(
+                        onClick = onToggleDislike,
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (post.userDisliked) {
+                            dislikeTint.copy(alpha = 0.14f)
+                        } else {
+                            Color.Transparent
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("social_dislike_${post.id}"),
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ThumbDown,
-                            contentDescription = "Não gostei",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (post.userDisliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
+                                contentDescription = "Não gostei",
+                                tint = if (post.userDisliked) dislikeTint else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Text(
+                                text = "${post.dislikesCount}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (post.userDisliked) dislikeTint else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     }
 
-                    IconButton(
-                        onClick = onReportPost,
-                        modifier = Modifier.testTag("social_report_${post.id}"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Flag,
-                            contentDescription = "Denunciar",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(17.dp),
-                        )
+                    Box {
+                        IconButton(
+                            onClick = { showMoreMenu = true },
+                            modifier = Modifier.testTag("social_more_${post.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = "Mais opções",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (isSaved) "Remover dos guardados" else "Guardar nos favoritos")
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                        contentDescription = null,
+                                        tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onToggleSave()
+                                },
+                                modifier = Modifier.testTag("social_save_${post.id}"),
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Denunciar",
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Flag,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onReportPost()
+                                },
+                                modifier = Modifier.testTag("social_report_${post.id}"),
+                            )
+                        }
                     }
                 }
             }
@@ -1203,8 +1401,8 @@ fun UnifiedSocialCard(
 }
 
 /**
- * Perfil rápido do autor ao tocar no avatar/nome:
- * concentra o botão "+ Conectar", visualizações totais e "Conversar (Texto)".
+ * Perfil do Autor aberto a partir do cartão de publicação (Mercado, Comunidade, Mundo ou Detalhe).
+ * Organizado por tipo de conta (Básico, Verificado, Empresa) e com Chat disponível apenas para conectados.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1215,8 +1413,87 @@ fun AuthorProfileBottomSheet(
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val avatarFile = remember(author.avatarPath) {
-        repository.resolveMediaFile(author.avatarPath)?.takeIf { it.exists() }
+
+    var remoteSeller by remember(author.name, author.lookupDeviceId, author.lookupContact) {
+        mutableStateOf<SellerProfileEntity?>(null)
+    }
+    LaunchedEffect(author.name, author.lookupDeviceId, author.lookupContact, author.isSeed) {
+        if (!author.isSeed && (author.lookupDeviceId.isNotBlank() || author.lookupContact.isNotBlank())) {
+            remoteSeller = repository.fetchPublicAuthorProfile(
+                deviceId = author.lookupDeviceId,
+                contact = author.lookupContact,
+            )
+        }
+    }
+
+    var connectedState by remember(author.name, author.isConnected) {
+        mutableStateOf(author.isConnected)
+    }
+    LaunchedEffect(author.isConnected) {
+        connectedState = author.isConnected
+    }
+
+    val effectiveTier = remember(author, remoteSeller) {
+        if (remoteSeller != null) {
+            inferAuthorAccountTier(
+                badge = author.badge,
+                isVerified = author.isVerified,
+                isSeed = author.isSeed,
+                remoteProfile = remoteSeller,
+            )
+        } else {
+            author.accountTier
+        }
+    }
+    val effectiveVerified = author.isVerified ||
+        remoteSeller?.isVerifiedSeller() == true ||
+        effectiveTier == AuthorAccountTier.VERIFIED ||
+        effectiveTier == AuthorAccountTier.COMPANY_VERIFIED
+    val effectiveAvatarPath = remoteSeller?.avatarPath?.takeIf { it.isNotBlank() } ?: author.avatarPath
+    val effectiveBio = remoteSeller?.bio?.takeIf { it.isNotBlank() } ?: author.bio
+    val effectiveNif = remoteSeller?.companyNif?.takeIf { it.isNotBlank() } ?: author.companyNif
+
+    val avatarFile = remember(effectiveAvatarPath) {
+        repository.resolveMediaFile(effectiveAvatarPath)?.takeIf { it.exists() }
+    }
+
+    val verifiedBlue = Color(0xFF1E88E5)
+    val companyGold = Color(0xFFD97706)
+    val connectedGreen = Color(0xFF16A34A)
+
+    val ringColor = when (effectiveTier) {
+        AuthorAccountTier.COMPANY_VERIFIED,
+        AuthorAccountTier.COMPANY,
+        -> companyGold
+        AuthorAccountTier.VERIFIED -> verifiedBlue
+        AuthorAccountTier.EDITORIAL_AI -> MaterialTheme.colorScheme.secondary
+        AuthorAccountTier.BASIC -> MaterialTheme.colorScheme.outlineVariant
+    }
+
+    val tierPillText = when (effectiveTier) {
+        AuthorAccountTier.COMPANY_VERIFIED -> "Empresa Verificada"
+        AuthorAccountTier.COMPANY -> "Conta Empresa"
+        AuthorAccountTier.VERIFIED -> "Conta Verificada"
+        AuthorAccountTier.EDITORIAL_AI -> author.badge.ifBlank { "Coluna Editorial" }
+        AuthorAccountTier.BASIC -> "Utilizador Básico"
+    }
+
+    val tierPillBg = when (effectiveTier) {
+        AuthorAccountTier.COMPANY_VERIFIED,
+        AuthorAccountTier.COMPANY,
+        -> companyGold.copy(alpha = 0.14f)
+        AuthorAccountTier.VERIFIED -> verifiedBlue.copy(alpha = 0.14f)
+        AuthorAccountTier.EDITORIAL_AI -> MaterialTheme.colorScheme.secondaryContainer
+        AuthorAccountTier.BASIC -> MaterialTheme.colorScheme.surfaceVariant
+    }
+
+    val tierPillContentColor = when (effectiveTier) {
+        AuthorAccountTier.COMPANY_VERIFIED,
+        AuthorAccountTier.COMPANY,
+        -> companyGold
+        AuthorAccountTier.VERIFIED -> Color(0xFF1565C0)
+        AuthorAccountTier.EDITORIAL_AI -> MaterialTheme.colorScheme.onSecondaryContainer
+        AuthorAccountTier.BASIC -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     ModalBottomSheet(
@@ -1226,17 +1503,22 @@ fun AuthorProfileBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // 1. Cabeçalho do Visitado (Avatar com anel do nível + Selo)
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(76.dp)
                     .clip(CircleShape)
-                    .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                    .border(
+                        width = if (effectiveTier == AuthorAccountTier.BASIC) 1.5.dp else 2.5.dp,
+                        color = ringColor,
+                        shape = CircleShape,
+                    ),
             ) {
                 if (avatarFile != null) {
                     AsyncImage(
@@ -1258,7 +1540,7 @@ fun AuthorProfileBottomSheet(
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1267,29 +1549,66 @@ fun AuthorProfileBottomSheet(
                     Text(
                         text = author.name,
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        textAlign = TextAlign.Center,
                     )
-                    if (author.isVerified) {
+                    if (effectiveVerified) {
                         Icon(
                             imageVector = Icons.Filled.Verified,
                             contentDescription = "Verificado",
-                            tint = Color(0xFF1E88E5),
-                            modifier = Modifier.size(18.dp),
+                            tint = verifiedBlue,
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }
-                if (author.badge.isNotBlank()) {
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        color = tierPillBg,
                     ) {
-                        Text(
-                            text = author.badge,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Icon(
+                                imageVector = when (effectiveTier) {
+                                    AuthorAccountTier.COMPANY,
+                                    AuthorAccountTier.COMPANY_VERIFIED,
+                                    -> Icons.Outlined.Business
+                                    AuthorAccountTier.VERIFIED -> Icons.Outlined.VerifiedUser
+                                    else -> Icons.Outlined.Person
+                                },
+                                contentDescription = null,
+                                tint = tierPillContentColor,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = tierPillText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = tierPillContentColor,
+                            )
+                        }
+                    }
+
+                    if (author.sourceArea.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        ) {
+                            Text(
+                                text = author.sourceArea,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                 }
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1301,16 +1620,119 @@ fun AuthorProfileBottomSheet(
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        text = author.location,
+                        text = author.location.ifBlank { "Angola" },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
+            // 2. Cartão de Informação Organizado por Tipo de Conta (Básico / Verificado / Empresa)
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = when (effectiveTier) {
+                    AuthorAccountTier.COMPANY_VERIFIED,
+                    AuthorAccountTier.COMPANY,
+                    -> companyGold.copy(alpha = 0.08f)
+                    AuthorAccountTier.VERIFIED -> verifiedBlue.copy(alpha = 0.08f)
+                    AuthorAccountTier.EDITORIAL_AI -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                    AuthorAccountTier.BASIC -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 1.dp,
+                        color = ringColor.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    .testTag("author_sheet_tier_info"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    when (effectiveTier) {
+                        AuthorAccountTier.COMPANY_VERIFIED,
+                        AuthorAccountTier.COMPANY,
+                        -> {
+                            Text(
+                                text = if (effectiveTier == AuthorAccountTier.COMPANY_VERIFIED) {
+                                    "Perfil Comercial Verificado"
+                                } else {
+                                    "Perfil Comercial (Empresa)"
+                                },
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = companyGold,
+                            )
+                            Text(
+                                text = if (effectiveNif.isNotBlank()) {
+                                    "NIF da Empresa: $effectiveNif"
+                                } else if (effectiveTier == AuthorAccountTier.COMPANY_VERIFIED) {
+                                    "Identidade comercial e NIF validados pela equipa Konexão."
+                                } else {
+                                    "Conta empresarial registada no ecossistema Konexão."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+
+                        AuthorAccountTier.VERIFIED -> {
+                            Text(
+                                text = "Identidade Verificada",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFF1565C0),
+                            )
+                            Text(
+                                text = "Utilizador confirmado com Bilhete de Identidade e selfie.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+
+                        AuthorAccountTier.EDITORIAL_AI -> {
+                            Text(
+                                text = "Coluna Editorial Automática",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Text(
+                                text = "Publicações informativas diárias da Konexão. Reações e comentários abertos.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+
+                        AuthorAccountTier.BASIC -> {
+                            Text(
+                                text = "Perfil Básico",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Conta padrão sem verificação documental (BI). Conecte-se para conversar.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    if (effectiveBio.isNotBlank()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Text(
+                            text = effectiveBio,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+
+            // 3. Métricas de Atividade (Publicações, Conexões se humano, Alcances, Reações)
+            val effectiveConnectionsCount = maxOf(author.connectionsCount, remoteSeller?.connectionsCount ?: 0)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -1318,7 +1740,7 @@ fun AuthorProfileBottomSheet(
                     modifier = Modifier.weight(1f),
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
@@ -1326,9 +1748,54 @@ fun AuthorProfileBottomSheet(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                         )
                         Text(
-                            text = "Publicações",
+                            text = if (!author.isSeed) "Publ." else "Publicações",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                if (!author.isSeed) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "$effectiveConnectionsCount",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            )
+                            Text(
+                                text = "Conexões",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = "${author.totalViews}",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        )
+                        Text(
+                            text = "Alcances",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -1338,73 +1805,235 @@ fun AuthorProfileBottomSheet(
                     modifier = Modifier.weight(1f),
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            text = "${author.totalViews}",
+                            text = "${author.totalReactions}",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                         )
                         Text(
-                            text = "Visualizações",
+                            text = "Reações",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
                         )
                     }
                 }
             }
 
-            if (author.isSeed) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "Coluna Editorial Automática • Apenas reações disponíveis",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
+            // 4. Secção de Conexão & Chat (Agentes: só notificações; Humanos: chat desbloqueado após conexão)
+            when {
+                author.isSeed -> {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.NotificationsActive,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Ao seguir este agente, recebe notificações sempre que publicar novidades (sem chat privado).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+
+                    if (!connectedState) {
+                        Button(
+                            onClick = {
+                                author.onConnect { success ->
+                                    if (success) connectedState = true
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("author_sheet_follow_agent_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.NotificationsActive,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Seguir Agente (Receber Notificações)",
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = connectedGreen.copy(alpha = 0.14f),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = connectedGreen,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = "Notificações Ativas",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = connectedGreen,
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                author.onUnfollowAgent()
+                                connectedState = false
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("author_sheet_unfollow_agent_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.NotificationsOff,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Deixar de Seguir Agente")
+                        }
+                    }
                 }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                author.isSelf -> {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Este é o teu perfil público visto por outros utilizadores.",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+
+                !connectedState -> {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("author_sheet_chat_locked_hint"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "O chat em texto só fica disponível depois de se conectar com este perfil.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
                     Button(
                         onClick = {
-                            author.onConnect()
-                            onDismiss()
+                            author.onConnect { success ->
+                                if (success) connectedState = true
+                            }
                         },
-                        enabled = !author.isConnected,
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .minimumInteractiveComponentSize()
                             .testTag("author_sheet_connect_button"),
                     ) {
                         Icon(
-                            imageVector = if (author.isConnected) Icons.Filled.Check else Icons.Outlined.PersonAdd,
+                            imageVector = Icons.Outlined.PersonAdd,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (author.isConnected) "Conectado" else "Conectar")
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (effectiveTier == AuthorAccountTier.COMPANY ||
+                                effectiveTier == AuthorAccountTier.COMPANY_VERIFIED
+                            ) {
+                                "Conectar à Empresa"
+                            } else {
+                                "Conectar para Conversar"
+                            },
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+
+                else -> {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = connectedGreen.copy(alpha = 0.14f),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = connectedGreen,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "Conectado em Konexões",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = connectedGreen,
+                            )
+                        }
                     }
 
-                    OutlinedButton(
+                    Button(
                         onClick = {
                             onDismiss()
                             author.onStartChat()
                         },
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .minimumInteractiveComponentSize()
                             .testTag("author_sheet_chat_button"),
                     ) {
                         Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Conversar")
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (effectiveTier == AuthorAccountTier.COMPANY ||
+                                effectiveTier == AuthorAccountTier.COMPANY_VERIFIED
+                            ) {
+                                "Conversar com a Empresa (Texto)"
+                            } else {
+                                "Conversar (Texto)"
+                            },
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
             }

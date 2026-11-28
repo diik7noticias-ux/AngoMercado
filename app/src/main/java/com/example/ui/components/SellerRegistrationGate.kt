@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -322,6 +323,15 @@ private fun SellerAuthFlowContent(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
 
+    BackHandler(enabled = mode != "CHOICE" || onDismiss != null) {
+        if (mode != "CHOICE") {
+            errorMessage = null
+            mode = "CHOICE"
+        } else {
+            onDismiss?.invoke()
+        }
+    }
+
     var provinceExpanded by remember { mutableStateOf(false) }
     var munExpanded by remember { mutableStateOf(false) }
     val municipalities = remember(province) { AngolaGeography.getMunicipalities(province) }
@@ -526,6 +536,20 @@ private fun SellerAuthFlowContent(
                         Icon(Icons.Outlined.LockReset, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("3. Recuperar conta", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                    }
+
+                    if (onDismiss != null) {
+                        TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("auth_choice_back_button"),
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Voltar", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                        }
                     }
                 }
             }

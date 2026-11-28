@@ -72,6 +72,7 @@ import com.example.util.FormatUtils
 @Composable
 fun MenuConnectionsSection(
     connections: List<UserConnectionEntity>,
+    maxHumanConnections: Int = 50,
     onAddConnection: (name: String, phone: String, location: String) -> Unit,
     onUpdateStatus: (UserConnectionEntity, String) -> Unit,
     onRemoveConnection: (String) -> Unit,
@@ -80,6 +81,9 @@ fun MenuConnectionsSection(
     var tab by remember { mutableStateOf("ACCEPTED") }
     var newPeerName by remember { mutableStateOf("") }
     var newPeerPhone by remember { mutableStateOf("") }
+    val humanAcceptedCount = remember(connections) {
+        connections.count { it.status == ConnectionStatus.ACCEPTED && !it.isEditorialAgentFollow() }
+    }
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(
@@ -107,10 +111,25 @@ fun MenuConnectionsSection(
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Adicionar Nova Konexão",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Adicionar Nova Konexão",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                )
+                Text(
+                    text = "$humanAcceptedCount / $maxHumanConnections humanas",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (humanAcceptedCount >= maxHumanConnections) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                )
+            }
             OutlinedTextField(
                 value = newPeerName,
                 onValueChange = { newPeerName = it },
@@ -196,17 +215,28 @@ fun MenuConnectionsSection(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(conn.peerName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                         Text(
-                            text = listOf(conn.peerBadge, conn.peerLocation, conn.peerPhone).filter { it.isNotBlank() }.joinToString(" • "),
+                            text = if (conn.isEditorialAgentFollow()) {
+                                "${conn.peerBadge.ifBlank { "Agente Editorial" }} • Notificações ativas (sem chat)"
+                            } else {
+                                listOf(conn.peerBadge, conn.peerLocation, conn.peerPhone)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" • ")
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    when (conn.status) {
-                        ConnectionStatus.PENDING_INCOMING -> {
+                    when {
+                        conn.isEditorialAgentFollow() -> {
+                            TextButton(onClick = { onRemoveConnection(conn.id) }) {
+                                Text("Deixar de seguir")
+                            }
+                        }
+                        conn.status == ConnectionStatus.PENDING_INCOMING -> {
                             TextButton(onClick = { onUpdateStatus(conn, ConnectionStatus.ACCEPTED) }) { Text("Aceitar") }
                             TextButton(onClick = { onRemoveConnection(conn.id) }) { Text("Recusar") }
                         }
-                        ConnectionStatus.BLOCKED -> {
+                        conn.status == ConnectionStatus.BLOCKED -> {
                             OutlinedButton(onClick = { onUpdateStatus(conn, ConnectionStatus.ACCEPTED) }) { Text("Desbloquear") }
                         }
                         else -> {

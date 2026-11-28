@@ -18,7 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Search
@@ -48,6 +50,7 @@ fun NotificationsSheet(
     notifications: List<AppNotificationEntity>,
     onMarkRead: (String) -> Unit,
     onMarkAllRead: () -> Unit,
+    onClearRead: () -> Unit = {},
     onNotificationClick: (AppNotificationEntity) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
@@ -68,32 +71,49 @@ fun NotificationsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Notificações",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     val unread = notifications.count { !it.isRead }
+                    val statusLine = if (unread > 0) "$unread por ler" else "Tudo atualizado"
                     Text(
-                        text = if (unread > 0) "$unread por ler" else "Tudo atualizado",
+                        text = "$statusLine • Expiram em 48h",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
-                if (notifications.any { !it.isRead }) {
-                    TextButton(
-                        onClick = onMarkAllRead,
-                        modifier = Modifier.testTag("notifications_mark_all_read"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DoneAll,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Text("Marcar lidas")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (notifications.any { it.isRead }) {
+                        TextButton(
+                            onClick = onClearRead,
+                            modifier = Modifier.testTag("notifications_clear_read"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteSweep,
+                                contentDescription = "Limpar lidas",
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text("Limpar lidas")
+                        }
+                    }
+                    if (notifications.any { !it.isRead }) {
+                        TextButton(
+                            onClick = onMarkAllRead,
+                            modifier = Modifier.testTag("notifications_mark_all_read"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DoneAll,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text("Marcar lidas")
+                        }
                     }
                 }
             }
@@ -137,6 +157,7 @@ fun NotificationsSheet(
                             "BI" -> Icons.Outlined.Badge
                             "COMMENT" -> Icons.Outlined.ChatBubbleOutline
                             "DEMAND" -> Icons.Outlined.Search
+                            "CONNECTION_POST" -> Icons.Outlined.NotificationsActive
                             else -> Icons.Outlined.NotificationsNone
                         }
                         Card(

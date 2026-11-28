@@ -203,6 +203,15 @@ interface AppNotificationDao {
 
     @Query("UPDATE app_notifications SET isRead = 1")
     suspend fun markAllAsRead()
+
+    @Query("DELETE FROM app_notifications WHERE isRead = 1")
+    suspend fun deleteReadNotifications()
+
+    @Query("SELECT COUNT(*) FROM app_notifications WHERE category = 'CONNECTION_POST' AND title = :title AND createdAt >= :sinceMs")
+    suspend fun countConnectionPostsByTitleSince(title: String, sinceMs: Long): Int
+
+    @Query("DELETE FROM app_notifications WHERE createdAt < :cutoffMs")
+    suspend fun deleteOlderThan(cutoffMs: Long)
 }
 
 @Dao

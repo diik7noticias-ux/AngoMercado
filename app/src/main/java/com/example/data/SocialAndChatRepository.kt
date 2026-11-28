@@ -1,6 +1,9 @@
 package com.example.data
 
 import com.example.util.InputSanitizer
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -15,6 +18,8 @@ class SocialAndChatRepository(
     private val feedbackReportDao: FeedbackReportDao,
     private val cloudClient: SupabaseCloudClient? = null,
     private val seedAgentsService: SeedAgentsService = SeedAgentsService(),
+    private val productDao: ProductDao? = null,
+    private val notificationDao: AppNotificationDao? = null,
 ) {
     val comunidadePosts: Flow<List<SocialFeedPostEntity>> = feedPostDao.observePostsByFeed(FeedType.COMUNIDADE)
     val mundoPosts: Flow<List<SocialFeedPostEntity>> = feedPostDao.observePostsByFeed(FeedType.MUNDO)
@@ -34,28 +39,38 @@ class SocialAndChatRepository(
         if (seedAgentDao.getAllSnapshot().isEmpty()) {
             seedAgentDao.upsertAll(seedAgentsService.defaultAgents())
         }
-        // Limpar conexões com agentes IA (agentes não têm opção de conectar)
-        connectionDao.deleteSeedConnections()
-        // Limpar comentários em publicações de agentes IA (agentes têm apenas reações)
-        feedCommentDao.deleteSeedComments()
-        feedPostDao.resetSeedCommentsCount()
 
         // Gerar 3 publicações diárias automáticas por agente (Manhã 08h, Tarde 13h, Noite 19h)
+        // Preserva likes, visualizações e contagem de comentários existentes na base local
         val dailyPosts = seedAgentsService.generateDailyAgentPosts()
         if (dailyPosts.isNotEmpty()) {
-            feedPostDao.upsertAll(dailyPosts)
+            val merged = dailyPosts.map { seed ->
+                val existing = feedPostDao.getPostById(seed.id)
+                if (existing != null) {
+                    seed.copy(
+                        userLiked = existing.userLiked,
+                        likesCount = maxOf(seed.likesCount, existing.likesCount),
+                        userDisliked = existing.userDisliked,
+                        dislikesCount = maxOf(seed.dislikesCount, existing.dislikesCount),
+                        commentsCount = existing.commentsCount,
+                        viewsCount = maxOf(seed.viewsCount, existing.viewsCount),
+                    )
+                } else {
+                    seed
+                }
+            }
+            feedPostDao.upsertAll(merged)
         }
     }
 
     suspend fun syncFeedsFromCloud() {
         ensureSeedDataInitialized()
         val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
-        // Sincronizar publicações diárias dos agentes para o Supabase
-        val dailySeeds = seedAgentsService.generateDailyAgentPosts()
-        dailySeeds.forEach { seedPost ->
-            cloud.upsertSocialFeedPostCloud(seedPost)
-        }
+
+        // 1. Buscar primeiro o feed remoto para resposta imediata
+        val remoteIds = mutableSetOf<String>()
         cloud.fetchSocialFeedPostsCloud().onSuccess { remote ->
+            remote.forEach { remoteIds.add(it.id) }
             if (remote.isNotEmpty()) {
                 val merged = remote.map { r ->
                     val local = feedPostDao.getPostById(r.id)
@@ -63,8 +78,11 @@ class SocialAndChatRepository(
                         r.copy(
                             userLiked = local.userLiked,
                             likesCount = maxOf(r.likesCount, local.likesCount),
+                            userDisliked = local.userDisliked,
+                            dislikesCount = maxOf(r.dislikesCount, local.dislikesCount),
                             commentsCount = maxOf(r.commentsCount, local.commentsCount),
                             viewsCount = maxOf(r.viewsCount, local.viewsCount),
+                            authorConnectionsCount = maxOf(r.authorConnectionsCount, local.authorConnectionsCount),
                             mediaPathsJson = if (r.mediaPathsJson == "[]" && local.mediaPathsJson != "[]") {
                                 local.mediaPathsJson
                             } else {
@@ -78,6 +96,17 @@ class SocialAndChatRepository(
                 feedPostDao.upsertAll(merged)
             }
         }
+
+        // 2. Enviar em paralelo apenas os slots diários em falta no Supabase (evita 27 chamadas sequenciais)
+        val missingDailySeeds = seedAgentsService.generateDailyAgentPosts().filter { it.id !in remoteIds }
+        if (missingDailySeeds.isNotEmpty()) {
+            coroutineScope {
+                missingDailySeeds.map { seedPost ->
+                    async { runCatching { cloud.upsertSocialFeedPostCloud(seedPost) } }
+                }.awaitAll()
+            }
+        }
+        notifyForNewConnectedPublications()
     }
 
     suspend fun publishSocialPost(
@@ -91,6 +120,7 @@ class SocialAndChatRepository(
         val cleanTitle = InputSanitizer.requireSafeText(title, "Título", 90, required = true)
         val cleanDesc = InputSanitizer.requireSafeText(description, "Conteúdo", 600, required = true, allowNewlines = true)
         val profile = sellerProfileDao.getProfileSnapshot()
+        val ownConnections = maxOf(connectionDao.countAcceptedHuman(), profile?.connectionsCount ?: 0)
         val now = System.currentTimeMillis()
         val post = SocialFeedPostEntity(
             id = "soc_" + UUID.randomUUID().toString().take(10),
@@ -115,6 +145,7 @@ class SocialAndChatRepository(
             userLiked = false,
             commentsCount = 0,
             viewsCount = 0,
+            authorConnectionsCount = ownConnections,
             createdAt = now,
         )
         feedPostDao.upsert(post)
@@ -129,7 +160,37 @@ class SocialAndChatRepository(
     suspend fun toggleLikePost(post: SocialFeedPostEntity) {
         val nextLiked = !post.userLiked
         val nextLikes = if (nextLiked) post.likesCount + 1 else (post.likesCount - 1).coerceAtLeast(0)
-        feedPostDao.updateLike(post.id, nextLikes, nextLiked)
+        val nextDisliked = if (nextLiked) false else post.userDisliked
+        val nextDislikes = if (nextLiked && post.userDisliked) {
+            (post.dislikesCount - 1).coerceAtLeast(0)
+        } else {
+            post.dislikesCount
+        }
+        feedPostDao.updateReactions(
+            id = post.id,
+            likesCount = nextLikes,
+            userLiked = nextLiked,
+            dislikesCount = nextDislikes,
+            userDisliked = nextDisliked,
+        )
+    }
+
+    suspend fun toggleDislikePost(post: SocialFeedPostEntity) {
+        val nextDisliked = !post.userDisliked
+        val nextDislikes = if (nextDisliked) post.dislikesCount + 1 else (post.dislikesCount - 1).coerceAtLeast(0)
+        val nextLiked = if (nextDisliked) false else post.userLiked
+        val nextLikes = if (nextDisliked && post.userLiked) {
+            (post.likesCount - 1).coerceAtLeast(0)
+        } else {
+            post.likesCount
+        }
+        feedPostDao.updateReactions(
+            id = post.id,
+            likesCount = nextLikes,
+            userLiked = nextLiked,
+            dislikesCount = nextDislikes,
+            userDisliked = nextDisliked,
+        )
     }
 
     suspend fun addSocialComment(
@@ -169,31 +230,160 @@ class SocialAndChatRepository(
         peerLocation: String = "Angola",
         peerBadge: String = "",
         status: String = ConnectionStatus.ACCEPTED,
+        isAgentFollow: Boolean = false,
     ): UserConnectionEntity {
         val cleanName = InputSanitizer.requireSafeText(peerName, "Nome", 60, required = true)
-        val id = "conn_" + cleanName.lowercase().filter { it.isLetterOrDigit() }.take(20)
+        val slug = cleanName.lowercase().filter { it.isLetterOrDigit() }.take(20)
+        val id = if (isAgentFollow) "conn_agent_$slug" else "conn_$slug"
+
+        if (!isAgentFollow && status == ConnectionStatus.ACCEPTED) {
+            val existing = connectionDao.getById(id)
+            if (existing?.status != ConnectionStatus.ACCEPTED) {
+                val profile = sellerProfileDao.getProfileSnapshot()
+                val maxLimit = profile?.maxHumanConnectionsLimit() ?: 50
+                val currentHuman = connectionDao.countAcceptedHuman()
+                if (currentHuman >= maxLimit) {
+                    val tierName = profile?.tierLabel() ?: "Utilizador Básico"
+                    throw IllegalStateException(
+                        "Limite de $maxLimit conexões humanas atingido ($tierName). Verifique o BI ou use Conta Empresa para expandir.",
+                    )
+                }
+            }
+        }
+
         val item = UserConnectionEntity(
             id = id,
             peerName = cleanName,
-            peerPhone = peerPhone.trim(),
+            peerPhone = if (isAgentFollow) ConnectionKind.AGENT_FOLLOW_PHONE else peerPhone.trim(),
             peerLocation = peerLocation.ifBlank { "Angola" },
-            peerBadge = peerBadge,
+            peerBadge = if (isAgentFollow) peerBadge.ifBlank { "Agente Editorial" } else peerBadge,
             status = status,
             createdAt = System.currentTimeMillis(),
         )
         connectionDao.upsert(item)
         cloudClient?.takeIf { it.isConfigured }?.upsertConnectionCloud(item)
+        refreshOwnConnectionsCount()
         return item
+    }
+
+    suspend fun unfollowAgentByName(agentName: String) {
+        val slug = agentName.trim().lowercase().filter { it.isLetterOrDigit() }.take(20)
+        if (slug.isNotBlank()) {
+            connectionDao.deleteById("conn_agent_$slug")
+            connectionDao.deleteById("conn_$slug")
+        }
+        refreshOwnConnectionsCount()
     }
 
     suspend fun updateConnectionStatus(conn: UserConnectionEntity, newStatus: String) {
         val updated = conn.copy(status = newStatus)
         connectionDao.upsert(updated)
         cloudClient?.takeIf { it.isConfigured }?.upsertConnectionCloud(updated)
+        refreshOwnConnectionsCount()
     }
 
     suspend fun removeConnection(id: String) {
         connectionDao.deleteById(id)
+        refreshOwnConnectionsCount()
+    }
+
+    private suspend fun refreshOwnConnectionsCount() {
+        val acceptedCount = connectionDao.countAcceptedHuman()
+        val profile = sellerProfileDao.getProfileSnapshot() ?: return
+        sellerProfileDao.saveProfile(profile.copy(connectionsCount = acceptedCount))
+        if (profile.deviceId.isNotBlank()) {
+            feedPostDao.updateAuthorConnectionsCount(profile.deviceId, acceptedCount)
+        }
+        if (profile.contact.isNotBlank()) {
+            productDao?.updateAuthorConnectionsCount(profile.contact, acceptedCount)
+        }
+        cloudClient?.takeIf { it.isConfigured }?.syncAuthorConnectionsCountCloud(
+            deviceId = profile.deviceId,
+            sellerContact = profile.contact,
+            connectionsCount = acceptedCount,
+        )
+    }
+
+    suspend fun notifyForNewConnectedPublications(now: Long = System.currentTimeMillis()): List<AppNotificationEntity> {
+        val notifDao = notificationDao ?: return emptyList()
+        val acceptedConnections = connectionDao.getAllSnapshot()
+            .filter { it.status == ConnectionStatus.ACCEPTED }
+        if (acceptedConnections.isEmpty()) return emptyList()
+
+        val connByName = acceptedConnections.associateBy { it.peerName.trim().lowercase() }
+        val profile = sellerProfileDao.getProfileSnapshot()
+        val ownName = profile?.name?.trim()?.lowercase().orEmpty()
+        val ownContact = profile?.contact?.trim().orEmpty()
+        val ownDevice = profile?.deviceId?.trim().orEmpty()
+        val cutoff48h = now - ProductRepository.NOTIFICATION_TTL_MS
+        val cutoff24h = now - (24L * 3_600_000L)
+        val created = mutableListOf<AppNotificationEntity>()
+
+        // 1. Publicações da Comunidade e Mundo (incluindo Agentes seguidos)
+        val recentSocial = feedPostDao.getAllPostsSnapshot()
+            .filter { it.createdAt >= cutoff48h }
+        for (post in recentSocial) {
+            val authorKey = post.authorName.trim().lowercase()
+            if (authorKey.isBlank() || authorKey == ownName) continue
+            if (ownDevice.isNotBlank() && post.authorId == ownDevice) continue
+            val conn = connByName[authorKey] ?: continue
+            if (post.createdAt < conn.createdAt - 300_000L) continue
+
+            val notifId = "conn_post_${post.id}"
+            if (notifDao.getNotificationById(notifId) != null) continue
+
+            val notifTitle = "Nova publicação de ${post.authorName}"
+            val maxPerDay = if (conn.isEditorialAgentFollow() || post.isSeed) 3 else 2
+            val recentFromAuthor = notifDao.countConnectionPostsByTitleSince(notifTitle, cutoff24h)
+            if (recentFromAuthor >= maxPerDay) continue
+
+            val areaLabel = if (post.feedType == FeedType.MUNDO) "Mundo" else "Comunidade"
+            val notif = AppNotificationEntity(
+                id = notifId,
+                title = notifTitle,
+                message = "\"${post.title.ifBlank { post.description.take(45) }}\" em $areaLabel",
+                category = "CONNECTION_POST",
+                targetProductId = "SOCIAL:${post.feedType}:${post.id}",
+                openComments = false,
+                isRead = false,
+                createdAt = now,
+            )
+            notifDao.insertNotification(notif)
+            created.add(notif)
+        }
+
+        // 2. Anúncios de utilizadores conectados no Mercado
+        val recentProducts = productDao?.getAllProductsSnapshot().orEmpty()
+            .filter { it.createdAt >= cutoff48h && !it.isExpired(now) }
+        for (prod in recentProducts) {
+            val sellerKey = prod.sellerName.trim().lowercase()
+            if (sellerKey.isBlank() || sellerKey == ownName) continue
+            if (ownContact.isNotBlank() && prod.sellerContact == ownContact) continue
+            val conn = connByName[sellerKey] ?: continue
+            if (prod.createdAt < conn.createdAt - 300_000L) continue
+
+            val notifId = "conn_prod_${prod.id}"
+            if (notifDao.getNotificationById(notifId) != null) continue
+
+            val notifTitle = "Nova publicação de ${prod.sellerName}"
+            val recentFromAuthor = notifDao.countConnectionPostsByTitleSince(notifTitle, cutoff24h)
+            if (recentFromAuthor >= 2) continue
+
+            val notif = AppNotificationEntity(
+                id = notifId,
+                title = notifTitle,
+                message = "\"${prod.title}\" no Mercado",
+                category = "CONNECTION_POST",
+                targetProductId = prod.id,
+                openComments = false,
+                isRead = false,
+                createdAt = now,
+            )
+            notifDao.insertNotification(notif)
+            created.add(notif)
+        }
+
+        return created
     }
 
     // --- PUBLICAÇÕES GUARDADAS (FAVORITOS) ---
@@ -397,6 +587,7 @@ class SocialAndChatRepository(
             cloud.upsertSocialFeedPostCloud(post)
             cloud.upsertSeedAgentConfigCloud(updatedAgent)
         }
+        notifyForNewConnectedPublications(now)
         return generated
     }
 }

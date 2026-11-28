@@ -14,11 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,6 +37,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,9 +45,12 @@ import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedCommentEntity
 import com.example.data.SocialFeedPostEntity
+import com.example.ui.SocialRankingHelper
 import com.example.ui.components.AuthorProfileBottomSheet
 import com.example.ui.components.AuthorProfileSheetData
+import com.example.ui.components.KonexaoFeedSkeletonList
 import com.example.ui.components.UnifiedSocialCard
+import com.example.ui.components.inferAuthorAccountTier
 import kotlinx.coroutines.flow.Flow
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,39 +64,43 @@ fun MundoScreen(
     onRefresh: () -> Unit = {},
     onRecordPostView: (String) -> Unit = {},
     onToggleLike: (SocialFeedPostEntity) -> Unit,
+    onToggleDislike: (SocialFeedPostEntity) -> Unit = {},
     onObserveComments: (String) -> Flow<List<SocialFeedCommentEntity>>,
     onAddComment: (SocialFeedPostEntity, String, String, String, (Result<Unit>) -> Unit) -> Unit,
     onStartTextChat: (SocialFeedPostEntity) -> Unit,
     onGoToPublishMundo: () -> Unit,
     searchQuery: String = "",
     selectedProvince: String = "Todas",
+    isLoading: Boolean = false,
+    isRefreshing: Boolean = false,
     savedTargetIds: Set<String> = emptySet(),
     connectedPeerNames: Set<String> = emptySet(),
     onToggleSavePost: (SocialFeedPostEntity) -> Unit = {},
-    onConnectAuthor: (SocialFeedPostEntity) -> Unit = {},
+    onConnectAuthor: (SocialFeedPostEntity, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
+    onUnfollowAgent: (SocialFeedPostEntity) -> Unit = {},
     onReportPost: (SocialFeedPostEntity) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    var onlyConnected by remember { mutableStateOf(false) }
     var activeCommentPost by remember { mutableStateOf<SocialFeedPostEntity?>(null) }
     var activeAuthorPost by remember { mutableStateOf<SocialFeedPostEntity?>(null) }
-    var isRefreshing by remember { mutableStateOf(false) }
 
-    val filteredPosts = remember(posts, searchQuery, selectedProvince) {
-        val byProvince = if (selectedProvince == "Todas") {
-            posts
+    val filteredPosts = remember(posts, searchQuery, onlyConnected, connectedPeerNames) {
+        val base = if (onlyConnected) {
+            posts.filter { it.authorName.trim().lowercase() in connectedPeerNames }
         } else {
-            posts.filter { it.authorLocation.contains(selectedProvince, ignoreCase = true) }
+            posts
         }
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) byProvince
-        else byProvince.filter {
+        val matched = if (q.isEmpty()) base else base.filter {
             it.title.lowercase().contains(q) ||
                 it.description.lowercase().contains(q) ||
                 it.authorName.lowercase().contains(q) ||
                 it.authorLocation.lowercase().contains(q)
         }
+        SocialRankingHelper.rankMundoPosts(matched, connectedNames = connectedPeerNames)
     }
 
     Column(
@@ -97,13 +108,40 @@ fun MundoScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
+        if (connectedPeerNames.isNotEmpty() || onlyConnected) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    FilterChip(
+                        selected = !onlyConnected,
+                        onClick = { onlyConnected = false },
+                        label = { Text("🌍 Todos") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                        modifier = Modifier.testTag("mundo_filter_all"),
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = onlyConnected,
+                        onClick = { onlyConnected = !onlyConnected },
+                        label = { Text("🤝 Só Conectados") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                        modifier = Modifier.testTag("mundo_filter_connected"),
+                    )
+                }
+            }
+        }
         PullToRefreshBox(
             isRefreshing = isRefreshing,
-            onRefresh = {
-                isRefreshing = true
-                onRefresh()
-                isRefreshing = false
-            },
+            onRefresh = onRefresh,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -117,7 +155,13 @@ fun MundoScreen(
                     }
                 },
         ) {
-            if (filteredPosts.isEmpty()) {
+            if ((isLoading || isRefreshing) && posts.isEmpty()) {
+                KonexaoFeedSkeletonList(
+                    showMediaPlaceholder = false,
+                    testTag = "mundo_shimmer_skeleton",
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (filteredPosts.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -160,13 +204,10 @@ fun MundoScreen(
                                 activeAuthorPost = post
                             },
                             onToggleLike = { onToggleLike(post) },
+                            onToggleDislike = { onToggleDislike(post) },
                             onOpenComments = {
                                 onRecordPostView(post.id)
                                 activeCommentPost = post
-                            },
-                            onStartTextChat = {
-                                onRecordPostView(post.id)
-                                onStartTextChat(post)
                             },
                             onToggleSave = { onToggleSavePost(post) },
                             onReportPost = { onReportPost(post) },
@@ -205,19 +246,46 @@ fun MundoScreen(
             posts.filter { it.authorName.equals(post.authorName, ignoreCase = true) }
         }
         val totalViews = remember(authorPosts) { authorPosts.sumOf { it.viewsCount } }
+        val totalReactions = remember(authorPosts) {
+            authorPosts.sumOf { it.likesCount + it.dislikesCount }
+        }
         val isConnected = post.authorName.trim().lowercase() in connectedPeerNames
+        val isSelf = !post.isSeed && sellerProfile != null && (
+            (post.authorId.isNotBlank() && post.authorId == sellerProfile.deviceId) ||
+                (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(post.authorName, ignoreCase = true))
+            )
+        val isVerifiedBadge = post.authorBadge.contains("Verificad", ignoreCase = true)
+        val initialTier = inferAuthorAccountTier(
+            badge = post.authorBadge,
+            isVerified = isVerifiedBadge,
+            isSeed = post.isSeed,
+            remoteProfile = if (isSelf) sellerProfile else null,
+        )
         AuthorProfileBottomSheet(
             author = AuthorProfileSheetData(
                 name = post.authorName,
                 location = post.authorLocation,
-                badge = post.authorBadge.ifBlank { "Mundo" },
+                badge = post.authorBadge.ifBlank { "Básico" },
                 avatarPath = post.authorAvatar,
-                isVerified = post.authorBadge.contains("Verificad", ignoreCase = true),
+                accountTier = initialTier,
+                isVerified = isVerifiedBadge,
+                companyNif = if (isSelf) sellerProfile?.companyNif.orEmpty() else "",
+                bio = if (isSelf) sellerProfile?.bio.orEmpty() else "",
+                sourceArea = "Mundo",
+                lookupDeviceId = post.authorId,
                 postsCount = authorPosts.size.coerceAtLeast(1),
                 totalViews = totalViews,
+                totalReactions = totalReactions,
+                connectionsCount = if (isSelf) {
+                    maxOf(post.authorConnectionsCount, sellerProfile?.connectionsCount ?: 0)
+                } else {
+                    post.authorConnectionsCount
+                },
                 isConnected = isConnected,
                 isSeed = post.isSeed,
-                onConnect = { onConnectAuthor(post) },
+                isSelf = isSelf,
+                onConnect = { onDone -> onConnectAuthor(post, onDone) },
+                onUnfollowAgent = { onUnfollowAgent(post) },
                 onStartChat = { onStartTextChat(post) },
             ),
             repository = repository,

@@ -60,6 +60,7 @@ data class SellerProfileEntity(
     val pinHash: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
     val referredBy: String = "",
+    val connectionsCount: Int = 0,
 ) {
     fun isPlanActive(now: Long = System.currentTimeMillis()): Boolean = now < planExpiresAt
 
@@ -100,6 +101,13 @@ data class SellerProfileEntity(
         isCompanyAccount() && isVerifiedSeller() -> 10
         isVerifiedSeller() -> 5
         else -> 3
+    }
+
+    fun maxHumanConnectionsLimit(): Int = when {
+        isCompanyAccount() && isVerifiedSeller() -> 1000
+        isCompanyAccount() -> 500
+        isVerifiedSeller() -> 200
+        else -> 50
     }
 }
 

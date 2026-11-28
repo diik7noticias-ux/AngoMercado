@@ -158,6 +158,7 @@ fun PublishScreen(
     onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)? = null,
     onSetSellerPin: ((String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit)? = null,
     onLoginSeller: ((SellerProfileEntity) -> Unit)? = null,
+    onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (sellerProfile == null) {
@@ -168,6 +169,7 @@ fun PublishScreen(
             onSetSellerPin = onSetSellerPin,
             onLoginSeller = onLoginSeller,
             isPublishGate = true,
+            onDismiss = onBack,
             modifier = modifier,
         )
         return
@@ -546,16 +548,23 @@ fun PublishScreen(
                                 .height(52.dp)
                                 .testTag("publish_social_submit_button"),
                         ) {
-                            Text(if (isMundo) "Publicar no Mundo" else "Publicar na Comunidade")
+                            if (form.isPublishing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.5.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text("A publicar...")
+                            } else {
+                                Text(if (isMundo) "Publicar no Mundo" else "Publicar na Comunidade")
+                            }
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
-                return@Column
-            }
-
-            // MERCADO MODE TOGGLE: Publicar Anúncio vs O que Procuras
-            val isWantedMode = form.marketPostMode == ProductPostMode.WANTED
+            } else {
+                // MERCADO MODE TOGGLE: Publicar Anúncio vs O que Procuras
+                val isWantedMode = form.marketPostMode == ProductPostMode.WANTED
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 SegmentedButton(
                     selected = !isWantedMode,
@@ -1457,62 +1466,40 @@ fun PublishScreen(
             }
 
             // Submit Button
-            val planOk = sellerProfile.isPlanActive()
-            val quotaOk = todayPublishCount < dailyLimit
             val sponsorBalanceOk = !form.isFeatured || walletBalance >= selectedSponsorCost
-            if (!planOk) {
-                Button(
-                    onClick = onOpenWalletTopUp,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .testTag("publish_activate_plan_button"),
-                ) {
+            Button(
+                onClick = onPublishClick,
+                enabled = !form.isPublishing && sponsorBalanceOk,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .testTag("publish_submit_button"),
+            ) {
+                if (form.isPublishing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.5.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text("A publicar...")
+                } else if (!sponsorBalanceOk) {
                     Text(
-                        text = "Ativar Plano na Carteira",
+                        text = "Saldo insuficiente para patrocínio",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                } else {
+                    Text(
+                        text = when {
+                            form.isFeatured -> "Publicar e Patrocinar (-${FormatUtils.formatDt(selectedSponsorCost)})"
+                            isWantedMode -> "Publicar em O que Procuras"
+                            else -> "Publicar na Konexão"
+                        },
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
-            } else {
-                Button(
-                    onClick = onPublishClick,
-                    enabled = !form.isPublishing && quotaOk && sponsorBalanceOk,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .testTag("publish_submit_button"),
-                ) {
-                    if (form.isPublishing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.5.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text("A publicar...")
-                    } else if (!quotaOk) {
-                        Text(
-                            text = "Limite de $dailyLimit produtos hoje atingido",
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    } else if (!sponsorBalanceOk) {
-                        Text(
-                            text = "Saldo insuficiente para patrocínio",
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    } else {
-                        Text(
-                            text = when {
-                                form.isFeatured -> "Publicar e Patrocinar (-${FormatUtils.formatDt(selectedSponsorCost)})"
-                                isWantedMode -> "Publicar em O que Procuras"
-                                else -> "Publicar na Konexão"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                }
+            }
             }
 
             Spacer(modifier = Modifier.height(16.dp))

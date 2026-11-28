@@ -55,6 +55,7 @@ data class ProductEntity(
     val userCommented: Boolean = false,
     val viewsCount: Int = 0,
     val regionReachJson: String = "{}",
+    val authorConnectionsCount: Int = 0,
 ) {
     fun isWantedRequest(): Boolean = postMode == ProductPostMode.WANTED
 

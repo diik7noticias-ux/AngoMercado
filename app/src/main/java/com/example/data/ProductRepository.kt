@@ -75,6 +75,7 @@ class ProductRepository(
         const val MIN_TRANSFER_DT = 10L
         const val REFERRAL_BONUS_DT = 100L
         const val DEMAND_NOTIFY_COOLDOWN_MS = 12L * 60L * 60L * 1000L
+        const val NOTIFICATION_TTL_MS = 48L * 60L * 60L * 1000L
         private val SECURE_RANDOM = java.security.SecureRandom()
 
         fun planCostDt(planType: String): Long = when (planType) {
@@ -162,6 +163,7 @@ class ProductRepository(
     // --- CLOUD SYNC ---
 
     suspend fun syncVitrineFromCloud(actorIds: List<String> = emptyList()): Result<Int> {
+        pruneExpiredNotifications()
         val cloud = cloudClient ?: return Result.success(dao.getAllProductsSnapshot().size)
         if (!cloud.isConfigured) return Result.success(dao.getAllProductsSnapshot().size)
 
@@ -224,6 +226,7 @@ class ProductRepository(
                         commentsCount = maxOf(remote.commentsCount, local.commentsCount),
                         viewsCount = maxOf(remote.viewsCount, local.viewsCount),
                         regionReachJson = mergedRegions,
+                        authorConnectionsCount = maxOf(remote.authorConnectionsCount, local.authorConnectionsCount),
                     )
                 } else {
                     remote.copy(
@@ -778,6 +781,20 @@ class ProductRepository(
         return cloud.fetchSellerByAccountNumber(clean)
     }
 
+    suspend fun fetchPublicAuthorProfile(
+        deviceId: String = "",
+        contact: String = "",
+    ): SellerProfileEntity? {
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return null
+        if (deviceId.isNotBlank()) {
+            cloud.fetchSellerProfileCloud(deviceId).getOrNull()?.let { return it }
+        }
+        if (contact.isNotBlank()) {
+            cloud.fetchSellerByContact(contact).getOrNull()?.let { return it }
+        }
+        return null
+    }
+
     suspend fun transferDtToAccount(
         recipientAccount: String,
         amountDt: Long,
@@ -838,50 +855,22 @@ class ProductRepository(
         if (profile == null) {
             return PublishEligibility(
                 canPublish = false,
-                isPlanActive = false,
+                isPlanActive = true,
                 remainingDays = 0,
-                planType = SellerPlanType.TRIAL,
+                planType = "",
                 todayCount = todayCount,
                 reason = "Registe primeiro o seu perfil de vendedor.",
             )
         }
 
-        val active = profile.isPlanActive(now)
-        val remDays = profile.remainingDays(now)
-        val tierLimit = profile.dailyPublishLimit()
-
-        return when {
-            !active -> PublishEligibility(
-                canPublish = false,
-                isPlanActive = false,
-                remainingDays = 0,
-                planType = profile.planType,
-                todayCount = todayCount,
-                dailyLimit = tierLimit,
-                reason = "O seu período gratuito / plano expirou. Ative um Plano Vendedor (50 DT/dia, 150 DT/semana ou 450 DT/mês).",
-            )
-            todayCount >= tierLimit -> PublishEligibility(
-                canPublish = false,
-                isPlanActive = true,
-                remainingDays = remDays,
-                planType = profile.planType,
-                todayCount = todayCount,
-                dailyLimit = tierLimit,
-                reason = if (profile.isVerifiedSeller()) {
-                    "Atingiu o limite de $tierLimit publicações nas últimas 24h."
-                } else {
-                    "Atingiu o limite de $tierLimit publicações/dia do Vendedor Básico. Verifique o seu BI para subir para 5/dia!"
-                },
-            )
-            else -> PublishEligibility(
-                canPublish = true,
-                isPlanActive = true,
-                remainingDays = remDays,
-                planType = profile.planType,
-                todayCount = todayCount,
-                dailyLimit = tierLimit,
-            )
-        }
+        return PublishEligibility(
+            canPublish = true,
+            isPlanActive = true,
+            remainingDays = 99,
+            planType = "",
+            todayCount = todayCount,
+            dailyLimit = 9999,
+        )
     }
 
     suspend fun submitBiVerification(
@@ -1541,6 +1530,15 @@ class ProductRepository(
         notificationDao.markAllAsRead()
     }
 
+    suspend fun clearReadNotifications() {
+        notificationDao.deleteReadNotifications()
+    }
+
+    suspend fun pruneExpiredNotifications(maxAgeMs: Long = NOTIFICATION_TTL_MS) {
+        val cutoff = System.currentTimeMillis() - maxAgeMs
+        notificationDao.deleteOlderThan(cutoff)
+    }
+
     suspend fun addNotification(
         title: String,
         message: String,
@@ -1548,6 +1546,7 @@ class ProductRepository(
         targetProductId: String? = null,
         openComments: Boolean = false,
     ) {
+        pruneExpiredNotifications()
         notificationDao.insertNotification(
             AppNotificationEntity(
                 id = UUID.randomUUID().toString().take(12),
@@ -2225,6 +2224,7 @@ class ProductRepository(
             firesCount = 0,
             userFired = false,
             commentsCount = 0,
+            authorConnectionsCount = profileSnapshot?.connectionsCount ?: 0,
         )
 
         dao.insertProduct(entity)

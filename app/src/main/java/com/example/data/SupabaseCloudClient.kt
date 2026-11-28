@@ -210,7 +210,7 @@ class SupabaseCloudClient(
                 }
             }
 
-            val payload = JSONObject().apply {
+            fun buildPayload(includeExtended: Boolean) = JSONObject().apply {
                 put("id", product.id)
                 put("title", product.title)
                 put("description", product.description)
@@ -242,17 +242,33 @@ class SupabaseCloudClient(
                 put("fires_count", product.firesCount)
                 put("comments_count", product.commentsCount)
                 put("views_count", product.viewsCount)
+                if (includeExtended) {
+                    put("author_connections_count", product.authorConnectionsCount)
+                }
             }
 
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/products")
                 .withSupabaseHeaders("resolution=merge-duplicates")
-                .post(payload.toString().toRequestBody(jsonMediaType))
+                .post(buildPayload(true).toString().toRequestBody(jsonMediaType))
                 .build()
 
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
+            val firstCode = client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) return@runCatching
+                if (resp.code == 400 || resp.code == 404) resp.code else {
                     throw IllegalStateException("Erro ao publicar na nuvem (${resp.code}): ${resp.body?.string()}")
+                }
+            }
+            if (firstCode == 400 || firstCode == 404) {
+                val fallbackReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/products")
+                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .post(buildPayload(false).toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(fallbackReq).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("Erro ao publicar na nuvem (${resp.code}): ${resp.body?.string()}")
+                    }
                 }
             }
         }
@@ -304,6 +320,7 @@ class SupabaseCloudClient(
                     firesCount = obj.optInt("fires_count", 0),
                     commentsCount = obj.optInt("comments_count", 0),
                     viewsCount = obj.optInt("views_count", 0),
+                    authorConnectionsCount = obj.optInt("author_connections_count", 0),
                 )
                 entity.mediaFilenames().forEach { fname ->
                     downloadMediaIfMissing("product-media", "products/${entity.id}/$fname", fname)
@@ -1506,6 +1523,7 @@ class SupabaseCloudClient(
                     biNumber = o.optString("bi_number"),
                     biStatus = o.optString("bi_status", BiVerificationStatus.NONE),
                     updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
+                    connectionsCount = o.optInt("connections_count", 0),
                 )
             }
         }
@@ -1564,6 +1582,7 @@ class SupabaseCloudClient(
         aiVerificationSummary = o.optString("ai_verification_summary"),
         updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
         referredBy = o.optString("referred_by"),
+        connectionsCount = o.optInt("connections_count", 0),
     )
 
     suspend fun fetchNotificationsCloud(deviceId: String): Result<List<AppNotificationEntity>> =
@@ -2014,8 +2033,10 @@ class SupabaseCloudClient(
                                 authorBadge = o.optString("author_badge"),
                                 isSeed = o.optBoolean("is_seed", false),
                                 likesCount = o.optInt("likes_count", 0),
+                                dislikesCount = o.optInt("dislikes_count", 0),
                                 commentsCount = o.optInt("comments_count", 0),
                                 viewsCount = o.optInt("views_count", 0),
+                                authorConnectionsCount = o.optInt("author_connections_count", 0),
                                 createdAt = o.optLong("created_at", System.currentTimeMillis()),
                             ),
                         )
@@ -2043,7 +2064,9 @@ class SupabaseCloudClient(
                     put("likes_count", post.likesCount)
                     put("comments_count", post.commentsCount)
                     if (includeExtended) {
+                        put("dislikes_count", post.dislikesCount)
                         put("views_count", post.viewsCount)
+                        put("author_connections_count", post.authorConnectionsCount)
                         put("media_paths_json", post.mediaPathsJson)
                     }
                     put("created_at", post.createdAt)
@@ -2201,6 +2224,50 @@ class SupabaseCloudClient(
                 }
             }
         }
+
+    suspend fun syncAuthorConnectionsCountCloud(
+        deviceId: String,
+        sellerContact: String,
+        connectionsCount: Int,
+    ) = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext
+        val safeCount = connectionsCount.coerceAtLeast(0)
+        if (deviceId.isNotBlank()) {
+            runCatching {
+                val enc = java.net.URLEncoder.encode(deviceId, "UTF-8")
+                val sellerBody = JSONObject().put("connections_count", safeCount).toString().toRequestBody(jsonMediaType)
+                client.newCall(
+                    Request.Builder()
+                        .url("$baseUrl/rest/v1/sellers?device_id=eq.$enc")
+                        .withSupabaseHeaders()
+                        .patch(sellerBody)
+                        .build(),
+                ).execute().close()
+
+                val postBody = JSONObject().put("author_connections_count", safeCount).toString().toRequestBody(jsonMediaType)
+                client.newCall(
+                    Request.Builder()
+                        .url("$baseUrl/rest/v1/feed_posts?author_id=eq.$enc")
+                        .withSupabaseHeaders()
+                        .patch(postBody)
+                        .build(),
+                ).execute().close()
+            }
+        }
+        if (sellerContact.isNotBlank()) {
+            runCatching {
+                val enc = java.net.URLEncoder.encode(sellerContact, "UTF-8")
+                val prodBody = JSONObject().put("author_connections_count", safeCount).toString().toRequestBody(jsonMediaType)
+                client.newCall(
+                    Request.Builder()
+                        .url("$baseUrl/rest/v1/products?seller_contact=eq.$enc")
+                        .withSupabaseHeaders()
+                        .patch(prodBody)
+                        .build(),
+                ).execute().close()
+            }
+        }
+    }
 
     suspend fun upsertSavedPostCloud(item: SavedPostEntity): Result<Unit> =
         withContext(Dispatchers.IO) {

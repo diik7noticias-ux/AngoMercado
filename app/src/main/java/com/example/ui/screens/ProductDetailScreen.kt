@@ -49,7 +49,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
@@ -102,7 +101,10 @@ import com.example.data.ProductMediaType
 import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.ui.GuestCommenterMemory
+import com.example.ui.components.AuthorProfileBottomSheet
+import com.example.ui.components.AuthorProfileSheetData
 import com.example.ui.components.ThreadedCommentsBottomSheet
+import com.example.ui.components.inferAuthorAccountTier
 import com.example.util.FormatUtils
 import com.example.util.ShareHelper
 import kotlinx.coroutines.flow.Flow
@@ -136,12 +138,15 @@ fun ProductDetailScreen(
     openCommentsInitially: Boolean = false,
     onSyncComments: (String) -> Unit = {},
     onRecordView: (String) -> Unit = {},
+    connectedPeerNames: Set<String> = emptySet(),
+    onConnectSeller: (ProductEntity, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
     onOpenTextChat: (ProductEntity) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showCommentsSheet by remember(openCommentsInitially) { mutableStateOf(openCommentsInitially) }
+    var showAuthorSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(product?.id) {
         product?.id?.let { id ->
@@ -585,13 +590,15 @@ fun ProductDetailScreen(
                         }
                     }
 
-                    // Seller & Location Card
+                    // Seller & Location Card (abre perfil do autor para conectar e conversar)
                     Surface(
+                        onClick = { showAuthorSheet = true },
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium),
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+                            .testTag("detail_seller_profile_card"),
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
@@ -674,6 +681,12 @@ fun ProductDetailScreen(
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                             }
+
+                            Text(
+                                text = "Toque aqui para visitar o perfil do anunciante, conectar ou conversar",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                         }
                     }
 
@@ -769,25 +782,6 @@ fun ProductDetailScreen(
                                 Text(if (isSponsored) "Partilhar Anúncio Patrocinado" else "Partilhar Produto")
                             }
                         }
-                    }
-
-                    Button(
-                        onClick = { onOpenTextChat(product) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("detail_text_chat_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Sms,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (product.isWantedRequest()) "Responder à Procura (Texto)" else "Negociar por Texto",
-                            fontWeight = FontWeight.Bold,
-                        )
                     }
 
                     // Contact Actions: WhatsApp (registered number) & Call (alternative number if set)
@@ -916,6 +910,47 @@ fun ProductDetailScreen(
                     onResult,
                 )
             },
+        )
+    }
+
+    if (showAuthorSheet && product != null) {
+        val isConnected = product.sellerName.trim().lowercase() in connectedPeerNames
+        val isSelf = sellerProfile != null && (
+            (sellerProfile.contact.isNotBlank() && sellerProfile.contact == product.sellerContact) ||
+                (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(product.sellerName, ignoreCase = true))
+            )
+        val initialTier = inferAuthorAccountTier(
+            badge = if (product.sellerVerified) "Verificado" else "Básico",
+            isVerified = product.sellerVerified,
+            remoteProfile = if (isSelf) sellerProfile else null,
+        )
+        AuthorProfileBottomSheet(
+            author = AuthorProfileSheetData(
+                name = product.sellerName.ifBlank { "Vendedor Konexão" },
+                location = "${product.originMunicipality}, ${product.originProvince}",
+                badge = if (product.sellerVerified) "Vendedor Verificado" else "Básico",
+                avatarPath = product.sellerAvatarPath,
+                accountTier = initialTier,
+                isVerified = product.sellerVerified,
+                companyNif = if (isSelf) sellerProfile?.companyNif.orEmpty() else "",
+                bio = if (isSelf) sellerProfile?.bio.orEmpty() else "",
+                sourceArea = "Mercado",
+                lookupContact = product.sellerContact,
+                postsCount = 1,
+                totalViews = product.viewsCount,
+                totalReactions = product.likesCount + product.firesCount,
+                connectionsCount = if (isSelf) {
+                    maxOf(product.authorConnectionsCount, sellerProfile?.connectionsCount ?: 0)
+                } else {
+                    product.authorConnectionsCount
+                },
+                isConnected = isConnected,
+                isSelf = isSelf,
+                onConnect = { onDone -> onConnectSeller(product, onDone) },
+                onStartChat = { onOpenTextChat(product) },
+            ),
+            repository = repository,
+            onDismiss = { showAuthorSheet = false },
         )
     }
 

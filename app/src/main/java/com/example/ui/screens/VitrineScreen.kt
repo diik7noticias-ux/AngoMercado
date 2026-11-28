@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -28,6 +29,8 @@ import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -64,8 +67,10 @@ import com.example.ui.GuestCommenterMemory
 import com.example.ui.VitrineUiState
 import com.example.ui.components.AuthorProfileBottomSheet
 import com.example.ui.components.AuthorProfileSheetData
+import com.example.ui.components.KonexaoFeedSkeletonList
 import com.example.ui.components.ProductSocialCard
 import com.example.ui.components.ThreadedCommentsBottomSheet
+import com.example.ui.components.inferAuthorAccountTier
 import kotlinx.coroutines.flow.Flow
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -101,22 +106,62 @@ fun VitrineScreen(
     onGoToPublish: () -> Unit,
     savedTargetIds: Set<String> = emptySet(),
     connectedPeerNames: Set<String> = emptySet(),
-    onConnectSeller: (ProductEntity) -> Unit = {},
+    onConnectSeller: (ProductEntity, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
     onToggleSaveProduct: (ProductEntity) -> Unit = {},
     onReportProduct: (ProductEntity) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
 
+    var onlyConnected by remember { mutableStateOf(false) }
     var activeCommentProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var activeContactProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var activeAuthorProduct by remember { mutableStateOf<ProductEntity?>(null) }
+
+    val displayedProducts = remember(uiState.products, onlyConnected, connectedPeerNames) {
+        if (onlyConnected) {
+            uiState.products.filter { it.sellerName.trim().lowercase() in connectedPeerNames }
+        } else {
+            uiState.products
+        }
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
+        if (connectedPeerNames.isNotEmpty() || onlyConnected) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    FilterChip(
+                        selected = !onlyConnected,
+                        onClick = { onlyConnected = false },
+                        label = { Text("🏪 Todos") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                        modifier = Modifier.testTag("vitrine_filter_all"),
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = onlyConnected,
+                        onClick = { onlyConnected = !onlyConnected },
+                        label = { Text("🤝 Só Conectados") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                        modifier = Modifier.testTag("vitrine_filter_connected"),
+                    )
+                }
+            }
+        }
         PullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = onRefresh,
@@ -134,11 +179,18 @@ fun VitrineScreen(
                 }
                 .testTag("vitrine_pull_refresh"),
         ) {
-            if (uiState.products.isEmpty()) {
+            if ((uiState.isInitialLoading || uiState.isRefreshing) && uiState.products.isEmpty()) {
+                KonexaoFeedSkeletonList(
+                    showMediaPlaceholder = true,
+                    testTag = "vitrine_shimmer_skeleton",
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (displayedProducts.isEmpty()) {
                 EmptyVitrineState(
-                    isFiltered = uiState.totalCount > 0 || uiState.searchQuery.isNotBlank() || uiState.selectedProvince != "Todas",
+                    isFiltered = onlyConnected || uiState.totalCount > 0 || uiState.searchQuery.isNotBlank() || uiState.selectedProvince != "Todas",
                     submittedQuery = uiState.searchQuery,
                     onClearFilter = {
+                        onlyConnected = false
                         onClearSearch()
                         onProvinceSelected("Todas")
                     },
@@ -151,7 +203,7 @@ fun VitrineScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(uiState.products, key = { it.id }) { product ->
+                    items(displayedProducts, key = { it.id }) { product ->
                         val isOwner = remember(sellerProfile, product.sellerContact, product.sellerName) {
                             sellerProfile != null && (
                                 (sellerProfile.contact.isNotBlank() && sellerProfile.contact == product.sellerContact) ||
@@ -180,10 +232,6 @@ fun VitrineScreen(
                             onOpenContact = {
                                 onRecordView(product.id)
                                 activeContactProduct = product
-                            },
-                            onOpenTextChat = {
-                                onRecordView(product.id)
-                                onOpenTextChat(product)
                             },
                             onRenewProduct = { onRenewProduct(product) },
                             onToggleSave = { onToggleSaveProduct(product) },
@@ -236,18 +284,42 @@ fun VitrineScreen(
             uiState.products.filter { it.sellerName.equals(product.sellerName, ignoreCase = true) }
         }
         val totalViews = remember(authorPosts) { authorPosts.sumOf { it.viewsCount } }
+        val totalReactions = remember(authorPosts) {
+            authorPosts.sumOf { it.likesCount + it.firesCount }
+        }
         val isConnected = product.sellerName.trim().lowercase() in connectedPeerNames
+        val isSelf = sellerProfile != null && (
+            (sellerProfile.contact.isNotBlank() && sellerProfile.contact == product.sellerContact) ||
+                (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(product.sellerName, ignoreCase = true))
+            )
+        val initialTier = inferAuthorAccountTier(
+            badge = if (product.sellerVerified) "Verificado" else "Básico",
+            isVerified = product.sellerVerified,
+            remoteProfile = if (isSelf) sellerProfile else null,
+        )
         AuthorProfileBottomSheet(
             author = AuthorProfileSheetData(
                 name = product.sellerName.ifBlank { "Vendedor Konexão" },
                 location = "${product.originMunicipality}, ${product.originProvince}",
-                badge = if (product.sellerVerified) "Vendedor Verificado" else "Mercado",
+                badge = if (product.sellerVerified) "Vendedor Verificado" else "Básico",
                 avatarPath = product.sellerAvatarPath,
+                accountTier = initialTier,
                 isVerified = product.sellerVerified,
+                companyNif = if (isSelf) sellerProfile?.companyNif.orEmpty() else "",
+                bio = if (isSelf) sellerProfile?.bio.orEmpty() else "",
+                sourceArea = "Mercado",
+                lookupContact = product.sellerContact,
                 postsCount = authorPosts.size.coerceAtLeast(1),
                 totalViews = totalViews,
+                totalReactions = totalReactions,
+                connectionsCount = if (isSelf) {
+                    maxOf(product.authorConnectionsCount, sellerProfile?.connectionsCount ?: 0)
+                } else {
+                    product.authorConnectionsCount
+                },
                 isConnected = isConnected,
-                onConnect = { onConnectSeller(product) },
+                isSelf = isSelf,
+                onConnect = { onDone -> onConnectSeller(product, onDone) },
                 onStartChat = { onOpenTextChat(product) },
             ),
             repository = repository,

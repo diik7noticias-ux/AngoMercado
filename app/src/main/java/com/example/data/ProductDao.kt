@@ -59,6 +59,9 @@ interface ProductDao {
     @Query("UPDATE products SET sellerVerified = :verified")
     suspend fun updateAllSellerVerified(verified: Boolean)
 
+    @Query("UPDATE products SET authorConnectionsCount = :count WHERE sellerContact = :sellerContact AND :sellerContact != ''")
+    suspend fun updateAuthorConnectionsCount(sellerContact: String, count: Int)
+
     @Query("SELECT COUNT(*) FROM products WHERE createdAt >= :sinceTimestamp")
     fun observeCountCreatedSince(sinceTimestamp: Long): Flow<Int>
 

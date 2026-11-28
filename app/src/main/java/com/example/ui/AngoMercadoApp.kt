@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Menu
@@ -30,6 +31,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -40,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -144,6 +147,9 @@ fun AngoMercadoApp(
     val socialSearchQuery by viewModel.socialSearchQuery.collectAsStateWithLifecycle()
     val chatSearchQuery by viewModel.chatSearchQuery.collectAsStateWithLifecycle()
     val selectedProvince by viewModel.selectedProvinceState.collectAsStateWithLifecycle()
+    val selectedMunicipality by viewModel.selectedMunicipalityState.collectAsStateWithLifecycle()
+    val isInitialFeedsLoading by viewModel.isInitialFeedsLoadingState.collectAsStateWithLifecycle()
+    val isRefreshingFeeds by viewModel.isRefreshingFeedsState.collectAsStateWithLifecycle()
     val unreadChatsCount = remember(conversations) { conversations.sumOf { it.unreadCount } }
     val savedTargetIds = remember(savedPosts) { savedPosts.map { it.targetId }.toSet() }
     val connectedPeerNames = remember(connections) {
@@ -162,6 +168,7 @@ fun AngoMercadoApp(
     }
 
     var requestedMenuSection by remember { mutableStateOf<String?>(null) }
+    var lastFeedContext by remember { mutableStateOf("MERCADO") }
     var selectedConversationId by remember { mutableStateOf<String?>(null) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var pendingReportTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) } // targetId, title, author
@@ -169,6 +176,13 @@ fun AngoMercadoApp(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
     val currentRoute = currentDestination?.route
+    LaunchedEffect(currentRoute) {
+        when (currentRoute) {
+            AppRoutes.ROUTE_VITRINE -> lastFeedContext = "MERCADO"
+            AppRoutes.ROUTE_COMUNIDADE -> lastFeedContext = FeedType.COMUNIDADE
+            AppRoutes.ROUTE_MUNDO -> lastFeedContext = FeedType.MUNDO
+        }
+    }
     val isDetailRoute = currentRoute == AppRoutes.ROUTE_DETAIL_PATTERN
     val isActiveChatThread = currentRoute == AppRoutes.ROUTE_CONVERSAS && selectedConversationId != null
     val showTopKonexaoChrome = currentRoute in setOf(
@@ -247,14 +261,68 @@ fun AngoMercadoApp(
 
         Scaffold(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            floatingActionButtonPosition = FabPosition.End,
+            floatingActionButton = {
+                if (!useRail && showTopKonexaoChrome && sellerProfile == null) {
+                    ExtendedFloatingActionButton(
+                        onClick = {
+                            val dest = when (currentRoute) {
+                                AppRoutes.ROUTE_COMUNIDADE -> FeedType.COMUNIDADE
+                                AppRoutes.ROUTE_MUNDO -> FeedType.MUNDO
+                                else -> "MERCADO"
+                            }
+                            viewModel.onPublishDestinationChanged(dest)
+                            navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = "Publicar",
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = "Publicar",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            )
+                        },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .testTag("guest_publish_fab"),
+                    )
+                }
+            },
             bottomBar = {
                 if (!useRail && showTopKonexaoChrome && sellerProfile != null) {
+                    val prof = sellerProfile
+                    val myComunidadeCount = remember(comunidadePosts, prof) {
+                        if (prof == null) 0
+                        else comunidadePosts.count { post ->
+                            !post.isSeed && (
+                                (prof.deviceId.isNotBlank() && post.authorId == prof.deviceId) ||
+                                    post.authorName.equals(prof.name, ignoreCase = true)
+                                )
+                        }
+                    }
+                    val myMundoCount = remember(mundoPosts, prof) {
+                        if (prof == null) 0
+                        else mundoPosts.count { post ->
+                            !post.isSeed && (
+                                (prof.deviceId.isNotBlank() && post.authorId == prof.deviceId) ||
+                                    post.authorName.equals(prof.name, ignoreCase = true)
+                                )
+                        }
+                    }
                     val contextualPubCount = when (currentRoute) {
-                        AppRoutes.ROUTE_MUNDO -> mundoPosts.size
+                        AppRoutes.ROUTE_MUNDO -> myMundoCount
+                        AppRoutes.ROUTE_COMUNIDADE -> myComunidadeCount
                         AppRoutes.ROUTE_VITRINE -> myMarketAdsCount
                         else -> 0
                     }
                     val showContextCounts = currentRoute == AppRoutes.ROUTE_VITRINE ||
+                        currentRoute == AppRoutes.ROUTE_COMUNIDADE ||
                         currentRoute == AppRoutes.ROUTE_MUNDO
                     KonexaoBottomBar(
                         currentRoute = currentRoute,
@@ -403,10 +471,37 @@ fun AngoMercadoApp(
                             },
                             selectedProvince = selectedProvince,
                             onProvinceSelected = viewModel::onProvinceSelected,
+                            selectedMunicipality = selectedMunicipality,
+                            onMunicipalitySelected = viewModel::onMunicipalitySelected,
                             onSelectRoute = { route -> navigateTopLevel(route) },
                             unreadChatsCount = unreadChatsCount,
                             isLoggedIn = sellerProfile != null,
                         )
+                        if (!isSearchBarOpen) {
+                            val contextText = when (currentRoute) {
+                                AppRoutes.ROUTE_VITRINE -> "🏪 Neste momento estás a navegar pelo Mercado"
+                                AppRoutes.ROUTE_COMUNIDADE -> {
+                                    val mun = sellerProfile?.originMunicipality?.takeIf { it.isNotBlank() } ?: "o teu município"
+                                    "👥 Neste momento estás na tua Comunidade ($mun)"
+                                }
+                                AppRoutes.ROUTE_MUNDO -> "🌍 Neste momento estás a navegar pelo Mundo"
+                                else -> ""
+                            }
+                            if (contextText.isNotBlank()) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = contextText,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     Box(
@@ -461,12 +556,13 @@ fun AngoMercadoApp(
                                 },
                                 savedTargetIds = savedTargetIds,
                                 connectedPeerNames = connectedPeerNames,
-                                onConnectSeller = { prod ->
+                                onConnectSeller = { prod, onDone ->
                                     viewModel.connectWithPeer(
                                         peerName = prod.sellerName,
                                         peerPhone = prod.sellerContact,
                                         peerLocation = "${prod.originMunicipality}, ${prod.originProvince}",
                                         peerBadge = if (prod.sellerVerified) "Verificado" else "Mercado",
+                                        onResult = onDone,
                                     )
                                 },
                                 onToggleSaveProduct = { prod ->
@@ -494,6 +590,7 @@ fun AngoMercadoApp(
                                 onRefresh = viewModel::refreshFeeds,
                                 onRecordPostView = viewModel::recordSocialPostView,
                                 onToggleLike = viewModel::toggleSocialPostLike,
+                                onToggleDislike = viewModel::toggleSocialPostDislike,
                                 onObserveComments = viewModel::observeSocialComments,
                                 onAddComment = viewModel::addSocialComment,
                                 onStartTextChat = { post ->
@@ -508,6 +605,9 @@ fun AngoMercadoApp(
                                 },
                                 searchQuery = socialSearchQuery,
                                 selectedProvince = selectedProvince,
+                                selectedMunicipality = selectedMunicipality,
+                                isLoading = isInitialFeedsLoading,
+                                isRefreshing = isRefreshingFeeds,
                                 savedTargetIds = savedTargetIds,
                                 connectedPeerNames = connectedPeerNames,
                                 onToggleSavePost = { post ->
@@ -519,12 +619,17 @@ fun AngoMercadoApp(
                                         authorName = post.authorName,
                                     )
                                 },
-                                onConnectAuthor = { post ->
+                                onConnectAuthor = { post, onDone ->
                                     viewModel.connectWithPeer(
                                         peerName = post.authorName,
                                         peerLocation = post.authorLocation,
                                         peerBadge = post.authorBadge,
+                                        isAgentFollow = post.isSeed,
+                                        onResult = onDone,
                                     )
+                                },
+                                onUnfollowAgent = { post ->
+                                    viewModel.unfollowAgent(post.authorName)
                                 },
                                 onReportPost = { post ->
                                     pendingReportTarget = Triple(post.id, post.title, post.authorName)
@@ -609,6 +714,7 @@ fun AngoMercadoApp(
                                 onVerifySellerRecovery = viewModel::verifySellerRecovery,
                                 onSetSellerPin = viewModel::setSellerPin,
                                 onLoginSeller = viewModel::loginSeller,
+                                onBack = { navController.popBackStack() },
                             )
                         }
 
@@ -622,6 +728,7 @@ fun AngoMercadoApp(
                                 onRefresh = viewModel::refreshFeeds,
                                 onRecordPostView = viewModel::recordSocialPostView,
                                 onToggleLike = viewModel::toggleSocialPostLike,
+                                onToggleDislike = viewModel::toggleSocialPostDislike,
                                 onObserveComments = viewModel::observeSocialComments,
                                 onAddComment = viewModel::addSocialComment,
                                 onStartTextChat = { post ->
@@ -636,6 +743,8 @@ fun AngoMercadoApp(
                                 },
                                 searchQuery = socialSearchQuery,
                                 selectedProvince = selectedProvince,
+                                isLoading = isInitialFeedsLoading,
+                                isRefreshing = isRefreshingFeeds,
                                 savedTargetIds = savedTargetIds,
                                 connectedPeerNames = connectedPeerNames,
                                 onToggleSavePost = { post ->
@@ -647,12 +756,17 @@ fun AngoMercadoApp(
                                         authorName = post.authorName,
                                     )
                                 },
-                                onConnectAuthor = { post ->
+                                onConnectAuthor = { post, onDone ->
                                     viewModel.connectWithPeer(
                                         peerName = post.authorName,
                                         peerLocation = post.authorLocation,
                                         peerBadge = post.authorBadge,
+                                        isAgentFollow = post.isSeed,
+                                        onResult = onDone,
                                     )
+                                },
+                                onUnfollowAgent = { post ->
+                                    viewModel.unfollowAgent(post.authorName)
                                 },
                                 onReportPost = { post ->
                                     pendingReportTarget = Triple(post.id, post.title, post.authorName)
@@ -789,6 +903,8 @@ fun AngoMercadoApp(
                                     }
                                 },
                                 onOpenAdmin = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
+                                initialFeedContext = lastFeedContext,
+                                onUpdateBasicAvatar = viewModel::updateBasicAvatar,
                             )
                         }
 
@@ -824,6 +940,16 @@ fun AngoMercadoApp(
                                 openCommentsInitially = openComments,
                                 onSyncComments = viewModel::syncCommentsForProduct,
                                 onRecordView = viewModel::recordProductView,
+                                connectedPeerNames = connectedPeerNames,
+                                onConnectSeller = { prod, onDone ->
+                                    viewModel.connectWithPeer(
+                                        peerName = prod.sellerName,
+                                        peerPhone = prod.sellerContact,
+                                        peerLocation = "${prod.originMunicipality}, ${prod.originProvince}",
+                                        peerBadge = if (prod.sellerVerified) "Verificado" else "Mercado",
+                                        onResult = onDone,
+                                    )
+                                },
                                 onOpenTextChat = { targetProduct ->
                                     viewModel.openMarketTextChat(targetProduct) { conv ->
                                         selectedConversationId = conv.id
@@ -846,16 +972,18 @@ fun AngoMercadoApp(
                                 sellerProfile = sellerProfile,
                                 todayPublishCount = todayPublishCount,
                                 repository = viewModel.repository,
+                                adminConfig = adminConfig,
+                                receipts = allReceipts,
                                 onCreateTempCameraImageUri = viewModel::createTempCameraImageUri,
                                 onBack = { navController.popBackStack() },
                                 showBackButton = true,
                                 onSubmitBi = viewModel::submitBiVerification,
                                 onUpdateBasicAvatar = viewModel::updateBasicAvatar,
                                 onUpdateSellerBio = viewModel::updateSellerBio,
-                                onOpenMenu = {
-                                    navController.popBackStack()
-                                    navController.navigate(AppRoutes.ROUTE_MENU)
-                                },
+                                onSubmitWalletTopUp = viewModel::submitWalletTopUp,
+                                onTransferDt = viewModel::transferDtToAccount,
+                                onFindRecipientByAccount = viewModel::findRecipientByAccount,
+                                onGetReferralStats = viewModel::getReferralStats,
                                 onLogoutSeller = { viewModel.logoutSeller() },
                             )
                         }
@@ -906,6 +1034,7 @@ fun AngoMercadoApp(
                 notifications = notifications,
                 onMarkRead = viewModel::markNotificationRead,
                 onMarkAllRead = viewModel::markAllNotificationsRead,
+                onClearRead = viewModel::clearReadNotifications,
                 onNotificationClick = { notif ->
                     showNotificationsSheet = false
                     val suggested = notif.suggestedTitle
@@ -914,7 +1043,11 @@ fun AngoMercadoApp(
                         viewModel.prefillPublishTitle(suggested)
                         navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                     } else if (!pid.isNullOrBlank()) {
-                        navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=${notif.openComments}")
+                        when {
+                            pid.startsWith("SOCIAL:MUNDO:") -> navigateTopLevel(AppRoutes.ROUTE_MUNDO)
+                            pid.startsWith("SOCIAL:COMUNIDADE:") -> navigateTopLevel(AppRoutes.ROUTE_COMUNIDADE)
+                            else -> navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=${notif.openComments}")
+                        }
                     }
                 },
                 onDismiss = { showNotificationsSheet = false },

@@ -1,10 +1,12 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -241,13 +243,88 @@ fun MenuScreen(
     onRemoveSavedPost: (SavedPostEntity) -> Unit = {},
     onSubmitFeedbackOrReport: (kind: String, reason: String, details: String, onDone: (Result<Unit>) -> Unit) -> Unit = { _, _, _, cb -> cb(Result.success(Unit)) },
     onOpenAdmin: () -> Unit = {},
+    initialFeedContext: String = "MERCADO",
+    onUpdateBasicAvatar: ((Uri, (Result<Unit>) -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val myComunidadePosts = remember(comunidadePosts, sellerProfile) {
+        val prof = sellerProfile ?: return@remember emptyList()
+        comunidadePosts.filter { post ->
+            !post.isSeed && (
+                (prof.deviceId.isNotBlank() && post.authorId == prof.deviceId) ||
+                    post.authorName.equals(prof.name, ignoreCase = true)
+                )
+        }
+    }
+    val myMundoPosts = remember(mundoPosts, sellerProfile) {
+        val prof = sellerProfile ?: return@remember emptyList()
+        mundoPosts.filter { post ->
+            !post.isSeed && (
+                (prof.deviceId.isNotBlank() && post.authorId == prof.deviceId) ||
+                    post.authorName.equals(prof.name, ignoreCase = true)
+                )
+        }
+    }
     var currentSection by remember { mutableStateOf(MenuSection.HUB) }
-    var requestedAdsTab by remember { mutableStateOf("MERCADO") }
+    var requestedAdsTab by remember(initialFeedContext) { mutableStateOf(initialFeedContext) }
     var feedbackInitialKind by remember { mutableStateOf(FeedbackKind.SUGGESTION) }
     var showAuthDialog by remember { mutableStateOf(false) }
+    var showAvatarViewer by remember { mutableStateOf(false) }
+    var activeCameraPair by remember { mutableStateOf<Pair<File, Uri>?>(null) }
+
+    val takeAvatarPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { success ->
+        val pair = activeCameraPair
+        if (success && pair != null) {
+            onUpdateBasicAvatar?.invoke(pair.second) { res ->
+                res.onSuccess {
+                    Toast.makeText(context, "Foto de perfil atualizada!", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, err.message ?: "Erro ao atualizar foto.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val avatarCameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            val pair = onCreateTempCameraImageUri()
+            activeCameraPair = pair
+            takeAvatarPhotoLauncher.launch(pair.second)
+        } else {
+            Toast.makeText(context, "Permissão de câmara necessária.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val pickAvatarLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            onUpdateBasicAvatar?.invoke(uri) { res ->
+                res.onSuccess {
+                    Toast.makeText(context, "Foto de perfil atualizada!", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, err.message ?: "Erro ao atualizar foto.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun launchAvatarCamera() {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            val pair = onCreateTempCameraImageUri()
+            activeCameraPair = pair
+            takeAvatarPhotoLauncher.launch(pair.second)
+        } else {
+            avatarCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
 
     LaunchedEffect(requestedSection) {
         when (requestedSection) {
@@ -314,7 +391,11 @@ fun MenuScreen(
         MenuSection.PROFILE -> "Perfil (Regra 30 dias)"
         MenuSection.WALLET -> "A Carteira"
         MenuSection.WALLET_TOPUP -> "Carregar a Carteira"
-        MenuSection.MY_ADS -> "Meus Anúncios"
+        MenuSection.MY_ADS -> when (requestedAdsTab) {
+            "COMUNIDADE" -> "Publicações • Comunidade"
+            "MUNDO" -> "Publicações • Mundo"
+            else -> "Publicações • Mercado"
+        }
         MenuSection.MOST_SEARCHED -> "Mais Procurados"
         MenuSection.CONNECTIONS -> "Konexões"
         MenuSection.SAVED_STATS -> "Guardados & Estatísticas"
@@ -403,6 +484,9 @@ fun MenuScreen(
                         MenuHubContent(
                             sellerProfile = sellerProfile,
                             myProductsCount = myProducts.size,
+                            myComunidadeCount = myComunidadePosts.size,
+                            myMundoCount = myMundoPosts.size,
+                            initialFeedContext = initialFeedContext,
                             topDemandsCount = topSearchDemands.size,
                             connectionsCount = connections.size,
                             savedCount = savedPosts.size,
@@ -419,8 +503,13 @@ fun MenuScreen(
                             onOpenMyAds = {
                                 if (sellerProfile == null) showAuthDialog = true
                                 else {
-                                    requestedAdsTab = "MERCADO"
+                                    requestedAdsTab = initialFeedContext
                                     currentSection = MenuSection.MY_ADS
+                                }
+                            },
+                            onOpenAvatarViewer = {
+                                if (sellerProfile != null) {
+                                    showAvatarViewer = true
                                 }
                             },
                             onOpenMostSearched = { currentSection = MenuSection.MOST_SEARCHED },
@@ -447,6 +536,9 @@ fun MenuScreen(
                         if (sellerProfile != null) {
                             MenuProfileSection(
                                 profile = sellerProfile,
+                                repository = repository,
+                                canEditAvatar = onUpdateBasicAvatar != null,
+                                onOpenAvatarViewer = { showAvatarViewer = true },
                                 onUpdateSensitiveProfile = onUpdateSensitiveProfile,
                             )
                         }
@@ -492,8 +584,8 @@ fun MenuScreen(
                     MenuSection.MY_ADS -> {
                         MenuMyAdsSection(
                             myProducts = myProducts,
-                            comunidadePosts = comunidadePosts,
-                            mundoPosts = mundoPosts,
+                            comunidadePosts = myComunidadePosts,
+                            mundoPosts = myMundoPosts,
                             initialTab = requestedAdsTab,
                             walletBalanceKz = sellerProfile?.walletBalanceKz ?: 0L,
                             onProductClick = onProductClick,
@@ -513,6 +605,7 @@ fun MenuScreen(
                     MenuSection.CONNECTIONS -> {
                         MenuConnectionsSection(
                             connections = connections,
+                            maxHumanConnections = sellerProfile?.maxHumanConnectionsLimit() ?: 50,
                             onAddConnection = onAddConnection,
                             onUpdateStatus = onUpdateConnectionStatus,
                             onRemoveConnection = onRemoveConnection,
@@ -574,12 +667,33 @@ fun MenuScreen(
             },
         )
     }
+
+    if (showAvatarViewer && sellerProfile != null) {
+        val viewerAvatarFile = remember(sellerProfile.avatarPath) {
+            sellerProfile.avatarPath.let { repository.resolveMediaFile(it) }?.takeIf { it.exists() }
+        }
+        com.example.ui.components.AvatarViewerAndPickerDialog(
+            displayName = sellerProfile.name,
+            avatarFile = viewerAvatarFile,
+            canEdit = onUpdateBasicAvatar != null,
+            onPickGallery = {
+                pickAvatarLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            },
+            onTakeCameraPhoto = { launchAvatarCamera() },
+            onDismiss = { showAvatarViewer = false },
+        )
+    }
 }
 
 @Composable
 private fun MenuHubContent(
     sellerProfile: SellerProfileEntity?,
     myProductsCount: Int,
+    myComunidadeCount: Int = 0,
+    myMundoCount: Int = 0,
+    initialFeedContext: String = "MERCADO",
     topDemandsCount: Int,
     connectionsCount: Int,
     savedCount: Int,
@@ -588,6 +702,7 @@ private fun MenuHubContent(
     onOpenProfile: () -> Unit,
     onOpenWallet: () -> Unit,
     onOpenMyAds: () -> Unit,
+    onOpenAvatarViewer: () -> Unit = {},
     onOpenMostSearched: () -> Unit,
     onOpenConnections: () -> Unit,
     onOpenSavedStats: () -> Unit,
@@ -745,13 +860,16 @@ private fun MenuHubContent(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier
-                        .size(50.dp)
-                        .clip(CircleShape),
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), CircleShape)
+                        .clickable { onOpenAvatarViewer() }
+                        .testTag("menu_hub_avatar_button"),
                 ) {
                     if (avatarFile != null) {
                         AsyncImage(
                             model = ImageRequest.Builder(context).data(avatarFile).build(),
-                            contentDescription = "Avatar de ${sellerProfile.name}",
+                            contentDescription = "Ver ou alterar foto de ${sellerProfile.name}",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -846,10 +964,15 @@ private fun MenuHubContent(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        val publicationsSubtitle = when (initialFeedContext) {
+            "COMUNIDADE" -> "Comunidade: $myComunidadeCount pub."
+            "MUNDO" -> "Mundo: $myMundoCount pub."
+            else -> "Mercado: $myProductsCount anúncio(s)"
+        }
         MenuHubGridCard(
             icon = Icons.Outlined.Storefront,
             title = "Publicações",
-            subtitle = "$myProductsCount anúncio(s)",
+            subtitle = publicationsSubtitle,
             accentColor = MaterialTheme.colorScheme.secondary,
             onClick = onOpenMyAds,
             testTag = "menu_option_my_ads",
@@ -1074,6 +1197,9 @@ private fun MenuHubOptionCard(
 @Composable
 private fun MenuProfileSection(
     profile: SellerProfileEntity,
+    repository: ProductRepository,
+    canEditAvatar: Boolean,
+    onOpenAvatarViewer: () -> Unit,
     onUpdateSensitiveProfile: (
         name: String,
         contact: String,
@@ -1087,6 +1213,9 @@ private fun MenuProfileSection(
     val context = LocalContext.current
     val canEdit = profile.canEditSensitiveInfo()
     val daysRemaining = profile.daysUntilNextSensitiveEdit()
+    val avatarFile = remember(profile.avatarPath) {
+        profile.avatarPath.let { repository.resolveMediaFile(it) }?.takeIf { it.exists() }
+    }
 
     var name by remember(profile.name) { mutableStateOf(profile.name) }
     var contact by remember(profile.contact) { mutableStateOf(profile.contact) }
@@ -1101,6 +1230,68 @@ private fun MenuProfileSection(
     var targetMunExpanded by remember { mutableStateOf(false) }
     var showConfirmDialog by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), CircleShape)
+                    .clickable { onOpenAvatarViewer() }
+                    .testTag("menu_profile_avatar_button"),
+            ) {
+                if (avatarFile != null) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
+                        contentDescription = "Ver foto de perfil",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = profile.name.firstOrNull()?.uppercaseChar()?.toString() ?: "K",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Foto de Perfil",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                )
+                Text(
+                    text = if (canEditAvatar) "Toque na foto para ampliar ou alterar a qualquer momento." else "Toque para ampliar a foto de perfil.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(
+                    onClick = onOpenAvatarViewer,
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+                    modifier = Modifier.testTag("menu_profile_change_photo_button"),
+                ) {
+                    Text(if (canEditAvatar) "Ver ou Trocar Foto ›" else "Ver Foto ›")
+                }
+            }
+        }
+    }
 
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -1316,7 +1507,7 @@ private fun MenuProfileSection(
     }
 
     Text(
-        text = "Dica: Para alterações básicas rápidas (como trocar a foto de perfil ou ver o selo BI), toque no avatar no topo da Vitrine.",
+        text = "Dica: A foto de perfil pode ser visualizada e trocada livremente acima (sem esperar os 30 dias).",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

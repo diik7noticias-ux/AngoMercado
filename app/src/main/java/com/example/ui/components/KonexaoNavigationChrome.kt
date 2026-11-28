@@ -98,6 +98,8 @@ fun KonexaoTopChrome(
     onClearSearch: () -> Unit,
     selectedProvince: String,
     onProvinceSelected: (String) -> Unit,
+    selectedMunicipality: String = "Todos",
+    onMunicipalitySelected: (String) -> Unit = {},
     onSelectRoute: (String) -> Unit,
     unreadChatsCount: Int,
     isLoggedIn: Boolean = true,
@@ -105,11 +107,19 @@ fun KonexaoTopChrome(
 ) {
     val focusManager = LocalFocusManager.current
     val provinces = remember { listOf("Todas") + AngolaGeography.provinces }
+    val municipalities = remember(selectedProvince) {
+        if (selectedProvince == "Todas") emptyList()
+        else listOf("Todos") + AngolaGeography.getMunicipalities(selectedProvince)
+    }
     val showProvinceFilter = currentRoute in setOf(
         AppRoutes.ROUTE_VITRINE,
         AppRoutes.ROUTE_COMUNIDADE,
         AppRoutes.ROUTE_MUNDO,
     )
+    val showMunicipalityFilter = currentRoute in setOf(
+        AppRoutes.ROUTE_VITRINE,
+        AppRoutes.ROUTE_COMUNIDADE,
+    ) && municipalities.isNotEmpty()
 
     val searchPlaceholder = when (currentRoute) {
         AppRoutes.ROUTE_COMUNIDADE -> "Pesquisar na Comunidade..."
@@ -352,6 +362,32 @@ fun KonexaoTopChrome(
                             }
                         }
                     }
+
+                    if (showMunicipalityFilter) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(municipalities) { mun ->
+                                val selected = selectedMunicipality == mun
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onMunicipalitySelected(mun) },
+                                    label = {
+                                        Text(
+                                            text = if (mun == "Todos") "Todos os municípios" else mun,
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    ),
+                                    modifier = Modifier.testTag("municipality_chip_$mun"),
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -365,10 +401,21 @@ fun KonexaoTopChrome(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (showProvinceFilter && selectedProvince != "Todas") {
+                        val locLabel = if (showMunicipalityFilter && selectedMunicipality != "Todos") {
+                            "$selectedMunicipality, $selectedProvince ×"
+                        } else {
+                            "$selectedProvince ×"
+                        }
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.clickable { onProvinceSelected("Todas") },
+                            modifier = Modifier.clickable {
+                                if (showMunicipalityFilter && selectedMunicipality != "Todos") {
+                                    onMunicipalitySelected("Todos")
+                                } else {
+                                    onProvinceSelected("Todas")
+                                }
+                            },
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -382,7 +429,7 @@ fun KonexaoTopChrome(
                                     modifier = Modifier.size(13.dp),
                                 )
                                 Text(
-                                    text = "$selectedProvince ×",
+                                    text = locLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )

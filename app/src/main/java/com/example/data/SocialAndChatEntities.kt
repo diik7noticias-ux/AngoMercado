@@ -49,8 +49,11 @@ data class SocialFeedPostEntity(
     val isSeed: Boolean = false,
     val likesCount: Int = 0,
     val userLiked: Boolean = false,
+    val dislikesCount: Int = 0,
+    val userDisliked: Boolean = false,
     val commentsCount: Int = 0,
     val viewsCount: Int = 0,
+    val authorConnectionsCount: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
 ) {
     fun mediaFilenames(): List<String> = ProductEntity.decodeStringListJson(mediaPathsJson)
@@ -120,6 +123,9 @@ interface SocialFeedPostDao {
     @Query("SELECT * FROM social_feed_posts ORDER BY createdAt DESC")
     fun observeAllPosts(): Flow<List<SocialFeedPostEntity>>
 
+    @Query("SELECT * FROM social_feed_posts ORDER BY createdAt DESC")
+    suspend fun getAllPostsSnapshot(): List<SocialFeedPostEntity>
+
     @Query("SELECT * FROM social_feed_posts WHERE id = :id LIMIT 1")
     suspend fun getPostById(id: String): SocialFeedPostEntity?
 
@@ -132,14 +138,23 @@ interface SocialFeedPostDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(post: SocialFeedPostEntity)
 
-    @Query("UPDATE social_feed_posts SET likesCount = :likesCount, userLiked = :userLiked WHERE id = :id")
-    suspend fun updateLike(id: String, likesCount: Int, userLiked: Boolean)
+    @Query("UPDATE social_feed_posts SET likesCount = :likesCount, userLiked = :userLiked, dislikesCount = :dislikesCount, userDisliked = :userDisliked WHERE id = :id")
+    suspend fun updateReactions(
+        id: String,
+        likesCount: Int,
+        userLiked: Boolean,
+        dislikesCount: Int,
+        userDisliked: Boolean,
+    )
 
     @Query("UPDATE social_feed_posts SET commentsCount = :count WHERE id = :id")
     suspend fun updateCommentsCount(id: String, count: Int)
 
     @Query("UPDATE social_feed_posts SET viewsCount = viewsCount + 1 WHERE id = :id")
     suspend fun incrementViews(id: String)
+
+    @Query("UPDATE social_feed_posts SET authorConnectionsCount = :count WHERE authorId = :authorId AND :authorId != ''")
+    suspend fun updateAuthorConnectionsCount(authorId: String, count: Int)
 
     @Query("DELETE FROM social_feed_posts WHERE id = :id")
     suspend fun deleteById(id: String)
@@ -253,6 +268,10 @@ object ThemeModePreference {
     const val DARK = "DARK"
 }
 
+object ConnectionKind {
+    const val AGENT_FOLLOW_PHONE = "AGENT_FOLLOW"
+}
+
 @Entity(tableName = "user_connections")
 data class UserConnectionEntity(
     @PrimaryKey val id: String,
@@ -262,7 +281,10 @@ data class UserConnectionEntity(
     val peerBadge: String = "",
     val status: String = ConnectionStatus.ACCEPTED,
     val createdAt: Long = System.currentTimeMillis(),
-)
+) {
+    fun isEditorialAgentFollow(): Boolean =
+        id.startsWith("conn_agent_") || peerPhone == ConnectionKind.AGENT_FOLLOW_PHONE
+}
 
 @Entity(tableName = "saved_posts")
 data class SavedPostEntity(
@@ -293,8 +315,17 @@ interface UserConnectionDao {
     @Query("SELECT * FROM user_connections ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<UserConnectionEntity>>
 
+    @Query("SELECT * FROM user_connections ORDER BY createdAt DESC")
+    suspend fun getAllSnapshot(): List<UserConnectionEntity>
+
     @Query("SELECT COUNT(*) FROM user_connections")
     suspend fun countAll(): Int
+
+    @Query("SELECT COUNT(*) FROM user_connections WHERE status = 'ACCEPTED'")
+    suspend fun countAccepted(): Int
+
+    @Query("SELECT COUNT(*) FROM user_connections WHERE status = 'ACCEPTED' AND id NOT LIKE 'conn_agent_%' AND peerPhone != 'AGENT_FOLLOW'")
+    suspend fun countAcceptedHuman(): Int
 
     @Query("SELECT * FROM user_connections WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): UserConnectionEntity?

@@ -47,6 +47,8 @@ import com.example.data.UserConnectionEntity
 import com.example.data.WalletTransactionEntity
 import com.example.util.InputSanitizer
 import com.example.util.LocalNotificationHelper
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -103,9 +105,11 @@ data class VitrineUiState(
     val searchQuery: String = "",
     val selectedCategory: String = "Todos",
     val selectedProvince: String = "Todas",
+    val selectedMunicipality: String = "Todos",
     val selectedPostMode: String = "ALL",
     val totalStorageBytes: Long = 0L,
     val isRefreshing: Boolean = false,
+    val isInitialLoading: Boolean = true,
 )
 
 data class GuestCommenterMemory(
@@ -148,6 +152,8 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         database.savedPostDao(),
         database.feedbackReportDao(),
         cloudClient,
+        productDao = database.productDao(),
+        notificationDao = database.appNotificationDao(),
     )
 
     val isCloudConfigured: Boolean
@@ -161,9 +167,16 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     private val selectedCategory = MutableStateFlow("Todos")
     private val selectedProvince = MutableStateFlow("Luanda")
     val selectedProvinceState: StateFlow<String> = selectedProvince.asStateFlow()
+    private val selectedMunicipality = MutableStateFlow("Todos")
+    val selectedMunicipalityState: StateFlow<String> = selectedMunicipality.asStateFlow()
     private val selectedPostMode = MutableStateFlow("ALL")
     private val storageBytes = MutableStateFlow(0L)
     private val isRefreshing = MutableStateFlow(false)
+    private val isInitialVitrineLoading = MutableStateFlow(true)
+    private val isInitialFeedsLoading = MutableStateFlow(true)
+    val isInitialFeedsLoadingState: StateFlow<Boolean> = isInitialFeedsLoading.asStateFlow()
+    private val _isRefreshingFeeds = MutableStateFlow(false)
+    val isRefreshingFeedsState: StateFlow<Boolean> = _isRefreshingFeeds.asStateFlow()
 
     private val _reactionFeedback = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val reactionFeedback: SharedFlow<String> = _reactionFeedback.asSharedFlow()
@@ -349,19 +362,38 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             submittedSearchQuery,
             selectedCategory,
             selectedProvince,
+            selectedMunicipality,
             selectedPostMode,
-        ) { products, query, category, province, postMode ->
-            QuadFilter(products, query, category, province, postMode)
+        ) { arr ->
+            @Suppress("UNCHECKED_CAST")
+            val products = arr[0] as List<ProductEntity>
+            val query = arr[1] as String
+            val category = arr[2] as String
+            val province = arr[3] as String
+            val municipality = arr[4] as String
+            val postMode = arr[5] as String
+            VitrineFilterInput(products, query, category, province, municipality, postMode)
         },
         storageBytes,
-        isRefreshing,
-        sellerProfileState,
+        combine(isRefreshing, isInitialVitrineLoading) { refreshing, initialLoading ->
+            refreshing to initialLoading
+        },
+        combine(sellerProfileState, connectionsState) { profile, conns ->
+            profile to conns
+        },
         guestCommenterState,
-    ) { filterData, bytes, refreshing, profile, guest ->
+    ) { filterData, bytes, loadingPair, profileAndConns, guest ->
+        val (refreshing, initialLoading) = loadingPair
+        val (profile, conns) = profileAndConns
+        val connectedNames = conns
+            .filter { it.status == ConnectionStatus.ACCEPTED }
+            .map { it.peerName.trim().lowercase() }
+            .toSet()
         val products = filterData.products
         val query = filterData.query
         val category = filterData.category
         val province = filterData.province
+        val municipality = filterData.municipality
         val postMode = filterData.postMode
         val trimmed = query.trim().lowercase()
         val filtered = products.filter { item ->
@@ -370,6 +402,9 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             val matchesProvince = province == "Todas" ||
                 item.originProvince.equals(province, ignoreCase = true) ||
                 item.targetProvince.equals(province, ignoreCase = true)
+            val matchesMunicipality = municipality == "Todos" ||
+                item.originMunicipality.equals(municipality, ignoreCase = true) ||
+                item.targetMunicipality.equals(municipality, ignoreCase = true)
             val matchesQuery = trimmed.isEmpty() ||
                 item.title.lowercase().contains(trimmed) ||
                 item.description.lowercase().contains(trimmed) ||
@@ -378,26 +413,25 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 item.originMunicipality.lowercase().contains(trimmed) ||
                 item.originProvince.lowercase().contains(trimmed) ||
                 item.category.lowercase().contains(trimmed)
-            matchesPostMode && matchesCategory && matchesProvince && matchesQuery
+            matchesPostMode && matchesCategory && matchesProvince && matchesMunicipality && matchesQuery
         }
         val viewerProvince = if (province != "Todas") {
             province
         } else {
             profile?.originProvince?.takeIf { it.isNotBlank() } ?: guest.province
         }
-        val viewerMunicipality = if (province != "Todas") {
-            if (profile?.originProvince.equals(province, ignoreCase = true)) {
+        val viewerMunicipality = when {
+            municipality != "Todos" -> municipality
+            province != "Todas" && profile?.originProvince.equals(province, ignoreCase = true) ->
                 profile?.originMunicipality.orEmpty()
-            } else {
-                ""
-            }
-        } else {
-            profile?.originMunicipality?.takeIf { it.isNotBlank() } ?: guest.municipality
+            province == "Todas" -> profile?.originMunicipality?.takeIf { it.isNotBlank() } ?: guest.municipality
+            else -> ""
         }
         val ranked = VitrineRankingHelper.rankProducts(
             products = filtered,
             viewerProvince = viewerProvince,
             viewerMunicipality = viewerMunicipality,
+            connectedNames = connectedNames,
         )
         VitrineUiState(
             products = ranked,
@@ -405,9 +439,11 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             searchQuery = query,
             selectedCategory = category,
             selectedProvince = province,
+            selectedMunicipality = municipality,
             selectedPostMode = postMode,
             totalStorageBytes = bytes,
             isRefreshing = refreshing,
+            isInitialLoading = initialLoading,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -420,12 +456,34 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         refreshStorageBytes()
         observeSellerProfile()
         viewModelScope.launch {
+            repository.pruneExpiredNotifications()
             repository.ensurePrimaryAdminSeeded()
             socialChatRepository.ensureSeedDataInitialized()
+            isInitialFeedsLoading.value = false
+            if (repository.getAllProductsSnapshot().isNotEmpty()) {
+                isInitialVitrineLoading.value = false
+            }
             if (repository.isCloudConfigured) {
-                repository.syncVitrineFromCloud(currentActorIds())
-                socialChatRepository.syncFeedsFromCloud()
+                val vitrineJob = async {
+                    try {
+                        repository.syncVitrineFromCloud(currentActorIds())
+                    } finally {
+                        isInitialVitrineLoading.value = false
+                    }
+                }
+                val feedsJob = async {
+                    try {
+                        socialChatRepository.syncFeedsFromCloud()
+                    } finally {
+                        isInitialFeedsLoading.value = false
+                    }
+                }
+                awaitAll(vitrineJob, feedsJob)
+                socialChatRepository.notifyForNewConnectedPublications()
                 refreshStorageBytes()
+            } else {
+                socialChatRepository.notifyForNewConnectedPublications()
+                isInitialVitrineLoading.value = false
             }
         }
         viewModelScope.launch {
@@ -789,6 +847,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 if (repository.isCloudConfigured) {
                     repository.syncVitrineFromCloud(currentActorIds())
                 }
+                socialChatRepository.notifyForNewConnectedPublications()
                 storageBytes.value = repository.getTotalStorageBytes()
                 val snapshot = repository.getAllProductsSnapshot()
                 kotlinx.coroutines.delay(300)
@@ -881,6 +940,11 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
 
     fun onProvinceSelected(province: String) {
         selectedProvince.value = province
+        selectedMunicipality.value = "Todos"
+    }
+
+    fun onMunicipalitySelected(municipality: String) {
+        selectedMunicipality.value = municipality
     }
 
     fun onPostModeSelected(mode: String) {
@@ -1276,6 +1340,21 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         val form = _publishForm.value
         if (form.isPublishing) return
         val targetFeed = if (form.publishDestination == FeedType.MUNDO) FeedType.MUNDO else FeedType.COMUNIDADE
+        val rawTitle = form.title.trim()
+        val rawDesc = form.description.trim()
+
+        if (rawTitle.isEmpty()) {
+            _publishForm.update { it.copy(errorMessage = "Escreva um título para a publicação.") }
+            return
+        }
+        if (rawDesc.isEmpty()) {
+            _publishForm.update { it.copy(errorMessage = "Escreva a sua mensagem ou reflexão antes de publicar.") }
+            return
+        }
+        if (InputSanitizer.containsDangerousMarkup(rawTitle) || InputSanitizer.containsDangerousMarkup(rawDesc)) {
+            _publishForm.update { it.copy(errorMessage = "O texto contém caracteres ou código não permitido.") }
+            return
+        }
 
         viewModelScope.launch {
             _publishForm.update { it.copy(isPublishing = true, errorMessage = null) }
@@ -1291,8 +1370,8 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 socialChatRepository.publishSocialPost(
                     feedType = targetFeed,
                     emotionalCategory = form.socialCategory,
-                    title = form.title,
-                    description = form.description,
+                    title = rawTitle,
+                    description = rawDesc,
                     mediaFilenames = savedPhotos,
                 )
             }.onSuccess { post ->
@@ -1311,7 +1390,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 _publishForm.update {
                     it.copy(
                         isPublishing = false,
-                        errorMessage = err.message ?: "Erro ao publicar.",
+                        errorMessage = err.message ?: "Não foi possível concluir a publicação.",
                     )
                 }
             }
@@ -1445,6 +1524,12 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun clearReadNotifications() {
+        viewModelScope.launch {
+            repository.clearReadNotifications()
+        }
+    }
+
     fun setupAdminAccount(email: String, password: String, onResult: (Result<Unit>) -> Unit) {
         viewModelScope.launch {
             val res = runCatching {
@@ -1570,10 +1655,17 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         socialChatRepository.observeMessages(conversationId)
 
     fun refreshFeeds() {
+        if (_isRefreshingFeeds.value) return
         viewModelScope.launch {
-            socialChatRepository.ensureSeedDataInitialized()
-            if (repository.isCloudConfigured) {
-                socialChatRepository.syncFeedsFromCloud()
+            _isRefreshingFeeds.value = true
+            try {
+                socialChatRepository.ensureSeedDataInitialized()
+                if (repository.isCloudConfigured) {
+                    socialChatRepository.syncFeedsFromCloud()
+                }
+                socialChatRepository.notifyForNewConnectedPublications()
+            } finally {
+                _isRefreshingFeeds.value = false
             }
         }
     }
@@ -1581,6 +1673,12 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     fun toggleSocialPostLike(post: SocialFeedPostEntity) {
         viewModelScope.launch {
             socialChatRepository.toggleLikePost(post)
+        }
+    }
+
+    fun toggleSocialPostDislike(post: SocialFeedPostEntity) {
+        viewModelScope.launch {
+            socialChatRepository.toggleDislikePost(post)
         }
     }
 
@@ -1751,6 +1849,8 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         peerPhone: String = "",
         peerLocation: String = "Angola",
         peerBadge: String = "",
+        isAgentFollow: Boolean = false,
+        onResult: (Boolean) -> Unit = {},
     ) {
         viewModelScope.launch {
             runCatching {
@@ -1760,10 +1860,27 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     peerLocation = peerLocation,
                     peerBadge = peerBadge,
                     status = ConnectionStatus.ACCEPTED,
+                    isAgentFollow = isAgentFollow,
                 )
             }.onSuccess {
-                _reactionFeedback.emit("Conectado com ${it.peerName} em Konexões!")
+                val msg = if (isAgentFollow) {
+                    "A seguir ${it.peerName}! Vai receber notificações das próximas publicações."
+                } else {
+                    "Conectado com ${it.peerName} em Konexões!"
+                }
+                _reactionFeedback.emit(msg)
+                onResult(true)
+            }.onFailure { err ->
+                _reactionFeedback.emit(err.message ?: "Não foi possível concluir a conexão.")
+                onResult(false)
             }
+        }
+    }
+
+    fun unfollowAgent(agentName: String) {
+        viewModelScope.launch {
+            socialChatRepository.unfollowAgentByName(agentName)
+            _reactionFeedback.emit("Deixou de seguir $agentName.")
         }
     }
 
@@ -1844,15 +1961,80 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     }
 }
 
-private data class QuadFilter(
+private data class VitrineFilterInput(
     val products: List<ProductEntity>,
     val query: String,
     val category: String,
     val province: String,
+    val municipality: String,
     val postMode: String,
 )
 
+object SocialRankingHelper {
+    private const val CONNECTION_ORGANIC_BOOST_MS = 3_600_000L // +1h de afinidade orgânica sem afetar patrocínios/planos
+
+    /**
+     * Ranks Comunidade posts by municipality proximity first, then verified/editorial prominence, then engagement, connection affinity & recency.
+     */
+    fun rankCommunityPosts(
+        posts: List<SocialFeedPostEntity>,
+        viewerMunicipality: String,
+        viewerProvince: String,
+        connectedNames: Set<String> = emptySet(),
+    ): List<SocialFeedPostEntity> {
+        val cleanMun = viewerMunicipality.trim()
+        val cleanProv = viewerProvince.trim()
+
+        fun geoTier(post: SocialFeedPostEntity): Int {
+            val sameMun = cleanMun.isNotBlank() && !cleanMun.equals("Todas", ignoreCase = true) &&
+                !cleanMun.equals("Todos", ignoreCase = true) &&
+                post.authorLocation.contains(cleanMun, ignoreCase = true)
+            val sameProv = cleanProv.isNotBlank() && !cleanProv.equals("Todas", ignoreCase = true) &&
+                post.authorLocation.contains(cleanProv, ignoreCase = true)
+            return when {
+                sameMun -> 0
+                sameProv -> 1
+                else -> 2
+            }
+        }
+
+        fun trustWeight(post: SocialFeedPostEntity): Int = when {
+            post.authorBadge.contains("Empresa", ignoreCase = true) -> 3
+            post.authorBadge.contains("Verificad", ignoreCase = true) -> 2
+            post.isSeed -> 1
+            else -> 0
+        }
+
+        return posts.sortedWith(
+            compareBy<SocialFeedPostEntity> { geoTier(it) }
+                .thenByDescending { trustWeight(it) }
+                .thenByDescending { post ->
+                    val connBonus = if (post.authorName.trim().lowercase() in connectedNames) CONNECTION_ORGANIC_BOOST_MS else 0L
+                    post.createdAt + connBonus + ((post.likesCount * 2L + post.commentsCount * 3L) * 600_000L)
+                },
+        )
+    }
+
+    /**
+     * Ranks Mundo posts globally by recency boosted smoothly by likes/comments, connection affinity, and verified authorship.
+     */
+    fun rankMundoPosts(
+        posts: List<SocialFeedPostEntity>,
+        connectedNames: Set<String> = emptySet(),
+    ): List<SocialFeedPostEntity> =
+        posts.sortedWith(
+            compareByDescending<SocialFeedPostEntity> {
+                val trustBonus = if (it.authorBadge.contains("Verificad", ignoreCase = true) || it.isSeed) 1_800_000L else 0L
+                val connBonus = if (it.authorName.trim().lowercase() in connectedNames) CONNECTION_ORGANIC_BOOST_MS else 0L
+                val engagementBoost = (it.likesCount * 2L + it.commentsCount * 3L) * 600_000L
+                it.createdAt + trustBonus + connBonus + engagementBoost
+            },
+        )
+}
+
 object VitrineRankingHelper {
+    private const val CONNECTION_ORGANIC_BOOST_MS = 7_200_000L // +2h dentro do mesmo escalão (nunca supera Patrocinados)
+
     /**
      * Ranks vitrine products by active sponsorship + geographic proximity:
      * 0 = Sponsored active in the same municipality & province
@@ -1861,13 +2043,14 @@ object VitrineRankingHelper {
      * 3 = Regular plan product in the same municipality & province
      * 4 = Regular plan product in the same province
      * 5 = Regular plan product from other provinces
-     * Within the same tier: Verified sellers first, then newest posts first.
+     * Within the same tier: Verified sellers first, then newest posts (with smooth connection affinity).
      */
     fun rankProducts(
         products: List<ProductEntity>,
         viewerProvince: String,
         viewerMunicipality: String,
         now: Long = System.currentTimeMillis(),
+        connectedNames: Set<String> = emptySet(),
     ): List<ProductEntity> {
         val cleanProv = viewerProvince.trim()
         val cleanMun = viewerMunicipality.trim()
@@ -1895,7 +2078,10 @@ object VitrineRankingHelper {
         return products.sortedWith(
             compareBy<ProductEntity> { tierOf(it) }
                 .thenByDescending { if (it.sellerVerified) 1 else 0 }
-                .thenByDescending { it.createdAt },
+                .thenByDescending { prod ->
+                    val connBonus = if (prod.sellerName.trim().lowercase() in connectedNames) CONNECTION_ORGANIC_BOOST_MS else 0L
+                    prod.createdAt + connBonus
+                },
         )
     }
 }

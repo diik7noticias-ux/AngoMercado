@@ -732,4 +732,154 @@ class ExampleUnitTest {
         assertEquals("Benguela", top[2].first)
         assertEquals(12, top[2].second)
     }
+
+    @Test
+    fun socialRankingHelper_andNotificationTtl_rankMunicipalityAndGlobalCorrectly() {
+        assertEquals(48L * 60L * 60L * 1000L, ProductRepository.NOTIFICATION_TTL_MS)
+
+        val now = 1_700_000_000_000L
+        val sameMunPost = com.example.data.SocialFeedPostEntity(
+            id = "mun_1",
+            feedType = com.example.data.FeedType.COMUNIDADE,
+            title = "Viana Debate",
+            description = "Energia no bairro",
+            authorName = "Ana",
+            authorLocation = "Viana, Luanda",
+            authorBadge = "Básico",
+            createdAt = now - 10_000L,
+        )
+        val sameProvVerifiedPost = com.example.data.SocialFeedPostEntity(
+            id = "prov_1",
+            feedType = com.example.data.FeedType.COMUNIDADE,
+            title = "Luanda Verificado",
+            description = "Obras públicas",
+            authorName = "Carlos",
+            authorLocation = "Talatona, Luanda",
+            authorBadge = "Verificado",
+            createdAt = now,
+        )
+        val otherProvSeedPost = com.example.data.SocialFeedPostEntity(
+            id = "other_1",
+            feedType = com.example.data.FeedType.COMUNIDADE,
+            title = "Benguela Editorial",
+            description = "Notícia",
+            authorName = "Agente Editorial",
+            authorLocation = "Lobito, Benguela",
+            authorBadge = "Verificado",
+            isSeed = true,
+            createdAt = now + 10_000L,
+        )
+
+        val rankedCommunity = com.example.ui.SocialRankingHelper.rankCommunityPosts(
+            posts = listOf(otherProvSeedPost, sameProvVerifiedPost, sameMunPost),
+            viewerMunicipality = "Viana",
+            viewerProvince = "Luanda",
+        )
+        assertEquals(listOf("mun_1", "prov_1", "other_1"), rankedCommunity.map { it.id })
+
+        val lowEngagementGlobal = com.example.data.SocialFeedPostEntity(
+            id = "mundo_low",
+            feedType = com.example.data.FeedType.MUNDO,
+            title = "Nota simples",
+            description = "Texto",
+            authorName = "User",
+            authorBadge = "Básico",
+            likesCount = 0,
+            commentsCount = 0,
+            createdAt = now,
+        )
+        val highEngagementVerified = com.example.data.SocialFeedPostEntity(
+            id = "mundo_top",
+            feedType = com.example.data.FeedType.MUNDO,
+            title = "Debate Global",
+            description = "Texto longo",
+            authorName = "Jornalista",
+            authorBadge = "Verificado",
+            likesCount = 5,
+            commentsCount = 4,
+            createdAt = now - 60_000L,
+        )
+        val rankedMundo = com.example.ui.SocialRankingHelper.rankMundoPosts(
+            listOf(lowEngagementGlobal, highEngagementVerified),
+        )
+        assertEquals(listOf("mundo_top", "mundo_low"), rankedMundo.map { it.id })
+    }
+
+    @Test
+    fun socialDualReactions_andAuthorTierInference_preserveBasicVerifiedCompanyDistinction() {
+        val post = com.example.data.SocialFeedPostEntity(
+            id = "soc_dual_1",
+            feedType = com.example.data.FeedType.COMUNIDADE,
+            title = "Debate",
+            description = "Opiniões",
+            authorName = "Loja Central",
+            likesCount = 7,
+            userLiked = true,
+            dislikesCount = 2,
+            userDisliked = false,
+        )
+        assertEquals(7, post.likesCount)
+        assertEquals(2, post.dislikesCount)
+        assertTrue(post.userLiked)
+        assertFalse(post.userDisliked)
+
+        assertEquals(
+            com.example.ui.components.AuthorAccountTier.BASIC,
+            com.example.ui.components.inferAuthorAccountTier("Básico", isVerified = false),
+        )
+        assertEquals(
+            com.example.ui.components.AuthorAccountTier.VERIFIED,
+            com.example.ui.components.inferAuthorAccountTier("Vendedor Verificado", isVerified = true),
+        )
+        assertEquals(
+            com.example.ui.components.AuthorAccountTier.COMPANY,
+            com.example.ui.components.inferAuthorAccountTier("Conta Empresa", isVerified = false),
+        )
+        assertEquals(
+            com.example.ui.components.AuthorAccountTier.COMPANY_VERIFIED,
+            com.example.ui.components.inferAuthorAccountTier("Empresa Verificada", isVerified = true),
+        )
+        assertEquals(
+            com.example.ui.components.AuthorAccountTier.EDITORIAL_AI,
+            com.example.ui.components.inferAuthorAccountTier("Verificado", isVerified = true, isSeed = true),
+        )
+    }
+
+    @Test
+    fun authorConnectionsCount_isPreservedAcrossProfileProductAndSocialEntities() {
+        val seller = SellerProfileEntity(
+            deviceId = "AGO-7777",
+            name = "Carlos Mendes",
+            contact = "923777888",
+            originProvince = "Luanda",
+            originMunicipality = "Talatona",
+            targetProvince = "Luanda",
+            targetMunicipality = "Talatona",
+            connectionsCount = 14,
+        )
+        val product = ProductEntity(
+            id = "prod_conn_1",
+            title = "Portátil",
+            description = "Bom estado",
+            sellerName = seller.name,
+            sellerContact = seller.contact,
+            authorConnectionsCount = seller.connectionsCount,
+            viewsCount = 89,
+        )
+        val post = com.example.data.SocialFeedPostEntity(
+            id = "soc_conn_1",
+            feedType = com.example.data.FeedType.COMUNIDADE,
+            title = "Evento no Bairro",
+            description = "Reunião de moradores",
+            authorName = seller.name,
+            authorConnectionsCount = seller.connectionsCount,
+            viewsCount = 120,
+        )
+
+        assertEquals(14, seller.connectionsCount)
+        assertEquals(14, product.authorConnectionsCount)
+        assertEquals(89, product.viewsCount)
+        assertEquals(14, post.authorConnectionsCount)
+        assertEquals(120, post.viewsCount)
+    }
 }

@@ -37,6 +37,7 @@ alter table public.sellers add column if not exists wallet_balance_kz bigint not
 alter table public.sellers add column if not exists verification_bonus_granted boolean not null default false;
 alter table public.sellers add column if not exists last_sensitive_edit_at bigint not null default 0;
 alter table public.sellers add column if not exists referred_by text not null default '';
+alter table public.sellers add column if not exists connections_count integer not null default 0;
 create unique index if not exists idx_sellers_account_number_unique on public.sellers (account_number) where account_number <> '';
 
 -- 1b. Tabela privada para PIN de Segurança de Vendedores (nunca exposta via REST)
@@ -85,6 +86,7 @@ create table if not exists public.products (
 alter table public.products add column if not exists sponsored_until bigint not null default 0;
 alter table public.products add column if not exists alternative_contact text not null default '';
 alter table public.products add column if not exists views_count integer not null default 0;
+alter table public.products add column if not exists author_connections_count integer not null default 0;
 create index if not exists idx_products_expires on public.products(expires_at);
 
 -- 3. Tabela de Comentários e Respostas Encadeadas (Máx. 1 comentário por utilizador/dispositivo por anúncio)
@@ -2248,11 +2250,15 @@ create table if not exists public.feed_posts (
     author_badge text not null default '',
     is_seed boolean not null default false,
     likes_count integer not null default 0,
+    dislikes_count integer not null default 0,
     comments_count integer not null default 0,
     views_count integer not null default 0,
+    author_connections_count integer not null default 0,
     media_paths_json text not null default '[]',
     created_at bigint not null default 0
 );
+alter table public.feed_posts add column if not exists dislikes_count integer not null default 0;
+alter table public.feed_posts add column if not exists author_connections_count integer not null default 0;
 alter table public.feed_posts add column if not exists media_paths_json text not null default '[]';
 alter table public.feed_posts add column if not exists views_count integer not null default 0;
 create index if not exists idx_feed_posts_type on public.feed_posts(feed_type, created_at desc);
@@ -2315,10 +2321,12 @@ insert into public.seed_agents (
     id, full_name, feed_scope, default_category, biography, badge,
     is_active, auto_post_enabled, auto_reply_enabled, confidence_threshold
 ) values
-    ('seed_carlos', 'Carlos Mendes', 'COMUNIDADE', 'debate', 'Observador do dia-a-dia em Luanda, humor urbano angolano, debates sociais e alertas comunitários.', 'Voz da Comunidade', true, true, true, 0.72),
-    ('seed_marta', 'Marta Fernandes', 'MUNDO', '', 'Psicologia prática, relações saudáveis, desenvolvimento pessoal e reflexões do mundo contemporâneo.', 'Colunista Mundo', true, true, true, 0.75),
+    ('seed_carlos', 'Carlos Mendes', 'COMUNIDADE', 'debate', 'Observador do dia-a-dia em Luanda, humor urbano angolano, debates sociais e alertas comunitários.', 'Voz da Comunidade', true, true, false, 0.72),
+    ('seed_marta', 'Marta Fernandes', 'MUNDO', '', 'Psicologia prática, relações saudáveis, desenvolvimento pessoal e reflexões do mundo contemporâneo.', 'Colunista Mundo', true, true, false, 0.75),
     ('seed_joao', 'João Baptista', 'MERCADO', '', 'Especialista em comércio local, segurança nas trocas e dicas práticas para vendedores e compradores.', 'Mentor de Vendas', true, true, false, 0.70)
-on conflict (id) do nothing;
+on conflict (id) do update set
+    auto_post_enabled = true,
+    is_active = true;
 
 create table if not exists public.user_connections (
     id text primary key,
@@ -2352,6 +2360,60 @@ create table if not exists public.feedback_reports (
     created_at bigint not null default 0
 );
 
+-- Expiração automática de notificações após 48 horas
+create index if not exists idx_app_notifications_created on public.app_notifications(created_at desc);
+
+create or replace function public.cleanup_expired_notifications()
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_cutoff bigint := ((extract(epoch from now()) * 1000)::bigint) - (48::bigint * 60 * 60 * 1000);
+    v_deleted integer := 0;
+begin
+    delete from public.app_notifications where created_at > 0 and created_at < v_cutoff;
+    get diagnostics v_deleted = row_count;
+    return v_deleted;
+end;
+$$;
+
+-- Políticas RLS explícitas para as tabelas sociais, chat e moderação
+alter table public.feed_posts enable row level security;
+alter table public.feed_comments enable row level security;
+alter table public.conversations enable row level security;
+alter table public.messages enable row level security;
+alter table public.seed_agents enable row level security;
+alter table public.user_connections enable row level security;
+alter table public.saved_posts enable row level security;
+alter table public.feedback_reports enable row level security;
+
+drop policy if exists "public_rw_feed_posts" on public.feed_posts;
+create policy "public_rw_feed_posts" on public.feed_posts for all using (true) with check (true);
+
+drop policy if exists "public_rw_feed_comments" on public.feed_comments;
+create policy "public_rw_feed_comments" on public.feed_comments for all using (true) with check (true);
+
+drop policy if exists "public_rw_conversations" on public.conversations;
+create policy "public_rw_conversations" on public.conversations for all using (true) with check (true);
+
+drop policy if exists "public_rw_messages" on public.messages;
+create policy "public_rw_messages" on public.messages for all using (true) with check (true);
+
+drop policy if exists "public_rw_seed_agents" on public.seed_agents;
+create policy "public_rw_seed_agents" on public.seed_agents for all using (true) with check (true);
+
+drop policy if exists "public_rw_user_connections" on public.user_connections;
+create policy "public_rw_user_connections" on public.user_connections for all using (true) with check (true);
+
+drop policy if exists "public_rw_saved_posts" on public.saved_posts;
+create policy "public_rw_saved_posts" on public.saved_posts for all using (true) with check (true);
+
+drop policy if exists "public_rw_feedback_reports" on public.feedback_reports;
+create policy "public_rw_feedback_reports" on public.feedback_reports for all using (true) with check (true);
+
 grant all on all tables in schema public to anon, authenticated;
 grant all on all sequences in schema public to anon, authenticated;
+grant execute on function public.cleanup_expired_notifications() to anon, authenticated;
 notify pgrst, 'reload schema';

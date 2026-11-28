@@ -26,6 +26,23 @@ truncate table
     public.sellers
 restart identity cascade;
 
+-- Garantir os 3 agentes editoriais diários (08h, 13h, 19h WAT) com contadores reiniciados
+insert into public.seed_agents (
+    id, full_name, feed_scope, default_category, biography, badge,
+    is_active, auto_post_enabled, auto_reply_enabled, confidence_threshold,
+    posts_count, replies_count, updated_at
+) values
+    ('seed_carlos', 'Carlos Mendes', 'COMUNIDADE', 'debate', 'Observador do dia-a-dia em Luanda, humor urbano angolano, debates sociais e alertas comunitários.', 'Voz da Comunidade', true, true, false, 0.72, 0, 0, (extract(epoch from now()) * 1000)::bigint),
+    ('seed_marta', 'Marta Fernandes', 'MUNDO', '', 'Psicologia prática, relações saudáveis, desenvolvimento pessoal e reflexões do mundo contemporâneo.', 'Colunista Mundo', true, true, false, 0.75, 0, 0, (extract(epoch from now()) * 1000)::bigint),
+    ('seed_joao', 'João Baptista', 'MERCADO', '', 'Especialista em comércio local, segurança nas trocas e dicas práticas para vendedores e compradores.', 'Mentor de Vendas', true, true, false, 0.70, 0, 0, (extract(epoch from now()) * 1000)::bigint)
+on conflict (id) do update set
+    is_active = true,
+    auto_post_enabled = true,
+    auto_reply_enabled = false,
+    posts_count = 0,
+    replies_count = 0,
+    updated_at = (extract(epoch from now()) * 1000)::bigint;
+
 -- 2. REGISTAR O ADMINISTRADOR PRINCIPAL NA TABELA DE MEMBROS ADMIN
 -- Senha definida: api-key-kling-QwJwJuhRNFAL8yLrqdTebPsx3fs3kbEpUsGn9Eeob8A
 -- Hash SHA-256 interno do app (diik7noticias@gmail.com:api-key-kling-...:angomercado_salt_v1):
@@ -120,6 +137,8 @@ insert into public.sellers (
     last_sensitive_edit_at,
     bi_number,
     bi_status,
+    company_nif,
+    referred_by,
     updated_at
 ) values (
     'admin_device_diik',
@@ -141,6 +160,8 @@ insert into public.sellers (
     0,
     '000000000LA000',
     'VERIFIED',
+    '',
+    '',
     (extract(epoch from now()) * 1000)::bigint
 )
 on conflict (device_id) do update set
