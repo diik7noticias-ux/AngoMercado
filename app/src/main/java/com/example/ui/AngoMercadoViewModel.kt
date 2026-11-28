@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AdminConfigEntity
 import com.example.data.AdminMemberEntity
+import com.example.data.AiModelTestResult
 import com.example.data.AngolaGeography
 import com.example.data.AngoMercadoDatabase
 import com.example.data.AppNotificationEntity
@@ -450,6 +451,28 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = VitrineUiState(),
     )
+
+    private val _aiModelTestResults = MutableStateFlow<List<AiModelTestResult>>(emptyList())
+    val aiModelTestResults: StateFlow<List<AiModelTestResult>> = _aiModelTestResults.asStateFlow()
+    private val _isTestingAiModels = MutableStateFlow(false)
+    val isTestingAiModels: StateFlow<Boolean> = _isTestingAiModels.asStateFlow()
+
+    fun runAiModelsTest() {
+        if (_isTestingAiModels.value) return
+        _isTestingAiModels.value = true
+        viewModelScope.launch {
+            try {
+                val results = socialChatRepository.testAllAiModels()
+                _aiModelTestResults.value = results
+            } catch (e: Exception) {
+                _aiModelTestResults.value = listOf(
+                    AiModelTestResult("error", "Erro ao executar testes", false, 0L, e.message ?: "Erro desconhecido"),
+                )
+            } finally {
+                _isTestingAiModels.value = false
+            }
+        }
+    }
 
     init {
         LocalNotificationHelper.ensureChannel(application)
@@ -1985,6 +2008,9 @@ object SocialRankingHelper {
         val cleanMun = viewerMunicipality.trim()
         val cleanProv = viewerProvince.trim()
 
+        fun sponsorTier(post: SocialFeedPostEntity): Int =
+            if (post.isFeatured && (post.sponsoredUntil == 0L || post.sponsoredUntil > System.currentTimeMillis())) 0 else 1
+
         fun geoTier(post: SocialFeedPostEntity): Int {
             val sameMun = cleanMun.isNotBlank() && !cleanMun.equals("Todas", ignoreCase = true) &&
                 !cleanMun.equals("Todos", ignoreCase = true) &&
@@ -2006,7 +2032,8 @@ object SocialRankingHelper {
         }
 
         return posts.sortedWith(
-            compareBy<SocialFeedPostEntity> { geoTier(it) }
+            compareBy<SocialFeedPostEntity> { sponsorTier(it) }
+                .thenBy { geoTier(it) }
                 .thenByDescending { trustWeight(it) }
                 .thenByDescending { post ->
                     val connBonus = if (post.authorName.trim().lowercase() in connectedNames) CONNECTION_ORGANIC_BOOST_MS else 0L
@@ -2023,12 +2050,13 @@ object SocialRankingHelper {
         connectedNames: Set<String> = emptySet(),
     ): List<SocialFeedPostEntity> =
         posts.sortedWith(
-            compareByDescending<SocialFeedPostEntity> {
-                val trustBonus = if (it.authorBadge.contains("Verificad", ignoreCase = true) || it.isSeed) 1_800_000L else 0L
-                val connBonus = if (it.authorName.trim().lowercase() in connectedNames) CONNECTION_ORGANIC_BOOST_MS else 0L
-                val engagementBoost = (it.likesCount * 2L + it.commentsCount * 3L) * 600_000L
-                it.createdAt + trustBonus + connBonus + engagementBoost
-            },
+            compareBy<SocialFeedPostEntity> { if (it.isFeatured && (it.sponsoredUntil == 0L || it.sponsoredUntil > System.currentTimeMillis())) 0 else 1 }
+                .thenByDescending {
+                    val trustBonus = if (it.authorBadge.contains("Verificad", ignoreCase = true) || it.isSeed) 1_800_000L else 0L
+                    val connBonus = if (it.authorName.trim().lowercase() in connectedNames) CONNECTION_ORGANIC_BOOST_MS else 0L
+                    val engagementBoost = (it.likesCount * 2L + it.commentsCount * 3L) * 600_000L
+                    it.createdAt + trustBonus + connBonus + engagementBoost
+                },
         )
 }
 

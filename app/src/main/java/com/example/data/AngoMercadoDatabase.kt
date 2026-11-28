@@ -26,7 +26,7 @@ import androidx.room.RoomDatabase
         SavedPostEntity::class,
         FeedbackReportEntity::class,
     ],
-    version = 21,
+    version = 22,
     exportSchema = false,
 )
 abstract class AngoMercadoDatabase : RoomDatabase() {

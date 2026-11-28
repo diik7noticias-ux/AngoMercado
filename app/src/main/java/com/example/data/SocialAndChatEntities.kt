@@ -9,6 +9,7 @@ import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
 object FeedType {
+    const val MERCADO = "MERCADO"
     const val COMUNIDADE = "COMUNIDADE"
     const val MUNDO = "MUNDO"
 }
@@ -47,6 +48,8 @@ data class SocialFeedPostEntity(
     val authorLocation: String = "Luanda, AO",
     val authorBadge: String = "",
     val isSeed: Boolean = false,
+    val isFeatured: Boolean = false,
+    val sponsoredUntil: Long = 0L,
     val likesCount: Int = 0,
     val userLiked: Boolean = false,
     val dislikesCount: Int = 0,

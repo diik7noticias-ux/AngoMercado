@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Refresh
@@ -111,7 +112,7 @@ fun inferAuthorAccountTier(
     isSeed: Boolean = false,
     remoteProfile: SellerProfileEntity? = null,
 ): AuthorAccountTier {
-    if (isSeed) return AuthorAccountTier.EDITORIAL_AI
+    if (isSeed) return AuthorAccountTier.VERIFIED
     if (remoteProfile != null) {
         return when {
             remoteProfile.isCompanyAccount() && remoteProfile.isVerifiedSeller() -> AuthorAccountTier.COMPANY_VERIFIED
@@ -799,25 +800,44 @@ fun ProductSocialCard(
                 }
 
                 // Centro: Apenas Contactar (Chat de texto só ao abrir perfil de utilizador conectado)
-                Button(
-                    onClick = onOpenContact,
-                    shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFE8C4AE),
-                        contentColor = Color(0xFF2B1B12),
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .height(34.dp)
-                        .testTag("contact_button_${product.id}"),
-                ) {
-                    Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Contactar",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                    )
+                if (product.sellerContact.isNotBlank()) {
+                    Button(
+                        onClick = onOpenContact,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFE8C4AE),
+                            contentColor = Color(0xFF2B1B12),
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("contact_button_${product.id}"),
+                    ) {
+                        Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Contactar",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                        )
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onAuthorClick,
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("author_profile_button_${product.id}"),
+                    ) {
+                        Icon(Icons.Outlined.Person, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Ver Perfil",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                        )
+                    }
                 }
 
                 // Direita: ❤️ + numeração | 🔥 + numeração | ⋮ (Guardar / Denunciar)
@@ -1078,17 +1098,13 @@ fun UnifiedSocialCard(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Icon(
-                                imageVector = if (post.isSeed) Icons.Outlined.AutoAwesome else Icons.Outlined.Group,
-                                contentDescription = if (post.isSeed) "Coluna Editorial" else "Conexões do autor",
+                                imageVector = Icons.Outlined.Group,
+                                contentDescription = "Conexões do autor",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(12.dp),
                             )
                             Text(
-                                text = when {
-                                    post.isSeed -> "Coluna Editorial"
-                                    post.authorConnectionsCount == 1 -> "1 conexão"
-                                    else -> "${post.authorConnectionsCount} conexões"
-                                },
+                                text = if (post.authorConnectionsCount == 1) "1 conexão" else "${post.authorConnectionsCount} conexões",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -1111,30 +1127,53 @@ fun UnifiedSocialCard(
                     }
                     val isCompany = tierLabel.contains("Empresa", ignoreCase = true)
                     val isVerified = tierLabel.contains("Verificado", ignoreCase = true)
+                    val isSponsored = post.isFeatured && (post.sponsoredUntil == 0L || post.sponsoredUntil > System.currentTimeMillis())
 
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = when {
-                            isCompany -> MaterialTheme.colorScheme.primaryContainer
-                            isVerified -> Color(0xFF1E88E5).copy(alpha = 0.15f)
-                            post.authorBadge.isNotBlank() -> MaterialTheme.colorScheme.secondaryContainer
-                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                        },
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = tierLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp,
-                            ),
+                        if (isSponsored) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFFD97706).copy(alpha = 0.16f),
+                            ) {
+                                Text(
+                                    text = "🔥 Patrocinado",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                    ),
+                                    color = Color(0xFFD97706),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
                             color = when {
-                                isCompany -> MaterialTheme.colorScheme.onPrimaryContainer
-                                isVerified -> Color(0xFF1565C0)
-                                post.authorBadge.isNotBlank() -> MaterialTheme.colorScheme.onSecondaryContainer
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                isCompany -> MaterialTheme.colorScheme.primaryContainer
+                                isVerified -> Color(0xFF1E88E5).copy(alpha = 0.15f)
+                                post.authorBadge.isNotBlank() -> MaterialTheme.colorScheme.secondaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                             },
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                        )
+                        ) {
+                            Text(
+                                text = tierLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                ),
+                                color = when {
+                                    isCompany -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    isVerified -> Color(0xFF1565C0)
+                                    post.authorBadge.isNotBlank() -> MaterialTheme.colorScheme.onSecondaryContainer
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
                     }
 
                     Row(
@@ -1470,12 +1509,13 @@ fun AuthorProfileBottomSheet(
         AuthorAccountTier.BASIC -> MaterialTheme.colorScheme.outlineVariant
     }
 
-    val tierPillText = when (effectiveTier) {
-        AuthorAccountTier.COMPANY_VERIFIED -> "Empresa Verificada"
-        AuthorAccountTier.COMPANY -> "Conta Empresa"
-        AuthorAccountTier.VERIFIED -> "Conta Verificada"
-        AuthorAccountTier.EDITORIAL_AI -> author.badge.ifBlank { "Coluna Editorial" }
-        AuthorAccountTier.BASIC -> "Utilizador Básico"
+    val tierPillText = when {
+        author.badge.isNotBlank() && author.badge != "Básico" -> author.badge
+        effectiveTier == AuthorAccountTier.COMPANY_VERIFIED -> "Empresa Verificada"
+        effectiveTier == AuthorAccountTier.COMPANY -> "Conta Empresa"
+        effectiveTier == AuthorAccountTier.VERIFIED -> "Conta Verificada"
+        effectiveTier == AuthorAccountTier.EDITORIAL_AI -> author.badge.ifBlank { "Conta Verificada" }
+        else -> "Utilizador Básico"
     }
 
     val tierPillBg = when (effectiveTier) {
@@ -1690,16 +1730,17 @@ fun AuthorProfileBottomSheet(
                             )
                         }
 
+                        AuthorAccountTier.VERIFIED,
                         AuthorAccountTier.EDITORIAL_AI -> {
                             Text(
-                                text = "Coluna Editorial Automática",
+                                text = "Identidade Verificada",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = Color(0xFF1565C0),
                             )
                             Text(
-                                text = "Publicações informativas diárias da Konexão. Reações e comentários abertos.",
+                                text = if (effectiveBio.isNotBlank()) effectiveBio else "Perfil com identidade e credenciais verificadas na Konexão.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
 
@@ -1728,7 +1769,7 @@ fun AuthorProfileBottomSheet(
                 }
             }
 
-            // 3. Métricas de Atividade (Publicações, Conexões se humano, Alcances, Reações)
+            // 3. Métricas de Atividade (Publicações, Conexões, Alcances, Reações)
             val effectiveConnectionsCount = maxOf(author.connectionsCount, remoteSeller?.connectionsCount ?: 0)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1748,34 +1789,32 @@ fun AuthorProfileBottomSheet(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                         )
                         Text(
-                            text = if (!author.isSeed) "Publ." else "Publicações",
+                            text = "Publicações",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                         )
                     }
                 }
-                if (!author.isSeed) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier.weight(1f),
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = "$effectiveConnectionsCount",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                            )
-                            Text(
-                                text = "Conexões",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
+                        Text(
+                            text = "$effectiveConnectionsCount",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        )
+                        Text(
+                            text = "Conexões",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
                     }
                 }
                 Surface(
@@ -1822,99 +1861,8 @@ fun AuthorProfileBottomSheet(
                 }
             }
 
-            // 4. Secção de Conexão & Chat (Agentes: só notificações; Humanos: chat desbloqueado após conexão)
+            // 4. Secção de Conexão & Chat (Agentes: sem chat privado; Humanos: chat desbloqueado após conexão)
             when {
-                author.isSeed -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.NotificationsActive,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = "Ao seguir este agente, recebe notificações sempre que publicar novidades (sem chat privado).",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
-                    }
-
-                    if (!connectedState) {
-                        Button(
-                            onClick = {
-                                author.onConnect { success ->
-                                    if (success) connectedState = true
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .testTag("author_sheet_follow_agent_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.NotificationsActive,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Seguir Agente (Receber Notificações)",
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = connectedGreen.copy(alpha = 0.14f),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Check,
-                                    contentDescription = null,
-                                    tint = connectedGreen,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                                Text(
-                                    text = "Notificações Ativas",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = connectedGreen,
-                                )
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                author.onUnfollowAgent()
-                                connectedState = false
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .testTag("author_sheet_unfollow_agent_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.NotificationsOff,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Deixar de Seguir Agente")
-                        }
-                    }
-                }
                 author.isSelf -> {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -1945,13 +1893,17 @@ fun AuthorProfileBottomSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Lock,
+                                imageVector = Icons.Outlined.PersonAdd,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = "O chat em texto só fica disponível depois de se conectar com este perfil.",
+                                text = if (author.isSeed) {
+                                    "Conecte-se para acompanhar as novidades e publicações deste perfil."
+                                } else {
+                                    "O chat em texto só fica disponível depois de se conectar com este perfil."
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1976,12 +1928,12 @@ fun AuthorProfileBottomSheet(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (effectiveTier == AuthorAccountTier.COMPANY ||
-                                effectiveTier == AuthorAccountTier.COMPANY_VERIFIED
-                            ) {
-                                "Conectar à Empresa"
-                            } else {
-                                "Conectar para Conversar"
+                            text = when {
+                                effectiveTier == AuthorAccountTier.COMPANY ||
+                                    effectiveTier == AuthorAccountTier.COMPANY_VERIFIED
+                                -> "Conectar à Empresa"
+                                author.isSeed -> "Conectar"
+                                else -> "Conectar para Conversar"
                             },
                             fontWeight = FontWeight.Bold,
                         )
@@ -2012,28 +1964,50 @@ fun AuthorProfileBottomSheet(
                         }
                     }
 
-                    Button(
-                        onClick = {
-                            onDismiss()
-                            author.onStartChat()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("author_sheet_chat_button"),
-                    ) {
-                        Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (effectiveTier == AuthorAccountTier.COMPANY ||
-                                effectiveTier == AuthorAccountTier.COMPANY_VERIFIED
-                            ) {
-                                "Conversar com a Empresa (Texto)"
-                            } else {
-                                "Conversar (Texto)"
+                    if (!author.isSeed) {
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                author.onStartChat()
                             },
-                            fontWeight = FontWeight.Bold,
-                        )
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("author_sheet_chat_button"),
+                        ) {
+                            Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (effectiveTier == AuthorAccountTier.COMPANY ||
+                                    effectiveTier == AuthorAccountTier.COMPANY_VERIFIED
+                                ) {
+                                    "Conversar com a Empresa (Texto)"
+                                } else {
+                                    "Conversar (Texto)"
+                                },
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    } else {
+                        // Agentes não possuem chat privado: apenas interações normais (conectar, comentários, reações)
+                        OutlinedButton(
+                            onClick = {
+                                author.onUnfollowAgent()
+                                connectedState = false
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("author_sheet_unfollow_agent_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.PersonRemove,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Desconectar")
+                        }
                     }
                 }
             }

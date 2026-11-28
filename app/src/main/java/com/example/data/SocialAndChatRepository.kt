@@ -36,9 +36,7 @@ class SocialAndChatRepository(
         chatDao.observeMessages(conversationId)
 
     suspend fun ensureSeedDataInitialized() {
-        if (seedAgentDao.getAllSnapshot().isEmpty()) {
-            seedAgentDao.upsertAll(seedAgentsService.defaultAgents())
-        }
+        seedAgentDao.upsertAll(seedAgentsService.defaultAgents())
 
         // Gerar 3 publicações diárias automáticas por agente (Manhã 08h, Tarde 13h, Noite 19h)
         // Preserva likes, visualizações e contagem de comentários existentes na base local
@@ -60,6 +58,17 @@ class SocialAndChatRepository(
                 }
             }
             feedPostDao.upsertAll(merged)
+        }
+
+        // Publicações de mercado dos agentes (João Baptista e Dr. Mateus Gaspar)
+        if (productDao != null) {
+            val marketAgentProducts = seedAgentsService.generateDailyMarketAgentProducts()
+            marketAgentProducts.forEach { prod ->
+                val existing = productDao.getProductById(prod.id)
+                if (existing == null) {
+                    productDao.insertProduct(prod)
+                }
+            }
         }
     }
 
@@ -578,6 +587,7 @@ class SocialAndChatRepository(
             likesCount = 0,
             userLiked = false,
             commentsCount = 0,
+            authorConnectionsCount = 280 + ((agent.id.hashCode() and 0x7FFFFFFF) % 120),
             createdAt = now,
         )
         feedPostDao.upsert(post)
@@ -590,4 +600,7 @@ class SocialAndChatRepository(
         notifyForNewConnectedPublications(now)
         return generated
     }
+
+    suspend fun testAllAiModels(): List<AiModelTestResult> =
+        seedAgentsService.testAllAiModels()
 }

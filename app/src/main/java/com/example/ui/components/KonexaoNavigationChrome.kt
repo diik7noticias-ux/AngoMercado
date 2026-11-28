@@ -453,6 +453,44 @@ fun KonexaoTopChrome(
                         }
                     }
                 }
+            // Descrição da área atual quando a pesquisa está fechada (Mercado, Comunidade, Mundo)
+            if (!isSearchOpen && currentRoute in setOf(AppRoutes.ROUTE_VITRINE, AppRoutes.ROUTE_COMUNIDADE, AppRoutes.ROUTE_MUNDO)) {
+                val areaDescription = when (currentRoute) {
+                    AppRoutes.ROUTE_VITRINE -> "Neste momento estás a navegar pelo Mercado"
+                    AppRoutes.ROUTE_COMUNIDADE -> "Neste momento estás na tua Comunidade"
+                    AppRoutes.ROUTE_MUNDO -> "Neste momento estás a navegar pelo Mundo"
+                    else -> ""
+                }
+                val areaIcon = when (currentRoute) {
+                    AppRoutes.ROUTE_VITRINE -> Icons.Outlined.Storefront
+                    AppRoutes.ROUTE_COMUNIDADE -> Icons.Outlined.Groups
+                    AppRoutes.ROUTE_MUNDO -> Icons.Outlined.Public
+                    else -> Icons.Outlined.Storefront
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = areaIcon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = areaDescription,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
