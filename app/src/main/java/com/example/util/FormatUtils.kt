@@ -52,6 +52,11 @@ object FormatUtils {
         return sdf.format(Date(timestamp))
     }
 
+    fun formatTime(timestamp: Long): String {
+        val sdf = SimpleDateFormat("HH:mm", angolaLocale)
+        return sdf.format(Date(timestamp))
+    }
+
     fun formatRelativeTime(timestamp: Long): String {
         val diffMs = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
         val minutes = diffMs / 60_000L

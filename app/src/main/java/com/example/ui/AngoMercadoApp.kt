@@ -11,9 +11,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material3.Snackbar
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Groups
@@ -69,6 +75,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.R
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import com.example.data.AngolaGeography
 import com.example.data.ConnectionStatus
 import com.example.data.FeedType
 import com.example.data.FeedbackKind
@@ -85,6 +96,7 @@ import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.PublishScreen
 import com.example.ui.screens.SellerPlanScreen
 import com.example.ui.screens.VitrineScreen
+import com.example.util.DeviceLocationResolver
 import kotlinx.coroutines.launch
 
 object AppRoutes {
@@ -111,45 +123,98 @@ private data class TopLevelDestination(
 @Composable
 fun AngoMercadoApp(
     viewModel: AngoMercadoViewModel = viewModel(),
+    mercadoViewModel: MercadoViewModel = viewModel(),
+    comunidadeViewModel: ComunidadeViewModel = viewModel(),
+    carteiraViewModel: CarteiraViewModel = viewModel(),
 ) {
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
+    val topSnackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    val vitrineState by viewModel.vitrineState.collectAsStateWithLifecycle()
-    val searchDraft by viewModel.searchDraft.collectAsStateWithLifecycle()
-    val recentSearches by viewModel.recentSearchesState.collectAsStateWithLifecycle()
+    val vitrineState by mercadoViewModel.vitrineState.collectAsStateWithLifecycle()
+    val searchDraft by mercadoViewModel.searchDraft.collectAsStateWithLifecycle()
     val isSearchBarOpen by viewModel.isSearchBarOpen.collectAsStateWithLifecycle()
-    val publishForm by viewModel.publishForm.collectAsStateWithLifecycle()
+    val publishForm by mercadoViewModel.publishForm.collectAsStateWithLifecycle()
     val sellerProfile by viewModel.sellerProfileState.collectAsStateWithLifecycle()
     val guestCommenter by viewModel.guestCommenterState.collectAsStateWithLifecycle()
-    val todayPublishCount by viewModel.todayPublishCountState.collectAsStateWithLifecycle()
+    val todayPublishCount by mercadoViewModel.todayPublishCountState.collectAsStateWithLifecycle()
     val notifications by viewModel.notificationsState.collectAsStateWithLifecycle()
     val unreadNotificationsCount by viewModel.unreadNotificationsCount.collectAsStateWithLifecycle()
-    val allReceipts by viewModel.allReceiptsState.collectAsStateWithLifecycle()
+    val allReceipts by carteiraViewModel.allReceiptsState.collectAsStateWithLifecycle()
     val adminConfig by viewModel.adminConfigState.collectAsStateWithLifecycle()
     val adminMembers by viewModel.adminMembersState.collectAsStateWithLifecycle()
-    val topSearchDemands by viewModel.topSearchDemandsState.collectAsStateWithLifecycle()
-    val walletTransactions by viewModel.walletTransactionsState.collectAsStateWithLifecycle()
+    val topSearchDemands by mercadoViewModel.topSearchDemandsState.collectAsStateWithLifecycle()
+    val walletTransactions by carteiraViewModel.walletTransactionsState.collectAsStateWithLifecycle()
     val isAdminAuthenticated by viewModel.isAdminAuthenticated.collectAsStateWithLifecycle()
     val currentAdminMember by viewModel.currentAdminMember.collectAsStateWithLifecycle()
     val cloudCheckStatus by viewModel.cloudCheckStatus.collectAsStateWithLifecycle()
-    val comunidadePosts by viewModel.comunidadePostsState.collectAsStateWithLifecycle()
-    val mundoPosts by viewModel.mundoPostsState.collectAsStateWithLifecycle()
-    val conversations by viewModel.conversationsState.collectAsStateWithLifecycle()
-    val seedAgents by viewModel.seedAgentsState.collectAsStateWithLifecycle()
-    val connections by viewModel.connectionsState.collectAsStateWithLifecycle()
-    val savedPosts by viewModel.savedPostsState.collectAsStateWithLifecycle()
-    val feedbackReports by viewModel.feedbackReportsState.collectAsStateWithLifecycle()
+    val comunidadePosts by comunidadeViewModel.comunidadePostsState.collectAsStateWithLifecycle()
+    val mundoPosts by comunidadeViewModel.mundoPostsState.collectAsStateWithLifecycle()
+    val conversations by comunidadeViewModel.conversationsState.collectAsStateWithLifecycle()
+    val seedAgents by comunidadeViewModel.seedAgentsState.collectAsStateWithLifecycle()
+    val connections by comunidadeViewModel.connectionsState.collectAsStateWithLifecycle()
+    val savedPosts by comunidadeViewModel.savedPostsState.collectAsStateWithLifecycle()
+    val feedbackReports by comunidadeViewModel.feedbackReportsState.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeModeState.collectAsStateWithLifecycle()
     val wellbeingDailyLimit by viewModel.wellbeingDailyLimit.collectAsStateWithLifecycle()
     val wellbeingPauseMinutes by viewModel.wellbeingPauseMinutes.collectAsStateWithLifecycle()
-    val socialSearchQuery by viewModel.socialSearchQuery.collectAsStateWithLifecycle()
-    val chatSearchQuery by viewModel.chatSearchQuery.collectAsStateWithLifecycle()
-    val selectedProvince by viewModel.selectedProvinceState.collectAsStateWithLifecycle()
-    val selectedMunicipality by viewModel.selectedMunicipalityState.collectAsStateWithLifecycle()
-    val isInitialFeedsLoading by viewModel.isInitialFeedsLoadingState.collectAsStateWithLifecycle()
-    val isRefreshingFeeds by viewModel.isRefreshingFeedsState.collectAsStateWithLifecycle()
+    val biometricTxRequired by viewModel.biometricTxRequiredState.collectAsStateWithLifecycle()
+    val socialSearchQuery by comunidadeViewModel.socialSearchQuery.collectAsStateWithLifecycle()
+    val chatSearchQuery by comunidadeViewModel.chatSearchQuery.collectAsStateWithLifecycle()
+    val selectedProvince by mercadoViewModel.selectedProvinceState.collectAsStateWithLifecycle()
+    val selectedMunicipality by mercadoViewModel.selectedMunicipalityState.collectAsStateWithLifecycle()
+    val communityMunicipality by comunidadeViewModel.communityMunicipalityState.collectAsStateWithLifecycle()
+    val detectedDeviceProvince by comunidadeViewModel.detectedDeviceProvinceState.collectAsStateWithLifecycle()
+    val isInitialFeedsLoading by comunidadeViewModel.isInitialFeedsLoadingState.collectAsStateWithLifecycle()
+    val isRefreshingFeeds by comunidadeViewModel.isRefreshingFeedsState.collectAsStateWithLifecycle()
+    val communityProvince = remember(sellerProfile, detectedDeviceProvince, guestCommenter.province) {
+        sellerProfile?.originProvince?.takeIf { it.isNotBlank() }
+            ?: detectedDeviceProvince
+            ?: guestCommenter.province.takeIf { it.isNotBlank() }
+            ?: "Luanda"
+    }
+    val appContext = LocalContext.current
+    var askedLocationPermission by remember { mutableStateOf(false) }
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            scope.launch {
+                val resolved = DeviceLocationResolver.resolveAngolaProvince(appContext)
+                if (resolved != null) {
+                    comunidadeViewModel.setDetectedDeviceProvince(resolved)
+                }
+            }
+        }
+    }
+    val requestDeviceProvincePermission: () -> Unit = {
+        if (DeviceLocationResolver.hasLocationPermission(appContext)) {
+            scope.launch {
+                val resolved = DeviceLocationResolver.resolveAngolaProvince(appContext)
+                if (resolved != null) {
+                    comunidadeViewModel.setDetectedDeviceProvince(resolved)
+                }
+            }
+        } else if (!askedLocationPermission) {
+            askedLocationPermission = true
+            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (DeviceLocationResolver.hasLocationPermission(appContext)) {
+            val resolved = DeviceLocationResolver.resolveAngolaProvince(appContext)
+            if (resolved != null) {
+                comunidadeViewModel.setDetectedDeviceProvince(resolved)
+            }
+        }
+    }
+    LaunchedEffect(communityProvince) {
+        val validMuns = AngolaGeography.getMunicipalities(communityProvince)
+        if (communityMunicipality != "Todos" && communityMunicipality !in validMuns) {
+            comunidadeViewModel.onCommunityMunicipalityChanged("Todos")
+        }
+    }
     val unreadChatsCount = remember(conversations) { conversations.sumOf { it.unreadCount } }
     val savedTargetIds = remember(savedPosts) { savedPosts.map { it.targetId }.toSet() }
     val connectedPeerNames = remember(connections) {
@@ -157,6 +222,9 @@ fun AngoMercadoApp(
             .filter { it.status == ConnectionStatus.ACCEPTED }
             .map { it.peerName.trim().lowercase() }
             .toSet()
+    }
+    val connectionStatusByPeer = remember(connections) {
+        connections.associate { it.peerName.trim().lowercase() to it.status }
     }
     val myMarketAdsCount = remember(vitrineState.products, sellerProfile) {
         val prof = sellerProfile
@@ -176,6 +244,11 @@ fun AngoMercadoApp(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
     val currentRoute = currentDestination?.route
+    LaunchedEffect(currentRoute, sellerProfile == null) {
+        if (currentRoute == AppRoutes.ROUTE_COMUNIDADE && sellerProfile == null) {
+            requestDeviceProvincePermission()
+        }
+    }
     LaunchedEffect(currentRoute) {
         when (currentRoute) {
             AppRoutes.ROUTE_VITRINE -> lastFeedContext = "MERCADO"
@@ -239,7 +312,11 @@ fun AngoMercadoApp(
 
     LaunchedEffect(viewModel) {
         viewModel.reactionFeedback.collect { message ->
-            snackbarHostState.showSnackbar(message)
+            if (message.contains("Sem internet", ignoreCase = true)) {
+                topSnackbarHostState.showSnackbar(message)
+            } else {
+                snackbarHostState.showSnackbar(message)
+            }
         }
     }
 
@@ -271,7 +348,7 @@ fun AngoMercadoApp(
                                 AppRoutes.ROUTE_MUNDO -> FeedType.MUNDO
                                 else -> "MERCADO"
                             }
-                            viewModel.onPublishDestinationChanged(dest)
+                            mercadoViewModel.onPublishDestinationChanged(dest)
                             navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                         },
                         icon = {
@@ -351,7 +428,7 @@ fun AngoMercadoApp(
                                 AppRoutes.ROUTE_MUNDO -> FeedType.MUNDO
                                 else -> "MERCADO"
                             }
-                            viewModel.onPublishDestinationChanged(dest)
+                            mercadoViewModel.onPublishDestinationChanged(dest)
                             navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                         },
                     )
@@ -382,7 +459,7 @@ fun AngoMercadoApp(
                                             AppRoutes.ROUTE_MUNDO -> FeedType.MUNDO
                                             else -> "MERCADO"
                                         }
-                                        viewModel.onPublishDestinationChanged(publishDest)
+                                        mercadoViewModel.onPublishDestinationChanged(publishDest)
                                     }
                                     navigateTopLevel(dest.route)
                                 },
@@ -452,56 +529,37 @@ fun AngoMercadoApp(
                             searchQuery = activeSearchValue,
                             onSearchQueryChange = { q ->
                                 when (currentRoute) {
-                                    AppRoutes.ROUTE_COMUNIDADE, AppRoutes.ROUTE_MUNDO -> viewModel.onSocialSearchChanged(q)
-                                    AppRoutes.ROUTE_CONVERSAS -> viewModel.onChatSearchChanged(q)
-                                    else -> viewModel.onSearchDraftChanged(q)
+                                    AppRoutes.ROUTE_COMUNIDADE, AppRoutes.ROUTE_MUNDO -> comunidadeViewModel.onSocialSearchChanged(q)
+                                    AppRoutes.ROUTE_CONVERSAS -> comunidadeViewModel.onChatSearchChanged(q)
+                                    else -> mercadoViewModel.onSearchDraftChanged(q)
                                 }
                             },
                             onSubmitSearch = {
                                 if (currentRoute == AppRoutes.ROUTE_VITRINE) {
-                                    viewModel.submitSearch(null)
+                                    mercadoViewModel.submitSearch(null)
                                 }
                             },
                             onClearSearch = {
                                 when (currentRoute) {
-                                    AppRoutes.ROUTE_COMUNIDADE, AppRoutes.ROUTE_MUNDO -> viewModel.onSocialSearchChanged("")
-                                    AppRoutes.ROUTE_CONVERSAS -> viewModel.onChatSearchChanged("")
-                                    else -> viewModel.clearSearch()
+                                    AppRoutes.ROUTE_COMUNIDADE, AppRoutes.ROUTE_MUNDO -> comunidadeViewModel.onSocialSearchChanged("")
+                                    AppRoutes.ROUTE_CONVERSAS -> comunidadeViewModel.onChatSearchChanged("")
+                                    else -> {
+                                        mercadoViewModel.clearSearch()
+                                        viewModel.setSearchBarOpen(false)
+                                    }
                                 }
                             },
                             selectedProvince = selectedProvince,
-                            onProvinceSelected = viewModel::onProvinceSelected,
+                            onProvinceSelected = mercadoViewModel::onProvinceSelected,
                             selectedMunicipality = selectedMunicipality,
-                            onMunicipalitySelected = viewModel::onMunicipalitySelected,
+                            onMunicipalitySelected = mercadoViewModel::onMunicipalitySelected,
+                            communityProvince = communityProvince,
+                            communityMunicipality = communityMunicipality,
+                            onCommunityMunicipalitySelected = comunidadeViewModel::onCommunityMunicipalityChanged,
                             onSelectRoute = { route -> navigateTopLevel(route) },
                             unreadChatsCount = unreadChatsCount,
                             isLoggedIn = sellerProfile != null,
                         )
-                        if (!isSearchBarOpen) {
-                            val contextText = when (currentRoute) {
-                                AppRoutes.ROUTE_VITRINE -> "🏪 Neste momento estás a navegar pelo Mercado"
-                                AppRoutes.ROUTE_COMUNIDADE -> {
-                                    val mun = sellerProfile?.originMunicipality?.takeIf { it.isNotBlank() } ?: "o teu município"
-                                    "👥 Neste momento estás na tua Comunidade ($mun)"
-                                }
-                                AppRoutes.ROUTE_MUNDO -> "🌍 Neste momento estás a navegar pelo Mundo"
-                                else -> ""
-                            }
-                            if (contextText.isNotBlank()) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = contextText,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp),
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
                     }
 
                     Box(
@@ -519,10 +577,13 @@ fun AngoMercadoApp(
                                 repository = viewModel.repository,
                                 isSearchBarOpen = isSearchBarOpen,
                                 onCollapseSearchKeepText = viewModel::collapseSearchBarKeepText,
-                                onClearSearch = viewModel::clearSearch,
-                                onProvinceSelected = viewModel::onProvinceSelected,
+                                onClearSearch = {
+                                    mercadoViewModel.clearSearch()
+                                    viewModel.setSearchBarOpen(false)
+                                },
+                                onProvinceSelected = mercadoViewModel::onProvinceSelected,
                                 onOpenTextChat = { product ->
-                                    viewModel.openMarketTextChat(product) { conv ->
+                                    comunidadeViewModel.openMarketTextChat(product) { conv ->
                                         selectedConversationId = conv.id
                                         navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
                                     }
@@ -530,17 +591,20 @@ fun AngoMercadoApp(
                                 onProductClick = { productId ->
                                     navController.navigate("${AppRoutes.ROUTE_DETAIL}/$productId?openComments=false")
                                 },
-                                onToggleLike = viewModel::toggleLike,
-                                onToggleFire = viewModel::toggleFire,
-                                onRenewProduct = viewModel::renewProduct,
+                                onToggleLike = mercadoViewModel::toggleLike,
+                                onToggleFire = mercadoViewModel::toggleFire,
+                                onRenewProduct = mercadoViewModel::renewProduct,
                                 onAddComment = { prodId, name, loc, text, parentId, gProv, gMun, onResult ->
-                                    viewModel.addComment(prodId, name, loc, text, parentId, gProv, gMun, onResult)
+                                    mercadoViewModel.addComment(prodId, name, loc, text, parentId, gProv, gMun, onResult)
                                 },
-                                onObserveComments = viewModel::observeComments,
+                                onObserveComments = mercadoViewModel::observeComments,
                                 sellerProfile = sellerProfile,
                                 guestCommenter = guestCommenter,
+                                deviceProvince = detectedDeviceProvince,
+                                onDeviceProvinceResolved = comunidadeViewModel::setDetectedDeviceProvince,
+                                onRequestDeviceProvincePermission = requestDeviceProvincePermission,
                                 onRefresh = {
-                                    viewModel.refreshVitrine { count ->
+                                    mercadoViewModel.refreshVitrine { count ->
                                         scope.launch {
                                             snackbarHostState.showSnackbar(
                                                 "Vitrine atualizada ($count produto${if (count == 1) "" else "s"} ativos)",
@@ -548,16 +612,17 @@ fun AngoMercadoApp(
                                         }
                                     }
                                 },
-                                onSyncComments = viewModel::syncCommentsForProduct,
-                                onRecordView = viewModel::recordProductView,
+                                onSyncComments = mercadoViewModel::syncCommentsForProduct,
+                                onRecordView = mercadoViewModel::recordProductView,
                                 onGoToPublish = {
-                                    viewModel.onPublishDestinationChanged("MERCADO")
+                                    mercadoViewModel.onPublishDestinationChanged("MERCADO")
                                     navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                                 },
                                 savedTargetIds = savedTargetIds,
                                 connectedPeerNames = connectedPeerNames,
+                                connectionStatusByPeer = connectionStatusByPeer,
                                 onConnectSeller = { prod, onDone ->
-                                    viewModel.connectWithPeer(
+                                    comunidadeViewModel.connectWithPeer(
                                         peerName = prod.sellerName,
                                         peerPhone = prod.sellerContact,
                                         peerLocation = "${prod.originMunicipality}, ${prod.originProvince}",
@@ -565,8 +630,10 @@ fun AngoMercadoApp(
                                         onResult = onDone,
                                     )
                                 },
+                                onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
+                                onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
                                 onToggleSaveProduct = { prod ->
-                                    viewModel.toggleSaveItem(
+                                    comunidadeViewModel.toggleSaveItem(
                                         targetId = prod.id,
                                         targetType = SavedTargetType.MERCADO,
                                         title = prod.title,
@@ -587,31 +654,37 @@ fun AngoMercadoApp(
                                 sellerProfile = sellerProfile,
                                 isSearchBarOpen = isSearchBarOpen,
                                 onCollapseSearchKeepText = viewModel::collapseSearchBarKeepText,
-                                onRefresh = viewModel::refreshFeeds,
-                                onRecordPostView = viewModel::recordSocialPostView,
-                                onToggleLike = viewModel::toggleSocialPostLike,
-                                onToggleDislike = viewModel::toggleSocialPostDislike,
-                                onObserveComments = viewModel::observeSocialComments,
-                                onAddComment = viewModel::addSocialComment,
+                                onRefresh = comunidadeViewModel::refreshFeeds,
+                                onRecordPostView = comunidadeViewModel::recordSocialPostView,
+                                onToggleLike = comunidadeViewModel::toggleSocialPostLike,
+                                onToggleDislike = comunidadeViewModel::toggleSocialPostDislike,
+                                onObserveComments = comunidadeViewModel::observeSocialComments,
+                                onAddComment = comunidadeViewModel::addSocialComment,
                                 onStartTextChat = { post ->
-                                    viewModel.openCommunityTextChat(post) { conv ->
+                                    comunidadeViewModel.openCommunityTextChat(post) { conv ->
                                         selectedConversationId = conv.id
                                         navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
                                     }
                                 },
                                 onGoToPublishComunidade = {
-                                    viewModel.onPublishDestinationChanged(FeedType.COMUNIDADE)
+                                    mercadoViewModel.onPublishDestinationChanged(FeedType.COMUNIDADE)
                                     navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                                 },
                                 searchQuery = socialSearchQuery,
-                                selectedProvince = selectedProvince,
-                                selectedMunicipality = selectedMunicipality,
+                                selectedProvince = communityProvince,
+                                selectedMunicipality = communityMunicipality,
+                                onSelectMunicipality = comunidadeViewModel::onCommunityMunicipalityChanged,
+                                guestCommenter = guestCommenter,
+                                deviceProvince = detectedDeviceProvince,
+                                onDeviceProvinceResolved = comunidadeViewModel::setDetectedDeviceProvince,
+                                onRequestDeviceProvincePermission = requestDeviceProvincePermission,
                                 isLoading = isInitialFeedsLoading,
                                 isRefreshing = isRefreshingFeeds,
                                 savedTargetIds = savedTargetIds,
                                 connectedPeerNames = connectedPeerNames,
+                                connectionStatusByPeer = connectionStatusByPeer,
                                 onToggleSavePost = { post ->
-                                    viewModel.toggleSaveItem(
+                                    comunidadeViewModel.toggleSaveItem(
                                         targetId = post.id,
                                         targetType = SavedTargetType.COMUNIDADE,
                                         title = post.title,
@@ -620,16 +693,19 @@ fun AngoMercadoApp(
                                     )
                                 },
                                 onConnectAuthor = { post, onDone ->
-                                    viewModel.connectWithPeer(
+                                    comunidadeViewModel.connectWithPeer(
                                         peerName = post.authorName,
                                         peerLocation = post.authorLocation,
                                         peerBadge = post.authorBadge,
+                                        targetDeviceId = if (!post.isSeed) post.authorId else "",
                                         isAgentFollow = post.isSeed,
                                         onResult = onDone,
                                     )
                                 },
+                                onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
+                                onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
                                 onUnfollowAgent = { post ->
-                                    viewModel.unfollowAgent(post.authorName)
+                                    comunidadeViewModel.unfollowAgent(post.authorName)
                                 },
                                 onReportPost = { post ->
                                     pendingReportTarget = Triple(post.id, post.title, post.authorName)
@@ -640,43 +716,52 @@ fun AngoMercadoApp(
                         composable(AppRoutes.ROUTE_PUBLISH) {
                             PublishScreen(
                                 form = publishForm,
-                                onTitleChanged = viewModel::onPublishTitleChanged,
-                                onDescriptionChanged = viewModel::onPublishDescriptionChanged,
-                                onPriceChanged = viewModel::onPublishPriceChanged,
-                                onIsNegotiableChanged = viewModel::onIsNegotiableChanged,
-                                onAlternativeContactChanged = viewModel::onAlternativeContactChanged,
-                                onCategoryChanged = viewModel::onPublishCategoryChanged,
-                                onIsFeaturedChanged = viewModel::onIsFeaturedChanged,
-                                onSponsorDaysChanged = viewModel::onSponsorDaysChanged,
-                                onUseDefaultSponsorLocationChanged = viewModel::onUseDefaultSponsorLocationChanged,
-                                onSponsorTargetProvinceChanged = viewModel::onSponsorTargetProvinceChanged,
-                                onSponsorTargetMunicipalityChanged = viewModel::onSponsorTargetMunicipalityChanged,
-                                onMediaTypeChanged = viewModel::onMediaTypeChanged,
-                                onPhotosPicked = viewModel::onPhotosPicked,
-                                onVideoPicked = viewModel::onVideoPicked,
-                                onAddCapturedPhoto = viewModel::addCapturedPhoto,
-                                onSetCapturedVideo = viewModel::setCapturedVideo,
-                                onCreateTempCameraImageUri = viewModel::createTempCameraImageUri,
-                                onCreateTempCameraVideoUri = viewModel::createTempCameraVideoUri,
-                                onRemoveMediaAt = viewModel::removeSelectedMediaAt,
-                                onPublishDestinationChanged = viewModel::onPublishDestinationChanged,
-                                onMarketPostModeChanged = viewModel::onMarketPostModeChanged,
-                                onSocialCategoryChanged = viewModel::onSocialCategoryChanged,
+                                onTitleChanged = mercadoViewModel::onPublishTitleChanged,
+                                onDescriptionChanged = mercadoViewModel::onPublishDescriptionChanged,
+                                onPriceChanged = mercadoViewModel::onPublishPriceChanged,
+                                onIsNegotiableChanged = mercadoViewModel::onIsNegotiableChanged,
+                                onAlternativeContactChanged = mercadoViewModel::onAlternativeContactChanged,
+                                onCategoryChanged = mercadoViewModel::onPublishCategoryChanged,
+                                onIsFeaturedChanged = mercadoViewModel::onIsFeaturedChanged,
+                                onSponsorDaysChanged = mercadoViewModel::onSponsorDaysChanged,
+                                onUseDefaultSponsorLocationChanged = mercadoViewModel::onUseDefaultSponsorLocationChanged,
+                                onSponsorTargetProvinceChanged = mercadoViewModel::onSponsorTargetProvinceChanged,
+                                onSponsorTargetMunicipalityChanged = mercadoViewModel::onSponsorTargetMunicipalityChanged,
+                                onMediaTypeChanged = mercadoViewModel::onMediaTypeChanged,
+                                onPhotosPicked = mercadoViewModel::onPhotosPicked,
+                                onVideoPicked = mercadoViewModel::onVideoPicked,
+                                onAddCapturedPhoto = mercadoViewModel::addCapturedPhoto,
+                                onSetCapturedVideo = mercadoViewModel::setCapturedVideo,
+                                onCreateTempCameraImageUri = mercadoViewModel::createTempCameraImageUri,
+                                onCreateTempCameraVideoUri = mercadoViewModel::createTempCameraVideoUri,
+                                onRemoveMediaAt = mercadoViewModel::removeSelectedMediaAt,
+                                onPublishDestinationChanged = mercadoViewModel::onPublishDestinationChanged,
+                                onMarketPostModeChanged = mercadoViewModel::onMarketPostModeChanged,
+                                onSocialCategoryChanged = mercadoViewModel::onSocialCategoryChanged,
                                 onPublishSocialClick = {
-                                    viewModel.publishSocialPost { created ->
-                                        val destRoute = if (created.feedType == FeedType.MUNDO) {
-                                            AppRoutes.ROUTE_MUNDO
-                                        } else {
-                                            AppRoutes.ROUTE_COMUNIDADE
-                                        }
-                                        navigateTopLevel(destRoute)
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Publicado em ${created.feedType}!")
-                                        }
-                                    }
+                                    comunidadeViewModel.publishSocialPost(
+                                        publishDestination = publishForm.publishDestination,
+                                        socialCategory = publishForm.socialCategory,
+                                        rawTitle = publishForm.title,
+                                        rawDescription = publishForm.description,
+                                        selectedUris = publishForm.selectedUris,
+                                        onStateChange = mercadoViewModel::setPublishProgress,
+                                        onSuccess = { created ->
+                                            mercadoViewModel.resetAfterSocialPublish()
+                                            val destRoute = if (created.feedType == FeedType.MUNDO) {
+                                                AppRoutes.ROUTE_MUNDO
+                                            } else {
+                                                AppRoutes.ROUTE_COMUNIDADE
+                                            }
+                                            navigateTopLevel(destRoute)
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Publicado em ${created.feedType}!")
+                                            }
+                                        },
+                                    )
                                 },
                                 onPublishClick = {
-                                    viewModel.publishProduct { created ->
+                                    mercadoViewModel.publishProduct { created ->
                                         navigateTopLevel(AppRoutes.ROUTE_VITRINE)
                                         scope.launch {
                                             snackbarHostState.showSnackbar(
@@ -725,30 +810,35 @@ fun AngoMercadoApp(
                                 sellerProfile = sellerProfile,
                                 isSearchBarOpen = isSearchBarOpen,
                                 onCollapseSearchKeepText = viewModel::collapseSearchBarKeepText,
-                                onRefresh = viewModel::refreshFeeds,
-                                onRecordPostView = viewModel::recordSocialPostView,
-                                onToggleLike = viewModel::toggleSocialPostLike,
-                                onToggleDislike = viewModel::toggleSocialPostDislike,
-                                onObserveComments = viewModel::observeSocialComments,
-                                onAddComment = viewModel::addSocialComment,
+                                onRefresh = comunidadeViewModel::refreshFeeds,
+                                onRecordPostView = comunidadeViewModel::recordSocialPostView,
+                                onToggleLike = comunidadeViewModel::toggleSocialPostLike,
+                                onToggleDislike = comunidadeViewModel::toggleSocialPostDislike,
+                                onObserveComments = comunidadeViewModel::observeSocialComments,
+                                onAddComment = comunidadeViewModel::addSocialComment,
                                 onStartTextChat = { post ->
-                                    viewModel.openCommunityTextChat(post) { conv ->
+                                    comunidadeViewModel.openCommunityTextChat(post) { conv ->
                                         selectedConversationId = conv.id
                                         navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
                                     }
                                 },
                                 onGoToPublishMundo = {
-                                    viewModel.onPublishDestinationChanged(FeedType.MUNDO)
+                                    mercadoViewModel.onPublishDestinationChanged(FeedType.MUNDO)
                                     navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                                 },
                                 searchQuery = socialSearchQuery,
                                 selectedProvince = selectedProvince,
+                                guestCommenter = guestCommenter,
+                                deviceProvince = detectedDeviceProvince,
+                                onDeviceProvinceResolved = comunidadeViewModel::setDetectedDeviceProvince,
+                                onRequestDeviceProvincePermission = requestDeviceProvincePermission,
                                 isLoading = isInitialFeedsLoading,
                                 isRefreshing = isRefreshingFeeds,
                                 savedTargetIds = savedTargetIds,
                                 connectedPeerNames = connectedPeerNames,
+                                connectionStatusByPeer = connectionStatusByPeer,
                                 onToggleSavePost = { post ->
-                                    viewModel.toggleSaveItem(
+                                    comunidadeViewModel.toggleSaveItem(
                                         targetId = post.id,
                                         targetType = SavedTargetType.MUNDO,
                                         title = post.title,
@@ -757,16 +847,19 @@ fun AngoMercadoApp(
                                     )
                                 },
                                 onConnectAuthor = { post, onDone ->
-                                    viewModel.connectWithPeer(
+                                    comunidadeViewModel.connectWithPeer(
                                         peerName = post.authorName,
                                         peerLocation = post.authorLocation,
                                         peerBadge = post.authorBadge,
+                                        targetDeviceId = if (!post.isSeed) post.authorId else "",
                                         isAgentFollow = post.isSeed,
                                         onResult = onDone,
                                     )
                                 },
+                                onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
+                                onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
                                 onUnfollowAgent = { post ->
-                                    viewModel.unfollowAgent(post.authorName)
+                                    comunidadeViewModel.unfollowAgent(post.authorName)
                                 },
                                 onReportPost = { post ->
                                     pendingReportTarget = Triple(post.id, post.title, post.authorName)
@@ -780,17 +873,17 @@ fun AngoMercadoApp(
                                 selectedConversationId = selectedConversationId,
                                 sellerProfile = sellerProfile,
                                 onSelectConversation = { id -> selectedConversationId = id },
-                                onObserveMessages = viewModel::observeChatMessages,
-                                onMarkRead = viewModel::markConversationRead,
-                                onToggleFavorite = viewModel::toggleChatFavorite,
-                                onSendMessage = viewModel::sendChatTextMessage,
-                                onEditMessage = viewModel::editChatTextMessage,
-                                onDeleteMessage = viewModel::deleteChatTextMessage,
+                                onObserveMessages = comunidadeViewModel::observeChatMessages,
+                                onMarkRead = comunidadeViewModel::markConversationRead,
+                                onToggleFavorite = comunidadeViewModel::toggleChatFavorite,
+                                onSendMessage = comunidadeViewModel::sendChatTextMessage,
+                                onEditMessage = comunidadeViewModel::editChatTextMessage,
+                                onDeleteMessage = comunidadeViewModel::deleteChatTextMessage,
                                 onDeleteConversation = { convId ->
                                     if (selectedConversationId == convId) {
                                         selectedConversationId = null
                                     }
-                                    viewModel.deleteChatConversation(convId)
+                                    comunidadeViewModel.deleteChatConversation(convId)
                                 },
                                 onOpenMenu = { navController.navigate(AppRoutes.ROUTE_MENU) },
                                 searchQuery = chatSearchQuery,
@@ -842,23 +935,23 @@ fun AngoMercadoApp(
                                 onLoginSeller = { profile -> viewModel.loginSeller(profile) },
                                 onLogoutSeller = { viewModel.logoutSeller() },
                                 onUpdateSensitiveProfile = viewModel::updateSensitiveProfile,
-                                onSubmitWalletTopUp = viewModel::submitWalletTopUp,
-                                onFindRecipientByAccount = viewModel::findRecipientByAccount,
-                                onTransferDt = viewModel::transferDtToAccount,
-                                onPurchasePlanWithWallet = viewModel::purchasePlanWithWallet,
-                                onSponsorProductWithWallet = viewModel::sponsorProductWithWallet,
+                                onSubmitWalletTopUp = carteiraViewModel::submitWalletTopUp,
+                                onFindRecipientByAccount = carteiraViewModel::findRecipientByAccount,
+                                onTransferDt = carteiraViewModel::transferDtToAccount,
+                                onPurchasePlanWithWallet = carteiraViewModel::purchasePlanWithWallet,
+                                onSponsorProductWithWallet = carteiraViewModel::sponsorProductWithWallet,
                                 onOpenVerifyAccount = { navController.navigate(AppRoutes.ROUTE_PLAN) },
-                                onRenewProduct = viewModel::renewProduct,
+                                onRenewProduct = mercadoViewModel::renewProduct,
                                 onProductClick = { productId ->
                                     navController.navigate("${AppRoutes.ROUTE_DETAIL}/$productId?openComments=false")
                                 },
                                 onPublishDemandClick = { term ->
-                                    viewModel.prefillPublishTitle(term)
-                                    viewModel.onPublishDestinationChanged("MERCADO")
+                                    mercadoViewModel.prefillPublishTitle(term)
+                                    mercadoViewModel.onPublishDestinationChanged("MERCADO")
                                     navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                                 },
-                                onSyncReceipts = viewModel::syncSellerReceiptsNow,
-                                onGetReferralStats = viewModel::getReferralStats,
+                                onSyncReceipts = carteiraViewModel::syncSellerReceiptsNow,
+                                onGetReferralStats = carteiraViewModel::getReferralStats,
                                 requestedSection = requestedMenuSection,
                                 onConsumedRequestedSection = { requestedMenuSection = null },
                                 onNavigateBack = { navController.popBackStack() },
@@ -871,21 +964,23 @@ fun AngoMercadoApp(
                                 themeMode = themeMode,
                                 wellbeingDailyLimit = wellbeingDailyLimit,
                                 wellbeingPauseMinutes = wellbeingPauseMinutes,
+                                biometricTxRequired = biometricTxRequired,
+                                onToggleBiometricTx = viewModel::setBiometricTxRequired,
                                 onSelectThemeMode = viewModel::setThemeMode,
                                 onSaveWellbeing = viewModel::updateWellbeingSettings,
                                 onAddConnection = { name, phone, loc ->
-                                    viewModel.connectWithPeer(peerName = name, peerPhone = phone, peerLocation = loc)
+                                    comunidadeViewModel.connectWithPeer(peerName = name, peerPhone = phone, peerLocation = loc)
                                 },
-                                onUpdateConnectionStatus = viewModel::updateConnectionStatus,
-                                onRemoveConnection = viewModel::removeConnection,
+                                onUpdateConnectionStatus = comunidadeViewModel::updateConnectionStatus,
+                                onRemoveConnection = comunidadeViewModel::removeConnection,
                                 onStartDirectChat = { conn ->
-                                    viewModel.openDirectTextChatWithConnection(conn) { conv ->
+                                    comunidadeViewModel.openDirectTextChatWithConnection(conn) { conv ->
                                         selectedConversationId = conv.id
                                         navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
                                     }
                                 },
                                 onRemoveSavedPost = { item ->
-                                    viewModel.toggleSaveItem(
+                                    comunidadeViewModel.toggleSaveItem(
                                         targetId = item.targetId,
                                         targetType = item.targetType,
                                         title = item.title,
@@ -894,7 +989,7 @@ fun AngoMercadoApp(
                                     )
                                 },
                                 onSubmitFeedbackOrReport = { kind, reason, details, onDone ->
-                                    viewModel.submitSuggestionOrReport(
+                                    comunidadeViewModel.submitSuggestionOrReport(
                                         kind = kind,
                                         reason = reason,
                                         details = details,
@@ -920,29 +1015,33 @@ fun AngoMercadoApp(
                         ) { backStackEntry ->
                             val productId = backStackEntry.arguments?.getString("productId") ?: ""
                             val openComments = backStackEntry.arguments?.getBoolean("openComments") ?: false
-                            val product by viewModel.observeProduct(productId)
+                            val product by mercadoViewModel.observeProduct(productId)
                                 .collectAsStateWithLifecycle(initialValue = null)
 
                             ProductDetailScreen(
                                 product = product,
                                 repository = viewModel.repository,
                                 onBack = { navController.popBackStack() },
-                                onToggleFeatured = viewModel::toggleFeaturedProduct,
-                                onToggleLike = viewModel::toggleLike,
-                                onToggleFire = viewModel::toggleFire,
-                                onRenewProduct = viewModel::renewProduct,
+                                onToggleFeatured = mercadoViewModel::toggleFeaturedProduct,
+                                onToggleLike = mercadoViewModel::toggleLike,
+                                onToggleFire = mercadoViewModel::toggleFire,
+                                onRenewProduct = mercadoViewModel::renewProduct,
                                 onAddComment = { prodId, name, loc, text, parentId, gProv, gMun, onResult ->
-                                    viewModel.addComment(prodId, name, loc, text, parentId, gProv, gMun, onResult)
+                                    mercadoViewModel.addComment(prodId, name, loc, text, parentId, gProv, gMun, onResult)
                                 },
-                                onObserveComments = viewModel::observeComments,
+                                onObserveComments = mercadoViewModel::observeComments,
                                 sellerProfile = sellerProfile,
                                 guestCommenter = guestCommenter,
+                                deviceProvince = detectedDeviceProvince,
+                                onDeviceProvinceResolved = comunidadeViewModel::setDetectedDeviceProvince,
+                                onRequestDeviceProvincePermission = requestDeviceProvincePermission,
                                 openCommentsInitially = openComments,
-                                onSyncComments = viewModel::syncCommentsForProduct,
-                                onRecordView = viewModel::recordProductView,
+                                onSyncComments = mercadoViewModel::syncCommentsForProduct,
+                                onRecordView = mercadoViewModel::recordProductView,
                                 connectedPeerNames = connectedPeerNames,
+                                connectionStatusByPeer = connectionStatusByPeer,
                                 onConnectSeller = { prod, onDone ->
-                                    viewModel.connectWithPeer(
+                                    comunidadeViewModel.connectWithPeer(
                                         peerName = prod.sellerName,
                                         peerPhone = prod.sellerContact,
                                         peerLocation = "${prod.originMunicipality}, ${prod.originProvince}",
@@ -950,14 +1049,16 @@ fun AngoMercadoApp(
                                         onResult = onDone,
                                     )
                                 },
+                                onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
+                                onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
                                 onOpenTextChat = { targetProduct ->
-                                    viewModel.openMarketTextChat(targetProduct) { conv ->
+                                    comunidadeViewModel.openMarketTextChat(targetProduct) { conv ->
                                         selectedConversationId = conv.id
                                         navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
                                     }
                                 },
                                 onDeleteProduct = { target ->
-                                    viewModel.deleteProduct(target) {
+                                    mercadoViewModel.deleteProduct(target) {
                                         navController.popBackStack()
                                         scope.launch {
                                             snackbarHostState.showSnackbar("Produto apagado do telefone.")
@@ -977,14 +1078,15 @@ fun AngoMercadoApp(
                                 onCreateTempCameraImageUri = viewModel::createTempCameraImageUri,
                                 onBack = { navController.popBackStack() },
                                 showBackButton = true,
-                                onSubmitBi = viewModel::submitBiVerification,
+                                onSubmitBi = carteiraViewModel::submitBiVerification,
                                 onUpdateBasicAvatar = viewModel::updateBasicAvatar,
                                 onUpdateSellerBio = viewModel::updateSellerBio,
-                                onSubmitWalletTopUp = viewModel::submitWalletTopUp,
-                                onTransferDt = viewModel::transferDtToAccount,
-                                onFindRecipientByAccount = viewModel::findRecipientByAccount,
-                                onGetReferralStats = viewModel::getReferralStats,
+                                onSubmitWalletTopUp = carteiraViewModel::submitWalletTopUp,
+                                onTransferDt = carteiraViewModel::transferDtToAccount,
+                                onFindRecipientByAccount = carteiraViewModel::findRecipientByAccount,
+                                onGetReferralStats = carteiraViewModel::getReferralStats,
                                 onLogoutSeller = { viewModel.logoutSeller() },
+                                biometricTxRequired = biometricTxRequired,
                             )
                         }
 
@@ -1004,13 +1106,13 @@ fun AngoMercadoApp(
                                 onLoginAdmin = viewModel::loginAdmin,
                                 onLogoutAdmin = viewModel::logoutAdmin,
                                 onApproveReceipt = { receipt, confirmedAmt ->
-                                    viewModel.approvePaymentReceipt(receipt, confirmedAmt)
+                                    carteiraViewModel.approvePaymentReceipt(receipt, confirmedAmt)
                                 },
-                                onRejectReceipt = viewModel::rejectPaymentReceipt,
+                                onRejectReceipt = carteiraViewModel::rejectPaymentReceipt,
                                 onApproveBi = viewModel::approveBiVerification,
                                 onRejectBi = viewModel::rejectBiVerification,
                                 onDeleteProduct = { target ->
-                                    viewModel.deleteProduct(target)
+                                    mercadoViewModel.deleteProduct(target)
                                 },
                                 onUpdatePaymentInfo = viewModel::updateAdminPaymentInfo,
                                 onSaveAdminMember = viewModel::saveAdminMember,
@@ -1019,8 +1121,8 @@ fun AngoMercadoApp(
                                 onTestSupabase = viewModel::testSupabaseConnection,
                                 isCloudConfigured = viewModel.isCloudConfigured,
                                 seedAgents = seedAgents,
-                                onUpdateSeedAgent = viewModel::updateSeedAgentConfig,
-                                onTriggerSeedAgentPost = viewModel::triggerSeedAgentPost,
+                                onUpdateSeedAgent = comunidadeViewModel::updateSeedAgentConfig,
+                                onTriggerSeedAgentPost = comunidadeViewModel::triggerSeedAgentPost,
                             )
                         }
                     }
@@ -1040,10 +1142,14 @@ fun AngoMercadoApp(
                     val suggested = notif.suggestedTitle
                     val pid = notif.targetProductId
                     if (!suggested.isNullOrBlank()) {
-                        viewModel.prefillPublishTitle(suggested)
+                        mercadoViewModel.prefillPublishTitle(suggested)
                         navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                     } else if (!pid.isNullOrBlank()) {
                         when {
+                            pid == "MENU:CONNECTIONS" -> {
+                                requestedMenuSection = "CONNECTIONS"
+                                navController.navigate(AppRoutes.ROUTE_MENU)
+                            }
                             pid.startsWith("SOCIAL:MUNDO:") -> navigateTopLevel(AppRoutes.ROUTE_MUNDO)
                             pid.startsWith("SOCIAL:COMUNIDADE:") -> navigateTopLevel(AppRoutes.ROUTE_COMUNIDADE)
                             else -> navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=${notif.openComments}")
@@ -1093,7 +1199,7 @@ fun AngoMercadoApp(
                 confirmButton = {
                     Button(
                         onClick = {
-                            viewModel.submitSuggestionOrReport(
+                            comunidadeViewModel.submitSuggestionOrReport(
                                 kind = FeedbackKind.REPORT,
                                 reason = selectedReason,
                                 details = reportDetails.trim(),
@@ -1116,6 +1222,38 @@ fun AngoMercadoApp(
                     }
                 },
             )
+        }
+
+        SnackbarHost(
+            hostState = topSnackbarHostState,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .testTag("top_offline_snackbar"),
+        ) { data ->
+            Snackbar(
+                containerColor = Color(0xFF1E293B),
+                contentColor = Color.White,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.padding(bottom = 8.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudOff,
+                        contentDescription = null,
+                        tint = Color(0xFFFBBF24),
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = data.visuals.message,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    )
+                }
+            }
         }
     }
 }

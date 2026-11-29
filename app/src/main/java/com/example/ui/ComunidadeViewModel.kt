@@ -1,0 +1,607 @@
+package com.example.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AiModelTestResult
+import com.example.data.AppContainer
+import com.example.data.ChatContextType
+import com.example.data.ChatConversationEntity
+import com.example.data.ChatMessageEntity
+import com.example.data.ConnectionStatus
+import com.example.data.FeedType
+import com.example.data.FeedbackReportEntity
+import com.example.data.GeneratedAgentPost
+import com.example.data.ProductEntity
+import com.example.data.SavedPostEntity
+import com.example.data.SeedAgentConfigEntity
+import com.example.data.SocialFeedCommentEntity
+import com.example.data.SocialFeedPostEntity
+import com.example.data.UserConnectionEntity
+import com.example.util.InputSanitizer
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class ComunidadeViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val container = AppContainer.getInstance(application)
+    private val repository = container.productRepository
+    private val socialChatRepository = container.socialChatRepository
+    private val mediaStorage = container.mediaStorage
+
+    private val isInitialFeedsLoading = MutableStateFlow(true)
+    val isInitialFeedsLoadingState: StateFlow<Boolean> = isInitialFeedsLoading.asStateFlow()
+
+    private val _isRefreshingFeeds = MutableStateFlow(false)
+    val isRefreshingFeedsState: StateFlow<Boolean> = _isRefreshingFeeds.asStateFlow()
+
+    private val _socialSearchQuery = MutableStateFlow("")
+    val socialSearchQuery: StateFlow<String> = _socialSearchQuery.asStateFlow()
+
+    private val _chatSearchQuery = MutableStateFlow("")
+    val chatSearchQuery: StateFlow<String> = _chatSearchQuery.asStateFlow()
+
+    private val _aiModelTestResults = MutableStateFlow<List<AiModelTestResult>>(emptyList())
+    val aiModelTestResults: StateFlow<List<AiModelTestResult>> = _aiModelTestResults.asStateFlow()
+
+    private val _isTestingAiModels = MutableStateFlow(false)
+    val isTestingAiModels: StateFlow<Boolean> = _isTestingAiModels.asStateFlow()
+
+    val communityMunicipalityState: StateFlow<String> = container.communityMunicipality.asStateFlow()
+    val detectedDeviceProvinceState: StateFlow<String?> = container.detectedDeviceProvince.asStateFlow()
+
+    val comunidadePostsState: StateFlow<List<SocialFeedPostEntity>> = socialChatRepository.comunidadePosts.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val mundoPostsState: StateFlow<List<SocialFeedPostEntity>> = socialChatRepository.mundoPosts.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val conversationsState: StateFlow<List<ChatConversationEntity>> = socialChatRepository.conversations.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val seedAgentsState: StateFlow<List<SeedAgentConfigEntity>> = socialChatRepository.seedAgents.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val connectionsState: StateFlow<List<UserConnectionEntity>> = socialChatRepository.connections.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val savedPostsState: StateFlow<List<SavedPostEntity>> = socialChatRepository.savedPosts.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val feedbackReportsState: StateFlow<List<FeedbackReportEntity>> = socialChatRepository.feedbackReports.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    init {
+        viewModelScope.launch {
+            socialChatRepository.ensureSeedDataInitialized()
+            isInitialFeedsLoading.value = false
+            if (repository.isCloudConfigured) {
+                try {
+                    socialChatRepository.syncFeedsFromCloud()
+                } finally {
+                    isInitialFeedsLoading.value = false
+                }
+            }
+            socialChatRepository.notifyForNewConnectedPublications()
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                delay(20_000L)
+                if (repository.isCloudConfigured) {
+                    runCatching { socialChatRepository.syncConnectionsFromCloud() }
+                }
+            }
+        }
+    }
+
+    fun observeSocialComments(postId: String): Flow<List<SocialFeedCommentEntity>> =
+        socialChatRepository.observeCommentsForPost(postId)
+
+    fun observeChatMessages(conversationId: String): Flow<List<ChatMessageEntity>> =
+        socialChatRepository.observeMessages(conversationId)
+
+    fun refreshFeeds() {
+        if (_isRefreshingFeeds.value) return
+        viewModelScope.launch {
+            _isRefreshingFeeds.value = true
+            try {
+                socialChatRepository.ensureSeedDataInitialized()
+                if (repository.isCloudConfigured) {
+                    socialChatRepository.syncFeedsFromCloud()
+                }
+                socialChatRepository.notifyForNewConnectedPublications()
+            } finally {
+                _isRefreshingFeeds.value = false
+            }
+        }
+    }
+
+    fun toggleSocialPostLike(post: SocialFeedPostEntity) {
+        viewModelScope.launch {
+            socialChatRepository.toggleLikePost(post)
+        }
+    }
+
+    fun toggleSocialPostDislike(post: SocialFeedPostEntity) {
+        viewModelScope.launch {
+            socialChatRepository.toggleDislikePost(post)
+        }
+    }
+
+    fun addSocialComment(
+        post: SocialFeedPostEntity,
+        authorName: String,
+        authorLocation: String,
+        text: String,
+        parentCommentId: String? = null,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                socialChatRepository.addSocialComment(post, authorName, authorLocation, text, parentCommentId)
+            }
+            onResult(res)
+        }
+    }
+
+    fun recordSocialPostView(postId: String) {
+        viewModelScope.launch {
+            socialChatRepository.incrementPostViews(postId)
+        }
+    }
+
+    fun publishSocialPost(
+        publishDestination: String,
+        socialCategory: String,
+        rawTitle: String,
+        rawDescription: String,
+        selectedUris: List<Uri>,
+        onStateChange: (isPublishing: Boolean, errorMessage: String?) -> Unit,
+        onSuccess: (SocialFeedPostEntity) -> Unit,
+    ) {
+        val targetFeed = if (publishDestination == FeedType.MUNDO) FeedType.MUNDO else FeedType.COMUNIDADE
+        val cleanTitle = rawTitle.trim()
+        val cleanDesc = rawDescription.trim()
+
+        if (cleanTitle.isEmpty()) {
+            onStateChange(false, "Escreva um título para a publicação.")
+            return
+        }
+        if (cleanDesc.isEmpty()) {
+            onStateChange(false, "Escreva a sua mensagem ou reflexão antes de publicar.")
+            return
+        }
+        if (InputSanitizer.containsDangerousMarkup(cleanTitle) || InputSanitizer.containsDangerousMarkup(cleanDesc)) {
+            onStateChange(false, "O texto contém caracteres ou código não permitido.")
+            return
+        }
+
+        viewModelScope.launch {
+            onStateChange(true, null)
+            runCatching {
+                val savedPhotos = if (selectedUris.isNotEmpty()) {
+                    mediaStorage.savePhotos(
+                        productId = "soc_${System.currentTimeMillis()}",
+                        uris = selectedUris.take(4),
+                    ).filenames
+                } else {
+                    emptyList()
+                }
+                socialChatRepository.publishSocialPost(
+                    feedType = targetFeed,
+                    emotionalCategory = socialCategory,
+                    title = cleanTitle,
+                    description = cleanDesc,
+                    mediaFilenames = savedPhotos,
+                )
+            }.onSuccess { post ->
+                container.refreshStorageBytes()
+                onStateChange(false, null)
+                onSuccess(post)
+            }.onFailure { err ->
+                onStateChange(false, err.message ?: "Não foi possível concluir a publicação.")
+            }
+        }
+    }
+
+    fun openMarketTextChat(
+        product: ProductEntity,
+        onOpened: (ChatConversationEntity) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val conv = socialChatRepository.openOrCreateTextConversation(
+                contextType = ChatContextType.MARKET,
+                contextTitle = product.title,
+                peerId = product.sellerContact.ifBlank { product.sellerName },
+                peerName = product.sellerName.ifBlank { "Anunciante" },
+                peerPhone = product.sellerContact,
+                initialSystemHint = if (product.isWantedRequest()) {
+                    "Procura: ${product.title}"
+                } else {
+                    "Negociação: ${product.title}"
+                },
+            )
+            onOpened(conv)
+        }
+    }
+
+    fun openCommunityTextChat(
+        post: SocialFeedPostEntity,
+        onOpened: (ChatConversationEntity) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val conv = socialChatRepository.openOrCreateTextConversation(
+                contextType = ChatContextType.COMMUNITY,
+                contextTitle = post.title.ifBlank { post.feedType },
+                peerId = post.authorId.ifBlank { post.authorName },
+                peerName = post.authorName,
+                initialSystemHint = "Tema: ${post.title}",
+            )
+            onOpened(conv)
+        }
+    }
+
+    fun openDirectTextChatWithConnection(
+        conn: UserConnectionEntity,
+        onOpened: (ChatConversationEntity) -> Unit,
+    ) {
+        if (conn.status != ConnectionStatus.ACCEPTED || conn.isEditorialAgentFollow()) {
+            viewModelScope.launch {
+                container.emitFeedbackSuspend("O chat só fica disponível após a conexão ser aceite.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            val conv = socialChatRepository.openOrCreateTextConversation(
+                contextType = ChatContextType.DIRECT,
+                contextTitle = "Konexão Direta",
+                peerId = conn.id,
+                peerName = conn.peerName,
+                peerPhone = conn.peerPhone,
+                initialSystemHint = "Conversa direta • ${conn.peerLocation}",
+            )
+            onOpened(conv)
+        }
+    }
+
+    fun markConversationRead(conversationId: String) {
+        viewModelScope.launch {
+            socialChatRepository.markConversationRead(conversationId)
+        }
+    }
+
+    fun toggleChatFavorite(conv: ChatConversationEntity) {
+        viewModelScope.launch {
+            socialChatRepository.toggleConversationFavorite(conv)
+        }
+    }
+
+    fun sendChatTextMessage(
+        conversation: ChatConversationEntity,
+        rawText: String,
+        replyTo: ChatMessageEntity? = null,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val profile = repository.getSellerProfile()
+                val senderId = container.currentActorId()
+                val senderName = profile?.name?.ifBlank { "Eu" } ?: "Eu"
+                socialChatRepository.sendTextMessage(
+                    conversation = conversation,
+                    rawText = rawText,
+                    senderId = senderId,
+                    senderName = senderName,
+                    replyTo = replyTo,
+                )
+                Unit
+            }
+            onResult(res)
+        }
+    }
+
+    fun editChatTextMessage(
+        message: ChatMessageEntity,
+        newText: String,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                socialChatRepository.editTextMessage(message, newText)
+            }
+            onResult(res)
+        }
+    }
+
+    fun deleteChatTextMessage(message: ChatMessageEntity) {
+        viewModelScope.launch {
+            socialChatRepository.deleteTextMessage(message)
+        }
+    }
+
+    fun deleteChatConversation(conversationId: String) {
+        viewModelScope.launch {
+            socialChatRepository.deleteConversation(conversationId)
+        }
+    }
+
+    fun onSocialSearchChanged(query: String) {
+        _socialSearchQuery.value = query
+    }
+
+    fun onChatSearchChanged(query: String) {
+        _chatSearchQuery.value = query
+    }
+
+    fun onCommunityMunicipalityChanged(municipality: String) {
+        container.communityMunicipality.value = municipality.ifBlank { "Todos" }
+    }
+
+    fun setDetectedDeviceProvince(province: String?) {
+        val clean = province?.trim()?.takeIf { it.isNotBlank() }
+        if (clean != null && container.detectedDeviceProvince.value != clean) {
+            container.detectedDeviceProvince.value = clean
+        }
+    }
+
+    fun connectWithPeer(
+        peerName: String,
+        peerPhone: String = "",
+        peerLocation: String = "Angola",
+        peerBadge: String = "",
+        targetDeviceId: String = "",
+        isAgentFollow: Boolean = false,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val targetStatus = if (isAgentFollow) ConnectionStatus.ACCEPTED else ConnectionStatus.PENDING_OUTGOING
+            runCatching {
+                socialChatRepository.requestOrAcceptConnection(
+                    peerName = peerName,
+                    peerPhone = peerPhone,
+                    peerLocation = peerLocation,
+                    peerBadge = peerBadge,
+                    targetDeviceId = targetDeviceId,
+                    status = targetStatus,
+                    isAgentFollow = isAgentFollow,
+                )
+            }.onSuccess { created ->
+                if (created.status == ConnectionStatus.ACCEPTED) {
+                    container.emitFeedbackSuspend("Conectado com ${created.peerName}!")
+                } else {
+                    container.emitFeedbackSuspend("Pedido de conexão enviado para ${created.peerName}.")
+                }
+                onResult(true)
+            }.onFailure { err ->
+                container.emitFeedbackSuspend(err.message ?: "Não foi possível enviar o pedido de conexão.")
+                onResult(false)
+            }
+        }
+    }
+
+    fun acceptConnectionByPeerName(peerName: String) {
+        val match = connectionsState.value.firstOrNull {
+            it.peerName.equals(peerName.trim(), ignoreCase = true) &&
+                it.status == ConnectionStatus.PENDING_INCOMING
+        } ?: return
+        updateConnectionStatus(match, ConnectionStatus.ACCEPTED)
+    }
+
+    fun cancelConnectionRequestByPeerName(peerName: String) {
+        val match = connectionsState.value.firstOrNull {
+            it.peerName.equals(peerName.trim(), ignoreCase = true) &&
+                it.status == ConnectionStatus.PENDING_OUTGOING
+        } ?: return
+        viewModelScope.launch {
+            socialChatRepository.removeConnection(match.id)
+            container.emitFeedbackSuspend("Pedido de conexão para ${match.peerName} cancelado.")
+        }
+    }
+
+    fun unfollowAgent(agentName: String) {
+        viewModelScope.launch {
+            socialChatRepository.unfollowAgentByName(agentName)
+            container.emitFeedbackSuspend("Deixou de seguir $agentName.")
+        }
+    }
+
+    fun updateConnectionStatus(conn: UserConnectionEntity, newStatus: String) {
+        viewModelScope.launch {
+            runCatching {
+                socialChatRepository.updateConnectionStatus(conn, newStatus)
+            }.onSuccess {
+                if (newStatus == ConnectionStatus.ACCEPTED) {
+                    container.emitFeedbackSuspend("Conexão com ${conn.peerName} aceite!")
+                }
+            }.onFailure { err ->
+                container.emitFeedbackSuspend(err.message ?: "Não foi possível atualizar a conexão.")
+            }
+        }
+    }
+
+    fun removeConnection(id: String) {
+        viewModelScope.launch {
+            socialChatRepository.removeConnection(id)
+        }
+    }
+
+    fun toggleSaveItem(
+        targetId: String,
+        targetType: String,
+        title: String,
+        subtitle: String = "",
+        authorName: String = "",
+    ) {
+        viewModelScope.launch {
+            val saved = socialChatRepository.toggleSaveItem(
+                targetId = targetId,
+                targetType = targetType,
+                title = title,
+                subtitle = subtitle,
+                authorName = authorName,
+            )
+            container.emitFeedbackSuspend(if (saved) "Guardado nos favoritos!" else "Removido dos guardados.")
+        }
+    }
+
+    fun submitSuggestionOrReport(
+        kind: String,
+        reason: String,
+        details: String = "",
+        targetId: String = "",
+        targetAuthor: String = "",
+        onResult: (Result<FeedbackReportEntity>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                socialChatRepository.submitSuggestionOrReport(
+                    kind = kind,
+                    reason = reason,
+                    details = details,
+                    targetId = targetId,
+                    targetAuthor = targetAuthor,
+                )
+            }
+            onResult(res)
+        }
+    }
+
+    fun resolveFeedbackReport(id: String) {
+        viewModelScope.launch {
+            socialChatRepository.resolveFeedbackReport(id)
+        }
+    }
+
+    fun updateSeedAgentConfig(agent: SeedAgentConfigEntity) {
+        viewModelScope.launch {
+            socialChatRepository.updateSeedAgentConfig(agent)
+        }
+    }
+
+    fun triggerSeedAgentPost(
+        agentId: String,
+        topic: String,
+        category: String,
+        onResult: (Result<GeneratedAgentPost>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                socialChatRepository.triggerSeedAgentPost(agentId, topic, category)
+            }
+            onResult(res)
+        }
+    }
+
+    fun runAiModelsTest() {
+        if (_isTestingAiModels.value) return
+        _isTestingAiModels.value = true
+        viewModelScope.launch {
+            try {
+                val results = socialChatRepository.testAllAiModels()
+                _aiModelTestResults.value = results
+            } catch (e: Exception) {
+                _aiModelTestResults.value = listOf(
+                    AiModelTestResult("error", "Erro ao executar testes", false, 0L, e.message ?: "Erro desconhecido"),
+                )
+            } finally {
+                _isTestingAiModels.value = false
+            }
+        }
+    }
+}
+
+object SocialRankingHelper {
+    private const val CONNECTION_ORGANIC_BOOST_MS = 3_600_000L // +1h de afinidade orgânica sem afetar patrocínios/planos
+
+    /**
+     * Ranks Comunidade posts by municipality proximity first, then verified/editorial prominence, then engagement, connection affinity & recency.
+     */
+    fun rankCommunityPosts(
+        posts: List<SocialFeedPostEntity>,
+        viewerMunicipality: String,
+        viewerProvince: String,
+        connectedNames: Set<String> = emptySet(),
+    ): List<SocialFeedPostEntity> {
+        val cleanMun = viewerMunicipality.trim()
+        val cleanProv = viewerProvince.trim()
+
+        fun sponsorTier(post: SocialFeedPostEntity): Int =
+            if (post.isFeatured && (post.sponsoredUntil == 0L || post.sponsoredUntil > System.currentTimeMillis())) 0 else 1
+
+        fun geoTier(post: SocialFeedPostEntity): Int {
+            val sameMun = cleanMun.isNotBlank() && !cleanMun.equals("Todas", ignoreCase = true) &&
+                !cleanMun.equals("Todos", ignoreCase = true) &&
+                post.authorLocation.contains(cleanMun, ignoreCase = true)
+            val sameProv = cleanProv.isNotBlank() && !cleanProv.equals("Todas", ignoreCase = true) &&
+                post.authorLocation.contains(cleanProv, ignoreCase = true)
+            return when {
+                sameMun -> 0
+                sameProv -> 1
+                else -> 2
+            }
+        }
+
+        fun trustWeight(post: SocialFeedPostEntity): Int = when {
+            post.authorBadge.contains("Empresa", ignoreCase = true) -> 3
+            post.authorBadge.contains("Verificad", ignoreCase = true) -> 2
+            post.isSeed -> 1
+            else -> 0
+        }
+
+        return posts.sortedWith(
+            compareBy<SocialFeedPostEntity> { sponsorTier(it) }
+                .thenBy { geoTier(it) }
+                .thenByDescending { trustWeight(it) }
+                .thenByDescending { post ->
+                    val connBonus = if (post.authorName.trim().lowercase() in connectedNames) CONNECTION_ORGANIC_BOOST_MS else 0L
+                    post.createdAt + connBonus + ((post.likesCount * 2L + post.commentsCount * 3L) * 600_000L)
+                },
+        )
+    }
+
+    /**
+     * Ranks Mundo posts globally by recency boosted smoothly by likes/comments, connection affinity, and verified authorship.
+     */
+    fun rankMundoPosts(
+        posts: List<SocialFeedPostEntity>,
+        connectedNames: Set<String> = emptySet(),
+    ): List<SocialFeedPostEntity> =
+        posts.sortedWith(
+            compareBy<SocialFeedPostEntity> { if (it.isFeatured && (it.sponsoredUntil == 0L || it.sponsoredUntil > System.currentTimeMillis())) 0 else 1 }
+                .thenByDescending {
+                    val trustBonus = if (it.authorBadge.contains("Verificad", ignoreCase = true) || it.isSeed) 1_800_000L else 0L
+                    val connBonus = if (it.authorName.trim().lowercase() in connectedNames) CONNECTION_ORGANIC_BOOST_MS else 0L
+                    val engagementBoost = (it.likesCount * 2L + it.commentsCount * 3L) * 600_000L
+                    it.createdAt + trustBonus + connBonus + engagementBoost
+                },
+        )
+}

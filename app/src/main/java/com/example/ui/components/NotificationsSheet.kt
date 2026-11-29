@@ -18,11 +18,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -158,6 +160,8 @@ fun NotificationsSheet(
                             "COMMENT" -> Icons.Outlined.ChatBubbleOutline
                             "DEMAND" -> Icons.Outlined.Search
                             "CONNECTION_POST" -> Icons.Outlined.NotificationsActive
+                            "CONNECTION_REQUEST" -> Icons.Outlined.PersonAdd
+                            "CONNECTION_ACCEPTED" -> Icons.Outlined.CheckCircle
                             else -> Icons.Outlined.NotificationsNone
                         }
                         Card(

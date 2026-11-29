@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,23 +23,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -57,6 +61,7 @@ import com.example.data.ProductCommentEntity
 import com.example.data.ProductEntity
 import com.example.data.SellerProfileEntity
 import com.example.ui.GuestCommenterMemory
+import com.example.util.DeviceLocationResolver
 import com.example.util.FormatUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,6 +71,9 @@ fun ThreadedCommentsBottomSheet(
     comments: List<ProductCommentEntity>,
     sellerProfile: SellerProfileEntity?,
     guestCommenter: GuestCommenterMemory,
+    deviceProvince: String? = null,
+    onDeviceProvinceResolved: (String) -> Unit = {},
+    onRequestDeviceProvincePermission: () -> Unit = {},
     onDismiss: () -> Unit,
     onAddComment: (
         authorName: String,
@@ -77,31 +85,49 @@ fun ThreadedCommentsBottomSheet(
         onResult: (Result<Unit>) -> Unit,
     ) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var guestName by remember(guestCommenter.name) { mutableStateOf(guestCommenter.name) }
-    var guestProvince by remember(guestCommenter.province) { mutableStateOf(guestCommenter.province) }
-    var guestMunicipality by remember(guestCommenter.municipality) { mutableStateOf(guestCommenter.municipality) }
-    var provinceExpanded by remember { mutableStateOf(false) }
-    var municipalityExpanded by remember { mutableStateOf(false) }
+    var resolvedLocalProvince by remember(deviceProvince) { mutableStateOf(deviceProvince) }
+    LaunchedEffect(Unit) {
+        if (DeviceLocationResolver.hasLocationPermission(context)) {
+            val resolved = DeviceLocationResolver.resolveAngolaProvince(context)
+            if (!resolved.isNullOrBlank()) {
+                resolvedLocalProvince = resolved
+                onDeviceProvinceResolved(resolved)
+            }
+        } else if (deviceProvince.isNullOrBlank()) {
+            onRequestDeviceProvincePermission()
+        }
+    }
+
+    val effectiveCommentProvince = remember(
+        resolvedLocalProvince,
+        deviceProvince,
+        sellerProfile?.originProvince,
+        guestCommenter.province,
+    ) {
+        resolvedLocalProvince?.takeIf { it.isNotBlank() }
+            ?: deviceProvince?.takeIf { it.isNotBlank() }
+            ?: sellerProfile?.originProvince?.takeIf { it.isNotBlank() }
+            ?: guestCommenter.province.takeIf { it.isNotBlank() }
+            ?: "Luanda"
+    }
+
+    var commentAsAnonymous by remember { mutableStateOf(false) }
+    var guestName by remember(guestCommenter.name) {
+        mutableStateOf(
+            guestCommenter.name.takeUnless { it.equals("Anónimo", ignoreCase = true) || it.equals("Anonimo", ignoreCase = true) }.orEmpty(),
+        )
+    }
 
     var newCommentText by remember { mutableStateOf("") }
     var replyingTo by remember { mutableStateOf<ProductCommentEntity?>(null) }
     var validationError by remember { mutableStateOf<String?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
 
-    val isSellerOwner = remember(sellerProfile, product) {
-        sellerProfile != null && (
-            (sellerProfile.contact.isNotBlank() && sellerProfile.contact == product.sellerContact) ||
-                sellerProfile.name.equals(product.sellerName, ignoreCase = true)
-            )
-    }
     val hasUserCommented = product.userCommented
-    val canSubmitNow = !hasUserCommented || (isSellerOwner && replyingTo != null)
-
-    val municipalities = remember(guestProvince) {
-        AngolaGeography.getMunicipalities(guestProvince)
-    }
+    val canSubmitNow = !hasUserCommented || replyingTo != null
 
     val topLevelComments = remember(comments) {
         comments.filter { it.parentCommentId == null }
@@ -176,16 +202,21 @@ fun ThreadedCommentsBottomSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 140.dp, max = 260.dp),
+                        .heightIn(min = 140.dp, max = 280.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(topLevelComments, key = { it.id }) { parent ->
                         val childReplies = repliesByParent[parent.id].orEmpty()
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            CommentBubbleItem(
-                                comment = parent,
-                                isReply = false,
-                                showReplyAction = isSellerOwner || !hasUserCommented,
+                            CommentBubbleCard(
+                                commentId = parent.id,
+                                authorName = parent.authorName,
+                                authorLocation = parent.authorLocation,
+                                text = parent.text,
+                                createdAt = parent.createdAt,
+                                roleBadge = if (parent.isSellerReply) "Vendedor" else null,
+                                isHighlightedAuthor = parent.isSellerReply,
+                                replyToLabel = null,
                                 onReplyClick = {
                                     replyingTo = parent
                                     validationError = null
@@ -195,21 +226,26 @@ fun ThreadedCommentsBottomSheet(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 18.dp),
+                                        .padding(start = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .width(2.dp)
-                                            .height(54.dp)
+                                            .height(64.dp)
                                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                                     )
-                                    CommentBubbleItem(
-                                        comment = reply,
-                                        isReply = true,
-                                        showReplyAction = isSellerOwner || !hasUserCommented,
+                                    CommentBubbleCard(
+                                        commentId = reply.id,
+                                        authorName = reply.authorName,
+                                        authorLocation = reply.authorLocation,
+                                        text = reply.text,
+                                        createdAt = reply.createdAt,
+                                        roleBadge = if (reply.isSellerReply) "Vendedor" else null,
+                                        isHighlightedAuthor = reply.isSellerReply,
+                                        replyToLabel = "Resposta a ${parent.authorName}",
                                         onReplyClick = {
-                                            replyingTo = parent
+                                            replyingTo = reply
                                             validationError = null
                                         },
                                         modifier = Modifier.weight(1f),
@@ -223,7 +259,7 @@ fun ThreadedCommentsBottomSheet(
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-            if (hasUserCommented && !(isSellerOwner && replyingTo != null)) {
+            if (hasUserCommented && replyingTo == null) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
@@ -233,11 +269,7 @@ fun ThreadedCommentsBottomSheet(
                         .testTag("comment_already_posted_banner"),
                 ) {
                     Text(
-                        text = if (isSellerOwner) {
-                            "✓ Já deixou o seu comentário neste anúncio. Toque em \"Responder\" num comentário de cliente para responder."
-                        } else {
-                            "✓ Já comentou neste anúncio (limite de 1 comentário por utilizador)."
-                        },
+                        text = "✓ Já comentou neste anúncio. Toque em \"Responder\" em qualquer comentário para responder.",
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -245,96 +277,20 @@ fun ThreadedCommentsBottomSheet(
                 }
             }
 
-            // Guest identification fields if user is NOT a registered seller and can comment
+            // Guest identification choice if user is NOT logged in or registered
             if (sellerProfile == null && canSubmitNow) {
-                Text(
-                    text = "Identificação rápida para o vendedor saber de onde escreve:",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
-                OutlinedTextField(
-                    value = guestName,
-                    onValueChange = {
+                GuestCommentIdentitySelector(
+                    commentAsAnonymous = commentAsAnonymous,
+                    guestName = guestName,
+                    onSelectAnonymous = { anon ->
+                        commentAsAnonymous = anon
+                        validationError = null
+                    },
+                    onGuestNameChange = {
                         guestName = it
                         validationError = null
                     },
-                    label = { Text("O seu nome *") },
-                    placeholder = { Text("Ex: João Pedro") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("comment_guest_name_input"),
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ExposedDropdownMenuBox(
-                        expanded = provinceExpanded,
-                        onExpandedChange = { provinceExpanded = it },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        OutlinedTextField(
-                            value = guestProvince,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Província") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = provinceExpanded) },
-                            singleLine = true,
-                            modifier = Modifier
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                .fillMaxWidth(),
-                        )
-                        ExposedDropdownMenu(
-                            expanded = provinceExpanded,
-                            onDismissRequest = { provinceExpanded = false },
-                        ) {
-                            AngolaGeography.provinces.forEach { prov ->
-                                DropdownMenuItem(
-                                    text = { Text(prov) },
-                                    onClick = {
-                                        guestProvince = prov
-                                        guestMunicipality = AngolaGeography.getMunicipalities(prov).firstOrNull() ?: prov
-                                        provinceExpanded = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-
-                    ExposedDropdownMenuBox(
-                        expanded = municipalityExpanded,
-                        onExpandedChange = { municipalityExpanded = it },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        OutlinedTextField(
-                            value = guestMunicipality,
-                            onValueChange = { guestMunicipality = it },
-                            label = { Text("Município") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = municipalityExpanded) },
-                            singleLine = true,
-                            modifier = Modifier
-                                .menuAnchor(MenuAnchorType.PrimaryEditable)
-                                .fillMaxWidth(),
-                        )
-                        ExposedDropdownMenu(
-                            expanded = municipalityExpanded,
-                            onDismissRequest = { municipalityExpanded = false },
-                        ) {
-                            municipalities.forEach { mun ->
-                                DropdownMenuItem(
-                                    text = { Text(mun) },
-                                    onClick = {
-                                        guestMunicipality = mun
-                                        municipalityExpanded = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
                 Spacer(modifier = Modifier.height(6.dp))
             }
 
@@ -363,7 +319,7 @@ fun ThreadedCommentsBottomSheet(
                             contentDescription = "Cancelar resposta",
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier
-                                .size(18.dp)
+                                .size(20.dp)
                                 .clickable { replyingTo = null },
                         )
                     }
@@ -381,7 +337,6 @@ fun ThreadedCommentsBottomSheet(
                 )
             }
 
-            // Message input + Send (only shown when allowed to comment or seller replying)
             if (canSubmitNow) {
                 Row(
                     modifier = Modifier
@@ -414,6 +369,8 @@ fun ThreadedCommentsBottomSheet(
                             val text = newCommentText.trim()
                             if (text.isEmpty() || isSubmitting) return@IconButton
 
+                            val targetParentId = replyingTo?.let { it.parentCommentId ?: it.id }
+
                             val handleResult: (Result<Unit>) -> Unit = { res ->
                                 isSubmitting = false
                                 res.onSuccess {
@@ -421,38 +378,39 @@ fun ThreadedCommentsBottomSheet(
                                     replyingTo = null
                                     validationError = null
                                 }.onFailure { err ->
-                                    validationError = err.message ?: "Só pode comentar uma vez neste anúncio."
+                                    validationError = err.message ?: "Não foi possível publicar o comentário."
                                 }
                             }
 
                             if (sellerProfile == null) {
-                                val cleanGuest = guestName.trim()
-                                if (cleanGuest.isEmpty()) {
-                                    validationError = "Digite o seu nome para o vendedor saber quem comentou."
-                                    return@IconButton
+                                val resolvedName = if (commentAsAnonymous) {
+                                    "Anónimo"
+                                } else {
+                                    val cleanGuest = guestName.trim()
+                                    if (cleanGuest.isEmpty()) {
+                                        validationError = "Digite o seu nome ou escolha comentar como anónimo."
+                                        return@IconButton
+                                    }
+                                    cleanGuest
                                 }
-                                val locStr = listOf(guestMunicipality.trim(), guestProvince.trim())
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(", ")
                                 isSubmitting = true
                                 onAddComment(
-                                    cleanGuest,
-                                    locStr,
+                                    resolvedName,
+                                    effectiveCommentProvince,
                                     text,
-                                    replyingTo?.id,
-                                    guestProvince,
-                                    guestMunicipality,
+                                    targetParentId,
+                                    effectiveCommentProvince,
+                                    null,
                                     handleResult,
                                 )
                             } else {
-                                val locStr = "${sellerProfile.originMunicipality}, ${sellerProfile.originProvince}"
                                 isSubmitting = true
                                 onAddComment(
                                     sellerProfile.name,
-                                    locStr,
+                                    effectiveCommentProvince,
                                     text,
-                                    replyingTo?.id,
-                                    null,
+                                    targetParentId,
+                                    effectiveCommentProvince,
                                     null,
                                     handleResult,
                                 )
@@ -477,24 +435,155 @@ fun ThreadedCommentsBottomSheet(
 }
 
 @Composable
-private fun CommentBubbleItem(
-    comment: ProductCommentEntity,
-    isReply: Boolean,
-    showReplyAction: Boolean,
+fun GuestCommentIdentitySelector(
+    commentAsAnonymous: Boolean,
+    guestName: String,
+    onSelectAnonymous: (Boolean) -> Unit,
+    onGuestNameChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = "Como deseja comentar?",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = !commentAsAnonymous,
+                onClick = { onSelectAnonymous(false) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Person,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                label = {
+                    Text(
+                        text = "Escrever nome",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("comment_mode_name"),
+            )
+            FilterChip(
+                selected = commentAsAnonymous,
+                onClick = { onSelectAnonymous(true) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.VisibilityOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                label = {
+                    Text(
+                        text = "Anónimo",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("comment_mode_anonymous"),
+            )
+        }
+
+        if (!commentAsAnonymous) {
+            OutlinedTextField(
+                value = guestName,
+                onValueChange = onGuestNameChange,
+                label = { Text("O seu nome *") },
+                placeholder = { Text("Ex: João Pedro") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("comment_guest_name_input"),
+            )
+        } else {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("comment_anonymous_mode_info"),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.VisibilityOff,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Vai publicar este comentário como Anónimo",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CommentBubbleCard(
+    commentId: String,
+    authorName: String,
+    authorLocation: String,
+    text: String,
+    createdAt: Long,
+    roleBadge: String? = null,
+    isHighlightedAuthor: Boolean = false,
+    replyToLabel: String? = null,
     onReplyClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isAnonymous = remember(authorName) {
+        val clean = authorName.trim()
+        clean.equals("Anónimo", ignoreCase = true) || clean.equals("Anonimo", ignoreCase = true)
+    }
+    val displayAuthor = if (isAnonymous) "Anónimo" else authorName.ifBlank { "Anónimo" }
+    val provinceLabel = remember(authorLocation) {
+        AngolaGeography.extractProvinceLabel(authorLocation, fallback = "Luanda")
+    }
+
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (comment.isSellerReply) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        color = if (isHighlightedAuthor) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
         } else {
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
         },
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (comment.isSellerReply) {
+                if (isHighlightedAuthor) {
                     Modifier.border(
                         1.dp,
                         MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
@@ -506,6 +595,7 @@ private fun CommentBubbleItem(
             ),
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
+            // Cabeçalho: Destaque de Autor/Anónimo à esquerda | Província (localização do dispositivo) + Horário na margem oposta
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -514,84 +604,157 @@ private fun CommentBubbleItem(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .padding(end = 8.dp),
                 ) {
-                    Text(
-                        text = comment.authorName,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    if (comment.isSellerReply) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = when {
+                            isAnonymous -> MaterialTheme.colorScheme.secondaryContainer
+                            isHighlightedAuthor -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.primaryContainer
+                        },
+                        border = if (isAnonymous) {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.testTag("comment_author_badge_$commentId"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    isAnonymous -> Icons.Outlined.VisibilityOff
+                                    isHighlightedAuthor -> Icons.Filled.Verified
+                                    else -> Icons.Outlined.Person
+                                },
+                                contentDescription = null,
+                                tint = when {
+                                    isAnonymous -> MaterialTheme.colorScheme.onSecondaryContainer
+                                    isHighlightedAuthor -> MaterialTheme.colorScheme.onPrimary
+                                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = displayAuthor,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.2.sp,
+                                ),
+                                color = when {
+                                    isAnonymous -> MaterialTheme.colorScheme.onSecondaryContainer
+                                    isHighlightedAuthor -> MaterialTheme.colorScheme.onPrimary
+                                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    if (!roleBadge.isNullOrBlank()) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                         ) {
                             Text(
-                                text = "Vendedor",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                text = roleBadge,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                             )
                         }
                     }
                 }
-                Text(
-                    text = FormatUtils.formatDate(comment.createdAt),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
 
-            if (comment.authorLocation.isNotBlank()) {
+                // Margem oposta alinhada ao nome/anónimo: Província + Horário (só após comentário feito)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier.padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.testTag("comment_meta_$commentId"),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.LocationOn,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier.size(11.dp),
                     )
                     Text(
-                        text = comment.authorLocation,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        text = provinceLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
                     )
+                    if (createdAt > 0L) {
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = FormatUtils.formatTime(createdAt),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.testTag("comment_time_$commentId"),
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            if (!replyToLabel.isNullOrBlank()) {
+                Text(
+                    text = replyToLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = comment.text,
+                text = text,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
 
-            if (showReplyAction) {
-                Row(
-                    modifier = Modifier
-                        .padding(top = 4.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onReplyClick)
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                        .testTag("comment_reply_button_${comment.id}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.Reply,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = if (isReply) "Responder na conversa" else "Responder",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
+            // Opção de resposta em todos os comentários
+            Row(
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onReplyClick)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .testTag("comment_reply_button_$commentId"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.Reply,
+                    contentDescription = "Responder comentário",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = "Responder",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }

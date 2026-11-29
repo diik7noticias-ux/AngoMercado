@@ -1,0 +1,171 @@
+package com.example.data
+
+import android.app.Application
+import androidx.work.WorkManager
+import com.example.util.LocalNotificationHelper
+import com.example.worker.SyncQueueManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Shared singleton dependency container so decoupled ViewModels share the exact same
+ * Room database, encrypted preferences, repositories, cloud client, actor identity,
+ * and cross-tab UI state.
+ */
+class AppContainer private constructor(application: Application) {
+
+    val securePrefs: SecurePrefsManager = SecurePrefsManager(application)
+    val database: AngoMercadoDatabase = AngoMercadoDatabase.getInstance(application)
+    val mediaStorage: LocalMediaStorage = LocalMediaStorage(application)
+    val cloudClient: SupabaseCloudClient = SupabaseCloudClient(mediaStorage)
+    val syncQueueManager: SyncQueueManager = SyncQueueManager(application)
+    val workManager: WorkManager = syncQueueManager.workManager
+
+    val productRepository: ProductRepository = ProductRepository(
+        database.productDao(),
+        database.sellerProfileDao(),
+        database.productCommentDao(),
+        database.paymentReceiptDao(),
+        database.appNotificationDao(),
+        database.adminConfigDao(),
+        database.adminMemberDao(),
+        database.searchDemandDao(),
+        database.walletTransactionDao(),
+        database.userInteractionDao(),
+        mediaStorage,
+        cloudClient,
+        aiReceiptAnalyzer = GeminiReceiptAnalyzer(),
+        onReceiptStatusChanged = { updatedReceipt ->
+            LocalNotificationHelper.notifyReceiptStatusChanged(application, updatedReceipt)
+        },
+        context = application,
+        syncQueueManager = syncQueueManager,
+        onOfflineAction = { msg -> emitFeedback(msg) },
+    )
+
+    val socialChatRepository: SocialAndChatRepository = SocialAndChatRepository(
+        database.socialFeedPostDao(),
+        database.socialFeedCommentDao(),
+        database.chatDao(),
+        database.seedAgentDao(),
+        database.sellerProfileDao(),
+        database.userConnectionDao(),
+        database.savedPostDao(),
+        database.feedbackReportDao(),
+        cloudClient,
+        productDao = database.productDao(),
+        notificationDao = database.appNotificationDao(),
+        onConnectionAccepted = { conn, notif ->
+            LocalNotificationHelper.notifyConnectionAccepted(
+                context = application,
+                peerName = conn.peerName,
+                notificationId = notif.id,
+                isAgent = conn.isEditorialAgentFollow(),
+            )
+            emitFeedback(
+                if (conn.isEditorialAgentFollow()) {
+                    "${conn.peerName} aceitou o teu pedido de conexão!"
+                } else {
+                    "${conn.peerName} aceitou a tua conexão! Já podes enviar mensagem."
+                },
+            )
+        },
+        context = application,
+        onOfflineAction = { msg -> emitFeedback(msg) },
+    )
+
+    val installationActorId: String = securePrefs.getOrCreateInstallationActorId()
+
+    private val _storageBytes = MutableStateFlow(0L)
+    val storageBytes: StateFlow<Long> = _storageBytes.asStateFlow()
+
+    private val _reactionFeedback = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val reactionFeedback: SharedFlow<String> = _reactionFeedback.asSharedFlow()
+
+    private val _biometricTxRequired = MutableStateFlow(securePrefs.isBiometricRequiredForTransactions())
+    val biometricTxRequired: StateFlow<Boolean> = _biometricTxRequired.asStateFlow()
+
+    // Shared geographic filters across Vitrine, Comunidade, Mundo and KonexaoTopChrome
+    val selectedProvince = MutableStateFlow("Luanda")
+    val selectedMunicipality = MutableStateFlow("Todos")
+    val communityMunicipality = MutableStateFlow("Todos")
+    val detectedDeviceProvince = MutableStateFlow<String?>(null)
+
+    // Shared guest commenter identity (stored encrypted via SecurePrefsManager)
+    val guestName = MutableStateFlow(securePrefs.getString(SecurePrefsManager.KEY_GUEST_NAME, ""))
+    val guestProvince = MutableStateFlow(securePrefs.getString(SecurePrefsManager.KEY_GUEST_PROVINCE, "Luanda"))
+    val guestMunicipality = MutableStateFlow(securePrefs.getString(SecurePrefsManager.KEY_GUEST_MUNICIPALITY, "Ingombota"))
+
+    init {
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val pendingPosts = database.socialFeedPostDao().getPendingUploadPosts()
+                pendingPosts.forEach { post ->
+                    syncQueueManager.schedulePostUpload(post.id)
+                }
+                val pendingTxs = database.walletTransactionDao().getPendingTransactions()
+                pendingTxs.forEach { tx ->
+                    syncQueueManager.scheduleWalletSync(
+                        txId = tx.id,
+                        recipientAccount = "",
+                        amountDt = kotlin.math.abs(tx.amountKz),
+                        note = tx.description,
+                    )
+                }
+            } catch (e: Exception) {}
+        }
+    }
+
+    suspend fun currentActorId(): String =
+        productRepository.getSellerProfile()?.deviceId?.takeIf { it.isNotBlank() } ?: installationActorId
+
+    suspend fun currentActorIds(): List<String> =
+        listOfNotNull(
+            installationActorId,
+            productRepository.getSellerProfile()?.deviceId?.takeIf { it.isNotBlank() },
+        ).distinct()
+
+    suspend fun refreshStorageBytes() {
+        _storageBytes.value = productRepository.getTotalStorageBytes()
+    }
+
+    fun emitFeedback(message: String) {
+        _reactionFeedback.tryEmit(message)
+    }
+
+    suspend fun emitFeedbackSuspend(message: String) {
+        _reactionFeedback.emit(message)
+    }
+
+    fun setBiometricTxRequired(required: Boolean) {
+        securePrefs.setBiometricRequiredForTransactions(required)
+        _biometricTxRequired.value = required
+    }
+
+    fun saveGuestIdentity(name: String, province: String, municipality: String) {
+        securePrefs.putString(SecurePrefsManager.KEY_GUEST_NAME, name)
+        securePrefs.putString(SecurePrefsManager.KEY_GUEST_PROVINCE, province)
+        securePrefs.putString(SecurePrefsManager.KEY_GUEST_MUNICIPALITY, municipality)
+        guestName.value = name
+        guestProvince.value = province
+        guestMunicipality.value = municipality
+    }
+
+    companion object {
+        @Volatile
+        private var INSTANCE: AppContainer? = null
+
+        fun getInstance(application: Application): AppContainer {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: AppContainer(application).also { INSTANCE = it }
+            }
+        }
+    }
+}

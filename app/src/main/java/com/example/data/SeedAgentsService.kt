@@ -217,9 +217,9 @@ class SeedAgentsService(
                 sellerAvatarPath = "",
                 sellerVerified = true,
                 originProvince = "Luanda",
-                originMunicipality = "Luanda",
+                originMunicipality = "Ingombota",
                 targetProvince = "Luanda",
-                targetMunicipality = "Luanda",
+                targetMunicipality = "Ingombota",
                 isFeatured = true,
                 sponsoredUntil = now + (24 * 3600_000L),
                 authorConnectionsCount = 340 + (dayOfYear % 50),
@@ -252,7 +252,7 @@ class SeedAgentsService(
                 originProvince = "Luanda",
                 originMunicipality = "Talatona",
                 targetProvince = "Luanda",
-                targetMunicipality = "Luanda",
+                targetMunicipality = "Ingombota",
                 isFeatured = false,
                 sponsoredUntil = 0L,
                 authorConnectionsCount = 280 + (dayOfYear % 45),
@@ -276,6 +276,8 @@ class SeedAgentsService(
     ): List<SocialFeedPostEntity> {
         val posts = mutableListOf<SocialFeedPostEntity>()
 
+        val rawPosts = mutableListOf<SocialFeedPostEntity>()
+
         // 1. Carlos Mendes (Comunidade - Humor, debates urbanos e alertas)
         val (carlosCat, carlosArticle) = when (slot) {
             1 -> EmotionalCategory.HUMOR to carlosMorningHumor[(dayOfYear + slot) % carlosMorningHumor.size]
@@ -285,7 +287,7 @@ class SeedAgentsService(
         val carlosLikes = 22 + ((dayOfYear * 7 + slot * 11) % 25)
         val carlosViews = 75 + ((dayOfYear * 13 + slot * 17) % 120)
         val carlosConnections = 240 + ((dayOfYear * 7 + slot * 13) % 180)
-        posts.add(
+        rawPosts.add(
             SocialFeedPostEntity(
                 id = "seed_daily_carlos_${year}_d${dayOfYear}_s${slot}",
                 feedType = FeedType.COMUNIDADE,
@@ -318,7 +320,7 @@ class SeedAgentsService(
         val teresaLikes = 25 + ((dayOfYear * 5 + slot * 13) % 22)
         val teresaViews = 85 + ((dayOfYear * 11 + slot * 19) % 130)
         val teresaConnections = 310 + ((dayOfYear * 5 + slot * 11) % 170)
-        posts.add(
+        rawPosts.add(
             SocialFeedPostEntity(
                 id = "seed_daily_teresa_${year}_d${dayOfYear}_s${slot}",
                 feedType = FeedType.COMUNIDADE,
@@ -347,7 +349,7 @@ class SeedAgentsService(
         val joaoLikes = 18 + ((dayOfYear * 5 + slot * 7) % 22)
         val joaoViews = 65 + ((dayOfYear * 11 + slot * 15) % 110)
         val joaoConnections = 280 + ((dayOfYear * 5 + slot * 11) % 190)
-        posts.add(
+        rawPosts.add(
             SocialFeedPostEntity(
                 id = "seed_daily_joao_${year}_d${dayOfYear}_s${slot}",
                 feedType = FeedType.COMUNIDADE,
@@ -380,7 +382,7 @@ class SeedAgentsService(
         val mateusLikes = 32 + ((dayOfYear * 9 + slot * 7) % 24)
         val mateusViews = 98 + ((dayOfYear * 17 + slot * 13) % 150)
         val mateusConnections = 350 + ((dayOfYear * 9 + slot * 15) % 180)
-        posts.add(
+        rawPosts.add(
             SocialFeedPostEntity(
                 id = "seed_daily_mateus_${year}_d${dayOfYear}_s${slot}",
                 feedType = FeedType.COMUNIDADE,
@@ -413,7 +415,7 @@ class SeedAgentsService(
         val martaLikes = 28 + ((dayOfYear * 9 + slot * 13) % 28)
         val martaViews = 92 + ((dayOfYear * 17 + slot * 19) % 140)
         val martaConnections = 310 + ((dayOfYear * 9 + slot * 17) % 200)
-        posts.add(
+        rawPosts.add(
             SocialFeedPostEntity(
                 id = "seed_daily_marta_${year}_d${dayOfYear}_s${slot}",
                 feedType = FeedType.MUNDO,
@@ -446,7 +448,7 @@ class SeedAgentsService(
         val afonsoLikes = 30 + ((dayOfYear * 7 + slot * 15) % 30)
         val afonsoViews = 105 + ((dayOfYear * 19 + slot * 23) % 160)
         val afonsoConnections = 330 + ((dayOfYear * 7 + slot * 19) % 190)
-        posts.add(
+        rawPosts.add(
             SocialFeedPostEntity(
                 id = "seed_daily_afonso_${year}_d${dayOfYear}_s${slot}",
                 feedType = FeedType.MUNDO,
@@ -470,7 +472,15 @@ class SeedAgentsService(
             ),
         )
 
-        return posts
+        return rawPosts.map { post ->
+            val images = AgentRepresentativeImages.getImages(post.authorId)
+            val source = AgentRepresentativeImages.getSource(post.authorId)
+            val enhancedDesc = "${post.description}\n\n📌 Fonte: $source"
+            post.copy(
+                mediaPathsJson = ProductEntity.encodeStringListJson(images),
+                description = enhancedDesc,
+            )
+        }
     }
 
     // --- REPOSITÓRIO EDITORIAL RICO DE ARTIGOS ANGOLANOS ---

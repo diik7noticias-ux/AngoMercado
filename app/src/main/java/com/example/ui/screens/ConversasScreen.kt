@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -73,6 +74,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -460,6 +462,11 @@ private fun TextChatThreadPane(
                             msg.senderName.equals(myName, ignoreCase = true) ||
                             msg.senderName == "Eu"
                         var menuOpen by remember { mutableStateOf(false) }
+                        var lastMenuDismissMs by remember { mutableStateOf(0L) }
+                        BackHandler(enabled = menuOpen) {
+                            menuOpen = false
+                            lastMenuDismissMs = SystemClock.uptimeMillis()
+                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -476,7 +483,15 @@ private fun TextChatThreadPane(
                                     modifier = Modifier
                                         .widthIn(max = 290.dp)
                                         .clip(RoundedCornerShape(16.dp))
-                                        .clickable { menuOpen = true }
+                                        .clickable {
+                                            val now = SystemClock.uptimeMillis()
+                                            if (menuOpen) {
+                                                menuOpen = false
+                                                lastMenuDismissMs = now
+                                            } else if (now - lastMenuDismissMs > 250L) {
+                                                menuOpen = true
+                                            }
+                                        }
                                         .testTag("chat_message_${msg.id}"),
                                 ) {
                                     Column(
@@ -521,7 +536,15 @@ private fun TextChatThreadPane(
 
                                 DropdownMenu(
                                     expanded = menuOpen,
-                                    onDismissRequest = { menuOpen = false },
+                                    onDismissRequest = {
+                                        menuOpen = false
+                                        lastMenuDismissMs = SystemClock.uptimeMillis()
+                                    },
+                                    properties = PopupProperties(
+                                        focusable = false,
+                                        dismissOnBackPress = true,
+                                        dismissOnClickOutside = true,
+                                    ),
                                 ) {
                                     DropdownMenuItem(
                                         text = { Text("Responder") },

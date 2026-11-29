@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Lightbulb
@@ -43,6 +44,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -67,6 +69,7 @@ import com.example.data.SavedPostEntity
 import com.example.data.SocialFeedPostEntity
 import com.example.data.ThemeModePreference
 import com.example.data.UserConnectionEntity
+import com.example.util.BiometricAuthHelper
 import com.example.util.FormatUtils
 
 @Composable
@@ -94,7 +97,12 @@ fun MenuConnectionsSection(
         FilterChip(
             selected = tab == "PENDING",
             onClick = { tab = "PENDING" },
-            label = { Text("Pedidos (${connections.count { it.status == ConnectionStatus.PENDING_INCOMING }})") },
+            label = {
+                val pendingCount = connections.count {
+                    it.status == ConnectionStatus.PENDING_INCOMING || it.status == ConnectionStatus.PENDING_OUTGOING
+                }
+                Text("Pedidos ($pendingCount)")
+            },
         )
         FilterChip(
             selected = tab == "BLOCKED",
@@ -215,18 +223,30 @@ fun MenuConnectionsSection(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(conn.peerName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                         Text(
-                            text = if (conn.isEditorialAgentFollow()) {
-                                "${conn.peerBadge.ifBlank { "Agente Editorial" }} • Notificações ativas (sem chat)"
-                            } else {
-                                listOf(conn.peerBadge, conn.peerLocation, conn.peerPhone)
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(" • ")
+                            text = when {
+                                conn.isEditorialAgentFollow() && conn.status == ConnectionStatus.PENDING_OUTGOING ->
+                                    "${conn.peerBadge.ifBlank { "Perfil" }} • Conexão enviada"
+                                conn.isEditorialAgentFollow() ->
+                                    "${conn.peerBadge.ifBlank { "Perfil" }} • Notificações ativas (sem chat)"
+                                conn.status == ConnectionStatus.PENDING_OUTGOING ->
+                                    "Conexão enviada • A aguardar aceitação"
+                                conn.status == ConnectionStatus.PENDING_INCOMING ->
+                                    "Pedido de conexão recebido"
+                                else ->
+                                    listOf(conn.peerBadge, conn.peerLocation, conn.peerPhone)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" • ")
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     when {
+                        conn.status == ConnectionStatus.PENDING_OUTGOING -> {
+                            TextButton(onClick = { onRemoveConnection(conn.id) }) {
+                                Text("Cancelar")
+                            }
+                        }
                         conn.isEditorialAgentFollow() -> {
                             TextButton(onClick = { onRemoveConnection(conn.id) }) {
                                 Text("Deixar de seguir")
@@ -239,9 +259,9 @@ fun MenuConnectionsSection(
                         conn.status == ConnectionStatus.BLOCKED -> {
                             OutlinedButton(onClick = { onUpdateStatus(conn, ConnectionStatus.ACCEPTED) }) { Text("Desbloquear") }
                         }
-                        else -> {
+                        conn.status == ConnectionStatus.ACCEPTED -> {
                             IconButton(onClick = { onStartChat(conn) }) {
-                                Icon(Icons.Outlined.Sms, contentDescription = "Conversar em texto", tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Outlined.Sms, contentDescription = "Enviar mensagem", tint = MaterialTheme.colorScheme.primary)
                             }
                             IconButton(onClick = { onUpdateStatus(conn, ConnectionStatus.BLOCKED) }) {
                                 Icon(Icons.Outlined.Block, contentDescription = "Bloquear", tint = MaterialTheme.colorScheme.error)
@@ -479,6 +499,9 @@ fun MenuSettingsSection(
     themeMode: String,
     wellbeingDailyLimit: Int,
     wellbeingPauseMinutes: Int,
+    biometricTxRequired: Boolean = false,
+    onToggleBiometricTx: (Boolean) -> Unit = {},
+    onOpenBiometricSettings: () -> Unit = {},
     onSelectThemeMode: (String) -> Unit,
     onSaveWellbeing: (dailyLimitMinutes: Int, pauseIntervalMinutes: Int) -> Unit,
     onOpenProfileSecurity: () -> Unit,
@@ -557,6 +580,57 @@ fun MenuSettingsSection(
         }
     }
 
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Outlined.Fingerprint, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Column {
+                        Text(
+                            text = "Exigir biometria para transações",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Text(
+                            text = if (biometricTxRequired) "Ativa para saldo e transferências P2P" else "Desativada",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Switch(
+                    checked = biometricTxRequired,
+                    onCheckedChange = onToggleBiometricTx,
+                    modifier = Modifier.testTag("settings_biometric_quick_switch"),
+                )
+            }
+            OutlinedButton(
+                onClick = onOpenBiometricSettings,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("settings_open_biometric_screen_button"),
+            ) {
+                Icon(Icons.Outlined.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Configurar Segurança Biométrica")
+            }
+        }
+    }
+
     OutlinedButton(
         onClick = onOpenProfileSecurity,
         modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize(),
@@ -573,6 +647,93 @@ fun MenuSettingsSection(
         Icon(Icons.Outlined.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(8.dp))
         Text("Política de Privacidade Konexão")
+    }
+}
+
+@Composable
+fun MenuBiometricSettingsSection(
+    biometricTxRequired: Boolean,
+    onToggleBiometricTx: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    val availabilityText = remember(context) { BiometricAuthHelper.availabilityLabel(context) }
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Fingerprint,
+                            contentDescription = "Segurança Biométrica",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Segurança Biométrica da Carteira",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                    Text(
+                        text = availabilityText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Exigir biometria para transações",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                    Text(
+                        text = "Quando ativada, a impressão digital (ou bloqueio do aparelho) será solicitada para visualizar o saldo da Carteira DT e confirmar transferências P2P.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = biometricTxRequired,
+                    onCheckedChange = onToggleBiometricTx,
+                    modifier = Modifier.testTag("settings_biometric_switch"),
+                )
+            }
+
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "Os dados de sessão e identidade do dispositivo são encriptados localmente com Android Keystore (AES-256).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        }
     }
 }
 

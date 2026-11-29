@@ -58,6 +58,7 @@ data class SocialFeedPostEntity(
     val viewsCount: Int = 0,
     val authorConnectionsCount: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
+    val syncStatus: String = "SYNCED",
 ) {
     fun mediaFilenames(): List<String> = ProductEntity.decodeStringListJson(mediaPathsJson)
 }
@@ -69,6 +70,7 @@ data class SocialFeedCommentEntity(
     val authorName: String,
     val authorLocation: String = "",
     val text: String,
+    val parentCommentId: String? = null,
     val isSeedReply: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
 )
@@ -131,6 +133,12 @@ interface SocialFeedPostDao {
 
     @Query("SELECT * FROM social_feed_posts WHERE id = :id LIMIT 1")
     suspend fun getPostById(id: String): SocialFeedPostEntity?
+
+    @Query("SELECT * FROM social_feed_posts WHERE syncStatus = 'PENDING_UPLOAD' ORDER BY createdAt ASC")
+    suspend fun getPendingUploadPosts(): List<SocialFeedPostEntity>
+
+    @Query("UPDATE social_feed_posts SET syncStatus = :status WHERE id = :id")
+    suspend fun updateSyncStatus(id: String, status: String)
 
     @Query("SELECT COUNT(*) FROM social_feed_posts")
     suspend fun countAll(): Int

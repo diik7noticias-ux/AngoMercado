@@ -41,10 +41,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.ConnectionStatus
 import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedCommentEntity
 import com.example.data.SocialFeedPostEntity
+import com.example.ui.GuestCommenterMemory
 import com.example.ui.SocialRankingHelper
 import com.example.ui.components.AuthorProfileBottomSheet
 import com.example.ui.components.AuthorProfileSheetData
@@ -66,17 +68,24 @@ fun MundoScreen(
     onToggleLike: (SocialFeedPostEntity) -> Unit,
     onToggleDislike: (SocialFeedPostEntity) -> Unit = {},
     onObserveComments: (String) -> Flow<List<SocialFeedCommentEntity>>,
-    onAddComment: (SocialFeedPostEntity, String, String, String, (Result<Unit>) -> Unit) -> Unit,
+    onAddComment: (SocialFeedPostEntity, String, String, String, String?, (Result<Unit>) -> Unit) -> Unit,
     onStartTextChat: (SocialFeedPostEntity) -> Unit,
     onGoToPublishMundo: () -> Unit,
     searchQuery: String = "",
     selectedProvince: String = "Todas",
+    guestCommenter: GuestCommenterMemory = GuestCommenterMemory(),
+    deviceProvince: String? = null,
+    onDeviceProvinceResolved: (String) -> Unit = {},
+    onRequestDeviceProvincePermission: () -> Unit = {},
     isLoading: Boolean = false,
     isRefreshing: Boolean = false,
     savedTargetIds: Set<String> = emptySet(),
     connectedPeerNames: Set<String> = emptySet(),
+    connectionStatusByPeer: Map<String, String> = emptyMap(),
     onToggleSavePost: (SocialFeedPostEntity) -> Unit = {},
     onConnectAuthor: (SocialFeedPostEntity, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
+    onAcceptConnection: (String) -> Unit = {},
+    onCancelConnectionRequest: (String) -> Unit = {},
     onUnfollowAgent: (SocialFeedPostEntity) -> Unit = {},
     onReportPost: (SocialFeedPostEntity) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -195,10 +204,15 @@ fun MundoScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(filteredPosts, key = { it.id }) { post ->
+                        val isOwner = !post.isSeed && sellerProfile != null && (
+                            (post.authorId.isNotBlank() && post.authorId == sellerProfile.deviceId) ||
+                                (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(post.authorName, ignoreCase = true))
+                            )
                         UnifiedSocialCard(
                             post = post,
                             repository = repository,
                             isSaved = post.id in savedTargetIds,
+                            isOwner = isOwner,
                             onAuthorClick = {
                                 onRecordPostView(post.id)
                                 activeAuthorPost = post
@@ -225,18 +239,20 @@ fun MundoScreen(
             post = currentPost,
             comments = comments,
             sellerProfile = sellerProfile,
+            guestCommenter = guestCommenter,
+            deviceProvince = deviceProvince,
+            onDeviceProvinceResolved = onDeviceProvinceResolved,
+            onRequestDeviceProvincePermission = onRequestDeviceProvincePermission,
             onDismiss = { activeCommentPost = null },
-            onSendComment = { authorName, text ->
+            onSendComment = { authorName, authorLocation, text, parentCommentId, onResult ->
                 onAddComment(
                     currentPost,
                     authorName,
-                    sellerProfile?.let { "${it.originMunicipality}, ${it.originProvince}" } ?: "Angola",
+                    authorLocation,
                     text,
-                ) { res ->
-                    res.onFailure { err ->
-                        Toast.makeText(context, err.message ?: "Erro ao comentar.", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                    parentCommentId,
+                    onResult,
+                )
             },
         )
     }
@@ -249,7 +265,10 @@ fun MundoScreen(
         val totalReactions = remember(authorPosts) {
             authorPosts.sumOf { it.likesCount + it.dislikesCount }
         }
-        val isConnected = post.authorName.trim().lowercase() in connectedPeerNames
+        val peerKey = post.authorName.trim().lowercase()
+        val isConnected = peerKey in connectedPeerNames
+        val connStatus = connectionStatusByPeer[peerKey]
+            ?: if (isConnected) ConnectionStatus.ACCEPTED else null
         val isSelf = !post.isSeed && sellerProfile != null && (
             (post.authorId.isNotBlank() && post.authorId == sellerProfile.deviceId) ||
                 (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(post.authorName, ignoreCase = true))
@@ -282,9 +301,12 @@ fun MundoScreen(
                     post.authorConnectionsCount
                 },
                 isConnected = isConnected,
+                connectionStatus = connStatus,
                 isSeed = post.isSeed,
                 isSelf = isSelf,
                 onConnect = { onDone -> onConnectAuthor(post, onDone) },
+                onAcceptIncoming = { onAcceptConnection(post.authorName) },
+                onCancelRequest = { onCancelConnectionRequest(post.authorName) },
                 onUnfollowAgent = { onUnfollowAgent(post) },
                 onStartChat = { onStartTextChat(post) },
             ),

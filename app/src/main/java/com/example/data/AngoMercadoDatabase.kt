@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -26,7 +28,7 @@ import androidx.room.RoomDatabase
         SavedPostEntity::class,
         FeedbackReportEntity::class,
     ],
-    version = 22,
+    version = 24,
     exportSchema = false,
 )
 abstract class AngoMercadoDatabase : RoomDatabase() {
@@ -52,6 +54,19 @@ abstract class AngoMercadoDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AngoMercadoDatabase? = null
 
+        private val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE social_feed_comments ADD COLUMN parentCommentId TEXT")
+            }
+        }
+
+        private val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE social_feed_posts ADD COLUMN syncStatus TEXT NOT NULL DEFAULT 'SYNCED'")
+                db.execSQL("ALTER TABLE wallet_transactions ADD COLUMN syncStatus TEXT NOT NULL DEFAULT 'SYNCED'")
+            }
+        }
+
         fun getInstance(context: Context): AngoMercadoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -59,6 +74,7 @@ abstract class AngoMercadoDatabase : RoomDatabase() {
                     AngoMercadoDatabase::class.java,
                     "angomercado.db",
                 )
+                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }

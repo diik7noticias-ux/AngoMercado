@@ -20,6 +20,9 @@ class SocialAndChatRepository(
     private val seedAgentsService: SeedAgentsService = SeedAgentsService(),
     private val productDao: ProductDao? = null,
     private val notificationDao: AppNotificationDao? = null,
+    private val onConnectionAccepted: ((UserConnectionEntity, AppNotificationEntity) -> Unit)? = null,
+    private val context: android.content.Context? = null,
+    private val onOfflineAction: ((String) -> Unit)? = null,
 ) {
     val comunidadePosts: Flow<List<SocialFeedPostEntity>> = feedPostDao.observePostsByFeed(FeedType.COMUNIDADE)
     val mundoPosts: Flow<List<SocialFeedPostEntity>> = feedPostDao.observePostsByFeed(FeedType.MUNDO)
@@ -115,6 +118,7 @@ class SocialAndChatRepository(
                 }.awaitAll()
             }
         }
+        syncConnectionsFromCloud()
         notifyForNewConnectedPublications()
     }
 
@@ -131,8 +135,9 @@ class SocialAndChatRepository(
         val profile = sellerProfileDao.getProfileSnapshot()
         val ownConnections = maxOf(connectionDao.countAcceptedHuman(), profile?.connectionsCount ?: 0)
         val now = System.currentTimeMillis()
+        val postId = "soc_" + UUID.randomUUID().toString().take(10)
         val post = SocialFeedPostEntity(
-            id = "soc_" + UUID.randomUUID().toString().take(10),
+            id = postId,
             feedType = feedType,
             emotionalCategory = if (feedType == FeedType.COMUNIDADE) {
                 emotionalCategory.ifBlank { EmotionalCategory.DEBATE }
@@ -156,9 +161,38 @@ class SocialAndChatRepository(
             viewsCount = 0,
             authorConnectionsCount = ownConnections,
             createdAt = now,
+            syncStatus = "PENDING_UPLOAD",
         )
         feedPostDao.upsert(post)
-        cloudClient?.takeIf { it.isConfigured }?.upsertSocialFeedPostCloud(post)
+
+        var synced = false
+        try {
+            val res = cloudClient?.takeIf { it.isConfigured }?.upsertSocialFeedPostCloud(post)
+            if (res?.isSuccess == true) {
+                synced = true
+                feedPostDao.upsert(post.copy(syncStatus = "SYNCED"))
+            }
+        } catch (e: Exception) {
+            synced = false
+        }
+
+        if (!synced) {
+            onOfflineAction?.invoke("Sem internet. A sua ação será enviada automaticamente quando a rede voltar.")
+            if (context != null) {
+                try {
+                    val constraints = androidx.work.Constraints.Builder()
+                        .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+                        .build()
+                    val workRequest = androidx.work.OneTimeWorkRequestBuilder<com.example.worker.UploadPostWorker>()
+                        .setInputData(androidx.work.workDataOf("POST_ID" to postId))
+                        .setConstraints(constraints)
+                        .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 15, java.util.concurrent.TimeUnit.SECONDS)
+                        .addTag("upload_post_$postId")
+                        .build()
+                    androidx.work.WorkManager.getInstance(context).enqueue(workRequest)
+                } catch (e: Exception) {}
+            }
+        }
         return post
     }
 
@@ -207,14 +241,15 @@ class SocialAndChatRepository(
         authorName: String,
         authorLocation: String,
         text: String,
+        parentCommentId: String? = null,
     ) {
         val cleanText = InputSanitizer.requireSafeText(text, "Comentário", 400, required = true, allowNewlines = true)
         val profile = sellerProfileDao.getProfileSnapshot()
         val resolvedName = authorName.trim().ifBlank {
-            profile?.name?.ifBlank { "Participante" } ?: "Participante"
+            profile?.name?.ifBlank { "Anónimo" } ?: "Anónimo"
         }
         val resolvedLoc = authorLocation.trim().ifBlank {
-            profile?.let { "${it.originMunicipality}, ${it.originProvince}" } ?: "Angola"
+            profile?.originProvince?.ifBlank { "Luanda" } ?: "Luanda"
         }
         val comment = SocialFeedCommentEntity(
             id = "scom_" + UUID.randomUUID().toString().take(10),
@@ -222,6 +257,7 @@ class SocialAndChatRepository(
             authorName = resolvedName,
             authorLocation = resolvedLoc,
             text = cleanText,
+            parentCommentId = parentCommentId?.takeIf { it.isNotBlank() },
             isSeedReply = false,
             createdAt = System.currentTimeMillis(),
         )
@@ -238,16 +274,26 @@ class SocialAndChatRepository(
         peerPhone: String = "",
         peerLocation: String = "Angola",
         peerBadge: String = "",
-        status: String = ConnectionStatus.ACCEPTED,
+        targetDeviceId: String = "",
+        status: String = ConnectionStatus.PENDING_OUTGOING,
         isAgentFollow: Boolean = false,
     ): UserConnectionEntity {
         val cleanName = InputSanitizer.requireSafeText(peerName, "Nome", 60, required = true)
         val slug = cleanName.lowercase().filter { it.isLetterOrDigit() }.take(20)
-        val id = if (isAgentFollow) "conn_agent_$slug" else "conn_$slug"
+        val existingByName = connectionDao.getAllSnapshot()
+            .firstOrNull { it.peerName.equals(cleanName, ignoreCase = true) }
 
-        if (!isAgentFollow && status == ConnectionStatus.ACCEPTED) {
-            val existing = connectionDao.getById(id)
-            if (existing?.status != ConnectionStatus.ACCEPTED) {
+        val effectiveStatus = if (isAgentFollow) ConnectionStatus.ACCEPTED else status
+
+        if (existingByName != null && existingByName.status == ConnectionStatus.ACCEPTED) {
+            return existingByName
+        }
+        if (existingByName != null && existingByName.status == ConnectionStatus.PENDING_OUTGOING && effectiveStatus == ConnectionStatus.PENDING_OUTGOING) {
+            return existingByName
+        }
+
+        if (!isAgentFollow && (effectiveStatus == ConnectionStatus.ACCEPTED || effectiveStatus == ConnectionStatus.PENDING_OUTGOING)) {
+            if (existingByName?.status != ConnectionStatus.ACCEPTED) {
                 val profile = sellerProfileDao.getProfileSnapshot()
                 val maxLimit = profile?.maxHumanConnectionsLimit() ?: 50
                 val currentHuman = connectionDao.countAcceptedHuman()
@@ -260,19 +306,159 @@ class SocialAndChatRepository(
             }
         }
 
+        val myProfile = sellerProfileDao.getProfileSnapshot()
+        val myDeviceId = myProfile?.deviceId?.trim().orEmpty()
+        val resolvedTargetDeviceId = if (!isAgentFollow) {
+            targetDeviceId.trim().ifBlank {
+                if (peerPhone.isNotBlank()) {
+                    cloudClient?.takeIf { it.isConfigured }
+                        ?.fetchSellerByContact(peerPhone.trim())
+                        ?.getOrNull()
+                        ?.deviceId
+                        .orEmpty()
+                } else {
+                    ""
+                }
+            }
+        } else {
+            ""
+        }
+
+        val id = when {
+            isAgentFollow -> "conn_agent_$slug"
+            myDeviceId.isNotBlank() && resolvedTargetDeviceId.isNotBlank() && myDeviceId != resolvedTargetDeviceId ->
+                "creq__${myDeviceId}__${resolvedTargetDeviceId}"
+            else -> "conn_$slug"
+        }
+
+        val now = System.currentTimeMillis()
         val item = UserConnectionEntity(
             id = id,
             peerName = cleanName,
             peerPhone = if (isAgentFollow) ConnectionKind.AGENT_FOLLOW_PHONE else peerPhone.trim(),
             peerLocation = peerLocation.ifBlank { "Angola" },
             peerBadge = if (isAgentFollow) peerBadge.ifBlank { "Agente Editorial" } else peerBadge,
-            status = status,
-            createdAt = System.currentTimeMillis(),
+            status = effectiveStatus,
+            createdAt = now,
         )
         connectionDao.upsert(item)
-        cloudClient?.takeIf { it.isConfigured }?.upsertConnectionCloud(item)
+
+        if (id.startsWith("creq__") && effectiveStatus == ConnectionStatus.PENDING_OUTGOING && myProfile != null) {
+            val cloud = cloudClient?.takeIf { it.isConfigured }
+            if (cloud != null) {
+                val cloudRow = UserConnectionEntity(
+                    id = id,
+                    peerName = myProfile.name.ifBlank { "Utilizador Konexão" },
+                    peerPhone = myProfile.contact,
+                    peerLocation = "${myProfile.originMunicipality}, ${myProfile.originProvince}",
+                    peerBadge = myProfile.tierLabel(),
+                    status = ConnectionStatus.PENDING_INCOMING,
+                    createdAt = now,
+                )
+                cloud.upsertConnectionCloud(cloudRow)
+                val reqNotif = AppNotificationEntity(
+                    id = "creq_notif_${myDeviceId}_$resolvedTargetDeviceId",
+                    title = "Novo pedido de conexão",
+                    message = "${myProfile.name.ifBlank { "Alguém" }} quer conectar-se contigo. Aceite em Menu > Konexões > Pedidos.",
+                    category = "CONNECTION_REQUEST",
+                    targetProductId = "MENU:CONNECTIONS",
+                    openComments = false,
+                    isRead = false,
+                    createdAt = now,
+                )
+                cloud.pushNotificationCloud(resolvedTargetDeviceId, reqNotif)
+            }
+        } else if (!id.startsWith("creq__") && !isAgentFollow) {
+            cloudClient?.takeIf { it.isConfigured }?.upsertConnectionCloud(item)
+        }
+
         refreshOwnConnectionsCount()
         return item
+    }
+
+    suspend fun acceptPendingAgentConnection(agentName: String): UserConnectionEntity? {
+        val cleanName = agentName.trim()
+        val slug = cleanName.lowercase().filter { it.isLetterOrDigit() }.take(20)
+        val existing = connectionDao.getById("conn_agent_$slug")
+            ?: connectionDao.getAllSnapshot().firstOrNull {
+                it.isEditorialAgentFollow() && it.peerName.equals(cleanName, ignoreCase = true)
+            }
+            ?: return null
+
+        if (existing.status != ConnectionStatus.PENDING_OUTGOING) return existing
+
+        val updated = existing.copy(status = ConnectionStatus.ACCEPTED)
+        connectionDao.upsert(updated)
+
+        val now = System.currentTimeMillis()
+        val notif = AppNotificationEntity(
+            id = "conn_acc_${updated.id}_$now",
+            title = "Conexão aceite!",
+            message = "${updated.peerName} aceitou o teu pedido de conexão.",
+            category = "CONNECTION_ACCEPTED",
+            targetProductId = "MENU:CONNECTIONS",
+            openComments = false,
+            isRead = false,
+            createdAt = now,
+        )
+        notificationDao?.insertNotification(notif)
+        onConnectionAccepted?.invoke(updated, notif)
+        return updated
+    }
+
+    suspend fun syncConnectionsFromCloud() {
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        val myDeviceId = sellerProfileDao.getProfileSnapshot()?.deviceId?.trim().orEmpty()
+        if (myDeviceId.isBlank()) return
+
+        cloud.fetchCloudConnectionsForDevice(myDeviceId).onSuccess { remoteRows ->
+            var countChanged = false
+            for (remote in remoteRows) {
+                when {
+                    remote.id.endsWith("__$myDeviceId") -> {
+                        val local = connectionDao.getById(remote.id)
+                        if (local == null) {
+                            connectionDao.upsert(remote)
+                            if (remote.status == ConnectionStatus.ACCEPTED) countChanged = true
+                        } else if (local.status != ConnectionStatus.BLOCKED && local.status != remote.status) {
+                            connectionDao.upsert(local.copy(status = remote.status))
+                            countChanged = true
+                        }
+                    }
+
+                    remote.id.startsWith("creq__${myDeviceId}__") -> {
+                        val local = connectionDao.getById(remote.id) ?: continue
+                        if (local.status == ConnectionStatus.PENDING_OUTGOING && remote.status == ConnectionStatus.ACCEPTED) {
+                            val updated = local.copy(status = ConnectionStatus.ACCEPTED)
+                            connectionDao.upsert(updated)
+                            countChanged = true
+
+                            val notifId = "conn_acc_${remote.id}"
+                            if (notificationDao?.getNotificationById(notifId) == null) {
+                                val notif = AppNotificationEntity(
+                                    id = notifId,
+                                    title = "Conexão aceite!",
+                                    message = "${updated.peerName} aceitou o teu pedido de conexão. Já podes enviar mensagem!",
+                                    category = "CONNECTION_ACCEPTED",
+                                    targetProductId = "MENU:CONNECTIONS",
+                                    openComments = false,
+                                    isRead = false,
+                                    createdAt = System.currentTimeMillis(),
+                                )
+                                notificationDao?.insertNotification(notif)
+                                onConnectionAccepted?.invoke(updated, notif)
+                            }
+                        } else if (remote.status == ConnectionStatus.BLOCKED && local.status != ConnectionStatus.BLOCKED) {
+                            connectionDao.upsert(local.copy(status = ConnectionStatus.BLOCKED))
+                            countChanged = true
+                        }
+                    }
+                }
+            }
+            if (countChanged) {
+                refreshOwnConnectionsCount()
+            }
+        }
     }
 
     suspend fun unfollowAgentByName(agentName: String) {
@@ -285,14 +471,55 @@ class SocialAndChatRepository(
     }
 
     suspend fun updateConnectionStatus(conn: UserConnectionEntity, newStatus: String) {
+        if (!conn.isEditorialAgentFollow() && newStatus == ConnectionStatus.ACCEPTED && conn.status != ConnectionStatus.ACCEPTED) {
+            val profile = sellerProfileDao.getProfileSnapshot()
+            val maxLimit = profile?.maxHumanConnectionsLimit() ?: 50
+            val currentHuman = connectionDao.countAcceptedHuman()
+            if (currentHuman >= maxLimit) {
+                val tierName = profile?.tierLabel() ?: "Utilizador Básico"
+                throw IllegalStateException(
+                    "Limite de $maxLimit conexões humanas atingido ($tierName). Verifique o BI ou use Conta Empresa para expandir.",
+                )
+            }
+        }
+
         val updated = conn.copy(status = newStatus)
         connectionDao.upsert(updated)
-        cloudClient?.takeIf { it.isConfigured }?.upsertConnectionCloud(updated)
         refreshOwnConnectionsCount()
+
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        if (conn.id.startsWith("creq__")) {
+            val parts = conn.id.split("__")
+            val requesterId = parts.getOrNull(1).orEmpty()
+            cloud.upsertConnectionCloud(updated)
+
+            if (conn.status == ConnectionStatus.PENDING_INCOMING &&
+                newStatus == ConnectionStatus.ACCEPTED &&
+                requesterId.isNotBlank()
+            ) {
+                val myName = sellerProfileDao.getProfileSnapshot()?.name?.ifBlank { "Um utilizador" } ?: "Um utilizador"
+                val notif = AppNotificationEntity(
+                    id = "conn_acc_${conn.id}",
+                    title = "Conexão aceite!",
+                    message = "$myName aceitou o teu pedido de conexão. Já podes enviar mensagem!",
+                    category = "CONNECTION_ACCEPTED",
+                    targetProductId = "MENU:CONNECTIONS",
+                    openComments = false,
+                    isRead = false,
+                    createdAt = System.currentTimeMillis(),
+                )
+                cloud.pushNotificationCloud(requesterId, notif)
+            }
+        } else {
+            cloud.upsertConnectionCloud(updated)
+        }
     }
 
     suspend fun removeConnection(id: String) {
         connectionDao.deleteById(id)
+        if (id.startsWith("creq__")) {
+            cloudClient?.takeIf { it.isConfigured }?.deleteConnectionCloud(id)
+        }
         refreshOwnConnectionsCount()
     }
 

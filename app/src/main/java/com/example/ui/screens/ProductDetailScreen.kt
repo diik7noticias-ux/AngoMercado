@@ -95,6 +95,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.data.ConnectionStatus
 import com.example.data.ProductCommentEntity
 import com.example.data.ProductEntity
 import com.example.data.ProductMediaType
@@ -135,11 +136,17 @@ fun ProductDetailScreen(
     onObserveComments: (String) -> Flow<List<ProductCommentEntity>> = { emptyFlow() },
     sellerProfile: SellerProfileEntity? = null,
     guestCommenter: GuestCommenterMemory = GuestCommenterMemory(),
+    deviceProvince: String? = null,
+    onDeviceProvinceResolved: (String) -> Unit = {},
+    onRequestDeviceProvincePermission: () -> Unit = {},
     openCommentsInitially: Boolean = false,
     onSyncComments: (String) -> Unit = {},
     onRecordView: (String) -> Unit = {},
     connectedPeerNames: Set<String> = emptySet(),
+    connectionStatusByPeer: Map<String, String> = emptyMap(),
     onConnectSeller: (ProductEntity, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
+    onAcceptConnection: (String) -> Unit = {},
+    onCancelConnectionRequest: (String) -> Unit = {},
     onOpenTextChat: (ProductEntity) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -417,7 +424,7 @@ fun ProductDetailScreen(
                                 )
                             }
                         }
-                        if (product.isSponsorActive()) {
+                        if (product.isSponsorActive() && isOwner) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = Color(0xFFD97706),
@@ -745,7 +752,7 @@ fun ProductDetailScreen(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            val isSponsored = product.isSponsorActive()
+                            val isSponsored = product.isSponsorActive() && isOwner
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = if (isSponsored) "🔥 Anúncio Patrocinado Ativo" else "Partilhar Anúncio",
@@ -756,10 +763,12 @@ fun ProductDetailScreen(
                                 Text(
                                     text = if (isSponsored) {
                                         val remH = product.remainingSponsorHours()
-                                        if (isOwner && remH > 0) "Em destaque na vitrine (faltam ${remH}h)"
+                                        if (remH > 0) "Em destaque na vitrine (faltam ${remH}h)"
                                         else "Em destaque no topo da vitrine"
-                                    } else {
+                                    } else if (isOwner) {
                                         "Para colocar no topo da vitrine, patrocine na Carteira (desde 50 DT)."
+                                    } else {
+                                        "Partilha esta publicação com amigos e contactos."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
@@ -897,6 +906,9 @@ fun ProductDetailScreen(
             comments = comments,
             sellerProfile = sellerProfile,
             guestCommenter = guestCommenter,
+            deviceProvince = deviceProvince,
+            onDeviceProvinceResolved = onDeviceProvinceResolved,
+            onRequestDeviceProvincePermission = onRequestDeviceProvincePermission,
             onDismiss = { showCommentsSheet = false },
             onAddComment = { authorName, authorLocation, text, parentCommentId, guestProv, guestMun, onResult ->
                 onAddComment(
@@ -914,7 +926,10 @@ fun ProductDetailScreen(
     }
 
     if (showAuthorSheet && product != null) {
-        val isConnected = product.sellerName.trim().lowercase() in connectedPeerNames
+        val peerKey = product.sellerName.trim().lowercase()
+        val connStatus = connectionStatusByPeer[peerKey]
+            ?: if (peerKey in connectedPeerNames) ConnectionStatus.ACCEPTED else null
+        val isConnected = connStatus == ConnectionStatus.ACCEPTED
         val isSelf = sellerProfile != null && (
             (sellerProfile.contact.isNotBlank() && sellerProfile.contact == product.sellerContact) ||
                 (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(product.sellerName, ignoreCase = true))
@@ -945,8 +960,11 @@ fun ProductDetailScreen(
                     product.authorConnectionsCount
                 },
                 isConnected = isConnected,
+                connectionStatus = connStatus,
                 isSelf = isSelf,
                 onConnect = { onDone -> onConnectSeller(product, onDone) },
+                onAcceptIncoming = { onAcceptConnection(product.sellerName) },
+                onCancelRequest = { onCancelConnectionRequest(product.sellerName) },
                 onStartChat = { onOpenTextChat(product) },
             ),
             repository = repository,

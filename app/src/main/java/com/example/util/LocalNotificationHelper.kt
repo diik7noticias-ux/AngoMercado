@@ -113,4 +113,65 @@ object LocalNotificationHelper {
             // Permission revoked concurrently
         }
     }
+
+    private const val CONNECTION_CHANNEL_ID = "angomercado_connections"
+    private const val CONNECTION_CHANNEL_NAME = "Conexões e Mensagens"
+
+    fun notifyConnectionAccepted(
+        context: Context,
+        peerName: String,
+        notificationId: String,
+        isAgent: Boolean = false,
+    ) {
+        if (!hasNotificationPermission(context)) return
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (manager != null && manager.getNotificationChannel(CONNECTION_CHANNEL_ID) == null) {
+                val channel = NotificationChannel(
+                    CONNECTION_CHANNEL_ID,
+                    CONNECTION_CHANNEL_NAME,
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = "Alertas quando um pedido de conexão é aceite."
+                    enableVibration(true)
+                }
+                manager.createNotificationChannel(channel)
+            }
+        }
+
+        val title = "🤝 Conexão aceite!"
+        val body = if (isAgent) {
+            "$peerName aceitou o teu pedido de conexão."
+        } else {
+            "$peerName aceitou o teu pedido de conexão. Já podes enviar mensagem!"
+        }
+
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId.hashCode(),
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val notification = NotificationCompat.Builder(context, CONNECTION_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_receipt)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId.hashCode(), notification)
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently
+        }
+    }
 }
+

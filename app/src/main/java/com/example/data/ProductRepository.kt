@@ -57,6 +57,9 @@ class ProductRepository(
     private val cloudClient: SupabaseCloudClient? = null,
     private val aiReceiptAnalyzer: AiReceiptAnalyzer = PlaceholderAiReceiptAnalyzer(),
     private val onReceiptStatusChanged: ((PaymentReceiptEntity) -> Unit)? = null,
+    private val context: android.content.Context? = null,
+    private val syncQueueManager: com.example.worker.SyncQueueManager? = null,
+    private val onOfflineAction: ((String) -> Unit)? = null,
 ) {
     companion object {
         const val BASIC_DAILY_LIMIT = 3
@@ -817,32 +820,114 @@ class ProductRepository(
             "Não pode transferir DT para a sua própria conta."
         }
 
+        val clientTxId = "tx_out_" + UUID.randomUUID().toString()
+        val descNote = note.trim().takeIf { it.isNotBlank() }?.let { " • $it" } ?: ""
+        val now = System.currentTimeMillis()
+
+        val isOnline = com.example.util.NetworkUtils.isNetworkAvailable(context) && cloudClient?.isConfigured == true
+
+        if (!isOnline) {
+            // Guardar transação no Room com estado PENDING para envio em background
+            val updatedBalance = sender.walletBalanceKz - amountDt
+            val updatedSender = sender.copy(
+                walletBalanceKz = updatedBalance,
+                updatedAt = now,
+            )
+            sellerProfileDao.saveProfile(updatedSender)
+
+            val pendingTx = WalletTransactionEntity(
+                id = clientTxId,
+                deviceId = sender.deviceId,
+                type = WalletTxType.TRANSFER_OUT,
+                amountKz = -amountDt,
+                description = "Transferência para $cleanTarget$descNote",
+                createdAt = now,
+                syncStatus = "PENDING",
+            )
+            walletTransactionDao.insertTransaction(pendingTx)
+
+            syncQueueManager?.scheduleWalletSync(
+                txId = clientTxId,
+                recipientAccount = cleanTarget,
+                amountDt = amountDt,
+                note = note,
+            )
+
+            onOfflineAction?.invoke("Sem internet. A sua ação será enviada automaticamente quando a rede voltar.")
+
+            return DtTransferCloudResult(
+                ok = true,
+                senderNewBalance = updatedBalance,
+                recipientName = cleanTarget,
+                recipientAccount = cleanTarget,
+                error = "",
+            )
+        }
+
         val cloud = cloudClient?.takeIf { it.isConfigured }
             ?: throw IllegalStateException("Transferências entre contas requerem ligação à internet e Supabase configurado.")
 
-        val res = cloud.transferDtCloud(sender.deviceId, cleanTarget, amountDt, note).getOrThrow()
+        val res = try {
+            cloud.transferDtCloud(sender.deviceId, cleanTarget, amountDt, note).getOrThrow()
+        } catch (e: Exception) {
+            // Rede falhou a meio da transferência: guardar no Room com estado PENDING e agendar Worker
+            val updatedBalance = sender.walletBalanceKz - amountDt
+            val updatedSender = sender.copy(
+                walletBalanceKz = updatedBalance,
+                updatedAt = now,
+            )
+            sellerProfileDao.saveProfile(updatedSender)
+
+            val pendingTx = WalletTransactionEntity(
+                id = clientTxId,
+                deviceId = sender.deviceId,
+                type = WalletTxType.TRANSFER_OUT,
+                amountKz = -amountDt,
+                description = "Transferência para $cleanTarget$descNote",
+                createdAt = now,
+                syncStatus = "PENDING",
+            )
+            walletTransactionDao.insertTransaction(pendingTx)
+
+            syncQueueManager?.scheduleWalletSync(
+                txId = clientTxId,
+                recipientAccount = cleanTarget,
+                amountDt = amountDt,
+                note = note,
+            )
+
+            onOfflineAction?.invoke("Sem internet. A sua ação será enviada automaticamente quando a rede voltar.")
+
+            return DtTransferCloudResult(
+                ok = true,
+                senderNewBalance = updatedBalance,
+                recipientName = cleanTarget,
+                recipientAccount = cleanTarget,
+                error = "",
+            )
+        }
+
         if (!res.ok) {
             throw IllegalStateException(res.error.ifBlank { "Não foi possível concluir a transferência." })
         }
 
-        val now = System.currentTimeMillis()
         val updatedSender = sender.copy(
             walletBalanceKz = res.senderNewBalance,
             updatedAt = now,
         )
         sellerProfileDao.saveProfile(updatedSender)
 
-        val descNote = note.trim().takeIf { it.isNotBlank() }?.let { " • $it" } ?: ""
-        walletTransactionDao.insertTransaction(
-            WalletTransactionEntity(
-                id = "tx_out_" + UUID.randomUUID().toString().take(10),
-                deviceId = sender.deviceId,
-                type = WalletTxType.TRANSFER_OUT,
-                amountKz = -amountDt,
-                description = "Transferência para ${res.recipientName} (${res.recipientAccount})$descNote",
-                createdAt = now,
-            ),
+        val tx = WalletTransactionEntity(
+            id = clientTxId,
+            deviceId = sender.deviceId,
+            type = WalletTxType.TRANSFER_OUT,
+            amountKz = -amountDt,
+            description = "Transferência para ${res.recipientName} (${res.recipientAccount})$descNote",
+            createdAt = now,
+            syncStatus = "SYNCED",
         )
+        walletTransactionDao.insertTransaction(tx)
+        cloud.upsertWalletTransactionCloud(tx)
         return res
     }
 
@@ -1998,9 +2083,10 @@ class ProductRepository(
             fieldLabel = "Nome",
             maxLength = InputSanitizer.MAX_AUTHOR_NAME,
             required = false,
-        ).ifBlank { "Comprador" }
+        ).ifBlank { "Anónimo" }
         val cleanLocation = InputSanitizer.sanitizeText(authorLocation, InputSanitizer.MAX_LOCATION)
-        val isPureSellerReply = isSellerReply && !parentCommentId.isNullOrBlank()
+        val isReply = !parentCommentId.isNullOrBlank()
+        val isPureSellerReply = isSellerReply && isReply
         val effectiveActors = (actorIds + authorActorId)
             .map { it.trim() }
             .filter { it.isNotBlank() }
@@ -2010,7 +2096,7 @@ class ProductRepository(
         val existingInteraction = userInteractionDao.getInteraction(productId)
         val localProduct = dao.getProductById(productId)
 
-        if (!isPureSellerReply) {
+        if (!isReply) {
             val localActorCount = if (effectiveActors.isNotEmpty()) {
                 commentDao.countUserCommentsForProduct(productId, effectiveActors)
             } else {
@@ -2020,11 +2106,7 @@ class ProductRepository(
                 localProduct?.userCommented == true ||
                 localActorCount > 0
             ) {
-                throw IllegalStateException("Só pode comentar uma vez neste anúncio.")
-            }
-        } else {
-            if (commentDao.countSellerRepliesToParent(productId, parentCommentId!!) > 0) {
-                throw IllegalStateException("Já respondeu a este comentário.")
+                throw IllegalStateException("Só pode comentar uma vez neste anúncio. Toque em \"Responder\" num comentário para responder.")
             }
         }
 
@@ -2048,30 +2130,37 @@ class ProductRepository(
             val sqlRes = cloud.addProductCommentSql(comment).getOrNull()
             if (sqlRes != null && sqlRes.error != "RPC_NOT_FOUND") {
                 if (!sqlRes.ok) {
-                    if (sqlRes.alreadyCommented && !isPureSellerReply) {
-                        userInteractionDao.upsertInteraction(
-                            (existingInteraction ?: UserProductInteractionEntity(productId)).copy(
-                                hasCommented = true,
-                                updatedAt = now,
-                            ),
-                        )
-                        dao.updateCommentsAndUserFlag(
-                            productId,
-                            maxOf(localProduct?.commentsCount ?: 0, sqlRes.commentsCount),
-                            true,
+                    if (isReply) {
+                        // Fallback para persistir respostas na nuvem mesmo se a RPC antiga bloquear respostas de não-vendedores
+                        cloud.postComment(comment)
+                        sqlHandled = true
+                    } else {
+                        if (sqlRes.alreadyCommented) {
+                            userInteractionDao.upsertInteraction(
+                                (existingInteraction ?: UserProductInteractionEntity(productId)).copy(
+                                    hasCommented = true,
+                                    updatedAt = now,
+                                ),
+                            )
+                            dao.updateCommentsAndUserFlag(
+                                productId,
+                                maxOf(localProduct?.commentsCount ?: 0, sqlRes.commentsCount),
+                                true,
+                            )
+                        }
+                        throw IllegalStateException(
+                            sqlRes.error.ifBlank { "Só pode comentar uma vez neste anúncio." },
                         )
                     }
-                    throw IllegalStateException(
-                        sqlRes.error.ifBlank { "Só pode comentar uma vez neste anúncio." },
-                    )
+                } else {
+                    sqlHandled = true
+                    cloudCount = sqlRes.commentsCount
                 }
-                sqlHandled = true
-                cloudCount = sqlRes.commentsCount
             }
         }
 
         commentDao.insertComment(comment)
-        if (!isPureSellerReply) {
+        if (!isReply) {
             userInteractionDao.upsertInteraction(
                 (existingInteraction ?: UserProductInteractionEntity(productId)).copy(
                     hasCommented = true,
@@ -2081,7 +2170,7 @@ class ProductRepository(
         }
 
         val count = maxOf(commentDao.getCommentsCountForProduct(productId), cloudCount)
-        val finalUserCommented = !isPureSellerReply || (localProduct?.userCommented == true) || (existingInteraction?.hasCommented == true)
+        val finalUserCommented = !isReply || (localProduct?.userCommented == true) || (existingInteraction?.hasCommented == true)
         dao.updateCommentsAndUserFlag(productId, count, finalUserCommented)
 
         val product = dao.getProductById(productId)

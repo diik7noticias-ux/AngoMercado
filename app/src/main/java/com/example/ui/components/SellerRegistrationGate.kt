@@ -298,7 +298,7 @@ private fun SellerAuthFlowContent(
     var name by remember { mutableStateOf("") }
     var contact by remember { mutableStateOf("") }
     var province by remember { mutableStateOf("Luanda") }
-    var municipality by remember { mutableStateOf("Luanda") }
+    var municipality by remember { mutableStateOf("Ingombota") }
     var inviteCode by remember { mutableStateOf("") }
     var companyNif by remember { mutableStateOf("") }
     var avatarUri by remember { mutableStateOf<Uri?>(null) }

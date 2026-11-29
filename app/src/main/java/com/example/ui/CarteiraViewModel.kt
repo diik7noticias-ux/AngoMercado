@@ -1,0 +1,165 @@
+package com.example.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AppContainer
+import com.example.data.DtTransferCloudResult
+import com.example.data.PaymentReceiptEntity
+import com.example.data.ReferralStatsOutcome
+import com.example.data.SellerPlanType
+import com.example.data.SellerProfileEntity
+import com.example.data.WalletTransactionEntity
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class CarteiraViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val container = AppContainer.getInstance(application)
+    private val repository = container.productRepository
+
+    val walletTransactionsState: StateFlow<List<WalletTransactionEntity>> = repository.walletTransactions.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val allReceiptsState: StateFlow<List<PaymentReceiptEntity>> = repository.allReceipts.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val biometricTxRequiredState: StateFlow<Boolean> = container.biometricTxRequired
+
+    init {
+        viewModelScope.launch {
+            while (isActive) {
+                delay(12_000L)
+                if (repository.isCloudConfigured && repository.getSellerProfile() != null) {
+                    repository.syncSellerReceiptsAndWalletFromCloud()
+                }
+            }
+        }
+    }
+
+    fun syncSellerReceiptsNow() {
+        if (!repository.isCloudConfigured) return
+        viewModelScope.launch {
+            repository.syncSellerReceiptsAndWalletFromCloud()
+        }
+    }
+
+    fun submitBiVerification(
+        biNumber: String,
+        frontUri: Uri,
+        backUri: Uri,
+        selfieUri: Uri,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.submitBiVerification(biNumber, frontUri, backUri, selfieUri)
+                container.refreshStorageBytes()
+            }
+            onResult(res)
+        }
+    }
+
+    fun submitPaymentReceipt(
+        planType: String,
+        receiptUri: Uri,
+        onResult: (Result<PaymentReceiptEntity>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val created = repository.submitPaymentReceipt(planType, receiptUri)
+                container.refreshStorageBytes()
+                created
+            }
+            onResult(res)
+        }
+    }
+
+    fun submitWalletTopUp(
+        receiptUri: Uri,
+        onResult: (Result<PaymentReceiptEntity>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val created = repository.submitPaymentReceipt(
+                    planType = SellerPlanType.WALLET_TOPUP,
+                    receiptUri = receiptUri,
+                )
+                container.refreshStorageBytes()
+                created
+            }
+            onResult(res)
+        }
+    }
+
+    fun findRecipientByAccount(accountQuery: String, onResult: (Result<SellerProfileEntity?>) -> Unit) {
+        viewModelScope.launch {
+            val res = repository.findRecipientByAccount(accountQuery)
+            onResult(res)
+        }
+    }
+
+    fun transferDtToAccount(
+        recipientAccount: String,
+        amountDt: Long,
+        note: String = "",
+        onResult: (Result<DtTransferCloudResult>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.transferDtToAccount(recipientAccount, amountDt, note)
+            }
+            onResult(res)
+        }
+    }
+
+    fun purchasePlanWithWallet(planType: String, onResult: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.purchasePlanWithWallet(planType)
+                Unit
+            }
+            onResult(res)
+        }
+    }
+
+    fun sponsorProductWithWallet(
+        productId: String,
+        durationHours: Int = 24,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.sponsorProductWithWallet(productId, durationHours)
+                Unit
+            }
+            onResult(res)
+        }
+    }
+
+    suspend fun getReferralStats(): ReferralStatsOutcome =
+        repository.getReferralStats()
+
+    fun approvePaymentReceipt(receipt: PaymentReceiptEntity, confirmedAmountDtOverride: Long? = null) {
+        viewModelScope.launch {
+            repository.approvePaymentReceipt(receipt, confirmedAmountDtOverride)
+        }
+    }
+
+    fun rejectPaymentReceipt(receipt: PaymentReceiptEntity, reason: String) {
+        viewModelScope.launch {
+            repository.rejectPaymentReceipt(receipt, reason)
+        }
+    }
+}

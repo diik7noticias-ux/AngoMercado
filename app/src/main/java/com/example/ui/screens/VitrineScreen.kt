@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.ConnectionStatus
 import com.example.data.ProductCommentEntity
 import com.example.data.ProductEntity
 import com.example.data.ProductRepository
@@ -100,13 +101,19 @@ fun VitrineScreen(
     onObserveComments: (String) -> Flow<List<ProductCommentEntity>>,
     sellerProfile: SellerProfileEntity? = null,
     guestCommenter: GuestCommenterMemory = GuestCommenterMemory(),
+    deviceProvince: String? = null,
+    onDeviceProvinceResolved: (String) -> Unit = {},
+    onRequestDeviceProvincePermission: () -> Unit = {},
     onRefresh: () -> Unit = {},
     onSyncComments: (String) -> Unit = {},
     onRecordView: (String) -> Unit = {},
     onGoToPublish: () -> Unit,
     savedTargetIds: Set<String> = emptySet(),
     connectedPeerNames: Set<String> = emptySet(),
+    connectionStatusByPeer: Map<String, String> = emptyMap(),
     onConnectSeller: (ProductEntity, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
+    onAcceptConnection: (String) -> Unit = {},
+    onCancelConnectionRequest: (String) -> Unit = {},
     onToggleSaveProduct: (ProductEntity) -> Unit = {},
     onReportProduct: (ProductEntity) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -256,6 +263,9 @@ fun VitrineScreen(
             comments = comments,
             sellerProfile = sellerProfile,
             guestCommenter = guestCommenter,
+            deviceProvince = deviceProvince,
+            onDeviceProvinceResolved = onDeviceProvinceResolved,
+            onRequestDeviceProvincePermission = onRequestDeviceProvincePermission,
             onDismiss = { activeCommentProduct = null },
             onAddComment = { authorName, authorLocation, text, parentCommentId, guestProv, guestMun, onResult ->
                 onAddComment(
@@ -287,7 +297,10 @@ fun VitrineScreen(
         val totalReactions = remember(authorPosts) {
             authorPosts.sumOf { it.likesCount + it.firesCount }
         }
-        val isConnected = product.sellerName.trim().lowercase() in connectedPeerNames
+        val peerKey = product.sellerName.trim().lowercase()
+        val connStatus = connectionStatusByPeer[peerKey]
+            ?: if (peerKey in connectedPeerNames) ConnectionStatus.ACCEPTED else null
+        val isConnected = connStatus == ConnectionStatus.ACCEPTED
         val isSelf = sellerProfile != null && (
             (sellerProfile.contact.isNotBlank() && sellerProfile.contact == product.sellerContact) ||
                 (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(product.sellerName, ignoreCase = true))
@@ -318,8 +331,11 @@ fun VitrineScreen(
                     product.authorConnectionsCount
                 },
                 isConnected = isConnected,
+                connectionStatus = connStatus,
                 isSelf = isSelf,
                 onConnect = { onDone -> onConnectSeller(product, onDone) },
+                onAcceptIncoming = { onAcceptConnection(product.sellerName) },
+                onCancelRequest = { onCancelConnectionRequest(product.sellerName) },
                 onStartChat = { onOpenTextChat(product) },
             ),
             repository = repository,
@@ -384,17 +400,25 @@ private fun ContactOwnerDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    text = "WhatsApp: ${whatsappContact.ifBlank { "Sem número informado" }}",
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color(0xFF1B8E3E),
-                )
-                if (product.alternativeContact.isNotBlank()) {
+                if (whatsappContact.isBlank() && product.alternativeContact.isBlank()) {
                     Text(
-                        text = "Chamadas (alternativo): ${product.alternativeContact}",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary,
+                        text = "Este anúncio não tem número telefónico público. Utilize os comentários do anúncio ou visite o perfil tocando no nome/foto do anunciante.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                } else {
+                    Text(
+                        text = "WhatsApp: ${whatsappContact.ifBlank { "Sem número informado" }}",
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFF1B8E3E),
+                    )
+                    if (product.alternativeContact.isNotBlank()) {
+                        Text(
+                            text = "Chamadas (alternativo): ${product.alternativeContact}",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
         },

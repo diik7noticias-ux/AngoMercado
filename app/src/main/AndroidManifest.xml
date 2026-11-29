@@ -9,6 +9,9 @@
     <!-- Runtime notification permission (Android 13+) for receipt status updates -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Runtime coarse location permission to infer province on Comunidade when not logged in -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
     <!-- Runtime camera permission for live photo/video capture of products -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />

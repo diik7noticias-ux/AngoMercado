@@ -2099,22 +2099,39 @@ class SupabaseCloudClient(
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.success(Unit)
             runCatching {
-                val payload = JSONObject().apply {
+                fun buildPayload(includeParent: Boolean) = JSONObject().apply {
                     put("id", comment.id)
                     put("post_id", comment.postId)
                     put("author_name", comment.authorName)
                     put("author_location", comment.authorLocation)
                     put("text", comment.text)
+                    if (includeParent && !comment.parentCommentId.isNullOrBlank()) {
+                        put("parent_comment_id", comment.parentCommentId)
+                    }
                     put("is_seed_reply", comment.isSeedReply)
                     put("created_at", comment.createdAt)
                 }
+                val hasParent = !comment.parentCommentId.isNullOrBlank()
                 val req = Request.Builder()
                     .url("$baseUrl/rest/v1/feed_comments?on_conflict=id")
                     .withSupabaseHeaders("resolution=merge-duplicates")
-                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .post(buildPayload(hasParent).toString().toRequestBody(jsonMediaType))
                     .build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("Erro comentário social (${resp.code})")
+                val firstCode = client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) return@runCatching
+                    resp.code
+                }
+                if (hasParent && (firstCode == 400 || firstCode == 404)) {
+                    val fallbackReq = Request.Builder()
+                        .url("$baseUrl/rest/v1/feed_comments?on_conflict=id")
+                        .withSupabaseHeaders("resolution=merge-duplicates")
+                        .post(buildPayload(false).toString().toRequestBody(jsonMediaType))
+                        .build()
+                    client.newCall(fallbackReq).execute().use { resp ->
+                        if (!resp.isSuccessful) throw IllegalStateException("Erro comentário social (${resp.code})")
+                    }
+                } else {
+                    throw IllegalStateException("Erro comentário social ($firstCode)")
                 }
             }
         }
@@ -2221,6 +2238,57 @@ class SupabaseCloudClient(
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw IllegalStateException("Erro conexão (${resp.code})")
+                }
+            }
+        }
+
+    suspend fun fetchCloudConnectionsForDevice(deviceId: String): Result<List<UserConnectionEntity>> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || deviceId.isBlank()) return@withContext Result.success(emptyList())
+            runCatching {
+                val enc = java.net.URLEncoder.encode(deviceId, "UTF-8")
+                val url = "$baseUrl/rest/v1/user_connections?or=(id.like.creq__*__$enc,id.like.creq__${enc}__*)&order=created_at.desc&limit=100"
+                val req = Request.Builder()
+                    .url(url)
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                val body = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro ao sincronizar conexões (${resp.code})")
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONArray(body)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(
+                            UserConnectionEntity(
+                                id = o.getString("id"),
+                                peerName = o.optString("peer_name"),
+                                peerPhone = o.optString("peer_phone"),
+                                peerLocation = o.optString("peer_location", "Angola"),
+                                peerBadge = o.optString("peer_badge"),
+                                status = o.optString("status", ConnectionStatus.PENDING_INCOMING),
+                                createdAt = o.optLong("created_at", System.currentTimeMillis()),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+    suspend fun deleteConnectionCloud(id: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || id.isBlank()) return@withContext Result.success(Unit)
+            runCatching {
+                val enc = java.net.URLEncoder.encode(id, "UTF-8")
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/user_connections?id=eq.$enc")
+                    .withSupabaseHeaders()
+                    .delete()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro ao remover conexão (${resp.code})")
                 }
             }
         }

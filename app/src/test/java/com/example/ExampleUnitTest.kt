@@ -840,7 +840,7 @@ class ExampleUnitTest {
             com.example.ui.components.inferAuthorAccountTier("Empresa Verificada", isVerified = true),
         )
         assertEquals(
-            com.example.ui.components.AuthorAccountTier.EDITORIAL_AI,
+            com.example.ui.components.AuthorAccountTier.VERIFIED,
             com.example.ui.components.inferAuthorAccountTier("Verificado", isVerified = true, isSeed = true),
         )
     }

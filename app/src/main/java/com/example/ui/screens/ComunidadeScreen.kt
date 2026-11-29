@@ -39,6 +39,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,17 +55,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.AngolaGeography
+import com.example.data.ConnectionStatus
 import com.example.data.EmotionalCategory
 import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedCommentEntity
 import com.example.data.SocialFeedPostEntity
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.Close
+import com.example.ui.GuestCommenterMemory
 import com.example.ui.SocialRankingHelper
 import com.example.ui.components.AuthorProfileBottomSheet
 import com.example.ui.components.AuthorProfileSheetData
+import com.example.ui.components.CommentBubbleCard
+import com.example.ui.components.GuestCommentIdentitySelector
 import com.example.ui.components.KonexaoFeedSkeletonList
 import com.example.ui.components.UnifiedSocialCard
 import com.example.ui.components.inferAuthorAccountTier
+import com.example.util.DeviceLocationResolver
 import kotlinx.coroutines.flow.Flow
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,18 +93,26 @@ fun ComunidadeScreen(
     onToggleLike: (SocialFeedPostEntity) -> Unit,
     onToggleDislike: (SocialFeedPostEntity) -> Unit = {},
     onObserveComments: (String) -> Flow<List<SocialFeedCommentEntity>>,
-    onAddComment: (SocialFeedPostEntity, String, String, String, (Result<Unit>) -> Unit) -> Unit,
+    onAddComment: (SocialFeedPostEntity, String, String, String, String?, (Result<Unit>) -> Unit) -> Unit,
     onStartTextChat: (SocialFeedPostEntity) -> Unit,
     onGoToPublishComunidade: () -> Unit,
     searchQuery: String = "",
-    selectedProvince: String = "Todas",
+    selectedProvince: String = "Luanda",
     selectedMunicipality: String = "Todos",
+    onSelectMunicipality: (String) -> Unit = {},
+    guestCommenter: GuestCommenterMemory = GuestCommenterMemory(),
+    deviceProvince: String? = null,
+    onDeviceProvinceResolved: (String) -> Unit = {},
+    onRequestDeviceProvincePermission: () -> Unit = {},
     isLoading: Boolean = false,
     isRefreshing: Boolean = false,
     savedTargetIds: Set<String> = emptySet(),
     connectedPeerNames: Set<String> = emptySet(),
+    connectionStatusByPeer: Map<String, String> = emptyMap(),
     onToggleSavePost: (SocialFeedPostEntity) -> Unit = {},
     onConnectAuthor: (SocialFeedPostEntity, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
+    onAcceptConnection: (String) -> Unit = {},
+    onCancelConnectionRequest: (String) -> Unit = {},
     onUnfollowAgent: (SocialFeedPostEntity) -> Unit = {},
     onReportPost: (SocialFeedPostEntity) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -100,22 +121,35 @@ fun ComunidadeScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     var selectedCategory by remember { mutableStateOf(EmotionalCategory.ALL) }
     var onlyConnected by remember { mutableStateOf(false) }
-    val activeMunicipality = remember(selectedMunicipality, sellerProfile) {
-        when {
-            selectedMunicipality != "Todos" && selectedMunicipality.isNotBlank() -> selectedMunicipality
-            sellerProfile?.originMunicipality?.isNotBlank() == true -> sellerProfile.originMunicipality
-            else -> "Luanda"
-        }
+    val activeProvince = remember(selectedProvince, sellerProfile) {
+        selectedProvince.takeIf { it.isNotBlank() && it != "Todas" }
+            ?: sellerProfile?.originProvince?.takeIf { it.isNotBlank() }
+            ?: "Luanda"
     }
-    var geoScope by remember { mutableStateOf("MUNICIPIO") } // MUNICIPIO | PROVINCIA | TODOS
+    val activeMunicipality = remember(selectedMunicipality) {
+        selectedMunicipality.takeIf { it.isNotBlank() && it != "Todos" } ?: "Todos"
+    }
+    var geoScope by remember { mutableStateOf("PROVINCIA") } // PROVINCIA | TODOS
+    LaunchedEffect(activeProvince, activeMunicipality) {
+        geoScope = "PROVINCIA"
+    }
     var activeCommentPost by remember { mutableStateOf<SocialFeedPostEntity?>(null) }
     var activeAuthorPost by remember { mutableStateOf<SocialFeedPostEntity?>(null) }
 
-    val filteredPosts = remember(posts, selectedCategory, searchQuery, selectedProvince, activeMunicipality, onlyConnected, connectedPeerNames) {
+    val filteredPosts = remember(posts, selectedCategory, searchQuery, activeProvince, activeMunicipality, geoScope, onlyConnected, connectedPeerNames) {
+        val byGeo = when {
+            geoScope == "TODOS" -> posts
+            activeMunicipality != "Todos" -> posts.filter { post ->
+                AngolaGeography.matchesMunicipality(post.authorLocation, activeMunicipality, activeProvince)
+            }
+            else -> posts.filter { post ->
+                AngolaGeography.matchesProvince(post.authorLocation, activeProvince)
+            }
+        }
         val byConnected = if (onlyConnected) {
-            posts.filter { it.authorName.trim().lowercase() in connectedPeerNames }
+            byGeo.filter { it.authorName.trim().lowercase() in connectedPeerNames }
         } else {
-            posts
+            byGeo
         }
         val byCat = if (selectedCategory == EmotionalCategory.ALL) {
             byConnected
@@ -131,8 +165,8 @@ fun ComunidadeScreen(
         }
         SocialRankingHelper.rankCommunityPosts(
             posts = matching,
-            viewerMunicipality = activeMunicipality,
-            viewerProvince = selectedProvince,
+            viewerMunicipality = if (activeMunicipality != "Todos") activeMunicipality else (sellerProfile?.originMunicipality ?: ""),
+            viewerProvince = activeProvince,
             connectedNames = connectedPeerNames,
         )
     }
@@ -223,14 +257,23 @@ fun ComunidadeScreen(
                             modifier = Modifier.size(44.dp),
                         )
                         Text(
-                            text = if (geoScope == "MUNICIPIO") {
-                                "Sem publicações em $activeMunicipality por agora"
-                            } else {
-                                "Ainda sem publicações nesta categoria"
+                            text = when {
+                                geoScope != "TODOS" && activeMunicipality != "Todos" ->
+                                    "Sem publicações em $activeMunicipality por agora"
+                                geoScope != "TODOS" ->
+                                    "Sem publicações em $activeProvince por agora"
+                                else ->
+                                    "Ainda sem publicações nesta categoria"
                             },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
-                        if (geoScope == "MUNICIPIO") {
+                        if (geoScope != "TODOS" && activeMunicipality != "Todos") {
+                            FilterChip(
+                                selected = false,
+                                onClick = { onSelectMunicipality("Todos") },
+                                label = { Text("Ver toda a província ($activeProvince)") },
+                            )
+                        } else if (geoScope != "TODOS") {
                             FilterChip(
                                 selected = false,
                                 onClick = { geoScope = "TODOS" },
@@ -249,10 +292,15 @@ fun ComunidadeScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(filteredPosts, key = { it.id }) { post ->
+                        val isOwner = !post.isSeed && sellerProfile != null && (
+                            (post.authorId.isNotBlank() && post.authorId == sellerProfile.deviceId) ||
+                                (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(post.authorName, ignoreCase = true))
+                            )
                         UnifiedSocialCard(
                             post = post,
                             repository = repository,
                             isSaved = post.id in savedTargetIds,
+                            isOwner = isOwner,
                             onAuthorClick = {
                                 onRecordPostView(post.id)
                                 activeAuthorPost = post
@@ -279,18 +327,20 @@ fun ComunidadeScreen(
             post = currentPost,
             comments = comments,
             sellerProfile = sellerProfile,
+            guestCommenter = guestCommenter,
+            deviceProvince = deviceProvince,
+            onDeviceProvinceResolved = onDeviceProvinceResolved,
+            onRequestDeviceProvincePermission = onRequestDeviceProvincePermission,
             onDismiss = { activeCommentPost = null },
-            onSendComment = { authorName, text ->
+            onSendComment = { authorName, authorLocation, text, parentCommentId, onResult ->
                 onAddComment(
                     currentPost,
                     authorName,
-                    sellerProfile?.let { "${it.originMunicipality}, ${it.originProvince}" } ?: "Angola",
+                    authorLocation,
                     text,
-                ) { res ->
-                    res.onFailure { err ->
-                        Toast.makeText(context, err.message ?: "Erro ao comentar.", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                    parentCommentId,
+                    onResult,
+                )
             },
         )
     }
@@ -303,7 +353,10 @@ fun ComunidadeScreen(
         val totalReactions = remember(authorPosts) {
             authorPosts.sumOf { it.likesCount + it.dislikesCount }
         }
-        val isConnected = post.authorName.trim().lowercase() in connectedPeerNames
+        val peerKey = post.authorName.trim().lowercase()
+        val isConnected = peerKey in connectedPeerNames
+        val connStatus = connectionStatusByPeer[peerKey]
+            ?: if (isConnected) ConnectionStatus.ACCEPTED else null
         val isSelf = !post.isSeed && sellerProfile != null && (
             (post.authorId.isNotBlank() && post.authorId == sellerProfile.deviceId) ||
                 (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(post.authorName, ignoreCase = true))
@@ -336,9 +389,12 @@ fun ComunidadeScreen(
                     post.authorConnectionsCount
                 },
                 isConnected = isConnected,
+                connectionStatus = connStatus,
                 isSeed = post.isSeed,
                 isSelf = isSelf,
                 onConnect = { onDone -> onConnectAuthor(post, onDone) },
+                onAcceptIncoming = { onAcceptConnection(post.authorName) },
+                onCancelRequest = { onCancelConnectionRequest(post.authorName) },
                 onUnfollowAgent = { onUnfollowAgent(post) },
                 onStartChat = { onStartTextChat(post) },
             ),
@@ -354,12 +410,65 @@ internal fun SocialPostCommentsSheet(
     post: SocialFeedPostEntity,
     comments: List<SocialFeedCommentEntity>,
     sellerProfile: SellerProfileEntity?,
+    guestCommenter: GuestCommenterMemory = GuestCommenterMemory(),
+    deviceProvince: String? = null,
+    onDeviceProvinceResolved: (String) -> Unit = {},
+    onRequestDeviceProvincePermission: () -> Unit = {},
     onDismiss: () -> Unit,
-    onSendComment: (authorName: String, text: String) -> Unit,
+    onSendComment: (
+        authorName: String,
+        authorLocation: String,
+        text: String,
+        parentCommentId: String?,
+        onResult: (Result<Unit>) -> Unit,
+    ) -> Unit,
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var resolvedLocalProvince by remember(deviceProvince) { mutableStateOf(deviceProvince) }
+    LaunchedEffect(Unit) {
+        if (DeviceLocationResolver.hasLocationPermission(context)) {
+            val resolved = DeviceLocationResolver.resolveAngolaProvince(context)
+            if (!resolved.isNullOrBlank()) {
+                resolvedLocalProvince = resolved
+                onDeviceProvinceResolved(resolved)
+            }
+        } else if (deviceProvince.isNullOrBlank()) {
+            onRequestDeviceProvincePermission()
+        }
+    }
+
+    val effectiveCommentProvince = remember(
+        resolvedLocalProvince,
+        deviceProvince,
+        sellerProfile?.originProvince,
+        guestCommenter.province,
+    ) {
+        resolvedLocalProvince?.takeIf { it.isNotBlank() }
+            ?: deviceProvince?.takeIf { it.isNotBlank() }
+            ?: sellerProfile?.originProvince?.takeIf { it.isNotBlank() }
+            ?: guestCommenter.province.takeIf { it.isNotBlank() }
+            ?: "Luanda"
+    }
+
+    var commentAsAnonymous by remember { mutableStateOf(false) }
+    var guestName by remember(guestCommenter.name) {
+        mutableStateOf(
+            guestCommenter.name.takeUnless { it.equals("Anónimo", ignoreCase = true) || it.equals("Anonimo", ignoreCase = true) }.orEmpty(),
+        )
+    }
     var commentText by remember { mutableStateOf("") }
-    var guestName by remember { mutableStateOf("") }
+    var replyingTo by remember { mutableStateOf<SocialFeedCommentEntity?>(null) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
+
+    val topLevelComments = remember(comments) {
+        comments.filter { it.parentCommentId == null }
+    }
+    val repliesByParent = remember(comments) {
+        comments.filter { it.parentCommentId != null }.groupBy { it.parentCommentId!! }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -370,22 +479,33 @@ internal fun SocialPostCommentsSheet(
                 .fillMaxWidth()
                 .imePadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = "Comentários (${comments.size})",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            )
-            Text(
-                text = post.title,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Comentários (${comments.size})",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                    Text(
+                        text = post.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(imageVector = Icons.Outlined.Close, contentDescription = "Fechar comentários")
+                }
+            }
             HorizontalDivider()
 
-            if (comments.isEmpty()) {
+            if (topLevelComments.isEmpty()) {
                 Text(
                     text = "Seja o primeiro a comentar nesta publicação.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -396,50 +516,113 @@ internal fun SocialPostCommentsSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(220.dp),
+                        .heightIn(min = 120.dp, max = 260.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(comments, key = { it.id }) { comment ->
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
+                    items(topLevelComments, key = { it.id }) { parent ->
+                        val childReplies = repliesByParent[parent.id].orEmpty()
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CommentBubbleCard(
+                                commentId = parent.id,
+                                authorName = parent.authorName,
+                                authorLocation = parent.authorLocation,
+                                text = parent.text,
+                                createdAt = parent.createdAt,
+                                roleBadge = if (parent.isSeedReply) "Agente" else null,
+                                isHighlightedAuthor = parent.isSeedReply,
+                                replyToLabel = null,
+                                onReplyClick = {
+                                    replyingTo = parent
+                                    validationError = null
+                                },
+                            )
+                            childReplies.forEach { reply ->
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Text(
-                                        text = comment.authorName,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    Box(
+                                        modifier = Modifier
+                                            .width(2.dp)
+                                            .height(64.dp)
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                                     )
-                                    Text(
-                                        text = comment.authorLocation,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    CommentBubbleCard(
+                                        commentId = reply.id,
+                                        authorName = reply.authorName,
+                                        authorLocation = reply.authorLocation,
+                                        text = reply.text,
+                                        createdAt = reply.createdAt,
+                                        roleBadge = if (reply.isSeedReply) "Agente" else null,
+                                        isHighlightedAuthor = reply.isSeedReply,
+                                        replyToLabel = "Resposta a ${parent.authorName}",
+                                        onReplyClick = {
+                                            replyingTo = reply
+                                            validationError = null
+                                        },
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
-                                Text(
-                                    text = comment.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
                             }
                         }
                     }
                 }
             }
 
+            HorizontalDivider()
+
             if (sellerProfile == null) {
-                OutlinedTextField(
-                    value = guestName,
-                    onValueChange = { guestName = it },
-                    label = { Text("O seu nome") },
-                    singleLine = true,
+                GuestCommentIdentitySelector(
+                    commentAsAnonymous = commentAsAnonymous,
+                    guestName = guestName,
+                    onSelectAnonymous = { anon ->
+                        commentAsAnonymous = anon
+                        validationError = null
+                    },
+                    onGuestNameChange = {
+                        guestName = it
+                        validationError = null
+                    },
+                )
+            }
+
+            replyingTo?.let { target ->
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
                     modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "A responder a ${target.authorName}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Cancelar resposta",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clickable { replyingTo = null },
+                        )
+                    }
+                }
+            }
+
+            if (validationError != null) {
+                Text(
+                    text = validationError ?: "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("social_comment_validation_error"),
                 )
             }
 
@@ -450,29 +633,62 @@ internal fun SocialPostCommentsSheet(
             ) {
                 OutlinedTextField(
                     value = commentText,
-                    onValueChange = { commentText = it },
-                    placeholder = { Text("Escrever comentário em texto...") },
+                    onValueChange = {
+                        commentText = it
+                        validationError = null
+                    },
+                    placeholder = {
+                        Text(
+                            if (replyingTo != null) "Escrever resposta..."
+                            else "Escrever comentário...",
+                        )
+                    },
+                    maxLines = 3,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("social_comment_input"),
                 )
                 IconButton(
+                    enabled = !isSubmitting,
                     onClick = {
                         val trimmed = commentText.trim()
-                        if (trimmed.isNotBlank()) {
-                            val name = sellerProfile?.name?.ifBlank { guestName } ?: guestName
-                            onSendComment(name, trimmed)
-                            commentText = ""
+                        if (trimmed.isEmpty() || isSubmitting) return@IconButton
+                        val name = if (sellerProfile != null) {
+                            sellerProfile.name.ifBlank { "Anónimo" }
+                        } else if (commentAsAnonymous) {
+                            "Anónimo"
+                        } else {
+                            val cleanGuest = guestName.trim()
+                            if (cleanGuest.isEmpty()) {
+                                validationError = "Digite o seu nome ou escolha comentar como anónimo."
+                                return@IconButton
+                            }
+                            cleanGuest
+                        }
+                        val targetParentId = replyingTo?.let { it.parentCommentId ?: it.id }
+                        isSubmitting = true
+                        onSendComment(name, effectiveCommentProvince, trimmed, targetParentId) { res ->
+                            isSubmitting = false
+                            res.onSuccess {
+                                commentText = ""
+                                replyingTo = null
+                                validationError = null
+                            }.onFailure { err ->
+                                validationError = err.message ?: "Erro ao comentar."
+                            }
                         }
                     },
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
                         .testTag("social_comment_send_button"),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.Send,
                         contentDescription = "Enviar comentário",
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }

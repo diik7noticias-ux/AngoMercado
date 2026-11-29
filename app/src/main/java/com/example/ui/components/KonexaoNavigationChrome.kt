@@ -100,20 +100,30 @@ fun KonexaoTopChrome(
     onProvinceSelected: (String) -> Unit,
     selectedMunicipality: String = "Todos",
     onMunicipalitySelected: (String) -> Unit = {},
+    communityProvince: String = "Luanda",
+    communityMunicipality: String = "Todos",
+    onCommunityMunicipalitySelected: (String) -> Unit = {},
     onSelectRoute: (String) -> Unit,
     unreadChatsCount: Int,
     isLoggedIn: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
+    val isComunidadeRoute = currentRoute == AppRoutes.ROUTE_COMUNIDADE
     val provinces = remember { listOf("Todas") + AngolaGeography.provinces }
-    val municipalities = remember(selectedProvince) {
-        if (selectedProvince == "Todas") emptyList()
-        else listOf("Todos") + AngolaGeography.getMunicipalities(selectedProvince)
+    val effectiveProvinceForMun = if (isComunidadeRoute) communityProvince else selectedProvince
+    val municipalities = remember(effectiveProvinceForMun) {
+        if (effectiveProvinceForMun == "Todas" || effectiveProvinceForMun.isBlank()) {
+            emptyList()
+        } else {
+            listOf("Todos") + AngolaGeography.getMunicipalities(effectiveProvinceForMun)
+        }
     }
+    val activeSelectedMunicipality = if (isComunidadeRoute) communityMunicipality else selectedMunicipality
+    val onActiveMunicipalitySelected = if (isComunidadeRoute) onCommunityMunicipalitySelected else onMunicipalitySelected
+
     val showProvinceFilter = currentRoute in setOf(
         AppRoutes.ROUTE_VITRINE,
-        AppRoutes.ROUTE_COMUNIDADE,
         AppRoutes.ROUTE_MUNDO,
     )
     val showMunicipalityFilter = currentRoute in setOf(
@@ -122,7 +132,11 @@ fun KonexaoTopChrome(
     ) && municipalities.isNotEmpty()
 
     val searchPlaceholder = when (currentRoute) {
-        AppRoutes.ROUTE_COMUNIDADE -> "Pesquisar na Comunidade..."
+        AppRoutes.ROUTE_COMUNIDADE -> if (communityMunicipality == "Todos") {
+            "Pesquisar em $communityProvince..."
+        } else {
+            "Pesquisar em $communityMunicipality ($communityProvince)..."
+        }
         AppRoutes.ROUTE_MUNDO -> "Pesquisar no Mundo..."
         AppRoutes.ROUTE_CONVERSAS -> "Pesquisar nas Conversas..."
         else -> if (selectedProvince == "Todas") {
@@ -132,7 +146,9 @@ fun KonexaoTopChrome(
         }
     }
 
-    val hasActiveFilter = searchQuery.isNotBlank() || (showProvinceFilter && selectedProvince != "Todas")
+    val hasActiveFilter = searchQuery.isNotBlank() ||
+        (showProvinceFilter && selectedProvince != "Todas") ||
+        (isComunidadeRoute && communityMunicipality != "Todos")
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -369,13 +385,17 @@ fun KonexaoTopChrome(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(municipalities) { mun ->
-                                val selected = selectedMunicipality == mun
+                                val selected = activeSelectedMunicipality == mun
                                 FilterChip(
                                     selected = selected,
-                                    onClick = { onMunicipalitySelected(mun) },
+                                    onClick = { onActiveMunicipalitySelected(mun) },
                                     label = {
                                         Text(
-                                            text = if (mun == "Todos") "Todos os municípios" else mun,
+                                            text = if (mun == "Todos") {
+                                                if (isComunidadeRoute) "Toda $communityProvince" else "Todos os municípios"
+                                            } else {
+                                                mun
+                                            },
                                             style = MaterialTheme.typography.labelMedium,
                                         )
                                     },
@@ -400,7 +420,31 @@ fun KonexaoTopChrome(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (showProvinceFilter && selectedProvince != "Todas") {
+                    if (isComunidadeRoute && communityMunicipality != "Todos") {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.clickable { onCommunityMunicipalitySelected("Todos") },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.LocationOn,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = "$communityMunicipality ($communityProvince) ×",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                        }
+                    } else if (showProvinceFilter && selectedProvince != "Todas") {
                         val locLabel = if (showMunicipalityFilter && selectedMunicipality != "Todos") {
                             "$selectedMunicipality, $selectedProvince ×"
                         } else {
@@ -453,12 +497,14 @@ fun KonexaoTopChrome(
                         }
                     }
                 }
-            // Descrição da área atual quando a pesquisa está fechada (Mercado, Comunidade, Mundo)
+            }
+
+            // Barra colorida de localização da área atual (única, sem duplicação)
             if (!isSearchOpen && currentRoute in setOf(AppRoutes.ROUTE_VITRINE, AppRoutes.ROUTE_COMUNIDADE, AppRoutes.ROUTE_MUNDO)) {
                 val areaDescription = when (currentRoute) {
-                    AppRoutes.ROUTE_VITRINE -> "Neste momento estás a navegar pelo Mercado"
-                    AppRoutes.ROUTE_COMUNIDADE -> "Neste momento estás na tua Comunidade"
-                    AppRoutes.ROUTE_MUNDO -> "Neste momento estás a navegar pelo Mundo"
+                    AppRoutes.ROUTE_VITRINE -> "Nesse momento estás no mercado"
+                    AppRoutes.ROUTE_COMUNIDADE -> "Nesse momento estás na comunidade"
+                    AppRoutes.ROUTE_MUNDO -> "Nesse momento estás a navegar pelo mundo"
                     else -> ""
                 }
                 val areaIcon = when (currentRoute) {
@@ -467,29 +513,39 @@ fun KonexaoTopChrome(
                     AppRoutes.ROUTE_MUNDO -> Icons.Outlined.Public
                     else -> Icons.Outlined.Storefront
                 }
-                Row(
+                val areaColors = when (currentRoute) {
+                    AppRoutes.ROUTE_VITRINE -> listOf(Color(0xFFB45309), Color(0xFFD97706))
+                    AppRoutes.ROUTE_COMUNIDADE -> listOf(Color(0xFF0F766E), Color(0xFF0D9488))
+                    AppRoutes.ROUTE_MUNDO -> listOf(Color(0xFF1D4ED8), Color(0xFF2563EB))
+                    else -> listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary)
+                }
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .background(Brush.horizontalGradient(areaColors))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
                 ) {
-                    Icon(
-                        imageVector = areaIcon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Text(
-                        text = areaDescription,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Icon(
+                            imageVector = areaIcon,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = areaDescription,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 

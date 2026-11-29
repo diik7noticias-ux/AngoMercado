@@ -51,6 +51,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Key
@@ -63,6 +64,7 @@ import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shield
@@ -116,6 +118,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.AdminConfigEntity
@@ -138,12 +141,14 @@ import com.example.data.ThemeModePreference
 import com.example.data.UserConnectionEntity
 import com.example.data.WalletTransactionEntity
 import com.example.data.WalletTxType
+import com.example.ui.components.MenuBiometricSettingsSection
 import com.example.ui.components.MenuConnectionsSection
 import com.example.ui.components.MenuFeedbackReportSection
 import com.example.ui.components.MenuPrivacyPolicySection
 import com.example.ui.components.MenuSavedAndStatsSection
 import com.example.ui.components.MenuSettingsSection
 import com.example.ui.components.SellerAuthDialog
+import com.example.util.BiometricAuthHelper
 import com.example.util.FormatUtils
 import com.example.util.LocalNotificationHelper
 import com.example.util.ShareHelper
@@ -160,6 +165,7 @@ private enum class MenuSection {
     SAVED_STATS,
     FEEDBACK,
     SETTINGS,
+    BIOMETRIC_SETTINGS,
     PRIVACY,
 }
 
@@ -234,6 +240,8 @@ fun MenuScreen(
     themeMode: String = ThemeModePreference.SYSTEM,
     wellbeingDailyLimit: Int = 60,
     wellbeingPauseMinutes: Int = 20,
+    biometricTxRequired: Boolean = false,
+    onToggleBiometricTx: (Boolean) -> Unit = {},
     onSelectThemeMode: (String) -> Unit = {},
     onSaveWellbeing: (Int, Int) -> Unit = { _, _ -> },
     onAddConnection: (String, String, String) -> Unit = { _, _, _ -> },
@@ -380,7 +388,7 @@ fun MenuScreen(
     BackHandler(enabled = currentSection != MenuSection.HUB || onNavigateBack != null) {
         when (currentSection) {
             MenuSection.WALLET_TOPUP -> currentSection = MenuSection.WALLET
-            MenuSection.PRIVACY -> currentSection = MenuSection.SETTINGS
+            MenuSection.BIOMETRIC_SETTINGS, MenuSection.PRIVACY -> currentSection = MenuSection.SETTINGS
             MenuSection.HUB -> onNavigateBack?.invoke()
             else -> currentSection = MenuSection.HUB
         }
@@ -401,6 +409,7 @@ fun MenuScreen(
         MenuSection.SAVED_STATS -> "Guardados & Estatísticas"
         MenuSection.FEEDBACK -> "Sugestões & Denúncias"
         MenuSection.SETTINGS -> "Configurações"
+        MenuSection.BIOMETRIC_SETTINGS -> "Segurança & Biometria"
         MenuSection.PRIVACY -> "Política de Privacidade"
     }
 
@@ -414,7 +423,7 @@ fun MenuScreen(
                             onClick = {
                                 when (currentSection) {
                                     MenuSection.WALLET_TOPUP -> currentSection = MenuSection.WALLET
-                                    MenuSection.PRIVACY -> currentSection = MenuSection.SETTINGS
+                                    MenuSection.BIOMETRIC_SETTINGS, MenuSection.PRIVACY -> currentSection = MenuSection.SETTINGS
                                     MenuSection.HUB -> onNavigateBack?.invoke()
                                     else -> currentSection = MenuSection.HUB
                                 }
@@ -449,7 +458,7 @@ fun MenuScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
-                                    text = FormatUtils.formatKwanzas(sellerProfile.walletBalanceKz),
+                                    text = if (biometricTxRequired) "•••• DT" else FormatUtils.formatKwanzas(sellerProfile.walletBalanceKz),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
@@ -483,6 +492,7 @@ fun MenuScreen(
                     MenuSection.HUB -> {
                         MenuHubContent(
                             sellerProfile = sellerProfile,
+                            biometricTxRequired = biometricTxRequired,
                             myProductsCount = myProducts.size,
                             myComunidadeCount = myComunidadePosts.size,
                             myMundoCount = myMundoPosts.size,
@@ -551,6 +561,7 @@ fun MenuScreen(
                                 myProducts = myProducts,
                                 receipts = receipts,
                                 walletTransactions = walletTransactions,
+                                biometricTxRequired = biometricTxRequired,
                                 onOpenTopUp = { currentSection = MenuSection.WALLET_TOPUP },
                                 onOpenVerifyAccount = onOpenVerifyAccount,
                                 onFindRecipientByAccount = onFindRecipientByAccount,
@@ -637,10 +648,20 @@ fun MenuScreen(
                             themeMode = themeMode,
                             wellbeingDailyLimit = wellbeingDailyLimit,
                             wellbeingPauseMinutes = wellbeingPauseMinutes,
+                            biometricTxRequired = biometricTxRequired,
+                            onToggleBiometricTx = onToggleBiometricTx,
+                            onOpenBiometricSettings = { currentSection = MenuSection.BIOMETRIC_SETTINGS },
                             onSelectThemeMode = onSelectThemeMode,
                             onSaveWellbeing = onSaveWellbeing,
                             onOpenProfileSecurity = onOpenVerifyAccount,
                             onOpenPrivacyPolicy = { currentSection = MenuSection.PRIVACY },
+                        )
+                    }
+
+                    MenuSection.BIOMETRIC_SETTINGS -> {
+                        MenuBiometricSettingsSection(
+                            biometricTxRequired = biometricTxRequired,
+                            onToggleBiometricTx = onToggleBiometricTx,
                         )
                     }
 
@@ -690,6 +711,7 @@ fun MenuScreen(
 @Composable
 private fun MenuHubContent(
     sellerProfile: SellerProfileEntity?,
+    biometricTxRequired: Boolean = false,
     myProductsCount: Int,
     myComunidadeCount: Int = 0,
     myMundoCount: Int = 0,
@@ -948,10 +970,10 @@ private fun MenuHubContent(
         MenuHubGridCard(
             icon = Icons.Outlined.AccountBalanceWallet,
             title = "Carteira DT",
-            subtitle = if (sellerProfile == null) {
-                "Planos & Saldo"
-            } else {
-                FormatUtils.formatDt(sellerProfile.walletBalanceKz)
+            subtitle = when {
+                sellerProfile == null -> "Planos & Saldo"
+                biometricTxRequired -> "Saldo protegido 🔒"
+                else -> FormatUtils.formatDt(sellerProfile.walletBalanceKz)
             },
             accentColor = Color(0xFF10B981),
             onClick = onOpenWallet,
@@ -1563,6 +1585,7 @@ private fun MenuWalletSection(
     myProducts: List<ProductEntity>,
     receipts: List<PaymentReceiptEntity>,
     walletTransactions: List<WalletTransactionEntity>,
+    biometricTxRequired: Boolean = false,
     onOpenTopUp: () -> Unit,
     onOpenVerifyAccount: () -> Unit,
     onFindRecipientByAccount: (String, (Result<SellerProfileEntity?>) -> Unit) -> Unit,
@@ -1580,6 +1603,24 @@ private fun MenuWalletSection(
     val clipboardManager = LocalClipboardManager.current
     val isVerified = profile.isVerifiedSeller()
     val displayAccount = profile.accountNumber.ifBlank { profile.deviceId }
+
+    var isBalanceUnlocked by remember(biometricTxRequired) { mutableStateOf(!biometricTxRequired) }
+
+    fun autenticarBiometria(
+        title: String = "Autenticação Biométrica",
+        subtitle: String = "Confirme a sua identidade para continuar",
+        onSuccess: () -> Unit,
+    ) {
+        BiometricAuthHelper.autenticarBiometria(
+            context = context,
+            title = title,
+            subtitle = subtitle,
+            onSuccess = onSuccess,
+            onError = { errMsg ->
+                Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+            },
+        )
+    }
 
     var recipientAccountInput by remember { mutableStateOf("") }
     var checkedRecipient by remember { mutableStateOf<SellerProfileEntity?>(null) }
@@ -1633,11 +1674,46 @@ private fun MenuWalletSection(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
             )
-            Text(
-                text = FormatUtils.formatDt(profile.walletBalanceKz),
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
+            if (!biometricTxRequired || isBalanceUnlocked) {
+                Text(
+                    text = FormatUtils.formatDt(profile.walletBalanceKz),
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "••••• DT",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            autenticarBiometria(
+                                title = "Ver Saldo da Carteira",
+                                subtitle = "Autentique-se para revelar o saldo em DT",
+                            ) {
+                                isBalanceUnlocked = true
+                            }
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("wallet_unlock_balance_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Fingerprint,
+                            contentDescription = "Desbloquear saldo com biometria",
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Ver Saldo")
+                    }
+                }
+            }
 
             // Personal Account Number Row (copyable)
             Surface(
@@ -1938,23 +2014,36 @@ private fun MenuWalletSection(
                             Toast.makeText(context, "O valor mínimo para transferência é ${ProductRepository.MIN_TRANSFER_DT} DT.", Toast.LENGTH_SHORT).show()
                             return@Button
                         }
-                        isTransferring = true
-                        onTransferDt(acct, amt, transferNoteInput.trim()) { res ->
-                            isTransferring = false
-                            res.onSuccess { result ->
-                                recipientAccountInput = ""
-                                checkedRecipient = null
-                                recipientLookupMessage = null
-                                transferAmountInput = ""
-                                transferNoteInput = ""
-                                Toast.makeText(
-                                    context,
-                                    "Enviou ${FormatUtils.formatDt(amt)} para ${result.recipientName.ifBlank { acct }}!",
-                                    Toast.LENGTH_LONG,
-                                ).show()
-                            }.onFailure { err ->
-                                Toast.makeText(context, err.message ?: "Erro ao transferir DT.", Toast.LENGTH_LONG).show()
+                        val executeTransfer = {
+                            isTransferring = true
+                            onTransferDt(acct, amt, transferNoteInput.trim()) { res ->
+                                isTransferring = false
+                                res.onSuccess { result ->
+                                    recipientAccountInput = ""
+                                    checkedRecipient = null
+                                    recipientLookupMessage = null
+                                    transferAmountInput = ""
+                                    transferNoteInput = ""
+                                    Toast.makeText(
+                                        context,
+                                        "Enviou ${FormatUtils.formatDt(amt)} para ${result.recipientName.ifBlank { acct }}!",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }.onFailure { err ->
+                                    Toast.makeText(context, err.message ?: "Erro ao transferir DT.", Toast.LENGTH_LONG).show()
+                                }
                             }
+                        }
+                        if (biometricTxRequired) {
+                            autenticarBiometria(
+                                title = "Confirmar Transferência P2P",
+                                subtitle = "Autorize o envio de ${FormatUtils.formatDt(amt)} para $acct",
+                            ) {
+                                isBalanceUnlocked = true
+                                executeTransfer()
+                            }
+                        } else {
+                            executeTransfer()
                         }
                     },
                     enabled = !isTransferring && profile.walletBalanceKz >= ProductRepository.MIN_TRANSFER_DT,
@@ -2334,10 +2423,42 @@ private fun MenuWalletSection(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = tx.description,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = tx.description,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            )
+                                            if (tx.syncStatus == "PENDING" || tx.syncStatus == "PENDING_SYNC") {
+                                                Surface(
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    color = Color(0xFFD97706).copy(alpha = 0.2f),
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.Schedule,
+                                                            contentDescription = "Processando...",
+                                                            tint = Color(0xFFD97706),
+                                                            modifier = Modifier.size(11.dp),
+                                                        )
+                                                        Text(
+                                                            text = "Processando...",
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                            ),
+                                                            color = Color(0xFFD97706),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                         Text(
                                             text = FormatUtils.formatDate(tx.createdAt),
                                             style = MaterialTheme.typography.bodySmall,

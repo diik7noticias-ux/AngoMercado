@@ -67,6 +67,7 @@ data class WalletTransactionEntity(
     val amountKz: Long,
     val description: String,
     val createdAt: Long = System.currentTimeMillis(),
+    val syncStatus: String = "SYNCED",
 )
 
 @Entity(tableName = "app_notifications")
@@ -260,6 +261,18 @@ interface SearchDemandDao {
 interface WalletTransactionDao {
     @Query("SELECT * FROM wallet_transactions ORDER BY createdAt DESC LIMIT 60")
     fun observeTransactions(): Flow<List<WalletTransactionEntity>>
+
+    @Query("SELECT * FROM wallet_transactions ORDER BY createdAt DESC")
+    suspend fun getAllTransactionsSnapshot(): List<WalletTransactionEntity>
+
+    @Query("SELECT * FROM wallet_transactions WHERE id = :id LIMIT 1")
+    suspend fun getTransactionById(id: String): WalletTransactionEntity?
+
+    @Query("SELECT * FROM wallet_transactions WHERE syncStatus = 'PENDING' ORDER BY createdAt ASC")
+    suspend fun getPendingTransactions(): List<WalletTransactionEntity>
+
+    @Query("UPDATE wallet_transactions SET syncStatus = :status WHERE id = :id")
+    suspend fun updateSyncStatus(id: String, status: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(tx: WalletTransactionEntity)

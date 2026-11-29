@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Phone
@@ -101,6 +102,7 @@ import com.example.data.ProductRepository
 import com.example.data.ReferralStatsOutcome
 import com.example.data.SellerProfileEntity
 import com.example.data.DtTransferCloudResult
+import com.example.util.BiometricAuthHelper
 import com.example.util.FormatUtils
 import com.example.util.ShareHelper
 import java.io.File
@@ -124,11 +126,30 @@ fun SellerPlanScreen(
     onFindRecipientByAccount: ((String, (Result<SellerProfileEntity?>) -> Unit) -> Unit)? = null,
     onGetReferralStats: (suspend () -> ReferralStatsOutcome)? = null,
     onLogoutSeller: (() -> Unit)? = null,
+    biometricTxRequired: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     BackHandler(enabled = showBackButton, onBack = onBack)
+
+    var isBalanceUnlocked by remember(biometricTxRequired) { mutableStateOf(!biometricTxRequired) }
+
+    fun autenticarBiometria(
+        title: String = "Autenticação Biométrica",
+        subtitle: String = "Confirme a sua identidade para continuar",
+        onSuccess: () -> Unit,
+    ) {
+        BiometricAuthHelper.autenticarBiometria(
+            context = context,
+            title = title,
+            subtitle = subtitle,
+            onSuccess = onSuccess,
+            onError = { errMsg ->
+                Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+            },
+        )
+    }
 
     var showEditBioDialog by remember { mutableStateOf(false) }
     var bioDraft by remember(sellerProfile?.bio) { mutableStateOf(sellerProfile?.bio ?: "") }
@@ -318,11 +339,42 @@ fun SellerPlanScreen(
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                         )
-                        Text(
-                            text = FormatUtils.formatDt(sellerProfile?.walletBalanceKz ?: 0L),
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
+                        if (!biometricTxRequired || isBalanceUnlocked) {
+                            Text(
+                                text = FormatUtils.formatDt(sellerProfile?.walletBalanceKz ?: 0L),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "••••• DT",
+                                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        autenticarBiometria(
+                                            title = "Ver Saldo da Carteira",
+                                            subtitle = "Autentique-se para revelar o saldo em DT",
+                                        ) {
+                                            isBalanceUnlocked = true
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("plan_unlock_balance_button"),
+                                ) {
+                                    Icon(Icons.Outlined.Fingerprint, contentDescription = "Desbloquear saldo", modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Ver Saldo")
+                                }
+                            }
+                        }
 
                         Surface(
                             shape = MaterialTheme.shapes.medium,
@@ -614,23 +666,36 @@ fun SellerPlanScreen(
                                         Toast.makeText(context, "O valor mínimo é ${ProductRepository.MIN_TRANSFER_DT} DT.", Toast.LENGTH_SHORT).show()
                                         return@Button
                                     }
-                                    isTransferring = true
-                                    onTransferDt(acct, amt, transferNoteInput.trim()) { res ->
-                                        isTransferring = false
-                                        res.onSuccess { result ->
-                                            recipientAccountInput = ""
-                                            checkedRecipient = null
-                                            recipientLookupMessage = null
-                                            transferAmountInput = ""
-                                            transferNoteInput = ""
-                                            Toast.makeText(
-                                                context,
-                                                "Enviou ${FormatUtils.formatDt(amt)} para ${result.recipientName.ifBlank { acct }}!",
-                                                Toast.LENGTH_LONG,
-                                            ).show()
-                                        }.onFailure { err ->
-                                            Toast.makeText(context, err.message ?: "Erro ao transferir DT.", Toast.LENGTH_LONG).show()
+                                    val executeTransfer = {
+                                        isTransferring = true
+                                        onTransferDt(acct, amt, transferNoteInput.trim()) { res ->
+                                            isTransferring = false
+                                            res.onSuccess { result ->
+                                                recipientAccountInput = ""
+                                                checkedRecipient = null
+                                                recipientLookupMessage = null
+                                                transferAmountInput = ""
+                                                transferNoteInput = ""
+                                                Toast.makeText(
+                                                    context,
+                                                    "Enviou ${FormatUtils.formatDt(amt)} para ${result.recipientName.ifBlank { acct }}!",
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                            }.onFailure { err ->
+                                                Toast.makeText(context, err.message ?: "Erro ao transferir DT.", Toast.LENGTH_LONG).show()
+                                            }
                                         }
+                                    }
+                                    if (biometricTxRequired) {
+                                        autenticarBiometria(
+                                            title = "Confirmar Transferência P2P",
+                                            subtitle = "Autorize o envio de ${FormatUtils.formatDt(amt)} para $acct",
+                                        ) {
+                                            isBalanceUnlocked = true
+                                            executeTransfer()
+                                        }
+                                    } else {
+                                        executeTransfer()
                                     }
                                 },
                                 enabled = !isTransferring && (sellerProfile?.walletBalanceKz ?: 0L) >= ProductRepository.MIN_TRANSFER_DT,
