@@ -106,6 +106,7 @@ import com.example.data.SellerProfileEntity
 import com.example.ui.PublishFormState
 import com.example.ui.components.SellerRegistrationGate
 import com.example.util.FormatUtils
+import com.example.util.InputSanitizer
 import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -413,10 +414,19 @@ fun PublishScreen(
                         if (!isPersonAccount) {
                             OutlinedTextField(
                                 value = form.title,
-                                onValueChange = onTitleChanged,
-                                label = { Text("Título *") },
+                                onValueChange = { onTitleChanged(it.take(InputSanitizer.MAX_PRODUCT_TITLE)) },
+                                label = { Text("Tema / Título *") },
                                 placeholder = {
-                                    Text(if (isMundo) "Ex: Como lidar com dias intensos..." else "Ex: Alerta no trânsito ou dica do dia...")
+                                    Text(if (isMundo) "Ex: Equilíbrio no dia a dia" else "Ex: Alerta útil no bairro")
+                                },
+                                supportingText = {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text("Máximo 30 caracteres")
+                                        Text("${form.title.length}/${InputSanitizer.MAX_PRODUCT_TITLE}")
+                                    }
                                 },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -638,18 +648,27 @@ fun PublishScreen(
                 ) {
                     OutlinedTextField(
                         value = form.title,
-                        onValueChange = onTitleChanged,
+                        onValueChange = { onTitleChanged(it.take(InputSanitizer.MAX_PRODUCT_TITLE)) },
                         label = {
-                            Text(if (isWantedMode) "O que está à procura? *" else "Nome do produto *")
+                            Text(if (isWantedMode) "O que está à procura? *" else "Tema / Nome do produto *")
                         },
                         placeholder = {
                             Text(
                                 if (isWantedMode) {
-                                    "Ex: Procuro iPhone 13 usado, Gerador 5kVA..."
+                                    "Ex: Procuro iPhone 13 usado"
                                 } else {
-                                    "Ex: Ténis Nike Air, Gerador 5kVA, Sofá 3 lugares..."
+                                    "Ex: Ténis Nike, Gerador 5kVA"
                                 },
                             )
+                        },
+                        supportingText = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Máximo 30 caracteres")
+                                Text("${form.title.length}/${InputSanitizer.MAX_PRODUCT_TITLE}")
+                            }
                         },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),

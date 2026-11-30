@@ -8,8 +8,8 @@ import java.security.MessageDigest
  */
 object InputSanitizer {
     const val MAX_SEARCH_QUERY = 60
-    const val MAX_PRODUCT_TITLE = 90
-    const val MAX_PRODUCT_DESCRIPTION = 800
+    const val MAX_PRODUCT_TITLE = 30
+    const val MAX_PRODUCT_DESCRIPTION = 1500
     const val MAX_SELLER_NAME = 60
     const val MAX_CONTACT_PHONE = 18
     const val MAX_LOCATION = 80

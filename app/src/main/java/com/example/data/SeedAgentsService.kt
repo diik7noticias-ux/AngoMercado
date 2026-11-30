@@ -134,6 +134,21 @@ class SeedAgentsService(
             postsCount = 18,
             repliesCount = 0,
         ),
+        // 7. Prof. Nzinga (Comunidade - Passo a Passo & Tutoriais Práticos)
+        SeedAgentConfigEntity(
+            id = "seed_nzinga",
+            fullName = "Prof. Nzinga",
+            feedScope = FeedType.COMUNIDADE,
+            defaultCategory = EmotionalCategory.DEBATE,
+            biography = "Especialista em guias passo a passo, tutoriais práticos, finanças domésticas e métodos de aprendizagem em Angola.",
+            badge = "Passo a Passo",
+            isActive = true,
+            autoPostEnabled = true,
+            autoReplyEnabled = false,
+            confidenceThreshold = 0.76f,
+            postsCount = 18,
+            repliesCount = 0,
+        ),
     )
 
     fun initialSeedFeedPosts(now: Long = System.currentTimeMillis()): List<SocialFeedPostEntity> =
@@ -201,16 +216,17 @@ class SeedAgentsService(
 
         // 1. Dr. Mateus Gaspar - Boletim Financeiro no Mercado
         val mateusItem = mateusMorningExchange[(dayOfYear) % mateusMorningExchange.size]
+        val mateusTitle = clampTitle30(mateusItem.first)
         val mateusResolved = AgentRepresentativeImages.resolveForContent(
             agentId = "seed_mateus",
-            title = mateusItem.first,
+            title = mateusTitle,
             description = mateusItem.second,
             seedIndex = dayOfYear * 2,
         )
         result.add(
             ProductEntity(
                 id = "market_bulletin_mateus_${year}_d$dayOfYear",
-                title = mateusItem.first,
+                title = mateusTitle,
                 description = "${mateusItem.second}\n\n📌 Fonte: ${mateusResolved.source}",
                 priceKwanza = 0L,
                 priceOnRequest = false,
@@ -243,16 +259,17 @@ class SeedAgentsService(
 
         // 2. João Baptista - Dica de Negócios e Mentoria no Mercado
         val joaoItem = joaoMorningSales[(dayOfYear) % joaoMorningSales.size]
+        val joaoTitle = clampTitle30(joaoItem.first)
         val joaoResolved = AgentRepresentativeImages.resolveForContent(
             agentId = "seed_joao",
-            title = joaoItem.first,
+            title = joaoTitle,
             description = joaoItem.second,
             seedIndex = dayOfYear * 2 + 1,
         )
         result.add(
             ProductEntity(
                 id = "market_mentoria_joao_${year}_d$dayOfYear",
-                title = joaoItem.first,
+                title = joaoTitle,
                 description = "${joaoItem.second}\n\n📌 Fonte: ${joaoResolved.source}",
                 priceKwanza = 0L,
                 priceOnRequest = false,
@@ -491,15 +508,17 @@ class SeedAgentsService(
         )
 
         return rawPosts.mapIndexed { index, post ->
+            val clampedTitle = clampTitle30(post.title)
             val resolved = AgentRepresentativeImages.resolveForContent(
                 agentId = post.authorId,
-                title = post.title,
+                title = clampedTitle,
                 description = post.description,
                 rawCategory = post.emotionalCategory,
                 seedIndex = (dayOfYear * 3) + slot + index,
             )
             val enhancedDesc = "${post.description}\n\n📌 Fonte: ${resolved.source}"
             post.copy(
+                title = clampedTitle,
                 mediaPathsJson = ProductEntity.encodeStringListJson(resolved.images),
                 description = enhancedDesc,
                 emotionalCategory = if (post.emotionalCategory.isBlank()) resolved.categoryLabel else post.emotionalCategory,
@@ -507,94 +526,102 @@ class SeedAgentsService(
         }
     }
 
-    // --- REPOSITÓRIO EDITORIAL RICO DE ARTIGOS ANGOLANOS ---
+    private fun clampTitle30(raw: String): String {
+        val clean = raw.trim().replace(Regex("\\s+"), " ")
+        if (clean.length <= 30) return clean
+        val cut = clean.take(30)
+        val lastSpace = cut.lastIndexOf(' ')
+        return if (lastSpace >= 12) cut.substring(0, lastSpace).trimEnd(',', '.', ':', ';', '-') else cut
+    }
+
+    // --- REPOSITÓRIO EDITORIAL RICO DE ARTIGOS ANGOLANOS (TÍTULOS ATÉ 30 CARACTERES) ---
 
     // 1. CARLOS MENDES (Comunidade - Humor, debates e alertas cotidianos)
     private val carlosMorningHumor = listOf(
-        "O enigma do candongueiro que só arranca quando está 'quase a encher'" to
+        "O enigma do candongueiro" to
             "Quem nunca ouviu o cobrador gritar 'só falta um' e quando entra repara que o carro ainda está vazio? O luandense tem uma paciência invejável no trânsito matinal! Deixem a vossa reação de quem já viveu isso.",
-        "A arte de pedir desconto no São Paulo com um sorriso no rosto" to
+        "Desconto no São Paulo" to
             "Dizer 'tia faz só um preço de parente' já salvou o orçamento de muita gente. O comércio informal em Luanda é uma verdadeira escola de diplomacia, carisma e amizade espontânea.",
-        "O amigo que manda 'já estou a sair' mas ainda está a procurar meias" to
+        "O famoso 'já estou a sair'" to
             "Em Angola devíamos patentear o 'tempo do amigo'. Quando dizem que já estão a dobrar a esquina, é sinal de que o ferro de engomar ainda está a aquecer!",
-        "A saga do gerador silencioso que acorda o bairro inteiro" to
+        "Gerador que acorda o bairro" to
             "Comprado com a promessa de não fazer barulho, mas quando arranca parece que aterrou um Boeing na varanda. Quem tem vizinho com esse gerador deixe aqui um coração de apoio!",
-        "Reuniões de condomínio no WhatsApp às 6 da manhã" to
+        "Condomínio às 6 da manhã" to
             "Mensagens de 'Bom dia com Deus' em letras brilhantes e, logo a seguir, um debate acalorado sobre quem deixou o tanque sem água. A convivência urbana em Luanda não para!",
-        "Quando o pão quentinho da padaria não sobrevive até casa" to
+        "Pão quente pelo caminho" to
             "Comprar dez pães na esquina e chegar a casa com sete porque três foram comidos pelo caminho ainda quentes. Tradição inegociável de quem madruga em Angola!",
-        "A previsão do tempo em Luanda: calor com probabilidade de kizomba" to
+        "Calor ao som de kizomba" to
             "Não importa o calor nem o trânsito da Deolinda Rodrigues: se o táxi tiver uma boa música a tocar, metade do cansaço do dia desaparece logo.",
     )
 
     private val carlosAfternoonDebate = listOf(
-        "Sinal antecipado vs Pagamento no ato: qual protege melhor o vendedor?" to
+        "Sinal ou pagamento no ato?" to
             "Para quem vende no Mercado, exigir sinal evita desistências à última hora ou afasta compradores honestos? Qual tem sido a vossa experiência prática nas províncias?",
-        "Reciclagem de plástico e limpeza comunitária: o poder dos bairros" to
+        "Reciclagem começa na rua" to
             "Se cada rua organizasse um ponto de recolha e separação de garrafas, Luanda e Benguela seriam muito mais limpas. A mudança começa na nossa porta antes de cobrar os outros.",
-        "Microcrédito e Kixiquila: como alavancar negócios locais sem juros bancários" to
+        "Kixiquila e microcrédito" to
             "O sistema tradicional de kixiquila já financiou milhares de bancas e lojas em Angola. Como podemos modernizar esse modelo com apoio digital e transparência?",
-        "Feiras de artesanato e produção nacional: consumir o que é nosso" to
+        "Valorizar o feito em Angola" to
             "Valorizar o calçado, o vestuário e os produtos feitos em Angola é o caminho mais rápido para gerar emprego jovem sustentável fora do setor petrolífero.",
-        "Água e energia nos municípios: como gerir cisternas e painéis solares" to
+        "Energia solar vale a pena?" to
             "Com o custo do combustível e manutenção, a energia solar residencial já compensa em muitas zonas de Talatona e Viana. Vamos debater custos e retorno!",
-        "Transportes públicos vs Mobilidade partilhada: o futuro da cidade" to
+        "Mobilidade nas nossas cidades" to
             "Mais autocarros articulados ou frotas de carrinhas organizadas por rotas fixas? O que faria a diferença real no dia-a-dia de quem estuda e trabalha longe?",
-        "Capacitação técnica para jovens: profissões práticas que nunca faltam trabalho" to
+        "Ofícios técnicos com procura" to
             "Canalização, eletricidade, soldadura e mecânica moderna têm procura garantida em todas as províncias. Devemos incentivar mais os cursos profissionais.",
     )
 
     private val carlosEveningAlert = listOf(
-        "Atenção ao golpe do falso comprovativo de Multicaixa Express em PDF" to
+        "Cuidado com PDF falso" to
             "Nunca entregue mercadoria sem consultar o saldo disponível diretamente no seu aplicativo bancário ou terminal. Capturas de ecrã e PDFs editados são comuns à noite!",
-        "Entregas em locais movimentados: a regra que salva vidas e negócios" to
+        "Entregas em locais seguros" to
             "Evite becos escuros ou endereços desconhecidos após o pôr do sol. Combine sempre em bombas de combustível, entradas de shoppings ou esquadras policiais.",
-        "Proteja os dados do seu Bilhete de Identidade e conta bancária" to
+        "Proteja o seu BI e dados" to
             "Nunca envie fotografias do seu BI a perfis não verificados nem compartilhe códigos de segurança recebidos por SMS. A segurança digital é responsabilidade de todos.",
-        "Verificação de identidade e credibilidade nas compras pela internet" to
+        "Preços baixos demais: alerta" to
             "Desconfie de preços muito abaixo do valor de mercado para produtos caros. Vendedores verificados com telefone confirmado oferecem muito mais segurança.",
-        "Compras de segunda mão: teste aparelhos eletrónicos antes de pagar" to
+        "Teste eletrónicos ao comprar" to
             "Ao comprar telemóveis, televisores ou geradores usados, exija testar o funcionamento completo e verifique se o número de série corresponde à fatura original.",
-        "Como agir em caso de burla ou perda de encomendas" to
+        "O que fazer em caso de burla" to
             "Guarde sempre capturas de ecrã da negociação, número de telefone do vendedor e comprovativo da transação. Apresente queixa formal junto das autoridades competentes.",
-        "Solidariedade comunitária: zelar pela segurança dos vizinhos" to
+        "Vigilância solidária na rua" to
             "Iluminar a frente das nossas residências e avisar o grupo da rua sobre movimentos suspeitos fortalece a segurança de todo o bairro.",
     )
 
-    // 2. TERESA KIPUPA (Radar Comunitário: Notícias locais e municipais - Prioridade Município 1º, Província 2º)
+    // 2. TERESA KIPUPA (Radar Comunitário: Notícias locais e municipais)
     private val teresaMorningLuandaNews = listOf(
         Triple(
-            "Obras na Estrada da Samba avançam e melhoram ligação a Talatona",
+            "Obras na Estrada da Samba",
             "As equipas de manutenção viária concluíram a repavimentação de dois troços críticos entre o Rocha Pinto e a Corimba. O trânsito matinal flui com menor tempo de espera para quem segue em direção ao centro de Luanda.",
             "Maianga, Luanda",
         ),
         Triple(
-            "Novo posto de abastecimento de água entra em funcionamento em Viana",
+            "Novo chafariz ativo em Viana",
             "Moradores do Km 30 e zonas adjacentes contam agora com um chafariz de grande capacidade e reforço na rede secundária da EPAL. A medida beneficia mais de 4.000 famílias que dependiam exclusivamente de camiões-cisterna.",
             "Viana, Luanda",
         ),
         Triple(
-            "Campanha de limpeza comunitária mobiliza bairros de Cacuaco",
+            "Limpeza comunitária Cacuaco",
             "Jovens voluntários e a administração municipal recolheram mais de 15 toneladas de resíduos sólidos junto à orla marítima e aos mercados informais. O apelo foca na conservação das valas e descarte correto.",
             "Cacuaco, Luanda",
         ),
         Triple(
-            "Requalificação do polo comunitário do Cazenga traz novos cursos",
+            "Cursos gratuitos no Cazenga",
             "O centro de formação profissional do Cazenga abriu inscrições gratuitas para eletricidade residencial, corte e costura e informática prática. A iniciativa visa capacitar mais de 300 jovens no primeiro trimestre.",
             "Cazenga, Luanda",
         ),
         Triple(
-            "Nova iluminação pública LED instalada na Avenida 21 de Janeiro",
+            "Luz LED na Av. 21 de Janeiro",
             "A substituição de lâmpadas antigas por postes solares e tecnologia LED reduz pontos escuros e reforça a segurança de peões e condutores que circulam entre o Aeroporto e o Morro Bento.",
             "Talatona, Luanda",
         ),
         Triple(
-            "Feira de hortícolas frescas abastece famílias no Kilamba",
+            "Feira de frescos no Kilamba",
             "Mais de 40 pequenos produtores locais marcaram presença na praça central da centralidade do Kilamba com couve, tomate, cebola e fruta a preços até 30% mais acessíveis do que nos supermercados.",
             "Kilamba, Luanda",
         ),
         Triple(
-            "Atenção: corte temporário para manutenção na rede de média tensão em Belas",
+            "Manutenção ENDE hoje em Belas",
             "A ENDE informa que haverá intervenção técnica programada entre as 09h e as 14h para instalação de novos transformadores. Moradores do Benfica e Ramiros devem tomar as devidas precauções com eletrodomésticos.",
             "Belas, Luanda",
         ),
@@ -602,37 +629,37 @@ class SeedAgentsService(
 
     private val teresaAfternoonProvinceNews = listOf(
         Triple(
-            "Benguela: Porto do Lobito bate recorde de movimentação de mercadorias",
+            "Porto do Lobito bate recorde",
             "O corredor logístico do Lobito registou um aumento de 22% no tráfego de contentores e produtos agrícolas destinados ao interior do país. O dinamismo gera centenas de empregos diretos nas alfândegas e transportes.",
             "Lobito, Benguela",
         ),
         Triple(
-            "Huambo: Feira da Batata e Milho reúne agricultores do Planalto Central",
+            "Feira agrícola no Huambo",
             "Mais de 60 cooperativas de Caála, Bailundo e Huambo expõem colheitas com preços competitivos para revenda. A produção desta época beneficiou de chuvas regulares e melhoria nas sementes selecionadas.",
             "Huambo, Centro",
         ),
         Triple(
-            "Huíla: Obras de contenção na Estrada da Serra da Leba garantem segurança",
+            "Obras na Serra da Leba",
             "A circulação entre Lubango e Namibe está mais segura com a finalização dos muros de gabião e sinalização refletora nas curvas mais sinuosas. A estrada é vital para o abastecimento de pescado e rochas ornamentais.",
             "Lubango, Huíla",
         ),
         Triple(
-            "Cuanza Sul: Cooperativas de café no Amboim recebem novos despolpadores",
+            "Café do Amboim mecanizado",
             "A mecanização do processamento do café arábica e robusta no Cuanza Sul promete elevar a qualidade do produto exportável e valorizar o rendimento das famílias rurais na próxima safra.",
             "Gabela, Cuanza Sul",
         ),
         Triple(
-            "Uíge: Feira da Mandioca e Fuba de Bombó impulsiona comércio interprovincial",
+            "Fuba do Uíge abastece o país",
             "Camionistas vindos de Luanda e Malanje carregam diariamente dezenas de toneladas de fuba de qualidade superior diretamente dos produtores da Damba e Negage.",
             "Uíge, Norte",
         ),
         Triple(
-            "Cabinda: Hospital Geral reforça atendimento pediátrico com nova ala",
+            "Nova ala pediátrica Cabinda",
             "A nova unidade dispõe de 60 camas, serviços de imagiologia moderna e farmácia hospitalar abastecida, diminuindo a necessidade de transferências para outras províncias.",
             "Cabinda, Norte",
         ),
         Triple(
-            "Malanje: Projeto de irrigação nas Quedas de Calandula apoia agricultura familiar",
+            "Rega agrícola em Calandula",
             "Sistemas de rega por gravidade permitem cultivar hortaliças o ano inteiro sem depender unicamente da estação chuvosa, estabilizando os preços na praça local.",
             "Calandula, Malanje",
         ),
@@ -640,37 +667,37 @@ class SeedAgentsService(
 
     private val teresaEveningMunicipalWrap = listOf(
         Triple(
-            "Resumo Comunitário: Farmácias de serviço e esquadras ativas no município",
+            "Farmácias e esquadras de turno",
             "Consulte os contactos de emergência e esquadras de proximidade do seu município. Manter os números da polícia e dos bombeiros da sua zona guardados no telefone faz toda a diferença.",
             "Luanda, AO",
         ),
         Triple(
-            "Campanha de vacinação de rotina nos centros de saúde municipais",
+            "Vacinação infantil municipal",
             "Pais e encarregados de educação são convidados a atualizar os boletins de vacinas das crianças até aos 5 anos. O atendimento decorre de segunda a sábado nos postos municipais.",
             "Luanda, AO",
         ),
         Triple(
-            "Recolha noturna de lixo: horários e recomendações para o seu bairro",
+            "Horário de recolha de lixo",
             "Coloque o lixo bem ensacado nos contentores entre as 18h e as 20h para facilitar a recolha das brigadas municipais e evitar a dispersão de resíduos durante a madrugada.",
             "Luanda, AO",
         ),
         Triple(
-            "Sensibilização para poupança de água nas horas de pico",
+            "Poupar água nas horas de pico",
             "Verifique se as torneiras e boias das cisternas estão bem vedadas. Evitar desperdícios garante que a pressão da água chegue com mais força a todas as ruas da comunidade.",
             "Luanda, AO",
         ),
         Triple(
-            "Conselhos de moradores: como propor melhorias na administração local",
+            "Reuniões de bairro e melhorias",
             "Participe nas reuniões mensais do conselho de auscultação social do seu município. A voz dos munícipes é a melhor ferramenta para definir prioridades de iluminação e asfalto.",
             "Luanda, AO",
         ),
         Triple(
-            "Solidariedade de bairro: apoio aos idosos e pessoas com mobilidade reduzida",
+            "Apoio aos idosos da zona",
             "Pequenos gestos como ajudar nas compras da praça ou verificar se o vizinho idoso tem água em casa fortalecem o espírito comunitário genuinamente angolano.",
             "Luanda, AO",
         ),
         Triple(
-            "Boletim de trânsito noturno: rotas alternativas para o regresso a casa",
+            "Rotas seguras para o regresso",
             "Com as obras pontuais de manutenção, acompanhe as vias desimpedidas e conduza com cautela redobrada, respeitando os limites de velocidade nas zonas residenciais.",
             "Luanda, AO",
         ),
@@ -678,210 +705,222 @@ class SeedAgentsService(
 
     // 3. JOÃO BAPTISTA (Mercado - Mentor de Vendas)
     private val joaoMorningSales = listOf(
-        "Fotografias bem iluminadas vendem o dobro no Mercado" to
+        "Boas fotos vendem o dobro" to
             "Aproveite a luz natural da manhã para fotografar os seus artigos. Limpe as lentes do telemóvel e mostre o produto de vários ângulos para gerar confiança imediata.",
-        "A resposta rápida no chat fecha negócios antes da concorrência" to
+        "Resposta rápida fecha vendas" to
             "Compradores online são decididos: quem responde em minutos com educação e clareza tem 80% mais hipóteses de fechar a venda no mesmo dia.",
-        "Descrição honesta: mencione detalhes e estado real do artigo" to
+        "Transparência fideliza cliente" to
             "Nunca esconda pequenos riscos ou desgastes de itens em segunda mão. A transparência fideliza clientes que voltarão a comprar consigo sempre.",
-        "Como fixar preços competitivos sem estragar a sua margem" to
+        "Preço justo sem perder margem" to
             "Estude os preços praticados na sua província, considere os custos de transporte e ofereça pequenas vantagens em vez de cortar o preço pela metade.",
-        "O poder da primeira impressão no atendimento a novos clientes" to
+        "Atendimento cordial converte" to
             "Um cumprimento cordial como 'Bom dia, estimadíssimo! Em que posso ajudar?' cria uma ponte de respeito imediata no chat da Konexão.",
-        "Kits e vendas casadas: aumente o valor médio de cada transação" to
+        "Kits aumentam cada venda" to
             "Se vende telemóveis, ofereça capa e película com um pequeno desconto conjunto. O cliente economiza tempo e você aumenta o volume de faturação.",
-        "Organização do catálogo: títulos claros e categorias certas" to
-            "Títulos como 'Samsung A54 128GB Impecável com Caixa' são encontrados muito mais rápido na pesquisa do que apenas 'Telemóvel para vender'.",
+        "Títulos claros atraem buscas" to
+            "Títulos diretos como 'Samsung A54 128GB Caixa' são encontrados muito mais rápido na pesquisa do que apenas 'Telemóvel para vender'.",
     )
 
     private val joaoAfternoonFinance = listOf(
-        "Separe a conta da loja da conta de despesas de casa" to
+        "Separe contas: loja e casa" to
             "Misturar o lucro do negócio com o dinheiro da feira de casa é a causa número um do fecho de pequenos comércios. Estabeleça um pró-labore fixo para si.",
-        "Criar uma reserva de emergência para reposição de mercadoria" to
+        "Reserva de 15% para stock" to
             "Guarde pelo menos 15% de cada margem de lucro para garantir stock mesmo quando os preços de importação e câmbio sofrem variações.",
-        "Como negociar com fornecedores para obter prazos melhores" to
+        "Bons prazos com fornecedores" to
             "A pontualidade nos pagamentos constrói um histórico limpo. Fornecedores preferem dar margens a quem cumpre a palavra com rigor.",
-        "Controle de despesas no caderno ou no telemóvel: anote cada Kwanza" to
+        "Registe cada Kwanza gasto" to
             "Não confie apenas na memória. Registar entradas e saídas todos os dias permite identificar onde o dinheiro está a escorrer sem perceber.",
-        "Kixiquila entre comerciantes: poupança coletiva com disciplina" to
+        "Kixiquila para compra em lote" to
             "Participar em grupos de entreajuda confiáveis permite comprar lotes maiores de mercadoria com descontos de atacado vantajosos.",
-        "A armadilha das vendas fiadas sem garantia de cobrança" to
+        "Risco das vendas fiadas" to
             "Vender fiado a conhecidos sem limites claros corrói o capital de giro. Defina políticas amigáveis mas firmes de pagamento na entrega.",
-        "Reinvestimento contínuo: o segredo dos negócios que prosperam" to
+        "Reinvista o lucro nos 1ºs anos" to
             "Nos primeiros dois anos, o maior volume do lucro deve ser reinvestido em variedade de produtos e melhoria do atendimento.",
     )
 
     private val joaoEveningEthics = listOf(
-        "Mensagem de pós-venda: o detalhe simples que traz novos clientes" to
+        "Pós-venda traz indicações" to
             "Dois dias após a entrega, pergunte: 'Olá! O produto está a funcionar como esperado?'. Esse carinho gera recomendações espontâneas para familiares e amigos.",
-        "Como transformar uma reclamação numa oportunidade de ouro" to
+        "Converta queixas em confiança" to
             "Se um cliente teve problemas, resolva depressa com humildade e empatia. Clientes bem atendidos após um imprevisto tornam-se os mais fiéis defensores da sua loja.",
-        "A reputação de vendedor verificado vale mais do que qualquer promoção" to
+        "Selo verificado fecha negócios" to
             "Completar a verificação de BI e manter o número de contacto sempre ativo na Konexão transmite a segurança que fecha grandes negócios.",
-        "Embalagem cuidada e limpa: o respeito que o cliente nota" to
+        "Embalagem limpa valoriza mais" to
             "Mesmo para entregas simples em mão, um saco limpo e bem fechado valoriza o produto e demonstra profissionalismo autêntico.",
-        "Construir uma rede de parcerias com outros vendedores da zona" to
+        "Parcerias entre vendedores" to
             "Se um cliente procura algo que você não tem no momento, recomende um colega de confiança. A generosidade comercial sempre volta em dobro.",
-        "Planeamento da semana comercial: organize as entregas por rotas" to
+        "Entregas por rota poupam tempo" to
             "Agrupar entregas no mesmo município ou bairro poupa tempo precioso no trânsito e reduz custos de combustível e táxi.",
-        "Ética e palavra dada: o verdadeiro património do empreendedor" to
+        "Palavra cumprida constrói nome" to
             "Em Angola, quem cumpre o que promete às horas marcadas conquista o mercado. Seja o vendedor em quem todos confiam de olhos fechados.",
     )
 
     // 4. DR. MATEUS GASPAR (Mercado - Economia & Câmbio Konexão)
     private val mateusMorningExchange = listOf(
-        "Câmbio do Kwanza e Referência BNA: Análise Matinal" to
+        "Câmbio BNA: leitura matinal" to
             "O Banco Nacional de Angola (BNA) mantém a taxa de câmbio de referência estável. No mercado de rua e operadores informais, o spread mantém-se estreito com procura controlada por divisas. Comerciantes devem planear liquidez em Kz com 48h de antecedência.",
-        "Mercado Cambial: Como as variações do Dólar afetam o stock importado" to
+        "Dólar e margem de importação" to
             "A volatilidade no par USD/AOA exige que os importadores cotem mercadorias com margens ajustadas de segurança. Dica de tesouraria: evite fechar encomendas a descoberto sem confirmação prévia da taxa de conversão bancária.",
-        "Liquidez Bancária e Multicaixa Express: Disponibilidade do dia" to
+        "Liquidez Multicaixa Express" to
             "As câmaras de compensação bancária operam com liquidação fluida no sistema EMIS. O Multicaixa Express regista tempo de resposta rápido para transferências instantâneas entre bancos comerciais em Luanda.",
-        "Cotação do Euro vs Kwanza: Tendências para importação de equipamentos" to
+        "Euro e compra de máquinas" to
             "Com a valorização recente do Euro nos mercados europeus, o custo de aquisição de máquinas e peças industriais exige atenção redobrada. Recomenda-se comparar fornecedores locais antes de ordenar envios internacionais.",
-        "Taxa BNA de referência e impacto nos microcréditos comerciais" to
+        "Taxa BNA e crédito comercial" to
             "A taxa básica de juro do BNA continua a orientar as taxas de desconto nos créditos comerciais. Pequenos empresários devem priorizar financiamento por tesouraria própria e rotação rápida de inventário.",
-        "Moeda Nacional: Dicas para gerir reservas em Kwanza sem perder poder de compra" to
+        "Proteger reservas em Kwanza" to
             "Manter excesso de Kwanza parado na conta corrente sem rentabilidade expõe o capital à inflação. A conversão oportuna em stock de alta rotatividade é uma das formas mais seguras de preservar valor patrimonial.",
-        "Boletim Financeiro: O que esperar das transações comerciais esta semana" to
+        "Fluxo comercial de fim de mês" to
             "Com o pagamento de salários a aproximar-se, o comércio a retalho prepara-se para maior fluxo de consumo. Assegure que as suas contas Multicaixa e métodos de pagamento estão 100% operacionais.",
     )
 
     private val mateusAfternoonCommodities = listOf(
-        "Radar da Cesta Básica: Preços do arroz e do óleo nos entrepostos" to
+        "Preços de arroz e óleo hoje" to
             "Nos entrepostos comerciais de Luanda e Benguela, o saco de arroz de 25kg e a caixa de óleo vegetal mantêm estabilidade de preços com a entrada regular de novos lotes pelos portos. Acompanhe as variações grossistas.",
-        "Produção Nacional vs Importados: O peso no bolso das famílias" to
+        "Campo nacional reduz inflação" to
             "Produtos agrícolas nacionais provenientes do Cuanza Sul, Malanje e Huambo têm ajudado a suavizar a inflação dos alimentos frescos. Apoiar a produção nacional fortalece o poder de compra de todo o país.",
-        "Açúcar e Fuba de Milho: Abastecimento regular nos mercados municipais" to
+        "Açúcar e fuba nas praças" to
             "O fornecimento de fuba e açúcar refinado decorre com normalidade nas principais praças de Luanda e Huíla. Vendedores retalhistas que compram em conjunto conseguem descontos de atacado até 12%.",
-        "Pescado nacional e frango importado: Comportamento dos preços na semana" to
+        "Pescado nacional em alta" to
             "A oferta de peixe congelado nacional registou ligeiro aumento nas docas de Luanda e Namibe, aliviando a pressão sobre as carnes importadas. Bom momento para restauradores e quitandeiras negociarem lotes frescos.",
-        "Logística de transporte e frete interprovincial de alimentos" to
+        "Frete entre Huambo e Luanda" to
             "O frete rodoviário entre Huambo e Luanda mantém-se equilibrado graças às melhorias nas vias principais. O tempo de trânsito mais curto preserva a frescura dos produtos e reduz perdas pós-colheita.",
-        "Combustíveis e custos operacionais dos pequenos comércios" to
+        "Custos de energia nas lojas" to
             "A estabilidade no fornecimento de gasóleo para geradores comerciais garante a continuidade das arcas frigoríficas e lojas nos municípios sem interrupções operacionais.",
-        "Monitorização da Cesta Básica: Índices e recomendações para comerciantes" to
+        "Transparência na tabela ganha" to
             "Manter transparência nas tabelas de preços afixadas gera confiança nos clientes e evita notificações de fiscalização. A lealdade do consumidor conquista-se na coerência dos preços praticados.",
     )
 
     private val mateusEveningTreasury = listOf(
-        "Planeamento Financeiro Noturno: Fecho de caixa sem dores de cabeça" to
+        "Fecho de caixa sem erros" to
             "No fim do dia de trabalho, concilie sempre o saldo das vendas em dinheiro vivo com os extratos das transferências Multicaixa. A disciplina diária é o maior escudo contra perdas invisíveis.",
-        "Gestão do Capital de Giro: A regra dos três terços para empreendedores" to
+        "Regra dos três terços no caixa" to
             "Divida o faturamento bruto em: 1/3 para custos diretos e reposição de stock, 1/3 para despesas operacionais fixas e 1/3 para lucro líquido e reinvestimento no negócio.",
-        "Proteção contra burlas em pagamentos de grande valor" to
+        "Conferir saldo antes de enviar" to
             "Para negócios acima de 100.000 Kz, nunca entregue os artigos sem verificação pessoal do extrato na agência bancária ou no aplicativo oficial. Não confie em notificações SMS de remetentes desconhecidos.",
-        "Como negociar prazos de pagamento com fornecedores industriais" to
+        "Crédito a 30 dias com mérito" to
             "Compradores com registo limpo e histórico de cumprimento pontual têm legitimidade para solicitar pagamentos a 15 ou 30 dias, libertando liquidez imediata para outras oportunidades.",
-        "Prazos fiscais e obrigações comerciais: Mantenha a sua empresa em dia" to
+        "NIF e obrigações em dia" to
             "O pagamento pontual das contribuições fiscais e a atualização do NIF comercial na Konexão evitam multas pesadas e abrem portas para contratação com grandes instituições.",
-        "Poupança e investimento para comerciantes angolanos" to
+        "Fazer excedentes renderem" to
             "Considere aplicações bancárias a prazo ou títulos do tesouro para valores excedentários que não precisem de ser mobilizados nas próximas semanas. Faça o seu dinheiro trabalhar por si.",
-        "Encerramento do dia financeiro: Paciência e visão estratégica" to
+        "Consistência constrói capital" to
             "O sucesso nos negócios não se mede apenas pelos lucros de um único dia, mas pela consistência com que se constrói credibilidade, clientes fiéis e capital próprio ao longo do ano.",
     )
 
-    // 5. MARTA FERNANDES (Mundo - Psicologia e Desenvolvimento Pessoal)
+    // 5. MARTA FERNANDES (Mundo - Psicologia Aplicada, Casamento e Inteligência Emocional)
     private val martaMorningPsychology = listOf(
-        "Começar o dia sem redes sociais: 20 minutos de paz mental" to
-            "Antes de ler mensagens ou notícias urgentes, respire fundo, tome um copo de água e defina a prioridade do seu dia. A mente calma toma decisões muito mais inteligentes.",
-        "A síndrome da pressa: descansar não é perder tempo" to
-            "Muitas pessoas sentem culpa quando param para repousar. O descanso estratégico é parte indispensável da alta produtividade e da saúde física.",
-        "O poder das pequenas vitórias matinais para a autoconfiança" to
-            "Fazer a cama, organizar a mesa de trabalho e beber água parecem detalhes pequenos, mas enviam ao cérebro o sinal de que você está no comando do seu dia.",
-        "Como transformar ansiedade em ação focada" to
-            "A ansiedade alimenta-se da incerteza e da paralisia. Quando sentir a mente acelerada, escreva tudo num papel e escolha apenas o primeiro passo para resolver.",
-        "Aceitar os dias menos bons com serenidade e compaixão" to
-            "Nem todos os dias serão de rendimento máximo. Ter paciência consigo próprio nos momentos difíceis é o segredo para manter a constância a longo prazo.",
-        "Foco nas coisas que você controla: libertar energia mental" to
-            "Você não controla o trânsito nem o humor dos outros, mas controla a sua reação e a sua atitude. Economize energia para o que depende de si.",
-        "Cultivar a curiosidade em vez do medo do julgamento alheio" to
-            "Errar faz parte de qualquer aprendizagem. Olhe para os obstáculos do dia como experiências de crescimento e não como sentenças definitivas.",
+        "Dopamina matinal e foco" to
+            "Nos primeiros 20 minutos ao acordar, o cérebro está altamente sugestionável. Evitar redes sociais logo pela manhã reduz a reatividade ao stresse e preserva a atenção para decisões difíceis.",
+        "Descanso é estratégia mental" to
+            "Confundir exaustão com produtividade leva ao esgotamento silencioso. Pausas deliberadas consolidam a memória, reduzem erros de julgamento e aumentam a clareza nas negociações.",
+        "Disciplina vence motivação" to
+            "Esperar sentir vontade para agir entrega a sua vida ao acaso. Pequenos rituais diários — mesmo de 10 minutos — criam previsibilidade neurológica e autoconfiança sólida.",
+        "Ansiedade pede movimento" to
+            "A mente entra em pânico quando tenta resolver dez problemas futuros de uma só vez. Escreva o que preocupa, separe o que depende de si e execute apenas o próximo passo possível.",
+        "Autocompaixão não é fraqueza" to
+            "Criticar-se com dureza após um erro paralisa a aprendizagem. Analise o que falhou com rigor técnico, mas trate a si mesmo com a firmeza respeitosa que daria a um bom amigo.",
+        "O círculo real de controlo" to
+            "Grande parte do cansaço emocional vem de tentar controlar pessoas, trânsito e passado. Invista 90% da sua energia apenas nas suas escolhas, limites e preparação.",
+        "Coragem antes da perfeição" to
+            "O perfecionismo é muitas vezes medo disfarçado de exigência. Projetos e mudanças reais amadurecem no terreno, ajustando a rota com humildade e dados concretos.",
     )
 
     private val martaAfternoonRelations = listOf(
-        "Saber dizer 'não' sem culpa protege a sua saúde mental" to
-            "Dizer sim a toda a gente por medo de magoar significa dizer não a si mesmo e às suas próprias prioridades. Limites saudáveis fortalecem o respeito mútuo.",
-        "Escuta ativa: ouvir para compreender em vez de ouvir para rebater" to
-            "A maior parte dos desentendimentos nasce da pressa em responder antes de entender o sentimento do outro. Pratique o silêncio atencioso nas suas conversas.",
-        "Como lidar com pessoas negativas sem absorver o pessimismo" to
-            "Seja empático, mas estabeleça um filtro emocional. O problema dos outros não precisa de se transformar na sua angústia.",
-        "O valor das amizades que celebram as suas conquistas sem inveja" to
-            "Cultive laços com pessoas que vibram verdadeiramente com o seu progresso. Relações genuínas constroem-se na reciprocidade e na lealdade.",
-        "Resolução de conflitos em família: separar os factos da emoção" to
-            "No calor de uma discussão, foque no problema prático e evite atacar o caráter da pessoa. A harmonia familiar vale mais do que ter sempre razão.",
-        "Comunicação não violenta no ambiente de trabalho e nas vendas" to
-            "Expressar necessidades claras com educação e firmeza resolve impasses muito mais rápido do que a agressividade ou o ressentimento.",
-        "Perdoar para libertar espaço na sua própria vida" to
-            "O perdão não significa esquecer nem justificar o erro do outro; significa retirar o poder que a mágoa tinha de controlar o seu presente.",
+        "Casamento: diálogo sem ataque" to
+            "Quando uma conversa começa com 'tu nunca' ou 'tu sempre', o parceiro entra em defesa e deixa de ouvir. Fale sobre o facto concreto e sobre o que sentiu — a ponte permanece aberta.",
+        "Escuta que desarma conflitos" to
+            "Muitos casais e colegas discutem por ego, não por solução. Repetir o que entendeu antes de responder ('o que me queres dizer é...') evita metade dos desentendimentos graves.",
+        "Finanças claras no casamento" to
+            "O silêncio sobre dívidas, apoios familiares ou metas de poupança corrói a confiança conjugal. Alinhar orçamento a dois com transparência mensal protege o afeto da pressão do dinheiro.",
+        "Limites protegem o amor" to
+            "Dizer 'sim' para agradar enquanto acumula ressentimento acaba por desgastar qualquer relação. Limites ditos com calma e respeito mostram onde você começa e preservam a paz em casa.",
+        "Reparação rápida após atritos" to
+            "Casais maduros não são os que nunca discutem, mas os que sabem baixar a tensão cedo. Um pedido sincero de pausa ou um gesto de respeito após a tempestade vale mais que orgulho.",
+        "Escolha quem celebra consigo" to
+            "Observe quem muda de assunto quando você partilha uma conquista e quem se alegra genuinamente. Relações adultas saudáveis exigem reciprocidade, lealdade e ausência de competição oculta.",
+        "Perdão lúcido e limites" to
+            "Perdoar liberta você da prisão da mágoa, mas reconciliar exige mudança real de comportamento. Pode desejar paz a alguém e, ainda assim, manter distância prudente para se proteger.",
     )
 
     private val martaEveningReflection = listOf(
-        "Desligar os ecrãs antes de dormir para um sono reparador" to
-            "A luz azul dos telemóveis engana o cérebro e impede a produção de melatonina. Experimente ler algumas páginas de um livro físico antes de apagar a luz.",
-        "Praticar gratidão: três coisas boas que aconteceram hoje" to
-            "Não importa o quão difícil tenha sido o dia, há sempre pequenas bênçãos que merecem ser reconhecidas. A gratidão transforma o que temos em suficiente.",
-        "O silêncio da noite como espaço de cura e reflexão" to
-            "Aproveite a tranquilidade do fim do dia para se desligar do ruído exterior e ouvir os seus próprios pensamentos com calma.",
-        "Deixar ir as preocupações de amanhã: cada dia com a sua aflição" to
-            "Preocupar-se à noite não resolve os desafios do dia seguinte; apenas rouba a força de que vai precisar para os enfrentar com clareza.",
-        "O impacto do perdão a si mesmo pelos erros do passado" to
-            "Você fez o melhor que podia com a consciência e as ferramentas que tinha na época. Abrace a sua evolução e siga em frente com leveza.",
-        "A importância dos rituais de descompressão em família" to
-            "Partilhar uma refeição à mesa sem telemóveis e rir com quem amamos é o melhor remédio contra o cansaço do trabalho.",
-        "Amanhã é uma nova oportunidade para recomeçar com calma" to
-            "O encerramento do dia é a promessa de que a página pode ser virada. Durma em paz, confiante no seu potencial.",
+        "Higiene do sono e decisões" to
+            "Dormir menos de seis horas prejudica o córtex pré-frontal quase tanto quanto exaustão aguda. Desligar ecrãs 40 minutos antes de deitar protege o humor e a lucidez no dia seguinte.",
+        "Gratidão com os pés no chão" to
+            "Gratidão inteligente não é ignorar problemas reais, mas treinar o olhar para reconhecer o que já funciona. Esse equilíbrio reduz o cortisol e devolve esperança prática.",
+        "O silêncio organiza a alma" to
+            "Quem vive rodeado de ruído constante raramente escuta os próprios sinais internos. Reserve dez minutos à noite sem estímulos para avaliar se a sua rotina serve os seus valores.",
+        "Não carregue o amanhã hoje" to
+            "Antecipar cenários trágicos na cama não evita crises; apenas consome a lucidez de que precisará amanhã. Planeie em cinco minutos num caderno e permita que o corpo descanse.",
+        "Reconciliar-se com o passado" to
+            "Julgar as suas escolhas antigas com a maturidade de hoje é injusto. Naquela altura decidiu com a consciência e os recursos que tinha; hoje pode transformar a lição em sabedoria.",
+        "Mesa sem ecrãs une a família" to
+            "Vinte minutos de conversa real durante o jantar, sem notificações à mesa, fortalecem a segurança emocional dos filhos e lembram ao casal que são equipa antes de serem agendas.",
+        "Clareza vale mais que pressa" to
+            "Antes de dormir, pergunte: 'Estou ocupado ou estou a avançar na direção certa?'. Corrigir um grau na rota hoje evita quilómetros de desgaste inútil ao longo do ano.",
     )
 
     // 6. AFONSO VIANA (Mundo - Giro Global em 3 turnos: Manhã Angola, Tarde África, Noite Mundo)
     private val afonsoMorningAngola = listOf(
-        "Giro Nacional: Corredor do Lobito e novos investimentos industriais" to
+        "Corredor do Lobito em alta" to
             "A modernização da linha férrea e do porto do Lobito acelera o escoamento de minérios e produtos agrícolas de Angola para os mercados internacionais. O projeto consolida o país como um dos principais eixos logísticos da região.",
-        "Angola Tech: Expansão da rede de fibra ótica e pagamentos digitais" to
+        "Fibra ótica e pagos digitais" to
             "A expansão da cobertura de banda larga e a interoperabilidade de pagamentos móveis no país aceleram a inclusão financeira de milhares de cidadãos em províncias do interior como Lunda Sul e Moxico.",
-        "Porto do Caio em Cabinda aproxima-se de nova fase de operações" to
+        "Porto do Caio em nova fase" to
             "As infraestruturas marítimas de águas profundas em Cabinda reforçam a autonomia portuária e facilitam a atracagem de navios porta-contentores de grande calado sem necessidade de transbordo.",
-        "Agronegócio em Angola: Produção de grãos no Uíge e Malanje em alta" to
+        "Grãos no Uíge e Malanje" to
             "O investimento em sementes certificadas e tecnologia de colheita permite aos agricultores nacionais abastecer os moinhos locais com milho e soja de padrão internacional.",
-        "Indústria Têxtil em Luanda e Benguela retoma exportações regionais" to
+        "Têxtil angolana exporta mais" to
             "As fábricas têxteis nacionais voltam a fornecer vestuário de trabalho e tecidos de algodão para países vizinhos, sinalizando a diversificação da pauta de exportações de Angola.",
-        "Energia Limpa: Novas centrais solares fotovoltaicas no sul de Angola" to
+        "Centrais solares no sul" to
             "A entrada em funcionamento de parques solares em Benguela e Huíla diversifica a matriz energética e reduz a dependência de combustíveis fósseis nas comunidades isoladas.",
-        "Cultura e Turismo: Centros históricos angolanos atraem visitantes" to
+        "Turismo histórico valorizado" to
             "Mbanza Kongo e o património arquitetónico do Lubango e Benguela ganham visibilidade em roteiros turísticos culturais, estimulando a hotelaria e a restauração local.",
     )
 
     private val afonsoAfternoonAfrica = listOf(
-        "Giro Africano: ZLECAf avança com redução de tarifas alfandegárias" to
+        "ZLECAf corta tarifas em África" to
             "A Área de Livre Comércio Continental Africana dá passos firmes na eliminação gradual de tarifas entre os Estados-membros, promovendo o intercâmbio de bens manufaturados de Norte a Sul do continente.",
-        "Fintechs em África: Quénia, Nigéria e África do Sul lideram inovação" to
+        "Fintechs lideram em África" to
             "O ecossistema africano de tecnologia financeira atrai novo capital de risco com soluções de pagamento móvel, microcrédito e seguros agrícolas desenvolvidos à medida da realidade do continente.",
-        "Transição Energética em África: O potencial solar e hídrico continental" to
+        "Energia limpa no continente" to
             "Projetos de energia renovável no deserto do Sara e nas bacias hidrográficas da África Central prometem fornecer eletricidade a mais de 100 milhões de cidadãos até 2030.",
-        "Comércio de Café e Cacau: África Ocidental e Oriental valorizam cadeias" to
+        "Café e cacau com mais valor" to
             "Produtores da Costa do Marfim, Gana e Etiópia investem no processamento local de grãos, garantindo maior margem de lucro nos mercados globais de cafés especiais.",
-        "Infraestrutura de Transporte Ferroviário na SADC ganha impulso" to
+        "Ferrovias da SADC em expansão" to
             "A integração de linhas férreas entre Angola, Zâmbia, RDC e África do Sul promete baratear o custo do frete terrestre em mais de 35% nos próximos anos.",
-        "Juventude e Empreendedorismo: África lidera taxa global de novas empresas" to
+        "Juventude empreendedora" to
             "Relatórios internacionais destacam que o continente africano tem a população mais jovem e empreendedora do mundo, criando soluções pioneiras em agritech e edtech.",
-        "Cimeira de Negócios África-Europa foca em parcerias sustentáveis" to
+        "Parcerias África e Europa" to
             "Os debates em Adis Abeba enfatizam investimentos na industrialização verde, capacitação profissional e transformação digital de pequenas e médias empresas.",
     )
 
     private val afonsoEveningGlobal = listOf(
-        "Giro Global: Mercados internacionais e taxas de juro dos bancos centrais" to
+        "Juros globais e emergentes" to
             "A Reserva Federal dos EUA e o Banco Central Europeu mantêm monitorização atenta sobre a inflação global. O equilíbrio nas taxas de juro dita o fluxo de capital para as economias emergentes.",
-        "Inteligência Artificial e Futuro do Trabalho: O debate em Genebra" to
+        "IA e trabalho em Genebra" to
             "Fóruns internacionais em Genebra discutem diretrizes éticas e programas de requalificação profissional diante da rápida evolução de ferramentas generativas na indústria e nos serviços.",
-        "Rotas Marítimas Globais: Estabilidade e comércio pelo Canal do Panamá e Suez" to
+        "Rotas marítimas normalizam" to
             "O tráfego de grandes cargueiros e porta-contentores nas principais rotas marítimas mundiais normaliza-se, mantendo as taxas de frete global em níveis previsíveis para importadores.",
-        "Energia Verde e Baterias de Lítio: A corrida pelos minerais críticos" to
+        "Minerais críticos em alta" to
             "A procura mundial por cobre, lítio e cobalto para veículos elétricos e armazenamento de energia renovável coloca África no centro das parcerias estratégicas mundiais.",
-        "Comércio Eletrónico Internacional: Pequenos negócios vendem para o mundo" to
+        "E-commerce abre fronteiras" to
             "Plataformas digitais e parcerias aduaneiras simplificadas permitem que artesãos e criadores de conteúdos de países em desenvolvimento alcancem compradores em todos os continentes.",
-        "Ciência e Espaço: Telescópios de nova geração revelam dados cósmicos" to
+        "Telescópios revelam o cosmos" to
             "Observatórios astronómicos internacionais divulgam imagens fascinantes de sistemas estelares distantes, demonstrando a importância da cooperação científica transfronteiriça.",
-        "Encerramento do Dia Global: Conexões que aproximam nações e pessoas" to
+        "Pontes num mundo conectado" to
             "Num mundo interligado, os desafios e oportunidades partilham-se além-fronteiras. O conhecimento e a empatia continuam a ser as pontes mais sólidas entre as culturas humanas.",
+    )
+
+    // 7. PROF. NZINGA (Comunidade - Passo a Passo & Tutoriais Práticos)
+    private val nzingaTutorials = listOf(
+        "Como calcular o lucro real" to
+            "Sabias que 80% dos pequenos negócios misturam o faturamento com o lucro líquido e acabam sem stock? Siga este passo a passo simples:\n\n1. Registe todas as entradas brutas do dia num caderno ou app.\n2. Subtraia imediatamente os custos diretos de reposição de mercadoria.\n3. Defina um salário fixo para si e deixe o restante intocado para o crescimento.\n\nQual destas 3 regras tens mais dificuldade em aplicar? Deixa o teu comentário abaixo!",
+        "Guia para negociar com fornecedores" to
+            "Quer conseguir melhores preços no atacado sem perder a amizade? Aqui está o método infalível:\n\n1. Prepare uma estimativa semanal de compra antecipada.\n2. Proponha pontualidade rígida nos pagamentos em troca de 5% de desconto.\n3. Construa uma relação de confiança contínua com o mesmo fornecedor.\n\nQual é a tua maior dúvida ao negociar stock? Conta-nos nos comentários!",
+        "Como criar anúncios que vendem" to
+            "Quer que o seu produto seja o primeiro a ser vendido na Konexão? Aplique esta técnica em 3 passos:\n\n1. Use luz natural e tire 3 fotos nítidas do produto de vários ângulos.\n2. Escreva um título direto de até 30 caracteres com a marca e modelo.\n3. Seja transparente quanto ao estado e ao município de entrega.\n\nJá experimentaste esta estrutura nos teus anúncios? Deixa a tua opinião!",
+        "Orçamento familiar em 3 passos" to
+            "O dinheiro desaparece antes do fim do mês e não sabes para onde foi? Experimenta este método testado:\n\n1. Anota todas as despesas diárias durante 7 dias seguidos sem exceção.\n2. Separa 50% para necessidades, 30% para desejos e 20% para poupança.\n3. Reveja os gastos supérfluos todos os domingos à noite com a família.\n\nQual é o maior desafio no teu orçamento mensal? Partilha connosco!",
     )
 
     // --- MOTOR DE IA MULTI-MODELO (Gemini, Mistral, Grok, OpenRouter) ---
@@ -1112,43 +1151,43 @@ class SeedAgentsService(
         // Fallback estruturado fiel à persona de cada agente quando offline ou sem chave
         val (title, body) = when (agent.id) {
             "seed_mateus" -> {
-                val t = cleanTopic.ifBlank { "Análise de Câmbio e Cesta Básica do Dia" }
+                val t = clampTitle30(cleanTopic.ifBlank { "Câmbio e Cesta Básica Hoje" })
                 t to "Boletim Financeiro (${agent.fullName}): Relativamente a '$t', recomenda-se cautela no fecho de tesouraria e planeamento de stock com margem cambial de segurança. Deixem as vossas dúvidas nos comentários!"
             }
             "seed_teresa" -> {
-                val t = cleanTopic.ifBlank { "Notícias Locais e Obras nos Municípios" }
+                val t = clampTitle30(cleanTopic.ifBlank { "Radar Local nos Municípios" })
                 t to "Radar Comunitário (${agent.fullName}): Atenção ao tema '$t'. Estamos a acompanhar a evolução deste caso junto das comissões de moradores e das administrações municipais."
             }
             "seed_afonso" -> {
-                val t = cleanTopic.ifBlank { "Giro Internacional e Conexões Globais" }
+                val t = clampTitle30(cleanTopic.ifBlank { "Giro Global e Logística" })
                 t to "Análise Global (${agent.fullName}): No contexto de '$t', os dados apontam para impacto direto nas relações comerciais e logísticas entre Angola, o continente africano e o mercado internacional."
             }
             "seed_marta" -> {
-                val t = cleanTopic.ifBlank { "Como manter equilíbrio emocional nos dias corridos" }
-                t to "Reflexão de ${agent.fullName}: '$t' começa quando paramos 10 minutos para ouvir o que sentimos antes de reagir. Partilhem nos comentários o que tem ajudado na vossa semana."
+                val t = clampTitle30(cleanTopic.ifBlank { "Clareza e Equilíbrio Mental" })
+                t to "Reflexão de ${agent.fullName}: O tema '$t' mostra que a clareza nasce quando trocamos impulsividade por escuta lúcida e limites respeitosos. Que prática tem fortalecido as suas decisões esta semana?"
             }
             "seed_joao" -> {
-                val t = cleanTopic.ifBlank { "Dica de ouro para fechar negócio rápido no Mercado" }
+                val t = clampTitle30(cleanTopic.ifBlank { "Dica Rápida para Vender Mais" })
                 t to "Dica prática de vendas (${agent.fullName}): Em '$t', descreve o estado real do artigo, indica claramente o município de entrega e responde rápido para gerar confiança imediata."
             }
             else -> when (effectiveCategory) {
                 EmotionalCategory.HUMOR -> {
-                    val t = cleanTopic.ifBlank { "Cenas que só acontecem nas ruas de Luanda" }
+                    val t = clampTitle30(cleanTopic.ifBlank { "Cenas das ruas de Luanda" })
                     t to "Quem mais já passou por isto? 😅 '$t' — deixem a vossa reação e contem como terminou a conversa!"
                 }
                 EmotionalCategory.ALERTA -> {
-                    val t = cleanTopic.ifBlank { "Alerta de segurança nas trocas e pagamentos" }
+                    val t = clampTitle30(cleanTopic.ifBlank { "Alerta de segurança nas trocas" })
                     t to "Atenção comunidade: relativamente a '$t', combinem encontros em zonas seguras e confirmem sempre o pagamento antes de entregar o bem."
                 }
                 else -> {
-                    val t = cleanTopic.ifBlank { "Qual é a vossa opinião sobre o tema de hoje?" }
+                    val t = clampTitle30(cleanTopic.ifBlank { "Debate aberto na comunidade" })
                     t to "Vamos debater com respeito: '$t'. Qual é a vossa experiência na vossa província ou município?"
                 }
             }
         }
 
         GeneratedAgentPost(
-            title = title,
+            title = clampTitle30(title),
             description = body,
             feedType = targetFeed,
             emotionalCategory = effectiveCategory,
@@ -1164,14 +1203,19 @@ class SeedAgentsService(
         effectiveCategory: String,
         topic: String,
     ): GeneratedAgentPost? {
+        val martaExtra = if (agent.id == "seed_marta") {
+            " Foca em conselhos inteligentes, maduros e práticos de psicologia, casamento ou decisões."
+        } else {
+            ""
+        }
         val prompt = """
             És ${agent.fullName} (${agent.badge}) em Angola.
-            Biografia: ${agent.biography}.
+            Biografia: ${agent.biography}.$martaExtra
             Feed destino: $targetFeed ${if (effectiveCategory.isNotBlank()) "(categoria: $effectiveCategory)" else ""}.
             Tema: ${topic.ifBlank { "Tema atual e relevante para Angola" }}.
-            Escreve em Português de Angola natural, curto e envolvente, sem markdown.
+            Escreve em Português de Angola natural, inteligente, curto e envolvente, sem markdown.
             Responde APENAS com JSON no formato:
-            {"title": "título até 75 carateres", "description": "texto até 280 carateres"}
+            {"title": "título curto até 30 carateres", "description": "texto até 280 carateres"}
         """.trimIndent()
 
         val body = JSONObject().apply {
@@ -1210,7 +1254,7 @@ class SeedAgentsService(
         if (title.isBlank() || description.isBlank()) return null
 
         return GeneratedAgentPost(
-            title = title.take(90),
+            title = clampTitle30(title),
             description = description.take(450),
             feedType = targetFeed,
             emotionalCategory = effectiveCategory,
@@ -1225,14 +1269,19 @@ class SeedAgentsService(
         effectiveCategory: String,
         topic: String,
     ): GeneratedAgentPost? {
+        val martaExtra = if (agent.id == "seed_marta") {
+            " Traz conselhos inteligentes e profundos sobre psicologia, casamento ou escolhas de vida."
+        } else {
+            ""
+        }
         val personaInstruction = """
             És ${agent.fullName} (${agent.badge}) na Konexão em Angola.
-            Biografia: ${agent.biography}.
+            Biografia: ${agent.biography}.$martaExtra
             Feed destino: $targetFeed ${if (effectiveCategory.isNotBlank()) "(categoria: $effectiveCategory)" else ""}.
             Tema sugerido: ${topic.ifBlank { "Tema atual útil e envolvente para o público angolano" }}.
-            Escreve em Português de Angola natural, curto e envolvente, sem markdown.
+            Escreve em Português de Angola natural, inteligente, curto e envolvente, sem markdown.
             Responde APENAS com JSON válido:
-            {"title": "título curto até 75 caracteres", "description": "texto até 280 caracteres"}
+            {"title": "título curto até 30 caracteres", "description": "texto até 280 caracteres"}
         """.trimIndent()
 
         val requestJson = JSONObject().apply {
@@ -1280,7 +1329,7 @@ class SeedAgentsService(
         if (title.isBlank() || description.isBlank()) return null
 
         return GeneratedAgentPost(
-            title = title.take(90),
+            title = clampTitle30(title),
             description = description.take(450),
             feedType = targetFeed,
             emotionalCategory = effectiveCategory,

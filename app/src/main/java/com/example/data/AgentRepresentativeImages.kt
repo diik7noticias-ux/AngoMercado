@@ -139,6 +139,8 @@ object AgentRepresentativeImages {
             agentId == "seed_marta" && (text.contains("casamento") || text.contains("casal") ||
                 text.contains("família") || text.contains("conflito") || text.contains("discussão") ||
                 text.contains("não") || text.contains("escuta") || text.contains("perdoar") ||
+                text.contains("perdão") || text.contains("diálogo") || text.contains("atrito") ||
+                text.contains("parceiro") || text.contains("jantar") || text.contains("filhos") ||
                 text.contains("amizade") || text.contains("relaç")) ->
                 ContentImageResult(
                     images = listOf(
@@ -151,7 +153,7 @@ object AgentRepresentativeImages {
                     categoryLabel = "Conselho Matrimonial",
                 )
 
-            // 10. Marta Fernandes - Psicologia / Paz Mental / Gratidão / Ansiedade / Sono
+            // 10. Marta Fernandes - Psicologia / Paz Mental / Gratidão / Ansiedade / Sono / Disciplina
             agentId == "seed_marta" ->
                 ContentImageResult(
                     images = listOf(

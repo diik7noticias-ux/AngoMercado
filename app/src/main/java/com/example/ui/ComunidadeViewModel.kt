@@ -195,7 +195,7 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         onSuccess: (SocialFeedPostEntity) -> Unit,
     ) {
         val targetFeed = if (publishDestination == FeedType.MUNDO) FeedType.MUNDO else FeedType.COMUNIDADE
-        val cleanTitle = rawTitle.trim()
+        val cleanTitle = InputSanitizer.sanitizeText(rawTitle.trim(), InputSanitizer.MAX_PRODUCT_TITLE)
         val cleanDesc = rawDescription.trim()
 
         if (cleanDesc.isEmpty()) {

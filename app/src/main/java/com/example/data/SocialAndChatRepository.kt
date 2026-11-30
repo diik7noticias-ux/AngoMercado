@@ -53,6 +53,8 @@ class SocialAndChatRepository(
                         likesCount = maxOf(seed.likesCount, existing.likesCount),
                         userDisliked = existing.userDisliked,
                         dislikesCount = maxOf(seed.dislikesCount, existing.dislikesCount),
+                        reactionsJson = existing.reactionsJson,
+                        userReactionEmoji = existing.userReactionEmoji,
                         commentsCount = existing.commentsCount,
                         viewsCount = maxOf(seed.viewsCount, existing.viewsCount),
                     )
@@ -87,7 +89,11 @@ class SocialAndChatRepository(
                 val merged = remote.map { r ->
                     val local = feedPostDao.getPostById(r.id)
                     if (local != null) {
+                        val preferLocalSeedCopy = r.isSeed && local.isSeed &&
+                            (r.title.length > InputSanitizer.MAX_PRODUCT_TITLE || r.authorId == "seed_marta")
                         r.copy(
+                            title = if (preferLocalSeedCopy) local.title else r.title.take(InputSanitizer.MAX_PRODUCT_TITLE),
+                            description = if (preferLocalSeedCopy) local.description else r.description,
                             userLiked = local.userLiked,
                             likesCount = maxOf(r.likesCount, local.likesCount),
                             userDisliked = local.userDisliked,
@@ -132,9 +138,16 @@ class SocialAndChatRepository(
         mediaFilenames: List<String> = emptyList(),
         authorLocationOverride: String = "",
     ): SocialFeedPostEntity {
-        val cleanDesc = InputSanitizer.requireSafeText(description, "Conteúdo", 600, required = true, allowNewlines = true)
-        val rawOrFallbackTitle = title.trim().ifBlank { cleanDesc.lineSequence().firstOrNull()?.take(40).orEmpty() }
-        val cleanTitle = InputSanitizer.requireSafeText(rawOrFallbackTitle, "Título", 90, required = true)
+        val cleanDesc = InputSanitizer.requireSafeText(description, "Conteúdo", 1500, required = true, allowNewlines = true)
+        val rawOrFallbackTitle = title.trim().ifBlank {
+            cleanDesc.lineSequence().firstOrNull()?.take(InputSanitizer.MAX_PRODUCT_TITLE).orEmpty()
+        }
+        val cleanTitle = InputSanitizer.requireSafeText(
+            rawOrFallbackTitle,
+            "Título",
+            InputSanitizer.MAX_PRODUCT_TITLE,
+            required = true,
+        )
         val profile = sellerProfileDao.getProfileSnapshot()
         val ownConnections = maxOf(connectionDao.countAcceptedHuman(), profile?.connectionsCount ?: 0)
         val now = System.currentTimeMillis()
@@ -845,7 +858,7 @@ class SocialAndChatRepository(
             id = "seed_gen_" + UUID.randomUUID().toString().take(10),
             feedType = generated.feedType,
             emotionalCategory = generated.emotionalCategory,
-            title = generated.title,
+            title = generated.title.take(InputSanitizer.MAX_PRODUCT_TITLE),
             description = generated.description,
             authorId = agent.id,
             authorName = agent.fullName,

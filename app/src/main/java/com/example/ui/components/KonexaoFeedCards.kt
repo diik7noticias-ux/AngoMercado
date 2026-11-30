@@ -1,56 +1,59 @@
 package com.example.ui.components
 
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Business
@@ -71,9 +74,12 @@ import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -93,6 +99,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,22 +110,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.window.Popup
-import androidx.compose.material.icons.outlined.AddReaction
 import com.example.data.ConnectionStatus
 import com.example.data.EmotionalCategory
 import com.example.data.FeedType
@@ -129,6 +140,7 @@ import com.example.data.ReactionEmojis
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedPostEntity
 import com.example.util.FormatUtils
+import java.util.Locale
 
 enum class AuthorAccountTier {
     BASIC,
@@ -218,9 +230,9 @@ fun KonexaoPhotoMosaic(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 6.dp)
                 .height(180.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.onBackground)
                 .clickable { onImageClick(0) },
             contentAlignment = Alignment.Center,
@@ -258,8 +270,8 @@ fun KonexaoPhotoMosaic(
 
     val mosaicModifier = modifier
         .fillMaxWidth()
-        .padding(horizontal = 12.dp)
-        .clip(RoundedCornerShape(14.dp))
+        .padding(horizontal = 6.dp)
+        .clip(RoundedCornerShape(12.dp))
 
     when (filenames.size) {
         1 -> {
@@ -497,10 +509,8 @@ fun ProductSocialCard(
     val warmGoldBorder = Color(0xFFE0B47E)
     val sponsorAmber = Color(0xFFD97706)
 
-    var isDescriptionExpanded by remember { mutableStateOf(false) }
-
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
         ),
@@ -510,9 +520,9 @@ fun ProductSocialCard(
             .border(
                 width = if (isSponsored) 1.6.dp else 1.2.dp,
                 color = if (isSponsored) warmGoldBorder else warmGoldBorder.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
             )
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(14.dp))
             .testTag("product_card_${product.id}"),
     ) {
         Column {
@@ -520,7 +530,7 @@ fun ProductSocialCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -807,11 +817,11 @@ fun ProductSocialCard(
                 )
             }
 
-            // 3. Título, fallback sem imagem e Descrição
+            // 3. Título, fallback sem imagem e Descrição (tocar no título ou no texto expande a descrição)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (filenames.isEmpty()) {
@@ -864,19 +874,16 @@ fun ProductSocialCard(
                     }
                 }
 
-                Text(
-                    text = product.title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.clickable(onClick = onClick),
+                ExpandableTextWithCopyTranslate(
+                    title = product.title,
+                    text = product.description,
+                    titleStyle = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                    ),
+                    linkColor = warmGoldBorder,
+                    onOpenDetails = onClick,
                 )
-
-                if (product.description.isNotBlank()) {
-                    ExpandableTextWithCopyTranslate(
-                        text = product.description,
-                        linkColor = warmGoldBorder,
-                    )
-                }
 
                 if (isExpired && isOwner) {
                     OutlinedButton(
@@ -1058,6 +1065,22 @@ fun ProductSocialCard(
                         ) {
                             DropdownMenuItem(
                                 text = {
+                                    Text("Ver anúncio completo")
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Visibility,
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onClick()
+                                },
+                                modifier = Modifier.testTag("details_product_${product.id}"),
+                            )
+                            DropdownMenuItem(
+                                text = {
                                     Text(if (isSaved) "Remover dos guardados" else "Guardar nos favoritos")
                                 },
                                 leadingIcon = {
@@ -1135,10 +1158,8 @@ fun UnifiedSocialCard(
         else -> MaterialTheme.colorScheme.secondary
     }
 
-    var isDescriptionExpanded by remember { mutableStateOf(false) }
-
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = if (isSponsored) 3.dp else 2.dp),
         modifier = Modifier
@@ -1150,9 +1171,9 @@ fun UnifiedSocialCard(
                     isMundo -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
                     else -> warmGoldBorder.copy(alpha = 0.5f)
                 },
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
             )
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(14.dp))
             .testTag("social_post_card_${post.id}"),
     ) {
         Column {
@@ -1160,7 +1181,7 @@ fun UnifiedSocialCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -1455,11 +1476,11 @@ fun UnifiedSocialCard(
                 )
             }
 
-            // 3. Título & Descrição expansível (com fallback de hora e categoria para posts só de texto)
+            // 3. Título & Descrição expansível (tocar no título ou no texto expande a descrição)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 if (filenames.isEmpty()) {
@@ -1494,17 +1515,14 @@ fun UnifiedSocialCard(
                     }
                 }
 
-                if (post.title.isNotBlank()) {
-                    Text(
-                        text = post.title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-
-                if (post.description.isNotBlank()) {
+                if (post.title.isNotBlank() || post.description.isNotBlank()) {
                     ExpandableTextWithCopyTranslate(
+                        title = post.title,
                         text = post.description,
+                        titleStyle = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                        ),
                         linkColor = MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -1708,11 +1726,7 @@ private fun KonexaoCardReactionTrigger(
                 }
             },
             shape = RoundedCornerShape(999.dp),
-            color = if (hasReacted) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-            } else {
-                Color.Transparent
-            },
+            color = Color.Transparent,
             modifier = Modifier
                 .height(48.dp)
                 .testTag("${testTagPrefix}_react_button_$itemId"),
@@ -1720,29 +1734,34 @@ private fun KonexaoCardReactionTrigger(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 6.dp),
+                modifier = Modifier.padding(horizontal = 4.dp),
             ) {
-                if (hasReacted) {
-                    Text(
-                        text = userReactionEmoji,
-                        fontSize = 13.sp,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Outlined.AddReaction,
-                        contentDescription = buttonLabel,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp),
-                    )
+                Box(
+                    modifier = Modifier.size(18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (hasReacted) {
+                        Text(
+                            text = userReactionEmoji,
+                            fontSize = 13.sp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.AddReaction,
+                            contentDescription = buttonLabel,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
                 }
                 Text(
                     text = buttonLabel,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = if (hasReacted) FontWeight.Bold else FontWeight.SemiBold,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 10.5.sp,
                     ),
                     color = if (hasReacted) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
+                        MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
@@ -2595,59 +2614,238 @@ fun FullScreenImageViewer(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PublicationOptionsDialog(
+    title: String,
+    text: String,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    var translated by remember { mutableStateOf<String?>(null) }
+    var isSpeaking by remember { mutableStateOf(false) }
+    var ttsReady by remember { mutableStateOf(false) }
+    var ttsInitFailed by remember { mutableStateOf(false) }
+    var pendingSpeak by remember { mutableStateOf(false) }
+
+    fun currentSpeechText(): String {
+        val spokenBody = (translated ?: text).trim()
+        return listOf(title.trim(), spokenBody)
+            .filter { it.isNotBlank() }
+            .joinToString(". ")
+            .replace("📌 Fonte:", "Fonte:")
+    }
+
+    val ttsInstance = remember(context) {
+        var engineRef: TextToSpeech? = null
+        val engine = TextToSpeech(context.applicationContext) { status ->
+            mainHandler.post {
+                if (status == TextToSpeech.SUCCESS) {
+                    val engineObj = engineRef ?: return@post
+                    val locales = listOf(
+                        Locale("pt", "AO"),
+                        Locale("pt", "PT"),
+                        Locale("pt", "BR"),
+                        Locale.getDefault(),
+                    )
+                    for (loc in locales) {
+                        val res = engineObj.setLanguage(loc)
+                        if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                            break
+                        }
+                    }
+                    engineObj.setOnUtteranceProgressListener(
+                        object : UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {
+                                mainHandler.post { isSpeaking = true }
+                            }
+
+                            override fun onDone(utteranceId: String?) {
+                                mainHandler.post { isSpeaking = false }
+                            }
+
+                            @Deprecated("Deprecated in Java")
+                            override fun onError(utteranceId: String?) {
+                                mainHandler.post { isSpeaking = false }
+                            }
+
+                            override fun onError(utteranceId: String?, errorCode: Int) {
+                                mainHandler.post { isSpeaking = false }
+                            }
+                        },
+                    )
+                    ttsReady = true
+                    ttsInitFailed = false
+                    if (pendingSpeak) {
+                        pendingSpeak = false
+                        val fullSpeech = currentSpeechText()
+                        if (fullSpeech.isNotBlank()) {
+                            val utteranceId = "konexao_tts_${SystemClock.uptimeMillis()}"
+                            val res = engineObj.speak(fullSpeech, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                            isSpeaking = res != TextToSpeech.ERROR
+                        }
+                    }
+                } else {
+                    ttsReady = false
+                    ttsInitFailed = true
+                    pendingSpeak = false
+                }
+            }
+        }
+        engineRef = engine
+        engine
+    }
+
+    DisposableEffect(ttsInstance) {
+        onDispose {
+            runCatching {
+                ttsInstance.stop()
+                ttsInstance.shutdown()
+            }
+        }
+    }
+
+    fun stopAudio() {
+        pendingSpeak = false
+        runCatching { ttsInstance.stop() }
+        isSpeaking = false
+    }
+
+    fun speakPublication() {
+        if (ttsInitFailed) {
+            Toast.makeText(context, "Leitor de áudio não disponível neste aparelho.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!ttsReady) {
+            pendingSpeak = true
+            Toast.makeText(context, "A iniciar leitor de áudio...", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val fullSpeech = currentSpeechText()
+        if (fullSpeech.isBlank()) return
+
+        val utteranceId = "konexao_tts_${SystemClock.uptimeMillis()}"
+        val res = ttsInstance.speak(fullSpeech, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        if (res == TextToSpeech.ERROR) {
+            isSpeaking = false
+            Toast.makeText(context, "Não foi possível reproduzir o áudio neste aparelho.", Toast.LENGTH_SHORT).show()
+        } else {
+            isSpeaking = true
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            stopAudio()
+            onDismiss()
+        },
+        title = { Text("Opções da Publicação") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (title.isNotBlank()) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                if (text.isNotBlank()) {
+                    Text(
+                        text = translated ?: text,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                if (translated != null) {
+                    Text(
+                        text = "Tradução para o idioma do sistema (Konexão)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TextButton(
+                        onClick = {
+                            if (isSpeaking) stopAudio() else speakPublication()
+                        },
+                        modifier = Modifier.testTag("post_options_listen_audio"),
+                    ) {
+                        Icon(
+                            imageVector = if (isSpeaking) Icons.Outlined.Stop else Icons.Outlined.VolumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(if (isSpeaking) "Parar áudio" else "Ouvir áudio")
+                    }
+                    TextButton(
+                        onClick = {
+                            translated = if (translated == null) {
+                                "Tradução [PT/Sistema]: $text"
+                            } else {
+                                null
+                            }
+                        },
+                        modifier = Modifier.testTag("post_options_translate"),
+                    ) {
+                        Text(if (translated == null) "Traduzir" else "Original")
+                    }
+                    TextButton(
+                        onClick = {
+                            val toCopy = listOf(title.trim(), text.trim())
+                                .filter { it.isNotBlank() }
+                                .joinToString("\n\n")
+                            clipboardManager.setText(AnnotatedString(toCopy))
+                            Toast.makeText(context, "Texto copiado para a área de transferência!", Toast.LENGTH_SHORT).show()
+                            stopAudio()
+                            onDismiss()
+                        },
+                        modifier = Modifier.testTag("post_options_copy"),
+                    ) {
+                        Text("Copiar")
+                    }
+                    TextButton(
+                        onClick = {
+                            stopAudio()
+                            onDismiss()
+                        },
+                        modifier = Modifier.testTag("post_options_close"),
+                    ) {
+                        Text("Fechar")
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+    )
+}
+
 @Composable
 fun ExpandableTextWithCopyTranslate(
     text: String,
     modifier: Modifier = Modifier,
     linkColor: Color = MaterialTheme.colorScheme.primary,
+    title: String = "",
+    titleStyle: TextStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp),
+    onOpenDetails: (() -> Unit)? = null,
 ) {
     var isExpanded by remember { mutableStateOf(false) }
     var showDialog by remember { mutableStateOf(false) }
-    var translated by remember { mutableStateOf<String?>(null) }
-    val clipboardManager = LocalClipboardManager.current
-    val context = LocalContext.current
 
     if (showDialog) {
-        AlertDialog(
-            onDismissRequest = { showDialog = false; translated = null },
-            title = { Text("Opções de Texto") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = translated ?: text,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    if (translated != null) {
-                        Text(
-                            text = "Tradução para o idioma do sistema (Konexão)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    clipboardManager.setText(AnnotatedString(text))
-                    Toast.makeText(context, "Texto copiado para a área de transferência!", Toast.LENGTH_SHORT).show()
-                    showDialog = false
-                    translated = null
-                }) {
-                    Text("Copiar")
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = {
-                        translated = "Tradução [PT/Sistema]: $text"
-                    }) {
-                        Text("Traduzir")
-                    }
-                    TextButton(onClick = { showDialog = false; translated = null }) {
-                        Text("Fechar")
-                    }
-                }
-            },
+        PublicationOptionsDialog(
+            title = title,
+            text = text,
+            onDismiss = { showDialog = false },
         )
     }
 
@@ -2655,28 +2853,71 @@ fun ExpandableTextWithCopyTranslate(
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
-            .pointerInput(text) {
+            .pointerInput(title, text) {
                 detectTapGestures(
-                    onTap = { isExpanded = !isExpanded },
+                    onTap = {
+                        if (text.isNotBlank()) {
+                            isExpanded = !isExpanded
+                        } else {
+                            onOpenDetails?.invoke()
+                        }
+                    },
                     onLongPress = { showDialog = true },
                 )
             }
             .padding(vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = if (isExpanded) Int.MAX_VALUE else 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (text.length > 70 || text.lines().size > 2) {
+        if (title.isNotBlank()) {
             Text(
-                text = if (isExpanded) "Ver menos ▲" else "Ver mais ▼",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = linkColor,
-                modifier = Modifier.padding(top = 2.dp),
+                text = title,
+                style = titleStyle,
+                color = MaterialTheme.colorScheme.onSurface,
             )
+        }
+        if (text.isNotBlank()) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (isExpanded) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (text.length > 70 || text.lines().size > 2) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (isExpanded) "Ver menos ▲" else "Ver mais ▼",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = linkColor,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    if (isExpanded && onOpenDetails != null) {
+                        Text(
+                            text = "Ver detalhes →",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onOpenDetails)
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            } else if (isExpanded && onOpenDetails != null) {
+                Text(
+                    text = "Ver detalhes →",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onOpenDetails)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
         }
     }
 }
