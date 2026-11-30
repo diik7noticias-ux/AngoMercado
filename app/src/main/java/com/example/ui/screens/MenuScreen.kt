@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AddCard
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -82,6 +85,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -137,6 +142,7 @@ import com.example.data.SearchDemandEntity
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedPostEntity
+import com.example.data.SponsorScope
 import com.example.data.ThemeModePreference
 import com.example.data.UserConnectionEntity
 import com.example.data.WalletTransactionEntity
@@ -222,6 +228,7 @@ fun MenuScreen(
     ) -> Unit,
     onPurchasePlanWithWallet: (planType: String, onResult: (Result<Unit>) -> Unit) -> Unit,
     onSponsorProductWithWallet: (productId: String, durationHours: Int, onResult: (Result<Unit>) -> Unit) -> Unit,
+    onBoostItemWithWallet: (targetId: String, isProduct: Boolean, scope: String, days: Int, onResult: (Result<Unit>) -> Unit) -> Unit = { _, _, _, _, _ -> },
     onOpenVerifyAccount: () -> Unit,
     onRenewProduct: (ProductEntity) -> Unit,
     onProductClick: (String) -> Unit,
@@ -336,6 +343,11 @@ fun MenuScreen(
 
     LaunchedEffect(requestedSection) {
         when (requestedSection) {
+            "PROFILE" -> {
+                if (sellerProfile == null) showAuthDialog = true
+                else currentSection = MenuSection.PROFILE
+                onConsumedRequestedSection()
+            }
             "WALLET" -> {
                 currentSection = MenuSection.WALLET
                 onConsumedRequestedSection()
@@ -345,7 +357,7 @@ fun MenuScreen(
                 onConsumedRequestedSection()
             }
             "MY_ADS" -> {
-                requestedAdsTab = "MERCADO"
+                requestedAdsTab = if (sellerProfile?.isStoreAccount() == true) "MERCADO" else "COMUNIDADE"
                 currentSection = MenuSection.MY_ADS
                 onConsumedRequestedSection()
             }
@@ -359,7 +371,11 @@ fun MenuScreen(
                 currentSection = MenuSection.MY_ADS
                 onConsumedRequestedSection()
             }
-            "SAVED_STATS" -> {
+            "MOST_SEARCHED", "B2B" -> {
+                currentSection = MenuSection.MOST_SEARCHED
+                onConsumedRequestedSection()
+            }
+            "SAVED", "SAVED_STATS" -> {
                 currentSection = MenuSection.SAVED_STATS
                 onConsumedRequestedSection()
             }
@@ -369,6 +385,11 @@ fun MenuScreen(
             }
             "SETTINGS" -> {
                 currentSection = MenuSection.SETTINGS
+                onConsumedRequestedSection()
+            }
+            "FEEDBACK" -> {
+                feedbackInitialKind = FeedbackKind.SUGGESTION
+                currentSection = MenuSection.FEEDBACK
                 onConsumedRequestedSection()
             }
             "REPORT" -> {
@@ -559,6 +580,7 @@ fun MenuScreen(
                             MenuWalletSection(
                                 profile = sellerProfile,
                                 myProducts = myProducts,
+                                mySocialPosts = myComunidadePosts + myMundoPosts,
                                 receipts = receipts,
                                 walletTransactions = walletTransactions,
                                 biometricTxRequired = biometricTxRequired,
@@ -567,7 +589,7 @@ fun MenuScreen(
                                 onFindRecipientByAccount = onFindRecipientByAccount,
                                 onTransferDt = onTransferDt,
                                 onPurchasePlanWithWallet = onPurchasePlanWithWallet,
-                                onSponsorProductWithWallet = onSponsorProductWithWallet,
+                                onBoostItemWithWallet = onBoostItemWithWallet,
                                 onGetReferralStats = onGetReferralStats,
                             )
                         }
@@ -599,16 +621,25 @@ fun MenuScreen(
                             mundoPosts = myMundoPosts,
                             initialTab = requestedAdsTab,
                             walletBalanceKz = sellerProfile?.walletBalanceKz ?: 0L,
+                            isStoreAccount = sellerProfile?.isStoreAccount() == true,
                             onProductClick = onProductClick,
                             onRenewProduct = onRenewProduct,
-                            onSponsorProductWithWallet = onSponsorProductWithWallet,
-                            onGoToWalletTopUp = { currentSection = MenuSection.WALLET_TOPUP },
+                            onBoostItemWithWallet = onBoostItemWithWallet,
+                            onGoToWalletTopUp = {
+                                currentSection = if (sellerProfile?.isStoreAccount() == true) {
+                                    MenuSection.WALLET_TOPUP
+                                } else {
+                                    MenuSection.WALLET
+                                }
+                            },
                         )
                     }
 
                     MenuSection.MOST_SEARCHED -> {
                         MenuMostSearchedSection(
                             demands = topSearchDemands,
+                            sellerProvince = sellerProfile?.originProvince,
+                            isStoreAccount = sellerProfile?.isStoreAccount() == true,
                             onPublishDemandClick = onPublishDemandClick,
                         )
                     }
@@ -1000,15 +1031,19 @@ private fun MenuHubContent(
             testTag = "menu_option_my_ads",
             modifier = Modifier.weight(1f),
         )
-        MenuHubGridCard(
-            icon = Icons.AutoMirrored.Outlined.TrendingUp,
-            title = "Procurados",
-            subtitle = "$topDemandsCount termo(s)",
-            accentColor = Color(0xFF0284C7),
-            onClick = onOpenMostSearched,
-            testTag = "menu_option_most_searched",
-            modifier = Modifier.weight(1f),
-        )
+        if (sellerProfile?.isStoreAccount() == true) {
+            MenuHubGridCard(
+                icon = Icons.AutoMirrored.Outlined.TrendingUp,
+                title = "Painel B2B",
+                subtitle = "$topDemandsCount procura(s)",
+                accentColor = Color(0xFF0284C7),
+                onClick = onOpenMostSearched,
+                testTag = "menu_option_most_searched",
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Spacer(modifier = Modifier.weight(1f))
+        }
     }
 
     Text(
@@ -1583,6 +1618,7 @@ private fun MenuProfileSection(
 private fun MenuWalletSection(
     profile: SellerProfileEntity,
     myProducts: List<ProductEntity>,
+    mySocialPosts: List<SocialFeedPostEntity> = emptyList(),
     receipts: List<PaymentReceiptEntity>,
     walletTransactions: List<WalletTransactionEntity>,
     biometricTxRequired: Boolean = false,
@@ -1596,12 +1632,14 @@ private fun MenuWalletSection(
         onResult: (Result<DtTransferCloudResult>) -> Unit,
     ) -> Unit,
     onPurchasePlanWithWallet: (planType: String, onResult: (Result<Unit>) -> Unit) -> Unit,
-    onSponsorProductWithWallet: (productId: String, durationHours: Int, onResult: (Result<Unit>) -> Unit) -> Unit,
+    onBoostItemWithWallet: (targetId: String, isProduct: Boolean, scope: String, days: Int, onResult: (Result<Unit>) -> Unit) -> Unit,
     onGetReferralStats: (suspend () -> ReferralStatsOutcome)? = null,
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val isVerified = profile.isVerifiedSeller()
+    val isStore = profile.isStoreAccount()
+    val canTopUpAndTransfer = isVerified && isStore
     val displayAccount = profile.accountNumber.ifBlank { profile.deviceId }
 
     var isBalanceUnlocked by remember(biometricTxRequired) { mutableStateOf(!biometricTxRequired) }
@@ -1629,7 +1667,7 @@ private fun MenuWalletSection(
     var transferNoteInput by remember { mutableStateOf("") }
     var isLookingUpRecipient by remember { mutableStateOf(false) }
     var isTransferring by remember { mutableStateOf(false) }
-    var productToSponsor by remember { mutableStateOf<ProductEntity?>(null) }
+    var boostTarget by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) } // id, title, isProduct
     var planPendingConfirmation by remember { mutableStateOf<String?>(null) }
     var isTransactionsExpanded by remember { mutableStateOf(false) }
     var referralStats by remember(profile.deviceId) {
@@ -1753,9 +1791,9 @@ private fun MenuWalletSection(
                 }
             }
 
-            if (isVerified) {
+            if (canTopUpAndTransfer) {
                 Text(
-                    text = "Conta Verificada ✓ • Recebeu +300 DT de boas-vindas e pode carregar ou transferir DT.",
+                    text = "Loja Oficial Verificada ✓ • Recebeu +300 DT de boas-vindas e pode carregar ou transferir DT.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
                 )
@@ -1770,6 +1808,19 @@ private fun MenuWalletSection(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Carregar a Carteira", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                 }
+            } else if (!isStore) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Conta Pessoa (Membro): pode consultar o saldo, copiar o Nº de Conta para receber DT, convidar amigos (+100 DT) e impulsionar publicações. Carregamentos por comprovativo e transferências P2P são exclusivos para Lojas ou Empresas verificadas.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
             } else {
                 Surface(
                     shape = MaterialTheme.shapes.medium,
@@ -1777,7 +1828,7 @@ private fun MenuWalletSection(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Apenas contas verificadas podem carregar a carteira diretamente com comprovativo ou transferir DT. Pode receber DT de uma conta verificada usando o seu Nº de Conta acima.",
+                        text = "Apenas Lojas/Empresas com BI verificado podem carregar a carteira diretamente com comprovativo ou transferir DT.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(10.dp),
@@ -1892,8 +1943,8 @@ private fun MenuWalletSection(
         }
     }
 
-    // 1.5 Transfer DT Between Accounts (Verified Senders)
-    if (isVerified) {
+    // 1.5 Transfer DT Between Accounts (Verified Store Senders only)
+    if (canTopUpAndTransfer) {
         Card(
             shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -2166,9 +2217,12 @@ private fun MenuWalletSection(
         }
     }
 
-    // 3. Sponsor Publications using Wallet Balance (50 DT / 12h, 100 DT / 1d, 300 DT / 3d)
+    // 3. Boost Publications using Wallet Balance (50 DT/dia Local, 100 DT/dia Angola)
     val nonSponsoredAds = remember(myProducts) {
         myProducts.filter { !it.isSponsorActive() && !it.isExpired() }
+    }
+    val nonSponsoredPosts = remember(mySocialPosts) {
+        mySocialPosts.filter { !it.isSponsorActive() && !it.isExpired() }
     }
     Card(
         shape = MaterialTheme.shapes.large,
@@ -2185,26 +2239,30 @@ private fun MenuWalletSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Outlined.LocalFireDepartment, contentDescription = null, tint = Color(0xFFD98218))
+                Icon(Icons.Outlined.Bolt, contentDescription = null, tint = Color(0xFFD98218))
                 Text(
-                    text = "Patrocinar Publicações (desde 50 DT)",
+                    text = "Impulsionar Publicações (desde 50 DT/dia)",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 )
             }
             Text(
-                text = "Destaque os seus anúncios no topo da vitrine 🔥: 12h (50 DT), 1 dia (100 DT) ou 3 dias (300 DT).",
+                text = "Destaque anúncios ou publicações no topo do feed ⚡: 50 DT/dia (Minha Região) ou 100 DT/dia (Todo o Angola).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            if (nonSponsoredAds.isEmpty()) {
+            if (nonSponsoredAds.isEmpty() && nonSponsoredPosts.isEmpty()) {
                 Text(
-                    text = if (myProducts.isEmpty()) "Ainda não tem publicações para patrocinar." else "Todos os seus anúncios ativos já estão em destaque!",
+                    text = if (myProducts.isEmpty() && mySocialPosts.isEmpty()) {
+                        "Ainda não tem publicações ativas para impulsionar."
+                    } else {
+                        "Todas as suas publicações ativas já estão em destaque!"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                nonSponsoredAds.take(5).forEach { prod ->
+                nonSponsoredAds.take(4).forEach { prod ->
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -2229,12 +2287,48 @@ private fun MenuWalletSection(
                                 )
                             }
                             Button(
-                                onClick = { productToSponsor = prod },
+                                onClick = { boostTarget = Triple(prod.id, prod.title, true) },
                                 enabled = profile.walletBalanceKz >= ProductRepository.SPONSOR_PRICE_12H_DT,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 modifier = Modifier.testTag("wallet_sponsor_button_${prod.id}"),
                             ) {
-                                Text("Patrocinar", style = MaterialTheme.typography.labelMedium)
+                                Text("⚡ Impulsionar", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+                nonSponsoredPosts.take(4).forEach { post ->
+                    val postTitle = post.title.ifBlank { post.description.take(45) }
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = postTitle,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "Publicação • ${post.authorLocation}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Button(
+                                onClick = { boostTarget = Triple(post.id, postTitle, false) },
+                                enabled = profile.walletBalanceKz >= ProductRepository.SPONSOR_PRICE_12H_DT,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("wallet_boost_post_${post.id}"),
+                            ) {
+                                Text("⚡ Impulsionar", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -2559,9 +2653,13 @@ private fun MenuWalletSection(
                                 )
                             }
                         }
-                        if (!isVerified) {
+                        if (!canTopUpAndTransfer) {
                             Text(
-                                text = "Para carregar diretamente com comprovativo, verifique primeiro o seu BI ou receba DT de uma conta verificada.",
+                                text = if (!isStore) {
+                                    "Pode receber DT de uma Loja ou Empresa verificada ou convidar amigos (+100 DT)."
+                                } else {
+                                    "Para carregar diretamente com comprovativo, verifique primeiro o seu BI ou receba DT de uma conta verificada."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -2586,19 +2684,25 @@ private fun MenuWalletSection(
                     ) {
                         Text("Confirmar (-${FormatUtils.formatDt(costDt)})")
                     }
-                } else {
+                } else if (canTopUpAndTransfer) {
                     Button(
                         onClick = {
                             planPendingConfirmation = null
-                            if (isVerified) {
-                                onOpenTopUp()
-                            } else {
-                                onOpenVerifyAccount()
-                            }
+                            onOpenTopUp()
                         },
                         modifier = Modifier.testTag("wallet_insufficient_topup_button"),
                     ) {
-                        Text(if (isVerified) "Carregar Carteira" else "Verificar Conta")
+                        Text("Carregar Carteira")
+                    }
+                } else if (isStore) {
+                    Button(
+                        onClick = {
+                            planPendingConfirmation = null
+                            onOpenVerifyAccount()
+                        },
+                        modifier = Modifier.testTag("wallet_insufficient_topup_button"),
+                    ) {
+                        Text("Verificar Conta")
                     }
                 }
             },
@@ -2610,20 +2714,20 @@ private fun MenuWalletSection(
         )
     }
 
-    productToSponsor?.let { target ->
-        SponsorDurationDialog(
-            product = target,
+    boostTarget?.let { (targetId, targetTitle, isProduct) ->
+        BoostItemDialog(
+            itemTitle = targetTitle,
             walletBalanceDt = profile.walletBalanceKz,
-            onDismiss = { productToSponsor = null },
-            onConfirmHours = { hours ->
-                onSponsorProductWithWallet(target.id, hours) { res ->
+            onDismiss = { boostTarget = null },
+            onConfirmBoost = { scope, days ->
+                onBoostItemWithWallet(targetId, isProduct, scope, days) { res ->
                     res.onSuccess {
-                        Toast.makeText(context, "\"${target.title}\" patrocinado por ${hours}h! 🔥", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "\"$targetTitle\" impulsionado por ${days}d! ⚡", Toast.LENGTH_LONG).show()
                     }.onFailure { err ->
-                        Toast.makeText(context, err.message ?: "Erro ao patrocinar.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, err.message ?: "Erro ao impulsionar.", Toast.LENGTH_LONG).show()
                     }
                 }
-                productToSponsor = null
+                boostTarget = null
             },
         )
     }
@@ -2692,8 +2796,9 @@ private fun MenuWalletTopUpSection(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
 
-    if (!profile.isVerifiedSeller()) {
+    if (!profile.isStoreAccount() || !profile.isVerifiedSeller()) {
         val displayAccount = profile.accountNumber.ifBlank { profile.deviceId }
+        val isStore = profile.isStoreAccount()
         Card(
             shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)),
@@ -2713,13 +2818,21 @@ private fun MenuWalletTopUpSection(
                         tint = MaterialTheme.colorScheme.onErrorContainer,
                     )
                     Text(
-                        text = "Carregamento Exclusivo a Verificados",
+                        text = if (!isStore) {
+                            "Carregamento Exclusivo para Lojas"
+                        } else {
+                            "Carregamento Exclusivo a Verificados"
+                        },
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onErrorContainer,
                     )
                 }
                 Text(
-                    text = "Apenas vendedores com BI verificado podem carregar a carteira via comprovativo bancário. Pode verificar a sua conta agora (e ganhar +300 DT de boas-vindas!) ou pedir a um vendedor verificado para transferir DT para o seu Nº de Conta: $displayAccount",
+                    text = if (!isStore) {
+                        "Contas do tipo Pessoa (Membro) não efetuam carregamentos por comprovativo. Pode receber DT de uma Loja ou Empresa verificada no seu Nº de Conta: $displayAccount"
+                    } else {
+                        "Apenas Lojas ou Empresas com BI verificado podem carregar a carteira via comprovativo bancário. Verifique a sua conta agora ou receba DT no seu Nº de Conta: $displayAccount"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )
@@ -2734,16 +2847,18 @@ private fun MenuWalletTopUpSection(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Copiar Meu Nº de Conta ($displayAccount)")
                 }
-                Button(
-                    onClick = onOpenVerifyAccount,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("topup_verify_account_button"),
-                ) {
-                    Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Verificar BI Agora (+300 DT)")
+                if (isStore) {
+                    Button(
+                        onClick = onOpenVerifyAccount,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("topup_verify_account_button"),
+                    ) {
+                        Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Verificar BI Agora (+300 DT)")
+                    }
                 }
             }
         }
@@ -3007,41 +3122,53 @@ private fun MenuMyAdsSection(
     mundoPosts: List<SocialFeedPostEntity> = emptyList(),
     initialTab: String = "MERCADO",
     walletBalanceKz: Long,
+    isStoreAccount: Boolean = true,
     onProductClick: (String) -> Unit,
     onRenewProduct: (ProductEntity) -> Unit,
-    onSponsorProductWithWallet: (productId: String, durationHours: Int, onResult: (Result<Unit>) -> Unit) -> Unit,
+    onBoostItemWithWallet: (targetId: String, isProduct: Boolean, scope: String, days: Int, onResult: (Result<Unit>) -> Unit) -> Unit,
     onGoToWalletTopUp: () -> Unit,
 ) {
     val context = LocalContext.current
-    var productToSponsor by remember { mutableStateOf<ProductEntity?>(null) }
-    var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
+    var boostTarget by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) } // id, title, isProduct
+    val defaultTab = if (!isStoreAccount && initialTab == "MERCADO") "COMUNIDADE" else initialTab
+    var selectedTab by remember(defaultTab) { mutableStateOf(defaultTab) }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    val availableTabs = if (isStoreAccount) {
         listOf(
             "MERCADO" to "Mercado (${myProducts.size})",
             "COMUNIDADE" to "Comunidade (${comunidadePosts.size})",
             "MUNDO" to "Mundo (${mundoPosts.size})",
-        ).forEach { (tabKey, tabLabel) ->
-            val active = selectedTab == tabKey
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(999.dp))
-                    .clickable { selectedTab = tabKey },
-            ) {
-                Text(
-                    text = tabLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                )
+        )
+    } else {
+        listOf(
+            "COMUNIDADE" to "Minhas Publicações (${comunidadePosts.size})",
+        )
+    }
+
+    if (availableTabs.size > 1) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            availableTabs.forEach { (tabKey, tabLabel) ->
+                val active = selectedTab == tabKey
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { selectedTab = tabKey },
+                ) {
+                    Text(
+                        text = tabLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
     }
@@ -3056,11 +3183,11 @@ private fun MenuMyAdsSection(
             ) {
                 Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = if (selectedTab == "MUNDO") "Sem publicações no Mundo" else "Sem publicações na Comunidade",
+                        text = if (selectedTab == "MUNDO") "Sem publicações no Mundo" else "Sem publicações ainda",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     )
                     Text(
-                        text = "Toque em + Publicar para partilhar conteúdo neste espaço.",
+                        text = "Toque em + Publicar para partilhar conteúdo na Konexão.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -3068,6 +3195,9 @@ private fun MenuMyAdsSection(
             }
         } else {
             targetPosts.forEach { post ->
+                val postSponsorActive = post.isSponsorActive()
+                val postExpired = post.isExpired()
+                val postTitle = post.title.ifBlank { post.description.take(45) }
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -3075,13 +3205,40 @@ private fun MenuMyAdsSection(
                         .fillMaxWidth()
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
                 ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = post.title.ifBlank { post.authorName },
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = postTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (postSponsorActive) {
+                                val remH = post.remainingSponsorHours()
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color(0xFFD98218).copy(alpha = 0.16f),
+                                ) {
+                                    Text(
+                                        text = if (remH > 0) "⚡ Destaque (${remH}h)" else "⚡ Em Destaque",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color(0xFFB26309),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+                            } else if (postExpired) {
+                                Text(
+                                    text = "Expirado",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
                         Text(
                             text = "${post.authorName} • ${post.authorLocation} • ❤️ ${post.likesCount} • 💬 ${post.commentsCount} • 👁 ${post.viewsCount}",
                             style = MaterialTheme.typography.labelSmall,
@@ -3093,9 +3250,48 @@ private fun MenuMyAdsSection(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (!postExpired && !postSponsorActive) {
+                            Button(
+                                onClick = {
+                                    if (walletBalanceKz < ProductRepository.SPONSOR_PRICE_12H_DT) {
+                                        Toast.makeText(
+                                            context,
+                                            "Precisa de pelo menos ${ProductRepository.SPONSOR_PRICE_12H_DT} DT para impulsionar.",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                        onGoToWalletTopUp()
+                                    } else {
+                                        boostTarget = Triple(post.id, postTitle, false)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("boost_post_button_${post.id}"),
+                            ) {
+                                Text("⚡ Impulsionar (DT)")
+                            }
+                        }
                     }
                 }
             }
+        }
+        boostTarget?.let { (targetId, targetTitle, isProduct) ->
+            BoostItemDialog(
+                itemTitle = targetTitle,
+                walletBalanceDt = walletBalanceKz,
+                onDismiss = { boostTarget = null },
+                onConfirmBoost = { scope, days ->
+                    onBoostItemWithWallet(targetId, isProduct, scope, days) { res ->
+                        res.onSuccess {
+                            Toast.makeText(context, "Publicação impulsionada por ${days}d! ⚡", Toast.LENGTH_SHORT).show()
+                        }.onFailure { err ->
+                            Toast.makeText(context, err.message ?: "Erro ao impulsionar.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    boostTarget = null
+                },
+            )
         }
         return
     }
@@ -3459,19 +3655,20 @@ private fun MenuMyAdsSection(
                                 if (walletBalanceKz < ProductRepository.SPONSOR_PRICE_12H_DT) {
                                     Toast.makeText(
                                         context,
-                                        "Precisa de pelo menos ${ProductRepository.SPONSOR_PRICE_12H_DT} DT na carteira para patrocinar.",
+                                        "Precisa de pelo menos ${ProductRepository.SPONSOR_PRICE_12H_DT} DT na carteira para impulsionar.",
                                         Toast.LENGTH_SHORT,
                                     ).show()
                                     onGoToWalletTopUp()
                                 } else {
-                                    productToSponsor = prod
+                                    boostTarget = Triple(prod.id, prod.title, true)
                                 }
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .minimumInteractiveComponentSize(),
+                                .minimumInteractiveComponentSize()
+                                .testTag("boost_product_button_${prod.id}"),
                         ) {
-                            Text("Patrocinar (50+ DT)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("⚡ Impulsionar (DT)", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -3479,52 +3676,64 @@ private fun MenuMyAdsSection(
         }
     }
 
-    productToSponsor?.let { target ->
-        SponsorDurationDialog(
-            product = target,
+    boostTarget?.let { (targetId, targetTitle, isProduct) ->
+        BoostItemDialog(
+            itemTitle = targetTitle,
             walletBalanceDt = walletBalanceKz,
-            onDismiss = { productToSponsor = null },
-            onConfirmHours = { hours ->
-                onSponsorProductWithWallet(target.id, hours) { res ->
+            onDismiss = { boostTarget = null },
+            onConfirmBoost = { scope, days ->
+                onBoostItemWithWallet(targetId, isProduct, scope, days) { res ->
                     res.onSuccess {
-                        Toast.makeText(context, "Anúncio patrocinado por ${hours}h! 🔥", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Impulsionado com sucesso por ${days}d! ⚡", Toast.LENGTH_SHORT).show()
                     }.onFailure { err ->
-                        Toast.makeText(context, err.message ?: "Erro ao patrocinar.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, err.message ?: "Erro ao impulsionar.", Toast.LENGTH_LONG).show()
                     }
                 }
-                productToSponsor = null
+                boostTarget = null
             },
         )
     }
 }
 
 @Composable
-private fun SponsorDurationDialog(
-    product: ProductEntity,
+private fun BoostItemDialog(
+    itemTitle: String,
     walletBalanceDt: Long,
     onDismiss: () -> Unit,
-    onConfirmHours: (Int) -> Unit,
+    onConfirmBoost: (scope: String, days: Int) -> Unit,
 ) {
-    var selectedHours by remember { mutableIntStateOf(24) }
-    val options = listOf(
-        Triple(12, "12 horas", ProductRepository.SPONSOR_PRICE_12H_DT),
-        Triple(24, "1 dia (24 horas)", ProductRepository.SPONSOR_PRICE_1D_DT),
-        Triple(72, "3 dias (72 horas)", ProductRepository.SPONSOR_PRICE_3D_DT),
-    )
-    val selectedCost = ProductRepository.sponsorCostForHours(selectedHours)
-    val canAfford = walletBalanceDt >= selectedCost
+    var selectedScope by remember { mutableStateOf(SponsorScope.LOCAL) }
+    var selectedDays by remember { mutableIntStateOf(1) }
+
+    val dailyRate = if (selectedScope == SponsorScope.NATIONAL) {
+        ProductRepository.SPONSOR_PRICE_1D_DT
+    } else {
+        ProductRepository.SPONSOR_PRICE_12H_DT
+    }
+    val totalCost = dailyRate * selectedDays
+    val canAfford = walletBalanceDt >= totalCost
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Patrocinar Anúncio") },
+        title = { Text("⚡ Impulsionar Publicação") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Escolha a duração para destacar \"${product.title}\" no topo da vitrine (até 100 DT/dia):",
+                    text = "Destaque \"$itemTitle\" no topo do feed da Konexão:",
                     style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                options.forEach { (hours, label, cost) ->
-                    val selected = selectedHours == hours
+
+                Text(
+                    text = "1. Alcance do Impulso:",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                )
+                listOf(
+                    SponsorScope.LOCAL to "Apenas Minha Região (50 DT / dia)",
+                    SponsorScope.NATIONAL to "Todo o Angola (100 DT / dia)",
+                ).forEach { (scopeKey, label) ->
+                    val selected = selectedScope == scopeKey
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = if (selected) {
@@ -3540,25 +3749,41 @@ private fun SponsorDurationDialog(
                                 shape = MaterialTheme.shapes.medium,
                             )
                             .clip(MaterialTheme.shapes.medium)
-                            .clickable { selectedHours = hours },
+                            .clickable { selectedScope = scopeKey }
+                            .testTag("boost_scope_$scopeKey"),
                     ) {
-                        Row(
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            )
-                            Text(
-                                text = FormatUtils.formatDt(cost),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
+                        )
                     }
                 }
+
+                Text(
+                    text = "2. Duração (dias):",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(1, 3, 7).forEach { days ->
+                        val selected = selectedDays == days
+                        FilterChip(
+                            selected = selected,
+                            onClick = { selectedDays = days },
+                            label = { Text("${days}d (${FormatUtils.formatDt(dailyRate * days)})") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("boost_days_$days"),
+                        )
+                    }
+                }
+
                 if (!canAfford) {
                     Text(
                         text = "Saldo insuficiente (${FormatUtils.formatDt(walletBalanceDt)} disponível).",
@@ -3570,10 +3795,11 @@ private fun SponsorDurationDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirmHours(selectedHours) },
+                onClick = { onConfirmBoost(selectedScope, selectedDays) },
                 enabled = canAfford,
+                modifier = Modifier.testTag("boost_confirm_button"),
             ) {
-                Text("Patrocinar (${FormatUtils.formatDt(selectedCost)})")
+                Text("Impulsionar (${FormatUtils.formatDt(totalCost)})")
             }
         },
         dismissButton = {
@@ -3587,9 +3813,11 @@ private fun SponsorDurationDialog(
 @Composable
 private fun MenuMostSearchedSection(
     demands: List<SearchDemandEntity>,
+    sellerProvince: String? = null,
+    isStoreAccount: Boolean = true,
     onPublishDemandClick: (String) -> Unit,
 ) {
-    if (demands.isEmpty()) {
+    if (!isStoreAccount) {
         Card(
             shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
@@ -3600,11 +3828,82 @@ private fun MenuMostSearchedSection(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "Ainda sem procuras registadas",
+                    text = "Painel B2B exclusivo para Lojas e Empresas",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 )
                 Text(
-                    text = "Quando os compradores pesquisarem algo que ainda não existe na vitrine, aparece aqui para aproveitar a oportunidade!",
+                    text = "Contas Loja ou Empresa têm acesso às tendências de procura na sua província para publicar o que os clientes procuram.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        return
+    }
+
+    val defaultProvince = sellerProvince?.takeIf { it.isNotBlank() } ?: "Todas"
+    var selectedProvinceFilter by remember(defaultProvince) { mutableStateOf(defaultProvince) }
+
+    val availableProvinces = remember(demands, defaultProvince) {
+        buildList {
+            if (defaultProvince != "Todas") add(defaultProvince)
+            add("Todas")
+            demands.map { it.province }
+                .filter { it.isNotBlank() && it != "Todas" && it != defaultProvince }
+                .distinct()
+                .sorted()
+                .forEach { add(it) }
+        }
+    }
+
+    val filteredTop10 = remember(demands, selectedProvinceFilter) {
+        demands
+            .filter { demand ->
+                selectedProvinceFilter == "Todas" ||
+                    demand.province.equals(selectedProvinceFilter, ignoreCase = true) ||
+                    demand.province == "Todas"
+            }
+            .sortedByDescending { it.searchesCount }
+            .take(10)
+    }
+
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        items(availableProvinces) { prov ->
+            FilterChip(
+                selected = selectedProvinceFilter == prov,
+                onClick = { selectedProvinceFilter = prov },
+                label = { Text(if (prov == "Todas") "Todas (Angola)" else prov) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+            )
+        }
+    }
+
+    if (filteredTop10.isEmpty()) {
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = if (selectedProvinceFilter == "Todas") {
+                        "Ainda sem procuras registadas"
+                    } else {
+                        "Sem procuras registadas em $selectedProvinceFilter"
+                    },
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
+                Text(
+                    text = "Quando os clientes pesquisarem produtos ou serviços que ainda não existem na região, o Top 10 aparece aqui!",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -3614,12 +3913,12 @@ private fun MenuMostSearchedSection(
     }
 
     Text(
-        text = "Produtos que clientes pesquisaram e não encontraram na vitrine. Toque para publicar já:",
+        text = "Top 10 procuras em ${if (selectedProvinceFilter == "Todas") "toda Angola" else selectedProvinceFilter}. Aproveite a oportunidade:",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-    demands.forEach { demand ->
+    filteredTop10.forEach { demand ->
         Card(
             shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -3629,29 +3928,36 @@ private fun MenuMostSearchedSection(
                 .clip(MaterialTheme.shapes.large)
                 .clickable { onPublishDemandClick(demand.displayTerm) },
         ) {
-            Row(
+            Column(
                 modifier = Modifier.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = demand.displayTerm,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${demand.searchesCount} procura${if (demand.searchesCount > 1) "s" else ""} • ${if (demand.province == "Todas") "Toda Angola" else demand.province}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = demand.displayTerm,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${demand.searchesCount} procura${if (demand.searchesCount > 1) "s" else ""} • ${if (demand.province == "Todas") "Toda Angola" else demand.province}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 Button(
                     onClick = { onPublishDemandClick(demand.displayTerm) },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize(),
                 ) {
-                    Text("Publicar")
+                    Text("Criar Anúncio para esta Procura")
                 }
             }
         }

@@ -235,7 +235,7 @@ fun SellerAuthDialog(
                             }
                         }
                         Text(
-                            text = "Acesso de Vendedor",
+                            text = "Acesso à Konexão",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
                     }
@@ -451,16 +451,16 @@ private fun SellerAuthFlowContent(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (isPublishGate) {
-                                    "Para publicar precisa estar cadastrado ou fazer login"
+                                    "Para publicar precisa estar registado ou fazer login"
                                 } else {
-                                    "Área do Vendedor"
+                                    "Bem-vindo à Konexão"
                                 },
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Comece a vender com 7 dias grátis em toda Angola ou entre na sua conta.",
+                                text = "Conecte-se em toda Angola como Pessoa ou Loja / Empresa.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
                             )
@@ -559,7 +559,7 @@ private fun SellerAuthFlowContent(
             // ==========================================
             "LOGIN" -> {
                 AuthStepHeader(
-                    title = "Login de Vendedor",
+                    title = "Entrar na Konexão",
                     subtitle = "Entre na sua conta a partir de qualquer dispositivo com o seu telefone e PIN pessoal:",
                     onBack = { mode = "CHOICE" },
                 )
@@ -717,12 +717,12 @@ private fun SellerAuthFlowContent(
             }
 
             // ==========================================
-            // 3. REGISTER TIERS: Básico vs Verificado vs Empresa
+            // 3. REGISTER TIERS: Pessoa vs Loja ou Empresa
             // ==========================================
             "REGISTER_TIERS" -> {
                 AuthStepHeader(
-                    title = "Escolha o Tipo de Conta",
-                    subtitle = "Selecione o plano desejado para começar com 7 dias grátis:",
+                    title = "Como queres usar a Konexão?",
+                    subtitle = "Escolha o tipo de conta mais adequado para si:",
                     onBack = { mode = "CHOICE" },
                 )
 
@@ -731,9 +731,9 @@ private fun SellerAuthFlowContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     TierChoiceCard(
-                        title = "1. Vendedor Básico",
-                        quota = "${ProductRepository.BASIC_DAILY_LIMIT} anúncios / dia",
-                        perks = "Ativa na hora • 7 dias grátis • Sem enviar BI",
+                        title = "1. Pessoa",
+                        quota = "Conta Pessoal • Grátis",
+                        perks = "Publique na Comunidade (24h), converse, faça conexões e receba DT • Sem BI no cadastro",
                         isVerified = false,
                         isCompany = false,
                         selected = selectedTier == SellerTier.BASIC,
@@ -747,26 +747,10 @@ private fun SellerAuthFlowContent(
                             .testTag("auth_tier_basic_button"),
                     )
                     TierChoiceCard(
-                        title = "2. Vendedor Verificado",
-                        quota = "${ProductRepository.VERIFIED_DAILY_LIMIT} anúncios / dia",
-                        perks = "Selo azul ✓ • Prioridade Vitrine • BI + Selfie ao vivo",
+                        title = "2. Loja ou Empresa",
+                        quota = "Conta Comercial • Loja Oficial",
+                        perks = "Venda no Mercado (48h), Painel B2B, Carteira completa e Patrocínios • BI obrigatório + NIF",
                         isVerified = true,
-                        isCompany = false,
-                        selected = selectedTier == SellerTier.VERIFIED,
-                        onClick = {
-                            selectedTier = SellerTier.VERIFIED
-                            errorMessage = null
-                            mode = "REGISTER_FORM"
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("auth_tier_verified_button"),
-                    )
-                    TierChoiceCard(
-                        title = "3. Conta Empresa",
-                        quota = "Até 10 anúncios / dia",
-                        perks = "Perfil comercial / Loja • NIF opcional • Selo Empresa Verificada ✓ após BI",
-                        isVerified = false,
                         isCompany = true,
                         selected = selectedTier == SellerTier.COMPANY,
                         onClick = {
@@ -789,17 +773,17 @@ private fun SellerAuthFlowContent(
             }
 
             // ==========================================
-            // 3.1 REGISTER FORM: Fill form tailored to selected tier
+            // 3.1 REGISTER FORM: Fill form tailored to selected account type
             // ==========================================
             "REGISTER_FORM" -> {
-                val formHeaderTitle = when (selectedTier) {
-                    SellerTier.VERIFIED -> "Formulário - Vendedor Verificado"
-                    SellerTier.COMPANY -> "Formulário - Conta Empresa"
-                    else -> "Formulário - Vendedor Básico"
+                val formHeaderTitle = if (selectedTier == SellerTier.COMPANY) {
+                    "Cadastro - Loja ou Empresa"
+                } else {
+                    "Cadastro - Conta Pessoa"
                 }
                 AuthStepHeader(
                     title = formHeaderTitle,
-                    subtitle = "Preencha os seus dados para ativar os seus 7 dias grátis:",
+                    subtitle = "Preencha os seus dados para criar a sua conta Konexão:",
                     onBack = { mode = "REGISTER_TIERS" },
                 )
 
@@ -988,7 +972,7 @@ private fun SellerAuthFlowContent(
                             companyNif = InputSanitizer.clampInput(raw, 30)
                             errorMessage = null
                         },
-                        label = { Text("NIF da Empresa (opcional)") },
+                        label = { Text("NIF da Loja ou Empresa (opcional)") },
                         placeholder = { Text("Ex: 5401234567") },
                         supportingText = {
                             Text("Destaque comercial para lojas e empresas em Angola.")
@@ -1000,9 +984,8 @@ private fun SellerAuthFlowContent(
                     )
                 }
 
-                // VERIFIED & OPTIONAL COMPANY: STRICT BI CAMERA VERIFICATION (NO GALLERY ALLOWED)
-                AnimatedVisibility(visible = selectedTier == SellerTier.VERIFIED || selectedTier == SellerTier.COMPANY) {
-                    val biRequired = selectedTier == SellerTier.VERIFIED
+                // STORE ACCOUNT: MANDATORY BI CAMERA VERIFICATION (NO GALLERY ALLOWED)
+                AnimatedVisibility(visible = selectedTier == SellerTier.COMPANY) {
                     Card(
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1020,20 +1003,12 @@ private fun SellerAuthFlowContent(
                             ) {
                                 Icon(Icons.Outlined.Badge, contentDescription = null, tint = Color(0xFF1E88E5))
                                 Text(
-                                    text = if (biRequired) {
-                                        "Documentos BI & Selfie (Apenas Câmara na hora)"
-                                    } else {
-                                        "BI do Responsável (opcional agora — libera 10 anúncios/dia)"
-                                    },
+                                    text = "Documentos BI & Selfie (Obrigatório • Câmara ao vivo)",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 )
                             }
                             Text(
-                                text = if (biRequired) {
-                                    "Por segurança, fotos da galeria ou PDF NÃO são permitidos. Tire as fotos da Frente, Verso e Selfie ao vivo."
-                                } else {
-                                    "Pode enviar o BI agora pela câmara ou mais tarde em Menu > Plano para ativar 10 anúncios/dia e selo Empresa Verificada ✓."
-                                },
+                                text = "Para contas Loja ou Empresa, o Bilhete de Identidade (Frente, Verso) e Selfie ao vivo são obrigatórios para validação comercial.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1155,10 +1130,7 @@ private fun SellerAuthFlowContent(
                             errorMessage = "Por favor, insira um número de WhatsApp válido com 9 dígitos."
                             return@Button
                         }
-                        val companyStartedBi = selectedTier == SellerTier.COMPANY && (
-                            biNumber.trim().isNotEmpty() || biFrontUri != null || biBackUri != null || selfieUri != null
-                            )
-                        if (selectedTier == SellerTier.VERIFIED || companyStartedBi) {
+                        if (selectedTier == SellerTier.COMPANY) {
                             if (biNumber.trim().length < 6) {
                                 errorMessage = "Por favor, insira o número do Bilhete de Identidade válido."
                                 return@Button
@@ -1200,7 +1172,7 @@ private fun SellerAuthFlowContent(
                     onClick = { mode = "REGISTER_TIERS" },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Trocar tipo de vendedor")
+                    Text("Trocar tipo de conta")
                 }
             }
 
@@ -1454,7 +1426,7 @@ private fun SellerAuthFlowContent(
                         Text("A criar conta...")
                     } else {
                         Text(
-                            text = if (selectedTier == SellerTier.VERIFIED) "Guardar PIN e Ativar Verificado (7 Dias)" else "Guardar PIN e Ativar Conta (7 Dias)",
+                            text = if (selectedTier == SellerTier.COMPANY) "Guardar PIN e Criar Loja / Empresa" else "Guardar PIN e Criar Conta Konexão",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         )
                     }

@@ -244,6 +244,8 @@ class SupabaseCloudClient(
                 put("views_count", product.viewsCount)
                 if (includeExtended) {
                     put("author_connections_count", product.authorConnectionsCount)
+                    put("account_type", product.accountType)
+                    put("sponsor_scope", product.sponsorScope)
                 }
             }
 
@@ -303,12 +305,14 @@ class SupabaseCloudClient(
                     alternativeContact = obj.optString("alternative_contact"),
                     sellerAvatarPath = obj.optString("seller_avatar_path"),
                     sellerVerified = obj.optBoolean("seller_verified", false),
+                    accountType = obj.optString("account_type", AccountType.STORE).ifBlank { AccountType.STORE },
                     originProvince = obj.optString("origin_province", "Luanda"),
                     originMunicipality = obj.optString("origin_municipality", "Luanda"),
                     targetProvince = obj.optString("target_province", "Luanda"),
                     targetMunicipality = obj.optString("target_municipality", "Luanda"),
                     isFeatured = obj.optBoolean("is_featured", false),
                     sponsoredUntil = obj.optLong("sponsored_until", 0L),
+                    sponsorScope = obj.optString("sponsor_scope", SponsorScope.LOCAL).ifBlank { SponsorScope.LOCAL },
                     mediaType = obj.optString("media_type", ProductMediaType.PHOTOS.raw),
                     mediaPathsJson = obj.optString("media_paths_json", "[]"),
                     thumbnailPath = obj.optString("thumbnail_path"),
@@ -635,10 +639,13 @@ class SupabaseCloudClient(
     suspend fun upsertSeller(profile: SellerProfileEntity): Result<Unit> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.success(Unit)
         runCatching {
-            val payload = JSONObject().apply {
+            fun buildPayload(includeExtended: Boolean) = JSONObject().apply {
                 put("device_id", profile.deviceId)
                 put("account_number", profile.accountNumber)
                 put("seller_tier", profile.sellerTier)
+                if (includeExtended) {
+                    put("account_type", profile.accountType)
+                }
                 put("company_nif", profile.companyNif)
                 put("name", profile.name)
                 put("bio", profile.bio)
@@ -666,12 +673,26 @@ class SupabaseCloudClient(
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/sellers?on_conflict=device_id")
                 .withSupabaseHeaders("resolution=merge-duplicates")
-                .post(payload.toString().toRequestBody(jsonMediaType))
+                .post(buildPayload(true).toString().toRequestBody(jsonMediaType))
                 .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
+            val firstCode = client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) return@runCatching
+                if (resp.code == 400 || resp.code == 404) resp.code else {
                     val errBody = resp.body?.string().orEmpty()
                     throw IllegalStateException("Erro ao sincronizar vendedor (${resp.code}): $errBody")
+                }
+            }
+            if (firstCode == 400 || firstCode == 404) {
+                val fallbackReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/sellers?on_conflict=device_id")
+                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .post(buildPayload(false).toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(fallbackReq).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        val errBody = resp.body?.string().orEmpty()
+                        throw IllegalStateException("Erro ao sincronizar vendedor (${resp.code}): $errBody")
+                    }
                 }
             }
         }
@@ -1553,12 +1574,22 @@ class SupabaseCloudClient(
         }
     }
 
-    private fun parseSellerJson(o: JSONObject): SellerProfileEntity = SellerProfileEntity(
-        id = 1,
-        deviceId = o.optString("device_id"),
-        accountNumber = o.optString("account_number"),
-        sellerTier = o.optString("seller_tier", SellerTier.BASIC),
-        companyNif = o.optString("company_nif"),
+    private fun parseSellerJson(o: JSONObject): SellerProfileEntity {
+        val tier = o.optString("seller_tier", SellerTier.BASIC)
+        val rawAcctType = o.optString("account_type", "")
+        val resolvedAcctType = when {
+            rawAcctType == AccountType.STORE -> AccountType.STORE
+            rawAcctType == AccountType.PERSON -> AccountType.PERSON
+            tier == SellerTier.COMPANY -> AccountType.STORE
+            else -> AccountType.PERSON
+        }
+        return SellerProfileEntity(
+            id = 1,
+            deviceId = o.optString("device_id"),
+            accountNumber = o.optString("account_number"),
+            sellerTier = tier,
+            accountType = resolvedAcctType,
+            companyNif = o.optString("company_nif"),
         name = o.optString("name"),
         bio = o.optString("bio"),
         contact = o.optString("contact"),
@@ -1583,7 +1614,8 @@ class SupabaseCloudClient(
         updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
         referredBy = o.optString("referred_by"),
         connectionsCount = o.optInt("connections_count", 0),
-    )
+        )
+    }
 
     suspend fun fetchNotificationsCloud(deviceId: String): Result<List<AppNotificationEntity>> =
         withContext(Dispatchers.IO) {
@@ -1879,6 +1911,7 @@ class SupabaseCloudClient(
                 termKey = o.getString("term_key"),
                 displayTerm = o.optString("display_term", termKey),
                 province = o.optString("province", "Todas"),
+                municipality = o.optString("municipality", "Todos").ifBlank { "Todos" },
                 searchesCount = o.optInt("searches_count", 1),
                 lastSearchedAt = o.optLong("last_searched_at", System.currentTimeMillis()),
                 lastNotifiedAt = o.optLong("last_notified_at", 0L),
@@ -1889,10 +1922,13 @@ class SupabaseCloudClient(
     suspend fun upsertSearchDemand(demand: SearchDemandEntity): Result<Unit> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.success(Unit)
         runCatching {
-            val payload = JSONObject().apply {
+            fun buildPayload(includeExtended: Boolean) = JSONObject().apply {
                 put("term_key", demand.termKey)
                 put("display_term", demand.displayTerm)
                 put("province", demand.province)
+                if (includeExtended) {
+                    put("municipality", demand.municipality)
+                }
                 put("searches_count", demand.searchesCount)
                 put("last_searched_at", demand.lastSearchedAt)
                 put("last_notified_at", demand.lastNotifiedAt)
@@ -1900,10 +1936,21 @@ class SupabaseCloudClient(
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/search_demands?on_conflict=term_key")
                 .withSupabaseHeaders("resolution=merge-duplicates")
-                .post(payload.toString().toRequestBody(jsonMediaType))
+                .post(buildPayload(true).toString().toRequestBody(jsonMediaType))
                 .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("Erro ao gravar procura (${resp.code})")
+            val firstCode = client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) return@runCatching
+                if (resp.code == 400 || resp.code == 404) resp.code else throw IllegalStateException("Erro ao gravar procura (${resp.code})")
+            }
+            if (firstCode == 400 || firstCode == 404) {
+                val fallbackReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/search_demands?on_conflict=term_key")
+                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .post(buildPayload(false).toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(fallbackReq).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro ao gravar procura (${resp.code})")
+                }
             }
         }
     }
@@ -1912,7 +1959,7 @@ class SupabaseCloudClient(
         if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
         runCatching {
             val req = Request.Builder()
-                .url("$baseUrl/rest/v1/search_demands?order=searches_count.desc,last_searched_at.desc&limit=12")
+                .url("$baseUrl/rest/v1/search_demands?order=searches_count.desc,last_searched_at.desc&limit=30")
                 .withSupabaseHeaders()
                 .get()
                 .build()
@@ -1929,6 +1976,7 @@ class SupabaseCloudClient(
                             termKey = o.getString("term_key"),
                             displayTerm = o.optString("display_term"),
                             province = o.optString("province", "Todas"),
+                            municipality = o.optString("municipality", "Todos").ifBlank { "Todos" },
                             searchesCount = o.optInt("searches_count", 1),
                             lastSearchedAt = o.optLong("last_searched_at", System.currentTimeMillis()),
                             lastNotifiedAt = o.optLong("last_notified_at", 0L),
@@ -2032,12 +2080,17 @@ class SupabaseCloudClient(
                                 authorLocation = o.optString("author_location", "Luanda, AO"),
                                 authorBadge = o.optString("author_badge"),
                                 isSeed = o.optBoolean("is_seed", false),
+                                isFeatured = o.optBoolean("is_featured", false),
+                                sponsoredUntil = o.optLong("sponsored_until", 0L),
+                                sponsorScope = o.optString("sponsor_scope", SponsorScope.LOCAL).ifBlank { SponsorScope.LOCAL },
+                                accountType = o.optString("account_type", AccountType.PERSON).ifBlank { AccountType.PERSON },
                                 likesCount = o.optInt("likes_count", 0),
                                 dislikesCount = o.optInt("dislikes_count", 0),
                                 commentsCount = o.optInt("comments_count", 0),
                                 viewsCount = o.optInt("views_count", 0),
                                 authorConnectionsCount = o.optInt("author_connections_count", 0),
                                 createdAt = o.optLong("created_at", System.currentTimeMillis()),
+                                expiresAt = o.optLong("expires_at", 0L),
                             ),
                         )
                     }
@@ -2068,6 +2121,11 @@ class SupabaseCloudClient(
                         put("views_count", post.viewsCount)
                         put("author_connections_count", post.authorConnectionsCount)
                         put("media_paths_json", post.mediaPathsJson)
+                        put("is_featured", post.isFeatured)
+                        put("sponsored_until", post.sponsoredUntil)
+                        put("sponsor_scope", post.sponsorScope)
+                        put("account_type", post.accountType)
+                        put("expires_at", post.expiresAt)
                     }
                     put("created_at", post.createdAt)
                 }

@@ -76,6 +76,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -176,11 +177,18 @@ fun PublishScreen(
     }
 
     val context = LocalContext.current
+    val isPersonAccount = sellerProfile.isPersonAccount()
     val isVerifiedSeller = sellerProfile.isVerifiedSeller()
     val dailyLimit = sellerProfile.dailyPublishLimit()
     val walletBalance = sellerProfile.walletBalanceKz
     val minSponsorCost = ProductRepository.SPONSOR_PRICE_1D_DT
     val selectedSponsorCost = ProductRepository.sponsorCostForDays(form.sponsorDays)
+
+    LaunchedEffect(isPersonAccount) {
+        if (isPersonAccount && form.publishDestination != FeedType.COMUNIDADE) {
+            onPublishDestinationChanged(FeedType.COMUNIDADE)
+        }
+    }
 
     var pendingCameraAction by remember { mutableStateOf<String?>(null) }
     var currentCameraTempPair by remember { mutableStateOf<Pair<File, Uri>?>(null) }
@@ -318,45 +326,47 @@ fun PublishScreen(
                 .padding(horizontal = 16.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Clean Header + Destination Selector (Mercado / Comunidade / Mundo)
+            // Clean Header + Destination Selector (STORE only; PERSON uses simplified social flow)
             Text(
-                text = stringResource(R.string.publish_title),
+                text = if (isPersonAccount) "Publicar na Konexão" else stringResource(R.string.publish_title),
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onBackground,
             )
 
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = form.publishDestination == "MERCADO",
-                    onClick = { onPublishDestinationChanged("MERCADO") },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                    icon = { Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    modifier = Modifier.testTag("publish_dest_mercado"),
-                ) {
-                    Text("Mercado")
-                }
-                SegmentedButton(
-                    selected = form.publishDestination == FeedType.COMUNIDADE,
-                    onClick = { onPublishDestinationChanged(FeedType.COMUNIDADE) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                    icon = { Icon(Icons.Outlined.Groups, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    modifier = Modifier.testTag("publish_dest_comunidade"),
-                ) {
-                    Text("Comunidade")
-                }
-                SegmentedButton(
-                    selected = form.publishDestination == FeedType.MUNDO,
-                    onClick = { onPublishDestinationChanged(FeedType.MUNDO) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                    icon = { Icon(Icons.Outlined.Public, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    modifier = Modifier.testTag("publish_dest_mundo"),
-                ) {
-                    Text("Mundo")
+            if (!isPersonAccount) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = form.publishDestination == "MERCADO",
+                        onClick = { onPublishDestinationChanged("MERCADO") },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                        icon = { Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        modifier = Modifier.testTag("publish_dest_mercado"),
+                    ) {
+                        Text("Mercado")
+                    }
+                    SegmentedButton(
+                        selected = form.publishDestination == FeedType.COMUNIDADE,
+                        onClick = { onPublishDestinationChanged(FeedType.COMUNIDADE) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                        icon = { Icon(Icons.Outlined.Groups, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        modifier = Modifier.testTag("publish_dest_comunidade"),
+                    ) {
+                        Text("Comunidade")
+                    }
+                    SegmentedButton(
+                        selected = form.publishDestination == FeedType.MUNDO,
+                        onClick = { onPublishDestinationChanged(FeedType.MUNDO) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                        icon = { Icon(Icons.Outlined.Public, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        modifier = Modifier.testTag("publish_dest_mundo"),
+                    ) {
+                        Text("Mundo")
+                    }
                 }
             }
 
-            if (form.publishDestination != "MERCADO") {
-                val isMundo = form.publishDestination == FeedType.MUNDO
+            if (isPersonAccount || form.publishDestination != "MERCADO") {
+                val isMundo = !isPersonAccount && form.publishDestination == FeedType.MUNDO
                 Surface(
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
@@ -369,11 +379,15 @@ fun PublishScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         Text(
-                            text = if (isMundo) "Nova Reflexão no Mundo" else "Nova Publicação na Comunidade",
+                            text = when {
+                                isPersonAccount -> "Partilhar com a tua rede"
+                                isMundo -> "Nova Reflexão no Mundo"
+                                else -> "Nova Publicação na Comunidade"
+                            },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
 
-                        if (!isMundo) {
+                        if (!isPersonAccount && !isMundo) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     text = "Categoria da conversa",
@@ -396,27 +410,37 @@ fun PublishScreen(
                             }
                         }
 
-                        OutlinedTextField(
-                            value = form.title,
-                            onValueChange = onTitleChanged,
-                            label = { Text("Título *") },
-                            placeholder = {
-                                Text(if (isMundo) "Ex: Como lidar com dias intensos..." else "Ex: Alerta no trânsito ou dica do dia...")
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("publish_social_title_input"),
-                        )
+                        if (!isPersonAccount) {
+                            OutlinedTextField(
+                                value = form.title,
+                                onValueChange = onTitleChanged,
+                                label = { Text("Título *") },
+                                placeholder = {
+                                    Text(if (isMundo) "Ex: Como lidar com dias intensos..." else "Ex: Alerta no trânsito ou dica do dia...")
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("publish_social_title_input"),
+                            )
+                        }
 
                         OutlinedTextField(
                             value = form.description,
                             onValueChange = onDescriptionChanged,
-                            label = { Text("Mensagem *") },
-                            placeholder = { Text("Escreva a sua opinião, história ou reflexão...") },
-                            minLines = 4,
-                            maxLines = 8,
+                            label = { Text(if (isPersonAccount) "O que queres partilhar? *" else "Mensagem *") },
+                            placeholder = {
+                                Text(
+                                    if (isPersonAccount) {
+                                        "Escreve um pensamento, novidade ou momento do teu dia..."
+                                    } else {
+                                        "Escreva a sua opinião, história ou reflexão..."
+                                    },
+                                )
+                            },
+                            minLines = if (isPersonAccount) 5 else 4,
+                            maxLines = 10,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -540,7 +564,13 @@ fun PublishScreen(
                         }
 
                         Button(
-                            onClick = onPublishSocialClick,
+                            onClick = {
+                                if (isPersonAccount) {
+                                    onTitleChanged("")
+                                    onPublishDestinationChanged(FeedType.COMUNIDADE)
+                                }
+                                onPublishSocialClick()
+                            },
                             enabled = !form.isPublishing,
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier
@@ -557,7 +587,13 @@ fun PublishScreen(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text("A publicar...")
                             } else {
-                                Text(if (isMundo) "Publicar no Mundo" else "Publicar na Comunidade")
+                                Text(
+                                    when {
+                                        isPersonAccount -> "Publicar na Konexão"
+                                        isMundo -> "Publicar no Mundo"
+                                        else -> "Publicar na Comunidade"
+                                    },
+                                )
                             }
                         }
                     }

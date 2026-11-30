@@ -130,11 +130,14 @@ class SocialAndChatRepository(
         mediaFilenames: List<String> = emptyList(),
         authorLocationOverride: String = "",
     ): SocialFeedPostEntity {
-        val cleanTitle = InputSanitizer.requireSafeText(title, "Título", 90, required = true)
         val cleanDesc = InputSanitizer.requireSafeText(description, "Conteúdo", 600, required = true, allowNewlines = true)
+        val rawOrFallbackTitle = title.trim().ifBlank { cleanDesc.lineSequence().firstOrNull()?.take(40).orEmpty() }
+        val cleanTitle = InputSanitizer.requireSafeText(rawOrFallbackTitle, "Título", 90, required = true)
         val profile = sellerProfileDao.getProfileSnapshot()
         val ownConnections = maxOf(connectionDao.countAcceptedHuman(), profile?.connectionsCount ?: 0)
         val now = System.currentTimeMillis()
+        val isStore = profile?.isStoreAccount() == true
+        val durationHours = if (isStore) 48L else 24L
         val postId = "soc_" + UUID.randomUUID().toString().take(10)
         val post = SocialFeedPostEntity(
             id = postId,
@@ -148,19 +151,22 @@ class SocialAndChatRepository(
             description = cleanDesc,
             mediaPathsJson = ProductEntity.encodeStringListJson(mediaFilenames),
             authorId = profile?.deviceId.orEmpty(),
-            authorName = profile?.name?.ifBlank { "Participante Konexão" } ?: "Participante Konexão",
+            authorName = profile?.name?.ifBlank { "Membro Konexão" } ?: "Membro Konexão",
             authorAvatar = profile?.avatarPath.orEmpty(),
             authorLocation = authorLocationOverride.ifBlank {
                 profile?.let { "${it.originMunicipality}, ${it.originProvince}" } ?: "Luanda, Angola"
             },
-            authorBadge = profile?.tierLabel().orEmpty(),
+            authorBadge = profile?.publicRoleBadge().orEmpty(),
             isSeed = false,
+            accountType = profile?.accountType ?: AccountType.PERSON,
+            sponsorScope = SponsorScope.LOCAL,
             likesCount = 0,
             userLiked = false,
             commentsCount = 0,
             viewsCount = 0,
             authorConnectionsCount = ownConnections,
             createdAt = now,
+            expiresAt = now + (durationHours * 60L * 60L * 1000L),
             syncStatus = "PENDING_UPLOAD",
         )
         feedPostDao.upsert(post)

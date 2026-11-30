@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -113,6 +114,9 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList(),
     )
+
+    fun observeTopDemandsByProvince(province: String): Flow<List<SearchDemandEntity>> =
+        repository.observeTopDemandsByProvince(province)
 
     private val guestProvinceFlow = combine(
         container.guestProvince,
@@ -415,7 +419,6 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
     fun onSearchDraftChanged(query: String) {
         val clamped = InputSanitizer.clampInput(query, InputSanitizer.MAX_SEARCH_QUERY)
         _searchDraft.value = clamped
-        submittedSearchQuery.value = InputSanitizer.sanitizeText(clamped, InputSanitizer.MAX_SEARCH_QUERY)
     }
 
     fun submitSearch(termOverride: String? = null) {
@@ -440,15 +443,22 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
         }
 
         viewModelScope.launch {
-            val all = repository.getAllProductsSnapshot()
+            val allProducts = repository.getAllProductsSnapshot().filterNot { it.isExpired() }
+            val allSocialPosts = (socialChatRepository.comunidadePosts.first() + socialChatRepository.mundoPosts.first())
+                .filterNot { it.isExpired() }
             val needle = raw.lowercase()
             val cat = selectedCategory.value
             val prov = container.selectedProvince.value
-            val matchCount = all.count { item ->
+            val mun = container.selectedMunicipality.value
+
+            val productMatches = allProducts.count { item ->
                 val matchesCategory = cat == "Todos" || item.category == cat
                 val matchesProvince = prov == "Todas" ||
                     item.originProvince.equals(prov, ignoreCase = true) ||
                     item.targetProvince.equals(prov, ignoreCase = true)
+                val matchesMunicipality = mun == "Todos" ||
+                    item.originMunicipality.equals(mun, ignoreCase = true) ||
+                    item.targetMunicipality.equals(mun, ignoreCase = true)
                 val matchesQuery = item.title.lowercase().contains(needle) ||
                     item.description.lowercase().contains(needle) ||
                     item.location.lowercase().contains(needle) ||
@@ -456,10 +466,24 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
                     item.originMunicipality.lowercase().contains(needle) ||
                     item.originProvince.lowercase().contains(needle) ||
                     item.category.lowercase().contains(needle)
-                matchesCategory && matchesProvince && matchesQuery
+                matchesCategory && matchesProvince && matchesMunicipality && matchesQuery
             }
-            if (matchCount == 0 && needle.length >= 3) {
-                repository.recordMissedSearchDemand(raw, prov)
+
+            val postMatches = allSocialPosts.count { post ->
+                val matchesProvince = prov == "Todas" ||
+                    post.authorLocation.contains(prov, ignoreCase = true)
+                val matchesMunicipality = mun == "Todos" ||
+                    post.authorLocation.contains(mun, ignoreCase = true)
+                val matchesQuery = post.title.lowercase().contains(needle) ||
+                    post.description.lowercase().contains(needle) ||
+                    post.authorName.lowercase().contains(needle) ||
+                    post.authorLocation.lowercase().contains(needle) ||
+                    post.emotionalCategory.lowercase().contains(needle)
+                matchesProvince && matchesMunicipality && matchesQuery
+            }
+
+            if (productMatches + postMatches == 0 && needle.length >= 3) {
+                repository.recordMissedSearchDemand(raw, prov, mun)
             }
         }
     }

@@ -148,6 +148,22 @@ class CarteiraViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun boostItemWithWallet(
+        targetId: String,
+        isProduct: Boolean,
+        scope: String,
+        days: Int,
+        onResult: (Result<Unit>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.boostItemWithWallet(targetId, isProduct, scope, days)
+                Unit
+            }
+            onResult(res)
+        }
+    }
+
     suspend fun getReferralStats(): ReferralStatsOutcome =
         repository.getReferralStats()
 

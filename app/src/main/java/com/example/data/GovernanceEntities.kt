@@ -88,6 +88,7 @@ data class SearchDemandEntity(
     @PrimaryKey val termKey: String,
     val displayTerm: String,
     val province: String = "Todas",
+    val municipality: String = "Todos",
     val searchesCount: Int = 1,
     val lastSearchedAt: Long = System.currentTimeMillis(),
     val lastNotifiedAt: Long = 0L,
@@ -249,6 +250,9 @@ interface AdminMemberDao {
 interface SearchDemandDao {
     @Query("SELECT * FROM search_demands ORDER BY searchesCount DESC, lastSearchedAt DESC LIMIT 12")
     fun observeTopDemands(): Flow<List<SearchDemandEntity>>
+
+    @Query("SELECT * FROM search_demands WHERE :province = 'Todas' OR province = :province OR province = 'Todas' ORDER BY CASE WHEN province = :province THEN 0 ELSE 1 END, searchesCount DESC, lastSearchedAt DESC LIMIT 10")
+    fun observeTopDemandsByProvince(province: String): Flow<List<SearchDemandEntity>>
 
     @Query("SELECT * FROM search_demands WHERE termKey = :termKey LIMIT 1")
     suspend fun getByTermKey(termKey: String): SearchDemandEntity?

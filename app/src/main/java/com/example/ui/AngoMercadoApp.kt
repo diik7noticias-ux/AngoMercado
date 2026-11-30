@@ -1,5 +1,8 @@
 package com.example.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -9,48 +12,42 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material3.Snackbar
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Sms
-import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Sms
-import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FabPosition
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,10 +55,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,22 +73,22 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.example.R
 import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.platform.LocalContext
 import com.example.data.AngolaGeography
 import com.example.data.ConnectionStatus
 import com.example.data.FeedType
 import com.example.data.FeedbackKind
 import com.example.data.SavedTargetType
 import com.example.ui.components.KonexaoBottomBar
-import com.example.ui.components.KonexaoTopChrome
+import com.example.ui.components.KonexaoDrawerContent
+import com.example.ui.components.KonexaoFullscreenSearchOverlay
+import com.example.ui.components.KonexaoTopBar
 import com.example.ui.components.NotificationsSheet
+import com.example.ui.components.SellerAuthDialog
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.ComunidadeScreen
 import com.example.ui.screens.ConversasScreen
+import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MenuScreen
 import com.example.ui.screens.MundoScreen
 import com.example.ui.screens.ProductDetailScreen
@@ -100,6 +99,7 @@ import com.example.util.DeviceLocationResolver
 import kotlinx.coroutines.launch
 
 object AppRoutes {
+    const val ROUTE_HOME = "home"
     const val ROUTE_VITRINE = "vitrine"
     const val ROUTE_COMUNIDADE = "comunidade"
     const val ROUTE_PUBLISH = "publish"
@@ -114,7 +114,7 @@ object AppRoutes {
 
 private data class TopLevelDestination(
     val route: String,
-    val labelRes: Int,
+    val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String,
@@ -133,6 +133,8 @@ fun AngoMercadoApp(
     val scope = rememberCoroutineScope()
 
     val vitrineState by mercadoViewModel.vitrineState.collectAsStateWithLifecycle()
+    val allProducts by viewModel.repository.allProducts.collectAsStateWithLifecycle(initialValue = emptyList())
+    val recentSearches by mercadoViewModel.recentSearchesState.collectAsStateWithLifecycle()
     val searchDraft by mercadoViewModel.searchDraft.collectAsStateWithLifecycle()
     val isSearchBarOpen by viewModel.isSearchBarOpen.collectAsStateWithLifecycle()
     val publishForm by mercadoViewModel.publishForm.collectAsStateWithLifecycle()
@@ -239,19 +241,25 @@ fun AngoMercadoApp(
     var lastFeedContext by remember { mutableStateOf("MERCADO") }
     var selectedConversationId by remember { mutableStateOf<String?>(null) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
+    var showAuthDialog by remember { mutableStateOf(false) }
     var pendingReportTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) } // targetId, title, author
+
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    BackHandler(enabled = drawerState.isOpen) {
+        scope.launch { drawerState.close() }
+    }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
     val currentRoute = currentDestination?.route
     LaunchedEffect(currentRoute, sellerProfile == null) {
-        if (currentRoute == AppRoutes.ROUTE_COMUNIDADE && sellerProfile == null) {
+        if ((currentRoute == AppRoutes.ROUTE_HOME || currentRoute == AppRoutes.ROUTE_COMUNIDADE) && sellerProfile == null) {
             requestDeviceProvincePermission()
         }
     }
     LaunchedEffect(currentRoute) {
         when (currentRoute) {
-            AppRoutes.ROUTE_VITRINE -> lastFeedContext = "MERCADO"
+            AppRoutes.ROUTE_HOME, AppRoutes.ROUTE_VITRINE -> lastFeedContext = "MERCADO"
             AppRoutes.ROUTE_COMUNIDADE -> lastFeedContext = FeedType.COMUNIDADE
             AppRoutes.ROUTE_MUNDO -> lastFeedContext = FeedType.MUNDO
         }
@@ -259,6 +267,7 @@ fun AngoMercadoApp(
     val isDetailRoute = currentRoute == AppRoutes.ROUTE_DETAIL_PATTERN
     val isActiveChatThread = currentRoute == AppRoutes.ROUTE_CONVERSAS && selectedConversationId != null
     val showTopKonexaoChrome = currentRoute in setOf(
+        AppRoutes.ROUTE_HOME,
         AppRoutes.ROUTE_VITRINE,
         AppRoutes.ROUTE_COMUNIDADE,
         AppRoutes.ROUTE_MUNDO,
@@ -273,39 +282,32 @@ fun AngoMercadoApp(
     val topDestinations = remember {
         listOf(
             TopLevelDestination(
-                route = AppRoutes.ROUTE_VITRINE,
-                labelRes = R.string.nav_mercado,
-                selectedIcon = Icons.Filled.Storefront,
-                unselectedIcon = Icons.Outlined.Storefront,
-                testTag = "nav_mercado",
+                route = AppRoutes.ROUTE_HOME,
+                label = "Início",
+                selectedIcon = Icons.Filled.Home,
+                unselectedIcon = Icons.Outlined.Home,
+                testTag = "rail_home",
             ),
             TopLevelDestination(
-                route = AppRoutes.ROUTE_COMUNIDADE,
-                labelRes = R.string.nav_comunidade,
-                selectedIcon = Icons.Filled.Groups,
-                unselectedIcon = Icons.Outlined.Groups,
-                testTag = "nav_comunidade",
-            ),
-            TopLevelDestination(
-                route = AppRoutes.ROUTE_PUBLISH,
-                labelRes = R.string.nav_publish,
-                selectedIcon = Icons.Filled.AddCircle,
-                unselectedIcon = Icons.Outlined.AddCircleOutline,
-                testTag = "nav_publish",
-            ),
-            TopLevelDestination(
-                route = AppRoutes.ROUTE_MUNDO,
-                labelRes = R.string.nav_mundo,
-                selectedIcon = Icons.Filled.Public,
-                unselectedIcon = Icons.Outlined.Public,
-                testTag = "nav_mundo",
+                route = AppRoutes.ROUTE_PLAN,
+                label = "Carteira",
+                selectedIcon = Icons.Filled.AccountBalanceWallet,
+                unselectedIcon = Icons.Outlined.AccountBalanceWallet,
+                testTag = "rail_wallet",
             ),
             TopLevelDestination(
                 route = AppRoutes.ROUTE_CONVERSAS,
-                labelRes = R.string.nav_conversas,
-                selectedIcon = Icons.Filled.Sms,
-                unselectedIcon = Icons.Outlined.Sms,
-                testTag = "nav_conversas",
+                label = "Conversas",
+                selectedIcon = Icons.Filled.ChatBubble,
+                unselectedIcon = Icons.Outlined.ChatBubbleOutline,
+                testTag = "rail_conversas",
+            ),
+            TopLevelDestination(
+                route = AppRoutes.ROUTE_PUBLISH,
+                label = "Publicar",
+                selectedIcon = Icons.Filled.AddCircle,
+                unselectedIcon = Icons.Outlined.AddCircleOutline,
+                testTag = "rail_publish",
             ),
         )
     }
@@ -333,244 +335,298 @@ fun AngoMercadoApp(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 600.dp
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = !hideNavChrome && !isSearchBarOpen,
+        drawerContent = {
+            KonexaoDrawerContent(
+                sellerProfile = sellerProfile,
+                repository = viewModel.repository,
+                onSelectMenuSection = { section ->
+                    requestedMenuSection = section
+                    navController.navigate(AppRoutes.ROUTE_MENU)
+                },
+                onOpenAdmin = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
+                onOpenAuth = { showAuthDialog = true },
+                onLogout = { viewModel.logoutSeller() },
+                onCloseDrawer = { scope.launch { drawerState.close() } },
+            )
+        },
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 600.dp
 
-        Scaffold(
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            floatingActionButtonPosition = FabPosition.End,
-            floatingActionButton = {
-                if (!useRail && showTopKonexaoChrome && sellerProfile == null) {
-                    ExtendedFloatingActionButton(
-                        onClick = {
-                            val dest = when (currentRoute) {
-                                AppRoutes.ROUTE_COMUNIDADE -> FeedType.COMUNIDADE
-                                AppRoutes.ROUTE_MUNDO -> FeedType.MUNDO
-                                else -> "MERCADO"
-                            }
-                            mercadoViewModel.onPublishDestinationChanged(dest)
-                            navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = "Publicar",
-                            )
-                        },
-                        text = {
-                            Text(
-                                text = "Publicar",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            )
-                        },
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier
-                            .navigationBarsPadding()
-                            .testTag("guest_publish_fab"),
-                    )
-                }
-            },
-            bottomBar = {
-                if (!useRail && showTopKonexaoChrome && sellerProfile != null) {
-                    val prof = sellerProfile
-                    val myComunidadeCount = remember(comunidadePosts, prof) {
-                        if (prof == null) 0
-                        else comunidadePosts.count { post ->
-                            !post.isSeed && (
-                                (prof.deviceId.isNotBlank() && post.authorId == prof.deviceId) ||
-                                    post.authorName.equals(prof.name, ignoreCase = true)
-                                )
-                        }
+            Scaffold(
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                bottomBar = {
+                    if (!useRail && showTopKonexaoChrome) {
+                        KonexaoBottomBar(
+                            currentRoute = currentRoute,
+                            unreadChatsCount = unreadChatsCount,
+                            onOpenWallet = { navController.navigate(AppRoutes.ROUTE_PLAN) },
+                            onOpenMenuDrawer = { scope.launch { drawerState.open() } },
+                            onOpenHome = { navigateTopLevel(AppRoutes.ROUTE_HOME) },
+                            onOpenConversas = { navigateTopLevel(AppRoutes.ROUTE_CONVERSAS) },
+                            onPublishClick = {
+                                val dest = if (sellerProfile?.isPersonAccount() == true) {
+                                    FeedType.COMUNIDADE
+                                } else {
+                                    "MERCADO"
+                                }
+                                mercadoViewModel.onPublishDestinationChanged(dest)
+                                navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
+                            },
+                        )
                     }
-                    val myMundoCount = remember(mundoPosts, prof) {
-                        if (prof == null) 0
-                        else mundoPosts.count { post ->
-                            !post.isSeed && (
-                                (prof.deviceId.isNotBlank() && post.authorId == prof.deviceId) ||
-                                    post.authorName.equals(prof.name, ignoreCase = true)
-                                )
-                        }
-                    }
-                    val contextualPubCount = when (currentRoute) {
-                        AppRoutes.ROUTE_MUNDO -> myMundoCount
-                        AppRoutes.ROUTE_COMUNIDADE -> myComunidadeCount
-                        AppRoutes.ROUTE_VITRINE -> myMarketAdsCount
-                        else -> 0
-                    }
-                    val showContextCounts = currentRoute == AppRoutes.ROUTE_VITRINE ||
-                        currentRoute == AppRoutes.ROUTE_COMUNIDADE ||
-                        currentRoute == AppRoutes.ROUTE_MUNDO
-                    KonexaoBottomBar(
-                        currentRoute = currentRoute,
-                        sellerProfile = sellerProfile,
-                        repository = viewModel.repository,
-                        publicationsBadgeCount = contextualPubCount,
-                        notificationsBadgeCount = if (showContextCounts) unreadNotificationsCount else 0,
-                        showContextCounts = showContextCounts,
-                        onOpenPublications = {
-                            requestedMenuSection = when (currentRoute) {
-                                AppRoutes.ROUTE_MUNDO -> "MY_POSTS_MUNDO"
-                                AppRoutes.ROUTE_COMUNIDADE -> "MY_POSTS_COMUNIDADE"
-                                else -> "MY_ADS"
-                            }
-                            navController.navigate(AppRoutes.ROUTE_MENU)
-                        },
-                        onOpenNotifications = { showNotificationsSheet = true },
-                        onOpenMenu = { navController.navigate(AppRoutes.ROUTE_MENU) },
-                        onOpenWallet = {
-                            requestedMenuSection = "WALLET"
-                            navController.navigate(AppRoutes.ROUTE_MENU)
-                        },
-                        onPublishClick = {
-                            val dest = when (currentRoute) {
-                                AppRoutes.ROUTE_COMUNIDADE -> FeedType.COMUNIDADE
-                                AppRoutes.ROUTE_MUNDO -> FeedType.MUNDO
-                                else -> "MERCADO"
-                            }
-                            mercadoViewModel.onPublishDestinationChanged(dest)
-                            navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
-                        },
-                    )
-                }
-            },
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                if (useRail && !hideNavChrome) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .windowInsetsPadding(WindowInsets.statusBars),
-                    ) {
-                        topDestinations.forEach { dest ->
-                            val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = {
-                                    if (dest.route == AppRoutes.ROUTE_PUBLISH) {
-                                        val publishDest = when (currentRoute) {
-                                            AppRoutes.ROUTE_COMUNIDADE -> FeedType.COMUNIDADE
-                                            AppRoutes.ROUTE_MUNDO -> FeedType.MUNDO
-                                            else -> "MERCADO"
+                },
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    if (useRail && !hideNavChrome) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .windowInsetsPadding(WindowInsets.statusBars),
+                        ) {
+                            topDestinations.forEach { dest ->
+                                val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = {
+                                        if (dest.route == AppRoutes.ROUTE_PUBLISH) {
+                                            val publishDest = if (sellerProfile?.isPersonAccount() == true) {
+                                                FeedType.COMUNIDADE
+                                            } else {
+                                                "MERCADO"
+                                            }
+                                            mercadoViewModel.onPublishDestinationChanged(publishDest)
+                                            navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
+                                        } else if (dest.route == AppRoutes.ROUTE_PLAN) {
+                                            navController.navigate(AppRoutes.ROUTE_PLAN)
+                                        } else {
+                                            navigateTopLevel(dest.route)
                                         }
-                                        mercadoViewModel.onPublishDestinationChanged(publishDest)
-                                    }
-                                    navigateTopLevel(dest.route)
-                                },
-                                icon = {
-                                    if (dest.route == AppRoutes.ROUTE_CONVERSAS && unreadChatsCount > 0) {
-                                        BadgedBox(
-                                            badge = {
-                                                Badge { Text(if (unreadChatsCount > 9) "9+" else "$unreadChatsCount") }
-                                            },
-                                        ) {
+                                    },
+                                    icon = {
+                                        if (dest.route == AppRoutes.ROUTE_CONVERSAS && unreadChatsCount > 0) {
+                                            BadgedBox(
+                                                badge = {
+                                                    Badge { Text(if (unreadChatsCount > 9) "9+" else "$unreadChatsCount") }
+                                                },
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                    contentDescription = dest.label,
+                                                )
+                                            }
+                                        } else {
                                             Icon(
                                                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                contentDescription = stringResource(dest.labelRes),
+                                                contentDescription = dest.label,
                                             )
                                         }
-                                    } else {
-                                        Icon(
-                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = stringResource(dest.labelRes),
+                                    },
+                                    label = {
+                                        Text(
+                                            text = dest.label,
+                                            maxLines = 1,
+                                            softWrap = false,
                                         )
-                                    }
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(dest.labelRes),
-                                        maxLines = 1,
-                                        softWrap = false,
+                                    },
+                                    modifier = Modifier.testTag(dest.testTag),
+                                )
+                            }
+                            NavigationRailItem(
+                                selected = drawerState.isOpen || currentRoute == AppRoutes.ROUTE_MENU,
+                                onClick = { scope.launch { drawerState.open() } },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (drawerState.isOpen) Icons.Filled.Menu else Icons.Outlined.Menu,
+                                        contentDescription = "Menu",
                                     )
                                 },
-                                modifier = Modifier.testTag(dest.testTag),
+                                label = { Text("Menu", maxLines = 1, softWrap = false) },
+                                modifier = Modifier.testTag("rail_menu_button"),
                             )
                         }
-                        NavigationRailItem(
-                            selected = currentRoute == AppRoutes.ROUTE_MENU,
-                            onClick = { navController.navigate(AppRoutes.ROUTE_MENU) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (currentRoute == AppRoutes.ROUTE_MENU) Icons.Filled.Menu else Icons.Outlined.Menu,
-                                    contentDescription = "Menu",
-                                )
-                            },
-                            label = { Text("Menu", maxLines = 1, softWrap = false) },
-                            modifier = Modifier.testTag("rail_menu_button"),
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .then(
-                            if (isDetailRoute) Modifier
-                            else Modifier.windowInsetsPadding(WindowInsets.statusBars),
-                        ),
-                ) {
-                    if (showTopKonexaoChrome) {
-                        val activeSearchValue = when (currentRoute) {
-                            AppRoutes.ROUTE_COMUNIDADE, AppRoutes.ROUTE_MUNDO -> socialSearchQuery
-                            AppRoutes.ROUTE_CONVERSAS -> chatSearchQuery
-                            else -> searchDraft
-                        }
-                        KonexaoTopChrome(
-                            currentRoute = currentRoute,
-                            isSearchOpen = isSearchBarOpen,
-                            onToggleSearchOpen = { viewModel.setSearchBarOpen(!isSearchBarOpen) },
-                            searchQuery = activeSearchValue,
-                            onSearchQueryChange = { q ->
-                                when (currentRoute) {
-                                    AppRoutes.ROUTE_COMUNIDADE, AppRoutes.ROUTE_MUNDO -> comunidadeViewModel.onSocialSearchChanged(q)
-                                    AppRoutes.ROUTE_CONVERSAS -> comunidadeViewModel.onChatSearchChanged(q)
-                                    else -> mercadoViewModel.onSearchDraftChanged(q)
-                                }
-                            },
-                            onSubmitSearch = {
-                                if (currentRoute == AppRoutes.ROUTE_VITRINE) {
-                                    mercadoViewModel.submitSearch(null)
-                                }
-                            },
-                            onClearSearch = {
-                                when (currentRoute) {
-                                    AppRoutes.ROUTE_COMUNIDADE, AppRoutes.ROUTE_MUNDO -> comunidadeViewModel.onSocialSearchChanged("")
-                                    AppRoutes.ROUTE_CONVERSAS -> comunidadeViewModel.onChatSearchChanged("")
-                                    else -> {
-                                        mercadoViewModel.clearSearch()
-                                        viewModel.setSearchBarOpen(false)
-                                    }
-                                }
-                            },
-                            selectedProvince = selectedProvince,
-                            onProvinceSelected = mercadoViewModel::onProvinceSelected,
-                            selectedMunicipality = selectedMunicipality,
-                            onMunicipalitySelected = mercadoViewModel::onMunicipalitySelected,
-                            communityProvince = communityProvince,
-                            communityMunicipality = communityMunicipality,
-                            onCommunityMunicipalitySelected = comunidadeViewModel::onCommunityMunicipalityChanged,
-                            onSelectRoute = { route -> navigateTopLevel(route) },
-                            unreadChatsCount = unreadChatsCount,
-                            isLoggedIn = sellerProfile != null,
-                        )
                     }
 
-                    Box(
+                    Column(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth(),
+                            .fillMaxSize()
+                            .then(
+                                if (isDetailRoute) Modifier
+                                else Modifier.windowInsetsPadding(WindowInsets.statusBars),
+                            ),
                     ) {
-                        NavHost(
-                            navController = navController,
-                            startDestination = AppRoutes.ROUTE_VITRINE,
+                        if (showTopKonexaoChrome) {
+                            val hasActiveFilter = vitrineState.searchQuery.isNotBlank() ||
+                                selectedProvince != "Todas" ||
+                                selectedMunicipality != "Todos"
+                            KonexaoTopBar(
+                                sellerProfile = sellerProfile,
+                                repository = viewModel.repository,
+                                isSearchOpen = isSearchBarOpen,
+                                hasActiveFilter = hasActiveFilter,
+                                unreadNotificationsCount = unreadNotificationsCount,
+                                onAdminEasterEggTriggered = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
+                                onProfileClick = {
+                                    requestedMenuSection = "PROFILE"
+                                    navController.navigate(AppRoutes.ROUTE_MENU)
+                                },
+                                onLoginClick = { showAuthDialog = true },
+                                onToggleSearchOpen = { viewModel.setSearchBarOpen(!isSearchBarOpen) },
+                                onOpenNotifications = { showNotificationsSheet = true },
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
                         ) {
+                            NavHost(
+                                navController = navController,
+                                startDestination = AppRoutes.ROUTE_HOME,
+                            ) {
+                            composable(AppRoutes.ROUTE_HOME) {
+                                HomeScreen(
+                                    products = allProducts,
+                                    comunidadePosts = comunidadePosts,
+                                    mundoPosts = mundoPosts,
+                                    repository = viewModel.repository,
+                                    sellerProfile = sellerProfile,
+                                    selectedProvince = selectedProvince,
+                                    selectedMunicipality = selectedMunicipality,
+                                    searchQuery = vitrineState.searchQuery,
+                                    viewerProvince = if (selectedProvince != "Todas") selectedProvince else communityProvince,
+                                    viewerMunicipality = if (selectedMunicipality != "Todos") {
+                                        selectedMunicipality
+                                    } else {
+                                        sellerProfile?.originMunicipality?.takeIf { it.isNotBlank() }
+                                            ?: guestCommenter.municipality
+                                    },
+                                    isSearchBarOpen = isSearchBarOpen,
+                                    onCollapseSearchKeepText = viewModel::collapseSearchBarKeepText,
+                                    onProvinceSelected = mercadoViewModel::onProvinceSelected,
+                                    onClearAllFilters = {
+                                        mercadoViewModel.clearSearch()
+                                        mercadoViewModel.onProvinceSelected("Todas")
+                                    },
+                                    isInitialLoading = isInitialFeedsLoading && vitrineState.isInitialLoading,
+                                    isRefreshing = isRefreshingFeeds || vitrineState.isRefreshing,
+                                    onRefresh = {
+                                        comunidadeViewModel.refreshFeeds()
+                                        mercadoViewModel.refreshVitrine { count ->
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    "Feed atualizado ($count anúncio${if (count == 1) "" else "s"} ativos)",
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onProductClick = { productId ->
+                                        navController.navigate("${AppRoutes.ROUTE_DETAIL}/$productId?openComments=false")
+                                    },
+                                    onRecordProductView = mercadoViewModel::recordProductView,
+                                    onToggleProductLike = mercadoViewModel::toggleLike,
+                                    onToggleProductFire = mercadoViewModel::toggleFire,
+                                    onRenewProduct = mercadoViewModel::renewProduct,
+                                    onObserveProductComments = mercadoViewModel::observeComments,
+                                    onSyncProductComments = mercadoViewModel::syncCommentsForProduct,
+                                    onAddProductComment = { prodId, name, loc, text, parentId, gProv, gMun, onResult ->
+                                        mercadoViewModel.addComment(prodId, name, loc, text, parentId, gProv, gMun, onResult)
+                                    },
+                                    onOpenMarketChat = { product ->
+                                        comunidadeViewModel.openMarketTextChat(product) { conv ->
+                                            selectedConversationId = conv.id
+                                            navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
+                                        }
+                                    },
+                                    onConnectSeller = { prod, onDone ->
+                                        comunidadeViewModel.connectWithPeer(
+                                            peerName = prod.sellerName,
+                                            peerPhone = prod.sellerContact,
+                                            peerLocation = "${prod.originMunicipality}, ${prod.originProvince}",
+                                            peerBadge = if (prod.sellerVerified) "Verificado" else "Mercado",
+                                            onResult = onDone,
+                                        )
+                                    },
+                                    onToggleSaveProduct = { prod ->
+                                        comunidadeViewModel.toggleSaveItem(
+                                            targetId = prod.id,
+                                            targetType = SavedTargetType.MERCADO,
+                                            title = prod.title,
+                                            subtitle = if (prod.priceKwanza > 0) "${prod.priceKwanza} Kz • ${prod.originProvince}" else prod.originProvince,
+                                            authorName = prod.sellerName,
+                                        )
+                                    },
+                                    onReportProduct = { prod ->
+                                        pendingReportTarget = Triple(prod.id, prod.title, prod.sellerName)
+                                    },
+                                    onRecordSocialView = comunidadeViewModel::recordSocialPostView,
+                                    onToggleSocialLike = comunidadeViewModel::toggleSocialPostLike,
+                                    onToggleSocialDislike = comunidadeViewModel::toggleSocialPostDislike,
+                                    onObserveSocialComments = comunidadeViewModel::observeSocialComments,
+                                    onAddSocialComment = comunidadeViewModel::addSocialComment,
+                                    onOpenSocialChat = { post ->
+                                        comunidadeViewModel.openCommunityTextChat(post) { conv ->
+                                            selectedConversationId = conv.id
+                                            navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
+                                        }
+                                    },
+                                    onConnectSocialAuthor = { post, onDone ->
+                                        comunidadeViewModel.connectWithPeer(
+                                            peerName = post.authorName,
+                                            peerLocation = post.authorLocation,
+                                            peerBadge = post.authorBadge,
+                                            targetDeviceId = if (!post.isSeed) post.authorId else "",
+                                            isAgentFollow = post.isSeed,
+                                            onResult = onDone,
+                                        )
+                                    },
+                                    onUnfollowAgent = { post ->
+                                        comunidadeViewModel.unfollowAgent(post.authorName)
+                                    },
+                                    onToggleSaveSocial = { post ->
+                                        comunidadeViewModel.toggleSaveItem(
+                                            targetId = post.id,
+                                            targetType = if (post.feedType == FeedType.MUNDO) SavedTargetType.MUNDO else SavedTargetType.COMUNIDADE,
+                                            title = post.title,
+                                            subtitle = post.description.take(90),
+                                            authorName = post.authorName,
+                                        )
+                                    },
+                                    onReportSocial = { post ->
+                                        pendingReportTarget = Triple(post.id, post.title, post.authorName)
+                                    },
+                                    onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
+                                    onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
+                                    onGoToPublish = {
+                                        val dest = if (sellerProfile?.isPersonAccount() == true) {
+                                            FeedType.COMUNIDADE
+                                        } else {
+                                            "MERCADO"
+                                        }
+                                        mercadoViewModel.onPublishDestinationChanged(dest)
+                                        navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
+                                    },
+                                    guestCommenter = guestCommenter,
+                                    deviceProvince = detectedDeviceProvince,
+                                    onDeviceProvinceResolved = comunidadeViewModel::setDetectedDeviceProvince,
+                                    onRequestDeviceProvincePermission = requestDeviceProvincePermission,
+                                    savedTargetIds = savedTargetIds,
+                                    connectedPeerNames = connectedPeerNames,
+                                    connectionStatusByPeer = connectionStatusByPeer,
+                                )
+                            }
+
                         composable(AppRoutes.ROUTE_VITRINE) {
                             VitrineScreen(
                                 uiState = vitrineState,
@@ -748,12 +804,7 @@ fun AngoMercadoApp(
                                         onStateChange = mercadoViewModel::setPublishProgress,
                                         onSuccess = { created ->
                                             mercadoViewModel.resetAfterSocialPublish()
-                                            val destRoute = if (created.feedType == FeedType.MUNDO) {
-                                                AppRoutes.ROUTE_MUNDO
-                                            } else {
-                                                AppRoutes.ROUTE_COMUNIDADE
-                                            }
-                                            navigateTopLevel(destRoute)
+                                            navigateTopLevel(AppRoutes.ROUTE_HOME)
                                             scope.launch {
                                                 snackbarHostState.showSnackbar("Publicado em ${created.feedType}!")
                                             }
@@ -762,7 +813,7 @@ fun AngoMercadoApp(
                                 },
                                 onPublishClick = {
                                     mercadoViewModel.publishProduct { created ->
-                                        navigateTopLevel(AppRoutes.ROUTE_VITRINE)
+                                        navigateTopLevel(AppRoutes.ROUTE_HOME)
                                         scope.launch {
                                             snackbarHostState.showSnackbar(
                                                 "\"${created.title}\" publicado na Konexão!",
@@ -940,6 +991,7 @@ fun AngoMercadoApp(
                                 onTransferDt = carteiraViewModel::transferDtToAccount,
                                 onPurchasePlanWithWallet = carteiraViewModel::purchasePlanWithWallet,
                                 onSponsorProductWithWallet = carteiraViewModel::sponsorProductWithWallet,
+                                onBoostItemWithWallet = carteiraViewModel::boostItemWithWallet,
                                 onOpenVerifyAccount = { navController.navigate(AppRoutes.ROUTE_PLAN) },
                                 onRenewProduct = mercadoViewModel::renewProduct,
                                 onProductClick = { productId ->
@@ -957,7 +1009,7 @@ fun AngoMercadoApp(
                                 onNavigateBack = { navController.popBackStack() },
                                 comunidadePosts = comunidadePosts,
                                 mundoPosts = mundoPosts,
-                                allMarketProducts = vitrineState.products,
+                                allMarketProducts = allProducts,
                                 connections = connections,
                                 savedPosts = savedPosts,
                                 feedbackReports = feedbackReports,
@@ -1125,10 +1177,65 @@ fun AngoMercadoApp(
                                 onTriggerSeedAgentPost = comunidadeViewModel::triggerSeedAgentPost,
                             )
                         }
-                    }
+                        }
+                        KonexaoFullscreenSearchOverlay(
+                            visible = isSearchBarOpen,
+                            searchQuery = searchDraft,
+                            onSearchQueryChange = mercadoViewModel::onSearchDraftChanged,
+                            onSubmitSearch = { mercadoViewModel.submitSearch(null) },
+                            onClearSearch = { mercadoViewModel.clearSearch() },
+                            selectedProvince = selectedProvince,
+                            onProvinceSelected = mercadoViewModel::onProvinceSelected,
+                            selectedMunicipality = selectedMunicipality,
+                            onMunicipalitySelected = mercadoViewModel::onMunicipalitySelected,
+                            recentSearches = recentSearches,
+                            products = allProducts,
+                            socialPosts = (comunidadePosts + mundoPosts).distinctBy { it.id },
+                            repository = viewModel.repository,
+                            onProductClick = { pid ->
+                                navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=false")
+                            },
+                            onSocialPostClick = { _ ->
+                                viewModel.setSearchBarOpen(false)
+                                navigateTopLevel(AppRoutes.ROUTE_HOME)
+                            },
+                            onClose = { viewModel.setSearchBarOpen(false) },
+                        )
                     }
                 }
             }
+        }
+
+        if (showAuthDialog) {
+            SellerAuthDialog(
+                onDismissRequest = { showAuthDialog = false },
+                onCreateTempCameraImageUri = viewModel::createTempCameraImageUri,
+                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, inviteCode, companyNif, onDone ->
+                    viewModel.registerSellerProfile(
+                        tier = tier,
+                        name = name,
+                        contact = contact,
+                        province = prov,
+                        municipality = mun,
+                        securityPin = securityPin,
+                        avatarUri = avatarUri,
+                        biNumber = biNum,
+                        biFrontUri = biFront,
+                        biBackUri = biBack,
+                        selfieUri = selfie,
+                        inviteCode = inviteCode,
+                        companyNif = companyNif,
+                    ) { res ->
+                        onDone(res.map { })
+                    }
+                },
+                onVerifySellerRecovery = viewModel::verifySellerRecovery,
+                onSetSellerPin = viewModel::setSellerPin,
+                onLoginSeller = { profile ->
+                    showAuthDialog = false
+                    viewModel.loginSeller(profile)
+                },
+            )
         }
 
         if (showNotificationsSheet) {
@@ -1150,8 +1257,7 @@ fun AngoMercadoApp(
                                 requestedMenuSection = "CONNECTIONS"
                                 navController.navigate(AppRoutes.ROUTE_MENU)
                             }
-                            pid.startsWith("SOCIAL:MUNDO:") -> navigateTopLevel(AppRoutes.ROUTE_MUNDO)
-                            pid.startsWith("SOCIAL:COMUNIDADE:") -> navigateTopLevel(AppRoutes.ROUTE_COMUNIDADE)
+                            pid.startsWith("SOCIAL:") -> navigateTopLevel(AppRoutes.ROUTE_HOME)
                             else -> navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=${notif.openComments}")
                         }
                     }
@@ -1253,6 +1359,7 @@ fun AngoMercadoApp(
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     )
                 }
+            }
             }
         }
     }

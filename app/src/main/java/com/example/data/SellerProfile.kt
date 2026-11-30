@@ -22,6 +22,11 @@ object SellerTier {
     const val COMPANY = "COMPANY"
 }
 
+object AccountType {
+    const val PERSON = "PERSON"
+    const val STORE = "STORE"
+}
+
 object BiVerificationStatus {
     const val NONE = "NONE"
     const val PENDING = "PENDING"
@@ -35,6 +40,7 @@ data class SellerProfileEntity(
     val deviceId: String = "",
     val accountNumber: String = "",
     val sellerTier: String = SellerTier.BASIC,
+    val accountType: String = AccountType.PERSON,
     val companyNif: String = "",
     val name: String,
     val bio: String = "",
@@ -86,26 +92,32 @@ data class SellerProfileEntity(
         return ((remaining + dayMs - 1) / dayMs).toInt().coerceAtLeast(1)
     }
 
-    fun isCompanyAccount(): Boolean = sellerTier == SellerTier.COMPANY
+    fun isStoreAccount(): Boolean = accountType == AccountType.STORE || sellerTier == SellerTier.COMPANY
+
+    fun isPersonAccount(): Boolean = !isStoreAccount()
+
+    fun isCompanyAccount(): Boolean = isStoreAccount()
 
     fun isVerifiedSeller(): Boolean = biStatus == BiVerificationStatus.VERIFIED
 
+    fun publicRoleBadge(): String = if (isStoreAccount()) "Loja Oficial" else "Membro"
+
     fun tierLabel(): String = when {
-        sellerTier == SellerTier.COMPANY && isVerifiedSeller() -> "Empresa Verificada"
-        sellerTier == SellerTier.COMPANY -> "Conta Empresa"
-        isVerifiedSeller() -> "Vendedor Verificado"
-        else -> "Vendedor Básico"
+        isStoreAccount() && isVerifiedSeller() -> "Loja Oficial Verificada"
+        isStoreAccount() -> "Loja ou Empresa"
+        isVerifiedSeller() -> "Membro Verificado"
+        else -> "Membro"
     }
 
     fun dailyPublishLimit(): Int = when {
-        isCompanyAccount() && isVerifiedSeller() -> 10
+        isStoreAccount() && isVerifiedSeller() -> 10
         isVerifiedSeller() -> 5
         else -> 3
     }
 
     fun maxHumanConnectionsLimit(): Int = when {
-        isCompanyAccount() && isVerifiedSeller() -> 1000
-        isCompanyAccount() -> 500
+        isStoreAccount() && isVerifiedSeller() -> 1000
+        isStoreAccount() -> 500
         isVerifiedSeller() -> 200
         else -> 50
     }

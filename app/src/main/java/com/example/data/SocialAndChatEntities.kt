@@ -50,6 +50,8 @@ data class SocialFeedPostEntity(
     val isSeed: Boolean = false,
     val isFeatured: Boolean = false,
     val sponsoredUntil: Long = 0L,
+    val sponsorScope: String = SponsorScope.LOCAL,
+    val accountType: String = AccountType.PERSON,
     val likesCount: Int = 0,
     val userLiked: Boolean = false,
     val dislikesCount: Int = 0,
@@ -58,9 +60,24 @@ data class SocialFeedPostEntity(
     val viewsCount: Int = 0,
     val authorConnectionsCount: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
+    val expiresAt: Long = 0L,
     val syncStatus: String = "SYNCED",
 ) {
     fun mediaFilenames(): List<String> = ProductEntity.decodeStringListJson(mediaPathsJson)
+
+    fun isStoreAuthor(): Boolean = accountType == AccountType.STORE
+
+    fun isExpired(now: Long = System.currentTimeMillis()): Boolean =
+        !isSeed && expiresAt > 0L && now >= expiresAt
+
+    fun isSponsorActive(now: Long = System.currentTimeMillis()): Boolean =
+        isFeatured && (sponsoredUntil <= 0L || now < sponsoredUntil)
+
+    fun remainingSponsorHours(now: Long = System.currentTimeMillis()): Int {
+        if (!isFeatured || sponsoredUntil <= 0L) return 0
+        val diff = sponsoredUntil - now
+        return if (diff <= 0L) 0 else ((diff + 3_599_999L) / 3_600_000L).toInt().coerceAtLeast(1)
+    }
 }
 
 @Entity(tableName = "social_feed_comments")
@@ -169,6 +186,15 @@ interface SocialFeedPostDao {
 
     @Query("DELETE FROM social_feed_posts WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("UPDATE social_feed_posts SET isFeatured = :isFeatured, sponsoredUntil = :sponsoredUntil, sponsorScope = :sponsorScope, expiresAt = :expiresAt WHERE id = :id")
+    suspend fun updateSponsorWithScope(
+        id: String,
+        isFeatured: Boolean,
+        sponsoredUntil: Long,
+        sponsorScope: String,
+        expiresAt: Long,
+    )
 
     @Query("UPDATE social_feed_posts SET commentsCount = 0 WHERE isSeed = 1")
     suspend fun resetSeedCommentsCount()

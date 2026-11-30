@@ -8,6 +8,11 @@ object ProductPostMode {
     const val WANTED = "WANTED"
 }
 
+object SponsorScope {
+    const val LOCAL = "LOCAL"
+    const val NATIONAL = "NATIONAL"
+}
+
 enum class ProductMediaType(val raw: String) {
     PHOTOS("PHOTOS"),
     VIDEO("VIDEO");
@@ -34,12 +39,14 @@ data class ProductEntity(
     val alternativeContact: String = "",
     val sellerAvatarPath: String = "",
     val sellerVerified: Boolean = false,
+    val accountType: String = AccountType.STORE,
     val originProvince: String = "Luanda",
     val originMunicipality: String = "Luanda",
     val targetProvince: String = "Luanda",
     val targetMunicipality: String = "Luanda",
     val isFeatured: Boolean = false,
     val sponsoredUntil: Long = 0L,
+    val sponsorScope: String = SponsorScope.LOCAL,
     val mediaType: String = ProductMediaType.PHOTOS.raw,
     val mediaPathsJson: String = "[]",
     val thumbnailPath: String = "",
@@ -58,6 +65,8 @@ data class ProductEntity(
     val authorConnectionsCount: Int = 0,
 ) {
     fun isWantedRequest(): Boolean = postMode == ProductPostMode.WANTED
+
+    fun isStoreAuthor(): Boolean = accountType == AccountType.STORE
 
     fun mediaTypeEnum(): ProductMediaType = ProductMediaType.fromRaw(mediaType)
 

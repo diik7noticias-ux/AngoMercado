@@ -324,6 +324,9 @@ fun SellerPlanScreen(
                     .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                val isStoreAccount = sellerProfile?.isStoreAccount() == true
+                val canTopUpAndTransfer = isVerified && isStoreAccount
+
                 // 1. WALLET BALANCE & ACCOUNT CARD
                 Card(
                     shape = MaterialTheme.shapes.large,
@@ -413,15 +416,21 @@ fun SellerPlanScreen(
                             }
                         }
 
-                        if (isVerified) {
+                        if (canTopUpAndTransfer) {
                             Text(
-                                text = "Conta Verificada ✓ • Saldo disponível exclusivamente para Patrocínios e Transferências P2P.",
+                                text = "Loja Oficial Verificada ✓ • Saldo disponível para Patrocínios e Transferências P2P.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
+                            )
+                        } else if (!isStoreAccount) {
+                            Text(
+                                text = "Conta Pessoa (Membro): pode ver o saldo, copiar o Nº de Conta, convidar amigos (+100 DT) e impulsionar publicações. Carregamentos por comprovativo e transferências P2P são exclusivos para Lojas ou Empresas verificadas.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
                             )
                         } else {
                             Text(
-                                text = "Apenas contas verificadas podem carregar a carteira com comprovativo ou transferir DT. Verifique o seu BI abaixo para desbloquear.",
+                                text = "Apenas Lojas/Empresas com BI verificado podem carregar a carteira com comprovativo ou transferir DT. Verifique o seu BI abaixo para desbloquear.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
                             )
@@ -429,8 +438,8 @@ fun SellerPlanScreen(
                     }
                 }
 
-                // 2. TOP UP WALLET (Verified Senders only)
-                if (isVerified) {
+                // 2. TOP UP WALLET (Verified Store accounts only)
+                if (canTopUpAndTransfer) {
                     Card(
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

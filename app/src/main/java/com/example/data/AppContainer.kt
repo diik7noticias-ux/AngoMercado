@@ -48,6 +48,7 @@ class AppContainer private constructor(application: Application) {
         context = application,
         syncQueueManager = syncQueueManager,
         onOfflineAction = { msg -> emitFeedback(msg) },
+        socialFeedPostDao = database.socialFeedPostDao(),
     )
 
     val socialChatRepository: SocialAndChatRepository = SocialAndChatRepository(

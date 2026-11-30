@@ -201,11 +201,17 @@ class SeedAgentsService(
 
         // 1. Dr. Mateus Gaspar - Boletim Financeiro no Mercado
         val mateusItem = mateusMorningExchange[(dayOfYear) % mateusMorningExchange.size]
+        val mateusResolved = AgentRepresentativeImages.resolveForContent(
+            agentId = "seed_mateus",
+            title = mateusItem.first,
+            description = mateusItem.second,
+            seedIndex = dayOfYear * 2,
+        )
         result.add(
             ProductEntity(
                 id = "market_bulletin_mateus_${year}_d$dayOfYear",
                 title = mateusItem.first,
-                description = mateusItem.second,
+                description = "${mateusItem.second}\n\n📌 Fonte: ${mateusResolved.source}",
                 priceKwanza = 0L,
                 priceOnRequest = false,
                 isNegotiable = false,
@@ -216,12 +222,15 @@ class SeedAgentsService(
                 sellerContact = "",
                 sellerAvatarPath = "",
                 sellerVerified = true,
+                accountType = AccountType.STORE,
                 originProvince = "Luanda",
                 originMunicipality = "Ingombota",
                 targetProvince = "Luanda",
                 targetMunicipality = "Ingombota",
                 isFeatured = true,
                 sponsoredUntil = now + (24 * 3600_000L),
+                sponsorScope = SponsorScope.NATIONAL,
+                mediaPathsJson = ProductEntity.encodeStringListJson(mateusResolved.images),
                 authorConnectionsCount = 340 + (dayOfYear % 50),
                 likesCount = 38 + (dayOfYear % 20),
                 firesCount = 29 + (dayOfYear % 15),
@@ -234,11 +243,17 @@ class SeedAgentsService(
 
         // 2. João Baptista - Dica de Negócios e Mentoria no Mercado
         val joaoItem = joaoMorningSales[(dayOfYear) % joaoMorningSales.size]
+        val joaoResolved = AgentRepresentativeImages.resolveForContent(
+            agentId = "seed_joao",
+            title = joaoItem.first,
+            description = joaoItem.second,
+            seedIndex = dayOfYear * 2 + 1,
+        )
         result.add(
             ProductEntity(
                 id = "market_mentoria_joao_${year}_d$dayOfYear",
                 title = joaoItem.first,
-                description = joaoItem.second,
+                description = "${joaoItem.second}\n\n📌 Fonte: ${joaoResolved.source}",
                 priceKwanza = 0L,
                 priceOnRequest = false,
                 isNegotiable = false,
@@ -249,12 +264,15 @@ class SeedAgentsService(
                 sellerContact = "",
                 sellerAvatarPath = "",
                 sellerVerified = true,
+                accountType = AccountType.STORE,
                 originProvince = "Luanda",
                 originMunicipality = "Talatona",
                 targetProvince = "Luanda",
                 targetMunicipality = "Ingombota",
                 isFeatured = false,
                 sponsoredUntil = 0L,
+                sponsorScope = SponsorScope.LOCAL,
+                mediaPathsJson = ProductEntity.encodeStringListJson(joaoResolved.images),
                 authorConnectionsCount = 280 + (dayOfYear % 45),
                 likesCount = 26 + (dayOfYear % 18),
                 firesCount = 19 + (dayOfYear % 12),
@@ -472,13 +490,19 @@ class SeedAgentsService(
             ),
         )
 
-        return rawPosts.map { post ->
-            val images = AgentRepresentativeImages.getImages(post.authorId)
-            val source = AgentRepresentativeImages.getSource(post.authorId)
-            val enhancedDesc = "${post.description}\n\n📌 Fonte: $source"
+        return rawPosts.mapIndexed { index, post ->
+            val resolved = AgentRepresentativeImages.resolveForContent(
+                agentId = post.authorId,
+                title = post.title,
+                description = post.description,
+                rawCategory = post.emotionalCategory,
+                seedIndex = (dayOfYear * 3) + slot + index,
+            )
+            val enhancedDesc = "${post.description}\n\n📌 Fonte: ${resolved.source}"
             post.copy(
-                mediaPathsJson = ProductEntity.encodeStringListJson(images),
+                mediaPathsJson = ProductEntity.encodeStringListJson(resolved.images),
                 description = enhancedDesc,
+                emotionalCategory = if (post.emotionalCategory.isBlank()) resolved.categoryLabel else post.emotionalCategory,
             )
         }
     }

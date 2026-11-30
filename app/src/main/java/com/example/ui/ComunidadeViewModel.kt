@@ -192,10 +192,6 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         val cleanTitle = rawTitle.trim()
         val cleanDesc = rawDescription.trim()
 
-        if (cleanTitle.isEmpty()) {
-            onStateChange(false, "Escreva um título para a publicação.")
-            return
-        }
         if (cleanDesc.isEmpty()) {
             onStateChange(false, "Escreva a sua mensagem ou reflexão antes de publicar.")
             return

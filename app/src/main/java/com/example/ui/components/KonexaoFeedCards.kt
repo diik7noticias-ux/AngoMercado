@@ -25,6 +25,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -96,6 +97,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -182,8 +184,8 @@ data class AuthorProfileSheetData(
  * Mosaico de fotos uniforme (inspirado na estrutura clássica):
  * - 1 foto: largura total
  * - 2 fotos: 2 colunas iguais lado a lado
- * - 3 fotos: 1 foto grande à esquerda (~65%) + 2 empilhadas à direita (~35%)
- * - 4+ fotos: 1 foto grande à esquerda (~68%) + 3 empilhadas à direita (~32%)
+ * - 3 fotos: 1 foto grande à esquerda (~74%) + 2 empilhadas à direita (~26%)
+ * - 4+ fotos: 1 foto grande à esquerda (~75%) + 3 empilhadas à direita (~25%)
  */
 @Composable
 fun KonexaoPhotoMosaic(
@@ -194,6 +196,7 @@ fun KonexaoPhotoMosaic(
     thumbnailPath: String = "",
     onImageClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    mainOverlayContent: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val context = LocalContext.current
 
@@ -206,7 +209,7 @@ fun KonexaoPhotoMosaic(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
-                .height(170.dp)
+                .height(180.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.onBackground)
                 .clickable { onImageClick(0) },
@@ -236,6 +239,7 @@ fun KonexaoPhotoMosaic(
                     )
                 }
             }
+            mainOverlayContent?.invoke(this)
         }
         return
     }
@@ -249,36 +253,44 @@ fun KonexaoPhotoMosaic(
 
     when (filenames.size) {
         1 -> {
-            MosaicTile(
-                filename = filenames[0],
-                repository = repository,
-                contentDescription = contentDescription,
-                onClick = { onImageClick(0) },
-                modifier = mosaicModifier.height(170.dp),
-            )
-        }
-
-        2 -> {
-            Row(
-                modifier = mosaicModifier.height(165.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            Box(modifier = mosaicModifier.height(185.dp)) {
                 MosaicTile(
                     filename = filenames[0],
                     repository = repository,
                     contentDescription = contentDescription,
                     onClick = { onImageClick(0) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
+                    modifier = Modifier.fillMaxSize(),
                 )
+                mainOverlayContent?.invoke(this)
+            }
+        }
+
+        2 -> {
+            Row(
+                modifier = mosaicModifier.height(175.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1.15f)
+                        .fillMaxHeight(),
+                ) {
+                    MosaicTile(
+                        filename = filenames[0],
+                        repository = repository,
+                        contentDescription = contentDescription,
+                        onClick = { onImageClick(0) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    mainOverlayContent?.invoke(this)
+                }
                 MosaicTile(
                     filename = filenames[1],
                     repository = repository,
                     contentDescription = contentDescription,
                     onClick = { onImageClick(1) },
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(0.85f)
                         .fillMaxHeight(),
                 )
             }
@@ -286,21 +298,26 @@ fun KonexaoPhotoMosaic(
 
         3 -> {
             Row(
-                modifier = mosaicModifier.height(175.dp),
+                modifier = mosaicModifier.height(185.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                MosaicTile(
-                    filename = filenames[0],
-                    repository = repository,
-                    contentDescription = contentDescription,
-                    onClick = { onImageClick(0) },
+                Box(
                     modifier = Modifier
-                        .weight(0.65f)
+                        .weight(0.74f)
                         .fillMaxHeight(),
-                )
+                ) {
+                    MosaicTile(
+                        filename = filenames[0],
+                        repository = repository,
+                        contentDescription = contentDescription,
+                        onClick = { onImageClick(0) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    mainOverlayContent?.invoke(this)
+                }
                 Column(
                     modifier = Modifier
-                        .weight(0.35f)
+                        .weight(0.26f)
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -329,21 +346,26 @@ fun KonexaoPhotoMosaic(
         else -> {
             val extraCount = filenames.size - 4
             Row(
-                modifier = mosaicModifier.height(180.dp),
+                modifier = mosaicModifier.height(190.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                MosaicTile(
-                    filename = filenames[0],
-                    repository = repository,
-                    contentDescription = contentDescription,
-                    onClick = { onImageClick(0) },
+                Box(
                     modifier = Modifier
-                        .weight(0.68f)
+                        .weight(0.75f)
                         .fillMaxHeight(),
-                )
+                ) {
+                    MosaicTile(
+                        filename = filenames[0],
+                        repository = repository,
+                        contentDescription = contentDescription,
+                        onClick = { onImageClick(0) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    mainOverlayContent?.invoke(this)
+                }
                 Column(
                     modifier = Modifier
-                        .weight(0.32f)
+                        .weight(0.25f)
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -583,13 +605,13 @@ fun ProductSocialCard(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (isSponsored && isOwner) {
+                        if (isSponsored) {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
-                                color = sponsorAmber.copy(alpha = 0.16f),
+                                color = sponsorAmber.copy(alpha = 0.18f),
                             ) {
                                 Text(
-                                    text = "🔥 Patrocinado",
+                                    text = "⚡ Patrocinado",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp,
@@ -600,16 +622,17 @@ fun ProductSocialCard(
                             }
                         }
 
-                        val tierLabel = if (product.sellerVerified) "Verificado ✓" else "Básico"
-                        val tierBg = if (product.sellerVerified) {
-                            Color(0xFF1E88E5).copy(alpha = 0.15f)
+                        val isStore = product.isStoreAuthor()
+                        val tierLabel = if (isStore) "Loja Oficial" else "Membro"
+                        val tierBg = if (isStore) {
+                            Color(0xFFD97706).copy(alpha = 0.16f)
                         } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                            Color(0xFF1E88E5).copy(alpha = 0.14f)
                         }
-                        val tierColor = if (product.sellerVerified) {
-                            Color(0xFF1565C0)
+                        val tierColor = if (isStore) {
+                            Color(0xFFB45309)
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            Color(0xFF1565C0)
                         }
 
                         Surface(
@@ -670,57 +693,155 @@ fun ProductSocialCard(
                 }
             }
 
-            // 2. Mosaico de Fotos / Vídeo
-            KonexaoPhotoMosaic(
-                filenames = filenames,
-                repository = repository,
-                contentDescription = product.title,
-                isVideo = product.mediaTypeEnum() == ProductMediaType.VIDEO,
-                thumbnailPath = product.thumbnailPath,
-                onImageClick = { idx -> fullScreenIndex = idx },
-            )
+            // 2. Mosaico de Fotos / Vídeo com overlays na margem da imagem principal
+            val formattedTime = remember(product.createdAt) { FormatUtils.formatTime(product.createdAt) }
+            val formattedPrice = remember(product.priceKwanza, product.priceOnRequest) {
+                FormatUtils.formatPrice(product.priceKwanza, product.priceOnRequest)
+            }
+            if (filenames.isNotEmpty()) {
+                KonexaoPhotoMosaic(
+                    filenames = filenames,
+                    repository = repository,
+                    contentDescription = product.title,
+                    isVideo = product.mediaTypeEnum() == ProductMediaType.VIDEO,
+                    thumbnailPath = product.thumbnailPath,
+                    onImageClick = { idx -> fullScreenIndex = idx },
+                    mainOverlayContent = {
+                        // Hora da publicação na margem superior da imagem principal
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color.Black.copy(alpha = 0.62f),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Schedule,
+                                    contentDescription = "Hora da publicação",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = formattedTime,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 10.sp,
+                                    ),
+                                    color = Color.White,
+                                )
+                            }
+                        }
 
-            // 3. Preço, Título e Descrição
+                        // Preço + Negociável na margem inferior da imagem principal
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color.Black.copy(alpha = 0.78f),
+                                        ),
+                                    ),
+                                )
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = formattedPrice,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 17.sp,
+                                    ),
+                                    color = Color(0xFFFBBF24),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (product.isNegotiable) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = Color(0xFF1F4E3D).copy(alpha = 0.92f),
+                                    ) {
+                                        Text(
+                                            text = "Negociável",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 10.sp,
+                                            ),
+                                            color = Color(0xFFD1FAE5),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+
+            // 3. Título, fallback sem imagem e Descrição
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = FormatUtils.formatPrice(product.priceKwanza, product.priceOnRequest),
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = warmGoldBorder,
-                    )
-                    if (product.isNegotiable) {
+                if (filenames.isEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = formattedPrice,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = warmGoldBorder,
+                        )
+                        if (product.isNegotiable) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFF1F4E3D),
+                            ) {
+                                Text(
+                                    text = "Negociável",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color(0xFFD1FAE5),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFF1F4E3D),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
                         ) {
                             Text(
-                                text = "Negociável",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFD1FAE5),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                text = formattedTime,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                     }
-                    if (product.isWantedRequest()) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                        ) {
-                            Text(
-                                text = "Procura",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
+                }
+                if (product.isWantedRequest()) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            text = "Procura",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
                     }
                 }
 
@@ -1156,13 +1277,17 @@ fun UnifiedSocialCard(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
+                    val isStoreUser = !post.isSeed && (
+                        post.isStoreAuthor() ||
+                            post.authorBadge.contains("Empresa", ignoreCase = true) ||
+                            post.authorBadge.contains("Loja", ignoreCase = true)
+                        )
                     val tierLabel = when {
-                        post.authorBadge.isNotBlank() -> post.authorBadge
-                        else -> "Básico"
+                        post.isSeed && post.authorBadge.isNotBlank() -> post.authorBadge
+                        isStoreUser -> "Loja Oficial"
+                        else -> "Membro"
                     }
-                    val isCompany = tierLabel.contains("Empresa", ignoreCase = true)
-                    val isVerified = tierLabel.contains("Verificado", ignoreCase = true)
-                    val isSponsored = post.isFeatured && (post.sponsoredUntil == 0L || post.sponsoredUntil > System.currentTimeMillis())
+                    val isSponsored = post.isSponsorActive()
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1196,13 +1321,13 @@ fun UnifiedSocialCard(
                             }
                         }
 
-                        if (isSponsored && isOwner) {
+                        if (isSponsored) {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
-                                color = Color(0xFFD97706).copy(alpha = 0.16f),
+                                color = Color(0xFFD97706).copy(alpha = 0.18f),
                             ) {
                                 Text(
-                                    text = "🔥 Patrocinado",
+                                    text = "⚡ Patrocinado",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp,
@@ -1216,10 +1341,9 @@ fun UnifiedSocialCard(
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = when {
-                                isCompany -> MaterialTheme.colorScheme.primaryContainer
-                                isVerified -> Color(0xFF1E88E5).copy(alpha = 0.15f)
-                                post.authorBadge.isNotBlank() -> MaterialTheme.colorScheme.secondaryContainer
-                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                post.isSeed -> MaterialTheme.colorScheme.secondaryContainer
+                                isStoreUser -> Color(0xFFD97706).copy(alpha = 0.16f)
+                                else -> Color(0xFF1E88E5).copy(alpha = 0.14f)
                             },
                         ) {
                             Text(
@@ -1229,10 +1353,9 @@ fun UnifiedSocialCard(
                                     fontSize = 10.sp,
                                 ),
                                 color = when {
-                                    isCompany -> MaterialTheme.colorScheme.onPrimaryContainer
-                                    isVerified -> Color(0xFF1565C0)
-                                    post.authorBadge.isNotBlank() -> MaterialTheme.colorScheme.onSecondaryContainer
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    post.isSeed -> MaterialTheme.colorScheme.onSecondaryContainer
+                                    isStoreUser -> Color(0xFFB45309)
+                                    else -> Color(0xFF1565C0)
                                 },
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             )
@@ -1272,34 +1395,111 @@ fun UnifiedSocialCard(
                 }
             }
 
-            // 2. Mosaico de Fotos
+            val postFormattedTime = remember(post.createdAt) { FormatUtils.formatTime(post.createdAt) }
+            val postCategoryBadge = remember(isMundo, post.emotionalCategory) {
+                when {
+                    !isMundo && post.emotionalCategory.isNotBlank() -> EmotionalCategory.labelOf(post.emotionalCategory)
+                    isMundo -> "Giro Global"
+                    else -> ""
+                }
+            }
+
+            // 2. Mosaico de Fotos com hora & categoria na margem da imagem principal
             if (filenames.isNotEmpty()) {
                 KonexaoPhotoMosaic(
                     filenames = filenames,
                     repository = repository,
                     contentDescription = post.title,
                     onImageClick = { idx -> fullScreenIndex = idx },
+                    mainOverlayContent = {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color.Black.copy(alpha = 0.62f),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Schedule,
+                                    contentDescription = "Hora da publicação",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = postFormattedTime,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 10.sp,
+                                    ),
+                                    color = Color.White,
+                                )
+                            }
+                        }
+
+                        if (postCategoryBadge.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color.Black.copy(alpha = 0.65f),
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(8.dp),
+                            ) {
+                                Text(
+                                    text = postCategoryBadge,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                    ),
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    },
                 )
             }
 
-            // 3. Título & Descrição expansível
+            // 3. Título & Descrição expansível (com fallback de hora e categoria para posts só de texto)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                if (!isMundo && post.emotionalCategory.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = categoryColor.copy(alpha = 0.15f),
+                if (filenames.isEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(
-                            text = EmotionalCategory.labelOf(post.emotionalCategory),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = categoryColor,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
+                        if (postCategoryBadge.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = categoryColor.copy(alpha = 0.15f),
+                            ) {
+                                Text(
+                                    text = postCategoryBadge,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = categoryColor,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                        ) {
+                            Text(
+                                text = postFormattedTime,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
 

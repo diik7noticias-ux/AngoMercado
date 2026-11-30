@@ -27,6 +27,7 @@ data class PublishProductRequest(
     val targetMunicipality: String,
     val isFeatured: Boolean,
     val sponsorDays: Int = 0,
+    val sponsorScope: String = SponsorScope.LOCAL,
     val mediaType: ProductMediaType,
     val mediaUris: List<Uri>,
     val postMode: String = ProductPostMode.SELL,
@@ -60,6 +61,7 @@ class ProductRepository(
     private val context: android.content.Context? = null,
     private val syncQueueManager: com.example.worker.SyncQueueManager? = null,
     private val onOfflineAction: ((String) -> Unit)? = null,
+    private val socialFeedPostDao: SocialFeedPostDao? = null,
 ) {
     companion object {
         const val BASIC_DAILY_LIMIT = 3
@@ -142,6 +144,9 @@ class ProductRepository(
     val adminMembers: Flow<List<AdminMemberEntity>> = adminMemberDao.observeAllMembers()
     val topSearchDemands: Flow<List<SearchDemandEntity>> = searchDemandDao.observeTopDemands()
     val walletTransactions: Flow<List<WalletTransactionEntity>> = walletTransactionDao.observeTransactions()
+
+    fun observeTopDemandsByProvince(province: String): Flow<List<SearchDemandEntity>> =
+        searchDemandDao.observeTopDemandsByProvince(province.ifBlank { "Todas" })
 
     fun observeProduct(id: String): Flow<ProductEntity?> = dao.observeProductById(id)
 
@@ -403,10 +408,17 @@ class ProductRepository(
         return cloud.testConnection()
     }
 
-    suspend fun recordMissedSearchDemand(query: String, province: String) {
-        val cleanDisplay = query.trim().replace(Regex("\\s+"), " ")
-        val termKey = cleanDisplay.lowercase()
-        if (termKey.length < 3) return
+    suspend fun recordMissedSearchDemand(
+        query: String,
+        province: String,
+        municipality: String = "Todos",
+    ) {
+        val cleanDisplay = query.trim().replace(Regex("\\s+"), " ").take(50)
+        val cleanTerm = cleanDisplay.lowercase()
+        if (cleanTerm.length < 3) return
+        val cleanProv = province.trim().ifBlank { "Todas" }
+        val cleanMun = municipality.trim().ifBlank { "Todos" }
+        val termKey = "${cleanTerm}__${cleanProv.lowercase()}"
 
         val now = System.currentTimeMillis()
         val localExisting = searchDemandDao.getByTermKey(termKey)
@@ -419,7 +431,8 @@ class ProductRepository(
         val demand = SearchDemandEntity(
             termKey = termKey,
             displayTerm = cleanDisplay,
-            province = province.ifBlank { "Todas" },
+            province = cleanProv,
+            municipality = cleanMun,
             searchesCount = latestCount + 1,
             lastSearchedAt = now,
             lastNotifiedAt = if (shouldNotify) now else lastNotified,
@@ -805,8 +818,8 @@ class ProductRepository(
     ): DtTransferCloudResult {
         val sender = sellerProfileDao.getProfileSnapshot()
             ?: throw IllegalStateException("Inicie sessão primeiro.")
-        require(sender.isVerifiedSeller()) {
-            "Apenas contas verificadas podem transferir DT. Verifique o seu BI para desbloquear."
+        require(sender.isStoreAccount() && sender.isVerifiedSeller()) {
+            "Apenas contas Loja ou Empresa verificadas podem transferir DT. Contas Pessoa podem receber DT e impulsionar publicações."
         }
         require(amountDt >= MIN_TRANSFER_DT) {
             "O valor mínimo de transferência é $MIN_TRANSFER_DT DT."
@@ -1018,8 +1031,8 @@ class ProductRepository(
             ?: throw IllegalStateException("Complete primeiro o seu perfil de vendedor.")
 
         if (planType == SellerPlanType.WALLET_TOPUP) {
-            require(profile.isVerifiedSeller()) {
-                "Apenas contas verificadas podem carregar a carteira diretamente. Verifique o seu BI ou receba DT de uma conta verificada."
+            require(profile.isStoreAccount() && profile.isVerifiedSeller()) {
+                "Apenas contas Loja ou Empresa verificadas podem carregar a carteira diretamente com comprovativo. Contas Pessoa podem receber DT e usar o saldo para impulsionar."
             }
         }
 
@@ -1428,6 +1441,112 @@ class ProductRepository(
             cloud.pushNotificationCloud(updated.deviceId, notif)
         } else if (cloud != null) {
             syncSellerReceiptsAndWalletFromCloud()
+        }
+        return sellerProfileDao.getProfileSnapshot() ?: updated
+    }
+
+    suspend fun boostItemWithWallet(
+        targetId: String,
+        isProduct: Boolean,
+        scope: String,
+        days: Int,
+    ): SellerProfileEntity {
+        val profile = sellerProfileDao.getProfileSnapshot()
+            ?: throw IllegalStateException("Inicie sessão primeiro.")
+        val cleanScope = if (scope == SponsorScope.NATIONAL) SponsorScope.NATIONAL else SponsorScope.LOCAL
+        val validDays = days.coerceIn(1, 30)
+        val dailyRate = if (cleanScope == SponsorScope.NATIONAL) SPONSOR_PRICE_1D_DT else SPONSOR_PRICE_12H_DT
+        val cost = dailyRate * validDays
+        require(profile.walletBalanceKz >= cost) {
+            "Saldo insuficiente na carteira ($cost DT necessários para impulsionar por $validDays dia(s))."
+        }
+
+        val now = System.currentTimeMillis()
+        val durationMs = validDays * 24L * 60L * 60L * 1000L
+        val sponsoredUntil = now + durationMs
+        val scopeLabel = if (cleanScope == SponsorScope.NATIONAL) "Todo o Angola" else "Região Local"
+
+        val itemTitle: String
+        val newExpiresAt: Long
+        if (isProduct) {
+            val product = dao.getProductById(targetId)
+                ?: throw IllegalStateException("Anúncio não encontrado.")
+            require(!product.isSponsorActive(now)) { "Este anúncio já está impulsionado." }
+            itemTitle = product.title
+            newExpiresAt = maxOf(product.expiresAt, sponsoredUntil)
+            dao.updateSponsorWithScope(
+                id = targetId,
+                isFeatured = true,
+                sponsoredUntil = sponsoredUntil,
+                sponsorScope = cleanScope,
+                expiresAt = newExpiresAt,
+            )
+            cloudClient?.takeIf { it.isConfigured }?.patchProductFields(
+                targetId,
+                JSONObject()
+                    .put("is_featured", true)
+                    .put("sponsored_until", sponsoredUntil)
+                    .put("sponsor_scope", cleanScope)
+                    .put("expires_at", newExpiresAt),
+            )
+        } else {
+            val postDao = socialFeedPostDao
+                ?: throw IllegalStateException("Repositório social indisponível.")
+            val post = postDao.getPostById(targetId)
+                ?: throw IllegalStateException("Publicação não encontrada.")
+            require(!post.isSponsorActive(now)) { "Esta publicação já está impulsionada." }
+            itemTitle = post.title.ifBlank { post.description.take(40) }
+            newExpiresAt = maxOf(post.expiresAt, sponsoredUntil)
+            postDao.updateSponsorWithScope(
+                id = targetId,
+                isFeatured = true,
+                sponsoredUntil = sponsoredUntil,
+                sponsorScope = cleanScope,
+                expiresAt = newExpiresAt,
+            )
+            cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
+                val updatedPost = post.copy(
+                    isFeatured = true,
+                    sponsoredUntil = sponsoredUntil,
+                    sponsorScope = cleanScope,
+                    expiresAt = newExpiresAt,
+                )
+                cloud.upsertSocialFeedPostCloud(updatedPost)
+            }
+        }
+
+        val effectiveNewBalance = profile.walletBalanceKz - cost
+        val updated = profile.copy(
+            walletBalanceKz = effectiveNewBalance,
+            updatedAt = now,
+        )
+        sellerProfileDao.saveProfile(updated)
+
+        val tx = WalletTransactionEntity(
+            id = "tx_" + UUID.randomUUID().toString().take(10),
+            deviceId = updated.deviceId,
+            type = WalletTxType.SPONSOR_AD,
+            amountKz = -cost,
+            description = "Impulsionar ($scopeLabel • ${validDays}d): $itemTitle",
+            createdAt = now,
+        )
+        walletTransactionDao.insertTransaction(tx)
+
+        val notif = AppNotificationEntity(
+            id = UUID.randomUUID().toString().take(12),
+            title = "Publicação Impulsionada! ⚡",
+            message = "\"$itemTitle\" ganhou destaque ($scopeLabel) por $validDays dia${if (validDays > 1) "s" else ""} (-$cost DT).",
+            category = "SYSTEM",
+            targetProductId = if (isProduct) targetId else null,
+            isRead = false,
+            createdAt = now,
+        )
+        notificationDao.insertNotification(notif)
+
+        cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
+            cloud.updateSellerWalletCloud(updated.deviceId, effectiveNewBalance)
+            cloud.upsertWalletTransactionCloud(tx)
+            cloud.pushNotificationCloud(updated.deviceId, notif)
         }
         return sellerProfileDao.getProfileSnapshot() ?: updated
     }
@@ -2278,6 +2397,7 @@ class ProductRepository(
         val now = System.currentTimeMillis()
         val isSponsored = sponsorDays > 0 && sponsorCost > 0L
         val sponsoredUntil = if (isSponsored) now + (sponsorDays * 24L * 60L * 60L * 1000L) else 0L
+        val ttlHours = if (profileSnapshot?.isPersonAccount() == true) 24L else 48L
 
         val entity = ProductEntity(
             id = productId,
@@ -2294,6 +2414,7 @@ class ProductRepository(
             alternativeContact = cleanAltContact,
             sellerAvatarPath = request.sellerAvatarPath,
             sellerVerified = request.sellerVerified,
+            accountType = profileSnapshot?.accountType ?: AccountType.STORE,
             originProvince = request.originProvince.ifBlank { "Luanda" },
             originMunicipality = InputSanitizer.sanitizeText(request.originMunicipality, InputSanitizer.MAX_LOCATION).ifBlank { "Luanda" },
             targetProvince = request.targetProvince.ifBlank { request.originProvince.ifBlank { "Luanda" } },
@@ -2301,13 +2422,14 @@ class ProductRepository(
                 .ifBlank { request.originMunicipality.ifBlank { "Luanda" } },
             isFeatured = isSponsored,
             sponsoredUntil = sponsoredUntil,
+            sponsorScope = request.sponsorScope,
             mediaType = request.mediaType.raw,
             mediaPathsJson = ProductEntity.encodeStringListJson(mediaBundle.filenames),
             thumbnailPath = mediaBundle.thumbnailFilename,
             videoDurationMs = mediaBundle.videoDurationMs,
             totalMediaBytes = mediaBundle.totalBytes,
             createdAt = now,
-            expiresAt = now + (48 * 60 * 60 * 1000L),
+            expiresAt = now + (ttlHours * 60 * 60 * 1000L),
             likesCount = 0,
             userLiked = false,
             firesCount = 0,

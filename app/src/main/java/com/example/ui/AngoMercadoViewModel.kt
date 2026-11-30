@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AccountType
 import com.example.data.AdminConfigEntity
 import com.example.data.AdminMemberEntity
 import com.example.data.AppContainer
@@ -188,14 +189,12 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 }
 
                 val isVerifiedFlow = tier == SellerTier.VERIFIED
-                val isCompanyFlow = tier == SellerTier.COMPANY
+                val isStoreFlow = tier == SellerTier.COMPANY
                 val cleanBi = InputSanitizer.sanitizeBiNumber(biNumber)
-                val cleanNif = if (isCompanyFlow) InputSanitizer.sanitizeText(companyNif, 30) else ""
-                val companySubmittedAnyBi = isCompanyFlow && (
-                    cleanBi.isNotEmpty() || biFrontUri != null || biBackUri != null || selfieUri != null
-                    )
+                val cleanNif = if (isStoreFlow) InputSanitizer.sanitizeText(companyNif, 30) else ""
+                val resolvedAccountType = if (isStoreFlow) AccountType.STORE else AccountType.PERSON
 
-                if (isVerifiedFlow || companySubmittedAnyBi) {
+                if (isStoreFlow || isVerifiedFlow) {
                     require(cleanBi.length >= 6) { "Informe um número de BI válido." }
                     require(biFrontUri != null) { "Adicione a foto da Frente do BI." }
                     require(biBackUri != null) { "Adicione a foto do Verso do BI." }
@@ -209,13 +208,14 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 }
 
                 val resolvedTier = when {
-                    isCompanyFlow -> SellerTier.COMPANY
+                    isStoreFlow -> SellerTier.COMPANY
                     isVerifiedFlow -> SellerTier.VERIFIED
                     else -> SellerTier.BASIC
                 }
 
                 val now = System.currentTimeMillis()
                 val baseEntity = SellerProfileEntity(
+                    accountType = resolvedAccountType,
                     sellerTier = resolvedTier,
                     companyNif = cleanNif,
                     name = cleanName,
@@ -231,22 +231,22 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 )
                 repository.saveSellerProfile(baseEntity, rawPin = cleanPin, inviteCode = inviteCode)
 
-                val finalProfile = if ((isVerifiedFlow || companySubmittedAnyBi) &&
+                val finalProfile = if ((isStoreFlow || isVerifiedFlow) &&
                     biFrontUri != null &&
                     biBackUri != null &&
                     selfieUri != null
                 ) {
                     repository.submitBiVerification(cleanBi, biFrontUri, biBackUri, selfieUri)
                 } else {
-                    val tierMsgTitle = if (isCompanyFlow) {
-                        "Bem-vindo, Conta Empresa!"
+                    val tierMsgTitle = if (isStoreFlow) {
+                        "Bem-vindo à Konexão (Loja / Empresa)!"
                     } else {
-                        "Bem-vindo, Vendedor Básico!"
+                        "Bem-vindo à Konexão!"
                     }
-                    val tierMsgBody = if (isCompanyFlow) {
-                        "O seu Teste Grátis de 7 dias começou agora. Verifique o seu BI em Plano/Carteira para desbloquear até 10 anúncios/dia e selo Empresa Verificada ✓."
+                    val tierMsgBody = if (isStoreFlow) {
+                        "A sua conta comercial foi criada. Após validação do BI no Admin, desbloqueia o selo Loja Oficial e o Painel B2B."
                     } else {
-                        "O seu Teste Grátis de 7 dias começou agora (até ${ProductRepository.BASIC_DAILY_LIMIT} publicações/dia). Pode verificar o seu BI quando quiser para subir para 5/dia e ganhar o selo ✓!"
+                        "A sua conta Pessoa foi criada! Publique na Comunidade, conecte-se com membros e envie mensagens."
                     }
                     repository.addNotification(
                         title = tierMsgTitle,

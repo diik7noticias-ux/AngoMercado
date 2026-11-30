@@ -28,7 +28,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SavedPostEntity::class,
         FeedbackReportEntity::class,
     ],
-    version = 24,
+    version = 25,
     exportSchema = false,
 )
 abstract class AngoMercadoDatabase : RoomDatabase() {
@@ -67,6 +67,18 @@ abstract class AngoMercadoDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE seller_profile ADD COLUMN accountType TEXT NOT NULL DEFAULT 'PERSON'")
+                db.execSQL("ALTER TABLE products ADD COLUMN accountType TEXT NOT NULL DEFAULT 'STORE'")
+                db.execSQL("ALTER TABLE products ADD COLUMN sponsorScope TEXT NOT NULL DEFAULT 'LOCAL'")
+                db.execSQL("ALTER TABLE social_feed_posts ADD COLUMN accountType TEXT NOT NULL DEFAULT 'PERSON'")
+                db.execSQL("ALTER TABLE social_feed_posts ADD COLUMN sponsorScope TEXT NOT NULL DEFAULT 'LOCAL'")
+                db.execSQL("ALTER TABLE social_feed_posts ADD COLUMN expiresAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE search_demands ADD COLUMN municipality TEXT NOT NULL DEFAULT 'Todos'")
+            }
+        }
+
         fun getInstance(context: Context): AngoMercadoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -74,7 +86,7 @@ abstract class AngoMercadoDatabase : RoomDatabase() {
                     AngoMercadoDatabase::class.java,
                     "angomercado.db",
                 )
-                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24)
+                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }

@@ -29,6 +29,9 @@ interface ProductDao {
     @Query("UPDATE products SET isFeatured = :isFeatured, sponsoredUntil = :sponsoredUntil WHERE id = :id")
     suspend fun updateSponsor(id: String, isFeatured: Boolean, sponsoredUntil: Long)
 
+    @Query("UPDATE products SET isFeatured = :isFeatured, sponsoredUntil = :sponsoredUntil, sponsorScope = :sponsorScope, expiresAt = :expiresAt WHERE id = :id")
+    suspend fun updateSponsorWithScope(id: String, isFeatured: Boolean, sponsoredUntil: Long, sponsorScope: String, expiresAt: Long)
+
     @Query("UPDATE products SET likesCount = :likesCount, userLiked = :userLiked WHERE id = :id")
     suspend fun updateLike(id: String, likesCount: Int, userLiked: Boolean)
 
