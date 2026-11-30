@@ -909,12 +909,14 @@ fun KonexaoFullscreenSearchOverlay(
 }
 
 /**
- * Nova Barra Inferior (5 botões simétricos):
- * Carteira | Menu (abre Drawer) | Início (destacado no centro) | Conversas | + Publicar (destacado)
+ * Nova Barra Inferior:
+ * - Utilizador autenticado (5 botões): Carteira | Menu (abre Drawer) | Início | Conversas | + Publicar
+ * - Visitante (2 botões): Início | + Publicar (sem Menu, Carteira ou Conversas)
  */
 @Composable
 fun KonexaoBottomBar(
     currentRoute: String?,
+    isLoggedIn: Boolean,
     unreadChatsCount: Int,
     onOpenWallet: () -> Unit,
     onOpenMenuDrawer: () -> Unit,
@@ -938,31 +940,33 @@ fun KonexaoBottomBar(
                     .fillMaxWidth()
                     .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = if (isLoggedIn) Arrangement.SpaceBetween else Arrangement.SpaceEvenly,
             ) {
-                // 1. Carteira
-                BottomBarSlot(
-                    icon = Icons.Outlined.AccountBalanceWallet,
-                    label = "Carteira",
-                    selected = currentRoute == AppRoutes.ROUTE_PLAN,
-                    badgeCount = 0,
-                    badgeColor = MaterialTheme.colorScheme.primary,
-                    onClick = onOpenWallet,
-                    testTag = "bottom_nav_wallet",
-                    modifier = Modifier.weight(1f),
-                )
+                if (isLoggedIn) {
+                    // 1. Carteira
+                    BottomBarSlot(
+                        icon = Icons.Outlined.AccountBalanceWallet,
+                        label = "Carteira",
+                        selected = currentRoute == AppRoutes.ROUTE_PLAN,
+                        badgeCount = 0,
+                        badgeColor = MaterialTheme.colorScheme.primary,
+                        onClick = onOpenWallet,
+                        testTag = "bottom_nav_wallet",
+                        modifier = Modifier.weight(1f),
+                    )
 
-                // 2. Menu (abre ModalNavigationDrawer)
-                BottomBarSlot(
-                    icon = Icons.Outlined.Menu,
-                    label = "Menu",
-                    selected = currentRoute == AppRoutes.ROUTE_MENU,
-                    badgeCount = 0,
-                    badgeColor = MaterialTheme.colorScheme.primary,
-                    onClick = onOpenMenuDrawer,
-                    testTag = "bottom_nav_menu",
-                    modifier = Modifier.weight(1f),
-                )
+                    // 2. Menu (abre ModalNavigationDrawer)
+                    BottomBarSlot(
+                        icon = Icons.Outlined.Menu,
+                        label = "Menu",
+                        selected = currentRoute == AppRoutes.ROUTE_MENU,
+                        badgeCount = 0,
+                        badgeColor = MaterialTheme.colorScheme.primary,
+                        onClick = onOpenMenuDrawer,
+                        testTag = "bottom_nav_menu",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
 
                 // 3. Centro destacado: Início
                 val isHomeSelected = currentRoute == AppRoutes.ROUTE_HOME
@@ -1004,17 +1008,19 @@ fun KonexaoBottomBar(
                     )
                 }
 
-                // 4. Conversas
-                BottomBarSlot(
-                    icon = if (currentRoute == AppRoutes.ROUTE_CONVERSAS) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline,
-                    label = "Conversas",
-                    selected = currentRoute == AppRoutes.ROUTE_CONVERSAS,
-                    badgeCount = unreadChatsCount,
-                    badgeColor = Color(0xFFEF4444),
-                    onClick = onOpenConversas,
-                    testTag = "bottom_nav_conversas",
-                    modifier = Modifier.weight(1f),
-                )
+                if (isLoggedIn) {
+                    // 4. Conversas
+                    BottomBarSlot(
+                        icon = if (currentRoute == AppRoutes.ROUTE_CONVERSAS) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline,
+                        label = "Conversas",
+                        selected = currentRoute == AppRoutes.ROUTE_CONVERSAS,
+                        badgeCount = unreadChatsCount,
+                        badgeColor = Color(0xFFEF4444),
+                        onClick = onOpenConversas,
+                        testTag = "bottom_nav_conversas",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
 
                 // 5. Publicar (+)
                 Column(

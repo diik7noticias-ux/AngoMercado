@@ -13,6 +13,10 @@ object SponsorScope {
     const val NATIONAL = "NATIONAL"
 }
 
+object ReactionEmojis {
+    val all: List<String> = listOf("❤️", "🔥", "👍", "😂", "😮", "😢")
+}
+
 enum class ProductMediaType(val raw: String) {
     PHOTOS("PHOTOS"),
     VIDEO("VIDEO");
@@ -63,6 +67,8 @@ data class ProductEntity(
     val viewsCount: Int = 0,
     val regionReachJson: String = "{}",
     val authorConnectionsCount: Int = 0,
+    val reactionsJson: String = "{}",
+    val userReactionEmoji: String = "",
 ) {
     fun isWantedRequest(): Boolean = postMode == ProductPostMode.WANTED
 
@@ -96,6 +102,31 @@ data class ProductEntity(
             .filter { it.key.isNotBlank() && it.value > 0 }
             .sortedByDescending { it.value }
             .map { it.key to it.value }
+
+    fun effectiveReactionCounts(): Map<String, Int> {
+        val raw = decodeIntMapJson(reactionsJson)
+        val result = linkedMapOf<String, Int>()
+        ReactionEmojis.all.forEach { emoji ->
+            val base = raw[emoji] ?: 0
+            val count = when (emoji) {
+                "❤️" -> maxOf(base, likesCount)
+                "🔥" -> maxOf(base, firesCount)
+                else -> base
+            }
+            result[emoji] = count.coerceAtLeast(0)
+        }
+        return result
+    }
+
+    fun totalReactionsCount(): Int = effectiveReactionCounts().values.sum()
+
+    fun effectiveUserReaction(): String = userReactionEmoji.ifBlank {
+        when {
+            userLiked -> "❤️"
+            userFired -> "🔥"
+            else -> ""
+        }
+    }
 
     companion object {
         fun encodeIntMapJson(map: Map<String, Int>): String {

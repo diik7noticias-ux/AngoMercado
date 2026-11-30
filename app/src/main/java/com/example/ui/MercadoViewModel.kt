@@ -383,6 +383,15 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun reactToProduct(product: ProductEntity, emoji: String) {
+        viewModelScope.launch {
+            val actorId = container.currentActorId()
+            val region = resolveViewerProvince()
+            repository.recordProductView(product.id, actorId, region)
+            repository.reactWithEmoji(product, emoji, actorId)
+        }
+    }
+
     fun recordProductView(productId: String) {
         if (productId.isBlank()) return
         viewModelScope.launch {

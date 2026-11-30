@@ -335,9 +335,11 @@ fun AngoMercadoApp(
         }
     }
 
+    val isLoggedIn = sellerProfile != null
+
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = !hideNavChrome && !isSearchBarOpen,
+        gesturesEnabled = !hideNavChrome && !isSearchBarOpen && isLoggedIn,
         drawerContent = {
             KonexaoDrawerContent(
                 sellerProfile = sellerProfile,
@@ -362,6 +364,7 @@ fun AngoMercadoApp(
                     if (!useRail && showTopKonexaoChrome) {
                         KonexaoBottomBar(
                             currentRoute = currentRoute,
+                            isLoggedIn = isLoggedIn,
                             unreadChatsCount = unreadChatsCount,
                             onOpenWallet = { navController.navigate(AppRoutes.ROUTE_PLAN) },
                             onOpenMenuDrawer = { scope.launch { drawerState.open() } },
@@ -387,13 +390,20 @@ fun AngoMercadoApp(
                         .padding(innerPadding),
                 ) {
                     if (useRail && !hideNavChrome) {
+                        val visibleRailDestinations = if (isLoggedIn) {
+                            topDestinations
+                        } else {
+                            topDestinations.filter {
+                                it.route == AppRoutes.ROUTE_HOME || it.route == AppRoutes.ROUTE_PUBLISH
+                            }
+                        }
                         NavigationRail(
                             containerColor = MaterialTheme.colorScheme.surface,
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .windowInsetsPadding(WindowInsets.statusBars),
                         ) {
-                            topDestinations.forEach { dest ->
+                            visibleRailDestinations.forEach { dest ->
                                 val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
                                 NavigationRailItem(
                                     selected = selected,
@@ -441,18 +451,20 @@ fun AngoMercadoApp(
                                     modifier = Modifier.testTag(dest.testTag),
                                 )
                             }
-                            NavigationRailItem(
-                                selected = drawerState.isOpen || currentRoute == AppRoutes.ROUTE_MENU,
-                                onClick = { scope.launch { drawerState.open() } },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (drawerState.isOpen) Icons.Filled.Menu else Icons.Outlined.Menu,
-                                        contentDescription = "Menu",
-                                    )
-                                },
-                                label = { Text("Menu", maxLines = 1, softWrap = false) },
-                                modifier = Modifier.testTag("rail_menu_button"),
-                            )
+                            if (isLoggedIn) {
+                                NavigationRailItem(
+                                    selected = drawerState.isOpen || currentRoute == AppRoutes.ROUTE_MENU,
+                                    onClick = { scope.launch { drawerState.open() } },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (drawerState.isOpen) Icons.Filled.Menu else Icons.Outlined.Menu,
+                                            contentDescription = "Menu",
+                                        )
+                                    },
+                                    label = { Text("Menu", maxLines = 1, softWrap = false) },
+                                    modifier = Modifier.testTag("rail_menu_button"),
+                                )
+                            }
                         }
                     }
 
@@ -537,6 +549,7 @@ fun AngoMercadoApp(
                                     onRecordProductView = mercadoViewModel::recordProductView,
                                     onToggleProductLike = mercadoViewModel::toggleLike,
                                     onToggleProductFire = mercadoViewModel::toggleFire,
+                                    onReactProduct = mercadoViewModel::reactToProduct,
                                     onRenewProduct = mercadoViewModel::renewProduct,
                                     onObserveProductComments = mercadoViewModel::observeComments,
                                     onSyncProductComments = mercadoViewModel::syncCommentsForProduct,
@@ -573,6 +586,7 @@ fun AngoMercadoApp(
                                     onRecordSocialView = comunidadeViewModel::recordSocialPostView,
                                     onToggleSocialLike = comunidadeViewModel::toggleSocialPostLike,
                                     onToggleSocialDislike = comunidadeViewModel::toggleSocialPostDislike,
+                                    onReactSocial = comunidadeViewModel::reactToSocialPost,
                                     onObserveSocialComments = comunidadeViewModel::observeSocialComments,
                                     onAddSocialComment = comunidadeViewModel::addSocialComment,
                                     onOpenSocialChat = { post ->

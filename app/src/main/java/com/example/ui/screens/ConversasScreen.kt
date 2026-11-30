@@ -541,7 +541,7 @@ private fun TextChatThreadPane(
                                         lastMenuDismissMs = SystemClock.uptimeMillis()
                                     },
                                     properties = PopupProperties(
-                                        focusable = false,
+                                        focusable = true,
                                         dismissOnBackPress = true,
                                         dismissOnClickOutside = true,
                                     ),

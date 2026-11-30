@@ -157,6 +157,12 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun reactToSocialPost(post: SocialFeedPostEntity, emoji: String) {
+        viewModelScope.launch {
+            socialChatRepository.reactWithEmoji(post, emoji)
+        }
+    }
+
     fun addSocialComment(
         post: SocialFeedPostEntity,
         authorName: String,

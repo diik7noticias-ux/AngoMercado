@@ -37,9 +37,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
@@ -110,12 +114,18 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.material.icons.outlined.AddReaction
 import com.example.data.ConnectionStatus
 import com.example.data.EmotionalCategory
 import com.example.data.FeedType
 import com.example.data.ProductEntity
 import com.example.data.ProductMediaType
 import com.example.data.ProductRepository
+import com.example.data.ReactionEmojis
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedPostEntity
 import com.example.util.FormatUtils
@@ -468,8 +478,11 @@ fun ProductSocialCard(
     isSaved: Boolean = false,
     onClick: () -> Unit,
     onAuthorClick: () -> Unit = onClick,
-    onToggleLike: () -> Unit,
-    onToggleFire: () -> Unit,
+    onToggleLike: () -> Unit = {},
+    onToggleFire: () -> Unit = {},
+    onSelectReaction: (String) -> Unit = { emoji ->
+        if (emoji == "🔥") onToggleFire() else onToggleLike()
+    },
     onOpenComments: () -> Unit,
     onOpenContact: () -> Unit,
     onRenewProduct: () -> Unit,
@@ -503,57 +516,62 @@ fun ProductSocialCard(
             .testTag("product_card_${product.id}"),
     ) {
         Column {
-            // 1. Cabeçalho
+            // 1. Cabeçalho (Avatar à esquerda | Nome + Tipo em cima | Localização + ⚡ + Conexões em baixo)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                val initial = product.sellerName.firstOrNull()?.uppercaseChar()?.toString() ?: "V"
+                val avatarFile = remember(product.sellerAvatarPath) {
+                    repository.resolveMediaFile(product.sellerAvatarPath)?.takeIf { it.exists() }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onAuthorClick)
-                        .padding(vertical = 2.dp),
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        .clickable(onClick = onAuthorClick),
                 ) {
-                    val initial = product.sellerName.firstOrNull()?.uppercaseChar()?.toString() ?: "V"
-                    val avatarFile = remember(product.sellerAvatarPath) {
-                        repository.resolveMediaFile(product.sellerAvatarPath)?.takeIf { it.exists() }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                    ) {
-                        if (avatarFile != null) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
-                                contentDescription = "Perfil de ${product.sellerName}",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
+                    if (avatarFile != null) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
+                            contentDescription = "Perfil de ${product.sellerName}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = initial,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
-                        } else {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = initial,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
                         }
                     }
+                }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    // Linha superior: Nome + Verificado à esquerda | Tipo de conta à direita
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onAuthorClick),
                         ) {
                             Text(
                                 text = product.sellerName.ifBlank { "Vendedor Konexão" },
@@ -568,56 +586,6 @@ fun ProductSocialCard(
                                     contentDescription = "Vendedor Verificado",
                                     tint = Color(0xFF1E88E5),
                                     modifier = Modifier.size(15.dp),
-                                )
-                            }
-                        }
-
-                        // Localização por baixo do nome
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.LocationOn,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(11.dp),
-                            )
-                            Text(
-                                text = "${product.originMunicipality}, ${product.originProvince}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // Canto Direito: Patrocínio + Tipo de conta (em cima) e Conexões (por baixo do tipo de conta)
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (isSponsored) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = sponsorAmber.copy(alpha = 0.18f),
-                            ) {
-                                Text(
-                                    text = "⚡ Patrocinado",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                    ),
-                                    color = sponsorAmber,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
                             }
                         }
@@ -651,33 +619,84 @@ fun ProductSocialCard(
                         }
                     }
 
-                    // Conexões por baixo do tipo de conta
+                    // Linha inferior: Localização à esquerda | ⚡ Flash no meio (se patrocinado) | Conexões à direita
                     val connLabel = if (product.authorConnectionsCount == 1) {
                         "1 conexão"
                     } else {
                         "${product.authorConnectionsCount} conexões"
                     }
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Group,
-                            contentDescription = "Conexões do anunciante",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(11.dp),
-                        )
-                        Text(
-                            text = when {
-                                isOwner && isExpired -> "Expirado • $connLabel"
-                                isOwner -> "⏳ ${remainingHours}h • $connLabel"
-                                else -> connLabel
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = if (isOwner && isExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .widthIn(max = 124.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onAuthorClick),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.LocationOn,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(11.dp),
+                            )
+                            Text(
+                                text = "${product.originMunicipality}, ${product.originProvince}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.weight(1f))
+
+                        if (isSponsored) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = sponsorAmber.copy(alpha = 0.16f),
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .testTag("product_sponsored_flash_${product.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Bolt,
+                                    contentDescription = "Patrocinado",
+                                    tint = sponsorAmber,
+                                    modifier = Modifier
+                                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                                        .size(13.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.widthIn(max = 115.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Group,
+                                contentDescription = "Conexões do anunciante",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(11.dp),
+                            )
+                            Text(
+                                text = when {
+                                    isOwner && isExpired -> "Expirado • $connLabel"
+                                    isOwner -> "⏳ ${remainingHours}h • $connLabel"
+                                    else -> connLabel
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = if (isOwner && isExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -878,25 +897,37 @@ fun ProductSocialCard(
                 thickness = 1.dp,
             )
 
-            // 4. Rodapé do Mercado: [👁] à esquerda | [Comentar] [Contactar] no centro | [❤️ 🔥 ⋮] à direita
+            // 4. Rodapé do Mercado: [👁] à esquerda | [Comentar/Comentários] [Contactar] no centro | [Reagir/Reações + total] [⋮] à direita
             var showMoreMenu by remember { mutableStateOf(false) }
             var lastMoreMenuDismissMs by remember { mutableStateOf(0L) }
             BackHandler(enabled = showMoreMenu) {
                 showMoreMenu = false
                 lastMoreMenuDismissMs = SystemClock.uptimeMillis()
             }
+            val reactionCounts = remember(product.reactionsJson, product.likesCount, product.firesCount) {
+                product.effectiveReactionCounts()
+            }
+            val totalReactions = remember(reactionCounts) { reactionCounts.values.sum() }
+            val userReactionEmoji = remember(product.userReactionEmoji, product.userLiked, product.userFired) {
+                product.effectiveUserReaction()
+            }
+            val commentButtonLabel = if (product.commentsCount > 0) {
+                "Comentários (${product.commentsCount})"
+            } else {
+                "Comentar"
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                    .padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Canto esquerdo da margem inferior: Visualizações (👁)
+                // Canto esquerdo da margem inferior: Visualizações (👁) sempre visível
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier
-                        .padding(end = 6.dp)
+                        .padding(end = 5.dp)
                         .testTag("product_views_${product.id}"),
                 ) {
                     Icon(
@@ -916,31 +947,31 @@ fun ProductSocialCard(
                     )
                 }
 
-                // Centro: Comentar primeiro, Contactar na posição seguinte (onde estava Comentar)
+                // Centro: Comentar/Comentários + Contactar centralizados na margem inferior
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                 ) {
                     OutlinedButton(
                         onClick = onOpenComments,
                         shape = RoundedCornerShape(999.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         modifier = Modifier
                             .height(34.dp)
                             .testTag("open_comments_button_${product.id}"),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.ChatBubbleOutline,
-                            contentDescription = "Comentários",
-                            modifier = Modifier.size(13.dp),
+                            contentDescription = commentButtonLabel,
+                            modifier = Modifier.size(12.dp),
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = if (product.commentsCount > 0) "Comentar (${product.commentsCount})" else "Comentar",
+                            text = commentButtonLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                             ),
                             maxLines = 1,
                             softWrap = false,
@@ -955,18 +986,18 @@ fun ProductSocialCard(
                             containerColor = Color(0xFFE8C4AE),
                             contentColor = Color(0xFF2B1B12),
                         ),
-                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier
                             .height(34.dp)
                             .testTag("contact_button_${product.id}"),
                     ) {
-                        Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(13.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(12.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = "Contactar",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                             ),
                             maxLines = 1,
                             softWrap = false,
@@ -974,74 +1005,19 @@ fun ProductSocialCard(
                     }
                 }
 
-                // Direita: ❤️ + numeração | 🔥 + numeração encostados à margem direita
+                // Direita: Botão único Reagir/Reações + total | ⋮
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
-                    Surface(
-                        onClick = onToggleLike,
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (product.userLiked) {
-                            Color(0xFFE53935).copy(alpha = 0.12f)
-                        } else {
-                            Color.Transparent
-                        },
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("like_button_${product.id}"),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(horizontal = 5.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (product.userLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = "Curtir",
-                                tint = if (product.userLiked) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = "${product.likesCount}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
-                                color = if (product.userLiked) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-
-                    Surface(
-                        onClick = onToggleFire,
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (product.userFired) {
-                            sponsorAmber.copy(alpha = 0.14f)
-                        } else {
-                            Color.Transparent
-                        },
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("fire_button_${product.id}"),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(horizontal = 5.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (product.userFired) Icons.Filled.LocalFireDepartment else Icons.Outlined.LocalFireDepartment,
-                                contentDescription = "Recomendar",
-                                tint = if (product.userFired) sponsorAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = "${product.firesCount}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
-                                color = if (product.userFired) sponsorAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+                    KonexaoCardReactionTrigger(
+                        itemId = product.id,
+                        totalReactions = totalReactions,
+                        userReactionEmoji = userReactionEmoji,
+                        reactionCounts = reactionCounts,
+                        onSelectEmoji = onSelectReaction,
+                        testTagPrefix = "product",
+                    )
 
                     Box {
                         Box(
@@ -1075,7 +1051,7 @@ fun ProductSocialCard(
                                 lastMoreMenuDismissMs = SystemClock.uptimeMillis()
                             },
                             properties = PopupProperties(
-                                focusable = false,
+                                focusable = true,
                                 dismissOnBackPress = true,
                                 dismissOnClickOutside = true,
                             ),
@@ -1136,8 +1112,11 @@ fun UnifiedSocialCard(
     isSaved: Boolean = false,
     isOwner: Boolean = false,
     onAuthorClick: () -> Unit,
-    onToggleLike: () -> Unit,
+    onToggleLike: () -> Unit = {},
     onToggleDislike: () -> Unit = {},
+    onSelectReaction: (String) -> Unit = { emoji ->
+        if (emoji == "😢") onToggleDislike() else onToggleLike()
+    },
     onOpenComments: () -> Unit,
     onToggleSave: () -> Unit,
     onReportPost: () -> Unit,
@@ -1145,7 +1124,9 @@ fun UnifiedSocialCard(
     val context = LocalContext.current
     val filenames = post.mediaFilenames()
     val isMundo = post.feedType == FeedType.MUNDO
+    val isSponsored = post.isSponsorActive()
     val warmGoldBorder = Color(0xFFE0B47E)
+    val sponsorAmber = Color(0xFFD97706)
 
     val categoryColor = when (post.emotionalCategory.lowercase()) {
         EmotionalCategory.HUMOR -> Color(0xFFD97706)
@@ -1159,15 +1140,15 @@ fun UnifiedSocialCard(
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isSponsored) 3.dp else 2.dp),
         modifier = Modifier
             .fillMaxWidth()
             .border(
-                width = 1.2.dp,
-                color = if (isMundo) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                } else {
-                    warmGoldBorder.copy(alpha = 0.5f)
+                width = if (isSponsored) 1.6.dp else 1.2.dp,
+                color = when {
+                    isSponsored -> warmGoldBorder
+                    isMundo -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    else -> warmGoldBorder.copy(alpha = 0.5f)
                 },
                 shape = RoundedCornerShape(18.dp),
             )
@@ -1175,61 +1156,77 @@ fun UnifiedSocialCard(
             .testTag("social_post_card_${post.id}"),
     ) {
         Column {
-            // 1. Cabeçalho (Avatar + Autor + Subtítulo/Tag à esquerda | Localização + Alcances à direita)
+            // 1. Cabeçalho (Avatar à esquerda | Nome + Tipo em cima | Localização + ⚡ + Conexões em baixo)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                val avatarFile = remember(post.authorAvatar) {
+                    repository.resolveMediaFile(post.authorAvatar)?.takeIf { it.exists() }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onAuthorClick)
-                        .padding(vertical = 2.dp),
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        .clickable(onClick = onAuthorClick),
                 ) {
-                    val avatarFile = remember(post.authorAvatar) {
-                        repository.resolveMediaFile(post.authorAvatar)?.takeIf { it.exists() }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                    ) {
-                        if (avatarFile != null) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
-                                contentDescription = "Perfil de ${post.authorName}",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
+                    if (avatarFile != null) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
+                            contentDescription = "Perfil de ${post.authorName}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = post.authorName.firstOrNull()?.uppercaseChar()?.toString() ?: "A",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
-                        } else {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = post.authorName.firstOrNull()?.uppercaseChar()?.toString() ?: "A",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
                         }
                     }
+                }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        val isVerifiedOrCompany = post.authorBadge.contains("Verificado", ignoreCase = true) ||
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    val isVerifiedOrCompany = post.authorBadge.contains("Verificado", ignoreCase = true) ||
+                        post.authorBadge.contains("Empresa", ignoreCase = true) ||
+                        post.authorBadge.contains("Oficial", ignoreCase = true) ||
+                        post.isSeed
+
+                    val isStoreUser = !post.isSeed && (
+                        post.isStoreAuthor() ||
                             post.authorBadge.contains("Empresa", ignoreCase = true) ||
-                            post.authorBadge.contains("Oficial", ignoreCase = true) ||
-                            post.isSeed
+                            post.authorBadge.contains("Loja", ignoreCase = true)
+                        )
+                    val tierLabel = when {
+                        post.isSeed && post.authorBadge.isNotBlank() -> post.authorBadge
+                        isStoreUser -> "Loja Oficial"
+                        else -> "Membro"
+                    }
 
+                    // Linha superior: Nome + Verificado à esquerda | A enviar + Tipo de conta à direita
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onAuthorClick),
                         ) {
                             Text(
                                 text = post.authorName,
@@ -1248,10 +1245,75 @@ fun UnifiedSocialCard(
                             }
                         }
 
-                        // Localização por baixo do nome
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (post.syncStatus == "PENDING_UPLOAD") {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color(0xFFD97706).copy(alpha = 0.16f),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Schedule,
+                                            contentDescription = "A enviar...",
+                                            tint = Color(0xFFD97706),
+                                            modifier = Modifier.size(11.dp),
+                                        )
+                                        Text(
+                                            text = "A enviar...",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp,
+                                            ),
+                                            color = Color(0xFFD97706),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = when {
+                                    post.isSeed -> MaterialTheme.colorScheme.secondaryContainer
+                                    isStoreUser -> Color(0xFFD97706).copy(alpha = 0.16f)
+                                    else -> Color(0xFF1E88E5).copy(alpha = 0.14f)
+                                },
+                            ) {
+                                Text(
+                                    text = tierLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                    ),
+                                    color = when {
+                                        post.isSeed -> MaterialTheme.colorScheme.onSecondaryContainer
+                                        isStoreUser -> Color(0xFFB45309)
+                                        else -> Color(0xFF1565C0)
+                                    },
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // Linha inferior: Localização à esquerda | ⚡ Flash no meio (se patrocinado) | Conexões à direita
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .widthIn(max = 124.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onAuthorClick),
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.LocationOn,
@@ -1267,119 +1329,48 @@ fun UnifiedSocialCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
-                }
 
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // Canto Direito: Patrocínio + Tipo de conta (em cima) e Conexões (por baixo do tipo de conta)
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    val isStoreUser = !post.isSeed && (
-                        post.isStoreAuthor() ||
-                            post.authorBadge.contains("Empresa", ignoreCase = true) ||
-                            post.authorBadge.contains("Loja", ignoreCase = true)
-                        )
-                    val tierLabel = when {
-                        post.isSeed && post.authorBadge.isNotBlank() -> post.authorBadge
-                        isStoreUser -> "Loja Oficial"
-                        else -> "Membro"
-                    }
-                    val isSponsored = post.isSponsorActive()
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (post.syncStatus == "PENDING_UPLOAD") {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = Color(0xFFD97706).copy(alpha = 0.16f),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Schedule,
-                                        contentDescription = "A enviar...",
-                                        tint = Color(0xFFD97706),
-                                        modifier = Modifier.size(11.dp),
-                                    )
-                                    Text(
-                                        text = "A enviar...",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 10.sp,
-                                        ),
-                                        color = Color(0xFFD97706),
-                                    )
-                                }
-                            }
-                        }
+                        Spacer(modifier = Modifier.weight(1f))
 
                         if (isSponsored) {
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = Color(0xFFD97706).copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(999.dp),
+                                color = sponsorAmber.copy(alpha = 0.16f),
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .testTag("social_sponsored_flash_${post.id}"),
                             ) {
-                                Text(
-                                    text = "⚡ Patrocinado",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                    ),
-                                    color = Color(0xFFD97706),
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                Icon(
+                                    imageVector = Icons.Filled.Bolt,
+                                    contentDescription = "Patrocinado",
+                                    tint = sponsorAmber,
+                                    modifier = Modifier
+                                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                                        .size(13.dp),
                                 )
                             }
+                            Spacer(modifier = Modifier.weight(1f))
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = when {
-                                post.isSeed -> MaterialTheme.colorScheme.secondaryContainer
-                                isStoreUser -> Color(0xFFD97706).copy(alpha = 0.16f)
-                                else -> Color(0xFF1E88E5).copy(alpha = 0.14f)
-                            },
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.widthIn(max = 115.dp),
                         ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Group,
+                                contentDescription = "Conexões do autor",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(11.dp),
+                            )
                             Text(
-                                text = tierLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp,
-                                ),
-                                color = when {
-                                    post.isSeed -> MaterialTheme.colorScheme.onSecondaryContainer
-                                    isStoreUser -> Color(0xFFB45309)
-                                    else -> Color(0xFF1565C0)
-                                },
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                text = if (post.authorConnectionsCount == 1) "1 conexão" else "${post.authorConnectionsCount} conexões",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
-
-                    // Conexões por baixo do tipo de conta
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Group,
-                            contentDescription = "Conexões do autor",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(11.dp),
-                        )
-                        Text(
-                            text = if (post.authorConnectionsCount == 1) "1 conexão" else "${post.authorConnectionsCount} conexões",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
             }
@@ -1521,12 +1512,24 @@ fun UnifiedSocialCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-            // 4. Rodapé Comunidade/Mundo: [👁] à esquerda | [Comentar] | [❤️ 👎 ⋮] à direita
+            // 4. Rodapé Comunidade/Mundo: [👁] à esquerda | [Comentar/Comentários] | [Reagir/Reações + total] [⋮] à direita
             var showMoreMenu by remember { mutableStateOf(false) }
             var lastMoreMenuDismissMs by remember { mutableStateOf(0L) }
             BackHandler(enabled = showMoreMenu) {
                 showMoreMenu = false
                 lastMoreMenuDismissMs = SystemClock.uptimeMillis()
+            }
+            val reactionCounts = remember(post.reactionsJson, post.likesCount, post.dislikesCount) {
+                post.effectiveReactionCounts()
+            }
+            val totalReactions = remember(reactionCounts) { reactionCounts.values.sum() }
+            val userReactionEmoji = remember(post.userReactionEmoji, post.userLiked, post.userDisliked) {
+                post.effectiveUserReaction()
+            }
+            val commentButtonLabel = if (post.commentsCount > 0) {
+                "Comentários (${post.commentsCount})"
+            } else {
+                "Comentar"
             }
             Row(
                 modifier = Modifier
@@ -1561,11 +1564,12 @@ fun UnifiedSocialCard(
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
                 ) {
                     OutlinedButton(
                         onClick = onOpenComments,
                         shape = RoundedCornerShape(999.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
                             .height(34.dp)
                             .testTag("social_comments_${post.id}"),
@@ -1573,7 +1577,7 @@ fun UnifiedSocialCard(
                         Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = if (post.commentsCount > 0) "Comentar (${post.commentsCount})" else "Comentar",
+                            text = commentButtonLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
                             maxLines = 1,
                             softWrap = false,
@@ -1583,72 +1587,16 @@ fun UnifiedSocialCard(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
-                    Surface(
-                        onClick = onToggleLike,
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (post.userLiked) {
-                            Color(0xFFE53935).copy(alpha = 0.12f)
-                        } else {
-                            Color.Transparent
-                        },
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("social_like_${post.id}"),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier.padding(horizontal = 6.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (post.userLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = "Gostei",
-                                tint = if (post.userLiked) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(17.dp),
-                            )
-                            Text(
-                                text = "${post.likesCount}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (post.userLiked) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-
-                    val dislikeTint = Color(0xFFD97706)
-                    Surface(
-                        onClick = onToggleDislike,
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (post.userDisliked) {
-                            dislikeTint.copy(alpha = 0.14f)
-                        } else {
-                            Color.Transparent
-                        },
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("social_dislike_${post.id}"),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier.padding(horizontal = 6.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (post.userDisliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
-                                contentDescription = "Não gostei",
-                                tint = if (post.userDisliked) dislikeTint else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(17.dp),
-                            )
-                            Text(
-                                text = "${post.dislikesCount}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (post.userDisliked) dislikeTint else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+                    KonexaoCardReactionTrigger(
+                        itemId = post.id,
+                        totalReactions = totalReactions,
+                        userReactionEmoji = userReactionEmoji,
+                        reactionCounts = reactionCounts,
+                        onSelectEmoji = onSelectReaction,
+                        testTagPrefix = "social",
+                    )
 
                     Box {
                         Box(
@@ -1682,7 +1630,7 @@ fun UnifiedSocialCard(
                                 lastMoreMenuDismissMs = SystemClock.uptimeMillis()
                             },
                             properties = PopupProperties(
-                                focusable = false,
+                                focusable = true,
                                 dismissOnBackPress = true,
                                 dismissOnClickOutside = true,
                             ),
@@ -1724,6 +1672,168 @@ fun UnifiedSocialCard(
                                 },
                                 modifier = Modifier.testTag("social_report_${post.id}"),
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KonexaoCardReactionTrigger(
+    itemId: String,
+    totalReactions: Int,
+    userReactionEmoji: String,
+    reactionCounts: Map<String, Int>,
+    onSelectEmoji: (String) -> Unit,
+    testTagPrefix: String,
+) {
+    var showEmojiPicker by remember { mutableStateOf(false) }
+    var lastDismissMs by remember { mutableStateOf(0L) }
+    val hasReacted = userReactionEmoji.isNotBlank()
+    val buttonLabel = if (hasReacted) "Reações" else "Reagir"
+    val density = LocalDensity.current
+    val popupYOffset = with(density) { (-56).dp.roundToPx() }
+
+    Box(contentAlignment = Alignment.Center) {
+        Surface(
+            onClick = {
+                val now = SystemClock.uptimeMillis()
+                if (showEmojiPicker) {
+                    showEmojiPicker = false
+                    lastDismissMs = now
+                } else if (now - lastDismissMs > 250L) {
+                    showEmojiPicker = true
+                }
+            },
+            shape = RoundedCornerShape(999.dp),
+            color = if (hasReacted) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+            } else {
+                Color.Transparent
+            },
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("${testTagPrefix}_react_button_$itemId"),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(horizontal = 6.dp),
+            ) {
+                if (hasReacted) {
+                    Text(
+                        text = userReactionEmoji,
+                        fontSize = 13.sp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.AddReaction,
+                        contentDescription = buttonLabel,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                Text(
+                    text = buttonLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (hasReacted) FontWeight.Bold else FontWeight.SemiBold,
+                        fontSize = 10.5.sp,
+                    ),
+                    color = if (hasReacted) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = "$totalReactions",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                    ),
+                    color = if (hasReacted) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                )
+            }
+        }
+
+        if (showEmojiPicker) {
+            Popup(
+                alignment = Alignment.TopEnd,
+                offset = IntOffset(0, popupYOffset),
+                onDismissRequest = {
+                    showEmojiPicker = false
+                    lastDismissMs = SystemClock.uptimeMillis()
+                },
+                properties = PopupProperties(
+                    focusable = true,
+                    dismissOnBackPress = true,
+                    dismissOnClickOutside = true,
+                ),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 8.dp,
+                    shadowElevation = 10.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .testTag("${testTagPrefix}_reaction_popup_$itemId"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    ) {
+                        ReactionEmojis.all.forEach { emoji ->
+                            val count = reactionCounts[emoji] ?: 0
+                            val isSelected = userReactionEmoji == emoji
+                            Surface(
+                                onClick = {
+                                    showEmojiPicker = false
+                                    onSelectEmoji(emoji)
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    Color.Transparent
+                                },
+                                modifier = Modifier
+                                    .height(40.dp)
+                                    .testTag("${testTagPrefix}_emoji_${emoji}_$itemId"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(horizontal = 7.dp),
+                                ) {
+                                    Text(text = emoji, fontSize = 16.sp)
+                                    Text(
+                                        text = "$count",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                            fontSize = 11.sp,
+                                        ),
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }

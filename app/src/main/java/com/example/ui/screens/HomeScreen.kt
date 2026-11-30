@@ -130,6 +130,9 @@ fun HomeScreen(
     onRecordProductView: (String) -> Unit,
     onToggleProductLike: (ProductEntity) -> Unit,
     onToggleProductFire: (ProductEntity) -> Unit,
+    onReactProduct: (ProductEntity, String) -> Unit = { p, emoji ->
+        if (emoji == "🔥") onToggleProductFire(p) else onToggleProductLike(p)
+    },
     onRenewProduct: (ProductEntity) -> Unit,
     onObserveProductComments: (String) -> Flow<List<ProductCommentEntity>>,
     onSyncProductComments: (String) -> Unit,
@@ -150,6 +153,9 @@ fun HomeScreen(
     onRecordSocialView: (String) -> Unit,
     onToggleSocialLike: (SocialFeedPostEntity) -> Unit,
     onToggleSocialDislike: (SocialFeedPostEntity) -> Unit,
+    onReactSocial: (SocialFeedPostEntity, String) -> Unit = { s, emoji ->
+        if (emoji == "😢") onToggleSocialDislike(s) else onToggleSocialLike(s)
+    },
     onObserveSocialComments: (String) -> Flow<List<SocialFeedCommentEntity>>,
     onAddSocialComment: (SocialFeedPostEntity, String, String, String, String?, (Result<Unit>) -> Unit) -> Unit,
     onOpenSocialChat: (SocialFeedPostEntity) -> Unit,
@@ -179,7 +185,6 @@ fun HomeScreen(
     var activeCommentPost by remember { mutableStateOf<SocialFeedPostEntity?>(null) }
     var activeAuthorPost by remember { mutableStateOf<SocialFeedPostEntity?>(null) }
 
-    val provinceOptions = remember { listOf("Todas") + AngolaGeography.provinces }
     val allSocialPosts = remember(comunidadePosts, mundoPosts) {
         (comunidadePosts + mundoPosts).distinctBy { it.id }
     }
@@ -385,43 +390,9 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Barra horizontal de Províncias
+        // Por padrão abaixo da TopBar ficam somente os filtros de categoria (Negócios, Notícias, Motivações, Relacionamentos)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(provinceOptions) { province ->
-                val selected = selectedProvince == province
-                FilterChip(
-                    selected = selected,
-                    onClick = { onProvinceSelected(province) },
-                    leadingIcon = if (province != "Todas") {
-                        {
-                            Icon(
-                                imageVector = Icons.Outlined.LocationOn,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                            )
-                        }
-                    } else null,
-                    label = {
-                        Text(
-                            text = if (province == "Todas") "Todas" else province,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                    modifier = Modifier.testTag("home_province_chip_$province"),
-                )
-            }
-        }
-
-        // Barra horizontal de Categorias Unificadas
-        LazyRow(
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 6.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(HomeCategoryFilter.options) { category ->
@@ -566,6 +537,7 @@ fun HomeScreen(
                                     },
                                     onToggleLike = { onToggleProductLike(product) },
                                     onToggleFire = { onToggleProductFire(product) },
+                                    onSelectReaction = { emoji -> onReactProduct(product, emoji) },
                                     onOpenComments = {
                                         onRecordProductView(product.id)
                                         activeCommentProduct = product
@@ -597,6 +569,7 @@ fun HomeScreen(
                                     },
                                     onToggleLike = { onToggleSocialLike(post) },
                                     onToggleDislike = { onToggleSocialDislike(post) },
+                                    onSelectReaction = { emoji -> onReactSocial(post, emoji) },
                                     onOpenComments = {
                                         onRecordSocialView(post.id)
                                         activeCommentPost = post

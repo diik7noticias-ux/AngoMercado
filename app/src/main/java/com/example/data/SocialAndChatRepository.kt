@@ -95,6 +95,8 @@ class SocialAndChatRepository(
                             commentsCount = maxOf(r.commentsCount, local.commentsCount),
                             viewsCount = maxOf(r.viewsCount, local.viewsCount),
                             authorConnectionsCount = maxOf(r.authorConnectionsCount, local.authorConnectionsCount),
+                            reactionsJson = local.reactionsJson,
+                            userReactionEmoji = local.userReactionEmoji,
                             mediaPathsJson = if (r.mediaPathsJson == "[]" && local.mediaPathsJson != "[]") {
                                 local.mediaPathsJson
                             } else {
@@ -239,6 +241,39 @@ class SocialAndChatRepository(
             userLiked = nextLiked,
             dislikesCount = nextDislikes,
             userDisliked = nextDisliked,
+        )
+    }
+
+    suspend fun reactWithEmoji(post: SocialFeedPostEntity, emoji: String) {
+        val cleanEmoji = emoji.trim()
+        if (cleanEmoji.isBlank()) return
+        val latest = feedPostDao.getPostById(post.id) ?: post
+        val counts = latest.effectiveReactionCounts().toMutableMap()
+        val currentEmoji = latest.effectiveUserReaction()
+
+        val nextEmoji = if (currentEmoji == cleanEmoji) {
+            counts[cleanEmoji] = ((counts[cleanEmoji] ?: 0) - 1).coerceAtLeast(0)
+            ""
+        } else {
+            if (currentEmoji.isNotBlank()) {
+                counts[currentEmoji] = ((counts[currentEmoji] ?: 0) - 1).coerceAtLeast(0)
+            }
+            counts[cleanEmoji] = (counts[cleanEmoji] ?: 0) + 1
+            cleanEmoji
+        }
+
+        val nextLikes = (counts["❤️"] ?: 0).coerceAtLeast(0)
+        val nextDislikes = (counts["😢"] ?: 0).coerceAtLeast(0)
+        val encodedJson = ProductEntity.encodeIntMapJson(counts)
+
+        feedPostDao.updateEmojiReaction(
+            id = latest.id,
+            reactionsJson = encodedJson,
+            userReactionEmoji = nextEmoji,
+            likesCount = nextLikes,
+            userLiked = nextEmoji == "❤️",
+            dislikesCount = nextDislikes,
+            userDisliked = nextEmoji == "😢",
         )
     }
 

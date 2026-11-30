@@ -62,6 +62,8 @@ data class SocialFeedPostEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val expiresAt: Long = 0L,
     val syncStatus: String = "SYNCED",
+    val reactionsJson: String = "{}",
+    val userReactionEmoji: String = "",
 ) {
     fun mediaFilenames(): List<String> = ProductEntity.decodeStringListJson(mediaPathsJson)
 
@@ -77,6 +79,31 @@ data class SocialFeedPostEntity(
         if (!isFeatured || sponsoredUntil <= 0L) return 0
         val diff = sponsoredUntil - now
         return if (diff <= 0L) 0 else ((diff + 3_599_999L) / 3_600_000L).toInt().coerceAtLeast(1)
+    }
+
+    fun effectiveReactionCounts(): Map<String, Int> {
+        val raw = ProductEntity.decodeIntMapJson(reactionsJson)
+        val result = linkedMapOf<String, Int>()
+        ReactionEmojis.all.forEach { emoji ->
+            val base = raw[emoji] ?: 0
+            val count = when (emoji) {
+                "❤️" -> maxOf(base, likesCount)
+                "😢" -> maxOf(base, dislikesCount)
+                else -> base
+            }
+            result[emoji] = count.coerceAtLeast(0)
+        }
+        return result
+    }
+
+    fun totalReactionsCount(): Int = effectiveReactionCounts().values.sum()
+
+    fun effectiveUserReaction(): String = userReactionEmoji.ifBlank {
+        when {
+            userLiked -> "❤️"
+            userDisliked -> "😢"
+            else -> ""
+        }
     }
 }
 
@@ -169,6 +196,17 @@ interface SocialFeedPostDao {
     @Query("UPDATE social_feed_posts SET likesCount = :likesCount, userLiked = :userLiked, dislikesCount = :dislikesCount, userDisliked = :userDisliked WHERE id = :id")
     suspend fun updateReactions(
         id: String,
+        likesCount: Int,
+        userLiked: Boolean,
+        dislikesCount: Int,
+        userDisliked: Boolean,
+    )
+
+    @Query("UPDATE social_feed_posts SET reactionsJson = :reactionsJson, userReactionEmoji = :userReactionEmoji, likesCount = :likesCount, userLiked = :userLiked, dislikesCount = :dislikesCount, userDisliked = :userDisliked WHERE id = :id")
+    suspend fun updateEmojiReaction(
+        id: String,
+        reactionsJson: String,
+        userReactionEmoji: String,
         likesCount: Int,
         userLiked: Boolean,
         dislikesCount: Int,

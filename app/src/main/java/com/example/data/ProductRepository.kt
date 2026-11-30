@@ -229,12 +229,20 @@ class ProductRepository(
                         userLiked = mergedUserLiked,
                         userFired = mergedUserFired,
                         userCommented = mergedUserCommented,
-                        likesCount = maxOf(remote.likesCount, if (mergedUserLiked) local.likesCount else 0),
-                        firesCount = maxOf(remote.firesCount, if (mergedUserFired) local.firesCount else 0),
+                        likesCount = maxOf(remote.likesCount, local.likesCount),
+                        firesCount = maxOf(remote.firesCount, local.firesCount),
                         commentsCount = maxOf(remote.commentsCount, local.commentsCount),
                         viewsCount = maxOf(remote.viewsCount, local.viewsCount),
                         regionReachJson = mergedRegions,
                         authorConnectionsCount = maxOf(remote.authorConnectionsCount, local.authorConnectionsCount),
+                        reactionsJson = local.reactionsJson,
+                        userReactionEmoji = local.userReactionEmoji.ifBlank {
+                            when {
+                                mergedUserLiked -> "❤️"
+                                mergedUserFired -> "🔥"
+                                else -> ""
+                            }
+                        },
                     )
                 } else {
                     remote.copy(
@@ -242,6 +250,11 @@ class ProductRepository(
                         userFired = mergedUserFired,
                         userCommented = mergedUserCommented,
                         regionReachJson = mergedRegions,
+                        userReactionEmoji = when {
+                            mergedUserLiked -> "❤️"
+                            mergedUserFired -> "🔥"
+                            else -> ""
+                        },
                     )
                 }
                 dao.insertProduct(merged)
@@ -2041,6 +2054,75 @@ class ProductRepository(
 
     suspend fun toggleFire(product: ProductEntity, actorId: String = ""): Result<Unit> =
         reactToProductOnce(product, actorId, ProductReactionType.FIRE)
+
+    suspend fun reactWithEmoji(
+        product: ProductEntity,
+        emoji: String,
+        actorId: String = "",
+    ): Result<Unit> {
+        val cleanEmoji = emoji.trim()
+        if (cleanEmoji.isBlank()) return Result.success(Unit)
+        val latest = dao.getProductById(product.id) ?: product
+        val counts = latest.effectiveReactionCounts().toMutableMap()
+        val currentEmoji = latest.effectiveUserReaction()
+
+        val nextEmoji = if (currentEmoji == cleanEmoji) {
+            counts[cleanEmoji] = ((counts[cleanEmoji] ?: 0) - 1).coerceAtLeast(0)
+            ""
+        } else {
+            if (currentEmoji.isNotBlank()) {
+                counts[currentEmoji] = ((counts[currentEmoji] ?: 0) - 1).coerceAtLeast(0)
+            }
+            counts[cleanEmoji] = (counts[cleanEmoji] ?: 0) + 1
+            cleanEmoji
+        }
+
+        val nextLikes = (counts["❤️"] ?: 0).coerceAtLeast(0)
+        val nextFires = (counts["🔥"] ?: 0).coerceAtLeast(0)
+        val nextUserLiked = nextEmoji == "❤️"
+        val nextUserFired = nextEmoji == "🔥"
+        val encodedJson = ProductEntity.encodeIntMapJson(counts)
+
+        dao.updateEmojiReaction(
+            id = latest.id,
+            reactionsJson = encodedJson,
+            userReactionEmoji = nextEmoji,
+            likesCount = nextLikes,
+            userLiked = nextUserLiked,
+            firesCount = nextFires,
+            userFired = nextUserFired,
+        )
+
+        val now = System.currentTimeMillis()
+        val existingInteraction = userInteractionDao.getInteraction(latest.id)
+        val interactionReactionType = when (nextEmoji) {
+            "❤️" -> ProductReactionType.LIKE
+            "🔥" -> ProductReactionType.FIRE
+            "" -> ""
+            else -> nextEmoji
+        }
+        userInteractionDao.upsertInteraction(
+            (existingInteraction ?: UserProductInteractionEntity(latest.id)).copy(
+                reactionType = interactionReactionType,
+                updatedAt = now,
+            ),
+        )
+
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud != null) {
+            cloud.patchProductFields(
+                latest.id,
+                JSONObject()
+                    .put("likes_count", nextLikes)
+                    .put("fires_count", nextFires),
+            )
+            val effectiveActor = actorId.trim()
+            if (effectiveActor.isNotBlank() && (nextEmoji == "❤️" || nextEmoji == "🔥")) {
+                cloud.reactToProductSql(latest.id, effectiveActor, interactionReactionType)
+            }
+        }
+        return Result.success(Unit)
+    }
 
     private suspend fun reactToProductOnce(
         product: ProductEntity,

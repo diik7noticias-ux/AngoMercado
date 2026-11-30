@@ -38,6 +38,17 @@ interface ProductDao {
     @Query("UPDATE products SET firesCount = :firesCount, userFired = :userFired WHERE id = :id")
     suspend fun updateFire(id: String, firesCount: Int, userFired: Boolean)
 
+    @Query("UPDATE products SET reactionsJson = :reactionsJson, userReactionEmoji = :userReactionEmoji, likesCount = :likesCount, userLiked = :userLiked, firesCount = :firesCount, userFired = :userFired WHERE id = :id")
+    suspend fun updateEmojiReaction(
+        id: String,
+        reactionsJson: String,
+        userReactionEmoji: String,
+        likesCount: Int,
+        userLiked: Boolean,
+        firesCount: Int,
+        userFired: Boolean,
+    )
+
     @Query("UPDATE products SET commentsCount = :commentsCount WHERE id = :id")
     suspend fun updateCommentsCount(id: String, commentsCount: Int)
 
