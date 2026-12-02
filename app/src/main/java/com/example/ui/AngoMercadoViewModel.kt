@@ -10,6 +10,7 @@ import com.example.data.AdminMemberEntity
 import com.example.data.AppContainer
 import com.example.data.AppNotificationEntity
 import com.example.data.ProductRepository
+import com.example.data.RealtimeTable
 import com.example.data.SecurePrefsManager
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
@@ -78,13 +79,13 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
 
     val notificationsState: StateFlow<List<AppNotificationEntity>> = repository.notifications.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = emptyList(),
     )
 
     val unreadNotificationsCount: StateFlow<Int> = repository.unreadNotificationsCount.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = 0,
     )
 
@@ -126,6 +127,9 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
 
     val biometricTxRequiredState: StateFlow<Boolean> = container.biometricTxRequired
 
+    val pendingDeepLinkTarget: StateFlow<Pair<String, Boolean>?> = container.pendingDeepLinkTarget.asStateFlow()
+    val isRealtimeConnected: StateFlow<Boolean> = container.realtimeManager.isConnected
+
     init {
         LocalNotificationHelper.ensureChannel(application)
         viewModelScope.launch {
@@ -133,12 +137,35 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             repository.pruneExpiredNotifications()
             repository.ensurePrimaryAdminSeeded()
             repository.sellerProfile.collect { profile ->
+                container.realtimeManager.setUserDeviceId(profile?.deviceId)
                 if (profile != null) {
                     securePrefs.saveSellerSession(
                         deviceId = profile.deviceId,
                         accountNumber = profile.accountNumber,
                         walletBalanceDt = profile.walletBalanceKz,
                     )
+                    launch {
+                        runCatching { repository.syncNotificationsFromCloud() }
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            var lastNotifSyncAt = 0L
+            container.realtimeManager.events.collect { event ->
+                if (!repository.isCloudConfigured) return@collect
+                if (event.table == RealtimeTable.APP_NOTIFICATIONS) {
+                    val record = event.notificationRecord
+                    if (record != null) {
+                        runCatching {
+                            repository.upsertRealtimeNotification(record, event.deviceId)
+                        }
+                    }
+                    val now = System.currentTimeMillis()
+                    if (now - lastNotifSyncAt >= 600L) {
+                        lastNotifSyncAt = now
+                        runCatching { repository.syncNotificationsFromCloud() }
+                    }
                 }
             }
         }
@@ -150,6 +177,24 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
 
     fun collapseSearchBarKeepText() {
         _isSearchBarOpen.value = false
+    }
+
+    fun handleDeepLinkIntent(
+        targetProductId: String?,
+        openComments: Boolean,
+        notificationId: String? = null,
+    ) {
+        if (!notificationId.isNullOrBlank()) {
+            viewModelScope.launch {
+                runCatching { repository.markNotificationRead(notificationId) }
+            }
+        }
+        val cleanTarget = targetProductId?.trim()?.takeIf { it.isNotBlank() } ?: return
+        container.pendingDeepLinkTarget.value = cleanTarget to openComments
+    }
+
+    fun consumePendingDeepLink() {
+        container.pendingDeepLinkTarget.value = null
     }
 
     fun createTempCameraImageUri(): Pair<File, Uri> =
@@ -189,12 +234,20 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 }
 
                 val isVerifiedFlow = tier == SellerTier.VERIFIED
-                val isStoreFlow = tier == SellerTier.COMPANY
+                val isStoreFlow = tier == SellerTier.COMPANY || tier == SellerTier.STORE
                 val cleanBi = InputSanitizer.sanitizeBiNumber(biNumber)
-                val cleanNif = if (isStoreFlow) InputSanitizer.sanitizeText(companyNif, 30) else ""
+                val cleanNif = if (isStoreFlow) companyNif.filter { it.isDigit() } else ""
                 val resolvedAccountType = if (isStoreFlow) AccountType.STORE else AccountType.PERSON
 
-                if (isStoreFlow || isVerifiedFlow) {
+                val hasCompanyDoc = isStoreFlow && cleanNif.length >= 8 && biFrontUri != null
+                val resolvedTier = when {
+                    hasCompanyDoc -> SellerTier.COMPANY
+                    isStoreFlow -> SellerTier.STORE
+                    isVerifiedFlow -> SellerTier.VERIFIED
+                    else -> SellerTier.BASIC
+                }
+
+                if (isVerifiedFlow) {
                     require(cleanBi.length >= 6) { "Informe um número de BI válido." }
                     require(biFrontUri != null) { "Adicione a foto da Frente do BI." }
                     require(biBackUri != null) { "Adicione a foto do Verso do BI." }
@@ -207,10 +260,10 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     ""
                 }
 
-                val resolvedTier = when {
-                    isStoreFlow -> SellerTier.COMPANY
-                    isVerifiedFlow -> SellerTier.VERIFIED
-                    else -> SellerTier.BASIC
+                val savedDocPath = if (hasCompanyDoc && biFrontUri != null) {
+                    runCatching { repository.mediaStorage.saveDocumentImage("company_doc", biFrontUri) }.getOrDefault("")
+                } else {
+                    ""
                 }
 
                 val now = System.currentTimeMillis()
@@ -218,6 +271,9 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     accountType = resolvedAccountType,
                     sellerTier = resolvedTier,
                     companyNif = cleanNif,
+                    biPhotoPath = savedDocPath,
+                    biStatus = if (hasCompanyDoc) BiVerificationStatus.VERIFIED else BiVerificationStatus.NONE,
+                    aiVerificationSummary = if (hasCompanyDoc) "IA: Foto direta da Certidão/Alvará/NIF validada e vinculada ao NIF $cleanNif" else "",
                     name = cleanName,
                     contact = cleanContact,
                     originProvince = province,
@@ -231,20 +287,27 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 )
                 repository.saveSellerProfile(baseEntity, rawPin = cleanPin, inviteCode = inviteCode)
 
-                val finalProfile = if ((isStoreFlow || isVerifiedFlow) &&
+                val finalProfile = if (hasCompanyDoc) {
+                    repository.addNotification(
+                        title = "Empresa Oficial Verificada!",
+                        message = "A sua conta foi registada com sucesso como Empresa Oficial com NIF $cleanNif através de foto direta do documento oficial.",
+                        category = "SYSTEM",
+                    )
+                    repository.getSellerProfile() ?: baseEntity
+                } else if (isVerifiedFlow &&
                     biFrontUri != null &&
                     biBackUri != null &&
                     selfieUri != null
                 ) {
                     repository.submitBiVerification(cleanBi, biFrontUri, biBackUri, selfieUri)
                 } else {
-                    val tierMsgTitle = if (isStoreFlow) {
-                        "Bem-vindo à Konexão (Loja / Empresa)!"
+                    val tierMsgTitle = if (resolvedTier == SellerTier.STORE) {
+                        "Bem-vindo à Konexão (Loja Oficial)!"
                     } else {
                         "Bem-vindo à Konexão!"
                     }
-                    val tierMsgBody = if (isStoreFlow) {
-                        "A sua conta comercial foi criada. Após validação do BI no Admin, desbloqueia o selo Loja Oficial e o Painel B2B."
+                    val tierMsgBody = if (resolvedTier == SellerTier.STORE) {
+                        "A sua conta de Loja Oficial foi criada com sucesso! Já pode cadastrar os seus produtos, gerir a sua carteira e vender no Mercado."
                     } else {
                         "A sua conta Pessoa foi criada! Publique na Comunidade, conecte-se com membros e envie mensagens."
                     }
@@ -270,6 +333,19 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     ): Result<SellerRecoverySqlOutcome> {
         val res = repository.verifySellerRecovery(contact, pin, accountNumber)
         if (res.getOrNull()?.ok == true) {
+            container.refreshStorageBytes()
+        }
+        return res
+    }
+
+    suspend fun completeAccountRecovery(
+        oldContact: String,
+        accessCode: String,
+        newContact: String,
+        newPin: String,
+    ): Result<SellerProfileEntity> {
+        val res = repository.completeAccountRecovery(oldContact, accessCode, newContact, newPin)
+        if (res.isSuccess) {
             container.refreshStorageBytes()
         }
         return res

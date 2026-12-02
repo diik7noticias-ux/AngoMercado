@@ -137,12 +137,14 @@ fun ComunidadeScreen(
     var activeAuthorPost by remember { mutableStateOf<SocialFeedPostEntity?>(null) }
 
     val filteredPosts = remember(posts, selectedCategory, searchQuery, activeProvince, activeMunicipality, geoScope, onlyConnected, connectedPeerNames) {
+        val now = System.currentTimeMillis()
+        val nonExpired = posts.filter { !it.isExpired(now) }
         val byGeo = when {
-            geoScope == "TODOS" -> posts
-            activeMunicipality != "Todos" -> posts.filter { post ->
+            geoScope == "TODOS" -> nonExpired
+            activeMunicipality != "Todos" -> nonExpired.filter { post ->
                 AngolaGeography.matchesMunicipality(post.authorLocation, activeMunicipality, activeProvince)
             }
-            else -> posts.filter { post ->
+            else -> nonExpired.filter { post ->
                 AngolaGeography.matchesProvince(post.authorLocation, activeProvince)
             }
         }

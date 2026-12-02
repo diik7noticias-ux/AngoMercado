@@ -882,4 +882,75 @@ class ExampleUnitTest {
         assertEquals(14, post.authorConnectionsCount)
         assertEquals(120, post.viewsCount)
     }
+
+    @Test
+    fun formatPublicationDateTime_formatsTodayYesterdayAndFullDate() {
+        val tz = java.util.TimeZone.getTimeZone("GMT+1")
+        val nowCal = java.util.Calendar.getInstance(tz).apply {
+            set(2026, java.util.Calendar.NOVEMBER, 15, 20, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val todayCal = java.util.Calendar.getInstance(tz).apply {
+            set(2026, java.util.Calendar.NOVEMBER, 15, 13, 20, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val yesterdayCal = java.util.Calendar.getInstance(tz).apply {
+            set(2026, java.util.Calendar.NOVEMBER, 14, 13, 40, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val olderCal = java.util.Calendar.getInstance(tz).apply {
+            set(2026, java.util.Calendar.NOVEMBER, 10, 9, 5, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+
+        assertEquals(
+            "hoje 13:20",
+            FormatUtils.formatPublicationDateTime(todayCal.timeInMillis, nowCal.timeInMillis, tz),
+        )
+        assertEquals(
+            "ontem 13:40",
+            FormatUtils.formatPublicationDateTime(yesterdayCal.timeInMillis, nowCal.timeInMillis, tz),
+        )
+        assertEquals(
+            "10/11/2026 09:05",
+            FormatUtils.formatPublicationDateTime(olderCal.timeInMillis, nowCal.timeInMillis, tz),
+        )
+    }
+
+    @Test
+    fun seedAgents_allSevenPublishThreeDailySlotsWith24HourExpiry() {
+        val tz = java.util.TimeZone.getTimeZone("GMT+1")
+        val nightNowCal = java.util.Calendar.getInstance(tz).apply {
+            set(2026, java.util.Calendar.NOVEMBER, 15, 20, 30, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val now = nightNowCal.timeInMillis
+        val service = com.example.data.SeedAgentsService()
+        val posts = service.generateDailyAgentPosts(now)
+
+        // All 7 agents must publish 3 daily slots (21 active posts for today at 20:30 WAT)
+        val expectedAgentIds = setOf(
+            "seed_carlos",
+            "seed_teresa",
+            "seed_joao",
+            "seed_mateus",
+            "seed_marta",
+            "seed_afonso",
+            "seed_nzinga",
+        )
+        assertEquals(expectedAgentIds, posts.map { it.authorId }.toSet())
+        expectedAgentIds.forEach { agentId ->
+            assertEquals(3, posts.count { it.authorId == agentId })
+        }
+
+        // Every agent post has exact 24h duration and expires properly
+        posts.forEach { post ->
+            assertEquals(
+                com.example.data.SeedAgentsService.AGENT_POST_DURATION_MS,
+                post.expiresAt - post.createdAt,
+            )
+            assertFalse(post.isExpired(now))
+            assertTrue(post.isExpired(post.expiresAt))
+        }
+    }
 }

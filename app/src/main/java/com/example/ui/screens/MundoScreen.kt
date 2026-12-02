@@ -97,10 +97,12 @@ fun MundoScreen(
     var activeAuthorPost by remember { mutableStateOf<SocialFeedPostEntity?>(null) }
 
     val filteredPosts = remember(posts, searchQuery, onlyConnected, connectedPeerNames) {
+        val now = System.currentTimeMillis()
+        val nonExpired = posts.filter { !it.isExpired(now) }
         val base = if (onlyConnected) {
-            posts.filter { it.authorName.trim().lowercase() in connectedPeerNames }
+            nonExpired.filter { it.authorName.trim().lowercase() in connectedPeerNames }
         } else {
-            posts
+            nonExpired
         }
         val q = searchQuery.trim().lowercase()
         val matched = if (q.isEmpty()) base else base.filter {

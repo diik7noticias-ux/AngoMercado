@@ -142,6 +142,10 @@ fun AdminScreen(
     seedAgents: List<SeedAgentConfigEntity> = emptyList(),
     onUpdateSeedAgent: (SeedAgentConfigEntity) -> Unit = {},
     onTriggerSeedAgentPost: (String, String, String, (Result<GeneratedAgentPost>) -> Unit) -> Unit = { _, _, _, _ -> },
+    aiModelTestResults: List<com.example.data.AiModelTestResult> = emptyList(),
+    isTestingAiModels: Boolean = false,
+    onRunAiModelsTest: () -> Unit = {},
+    onPublishDueSlots: ((Result<Int>) -> Unit) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler {
@@ -237,6 +241,10 @@ fun AdminScreen(
                     seedAgents = seedAgents,
                     onUpdateSeedAgent = onUpdateSeedAgent,
                     onTriggerSeedAgentPost = onTriggerSeedAgentPost,
+                    aiModelTestResults = aiModelTestResults,
+                    isTestingAiModels = isTestingAiModels,
+                    onRunAiModelsTest = onRunAiModelsTest,
+                    onPublishDueSlots = onPublishDueSlots,
                     modifier = Modifier
                         .widthIn(max = 760.dp)
                         .fillMaxSize(),
@@ -412,6 +420,10 @@ private fun AdminDashboardPane(
     seedAgents: List<SeedAgentConfigEntity> = emptyList(),
     onUpdateSeedAgent: (SeedAgentConfigEntity) -> Unit = {},
     onTriggerSeedAgentPost: (String, String, String, (Result<GeneratedAgentPost>) -> Unit) -> Unit = { _, _, _, _ -> },
+    aiModelTestResults: List<com.example.data.AiModelTestResult> = emptyList(),
+    isTestingAiModels: Boolean = false,
+    onRunAiModelsTest: () -> Unit = {},
+    onPublishDueSlots: ((Result<Int>) -> Unit) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -1195,6 +1207,10 @@ private fun AdminDashboardPane(
                     agents = seedAgents,
                     onUpdateAgent = onUpdateSeedAgent,
                     onTriggerAgentPost = onTriggerSeedAgentPost,
+                    aiModelTestResults = aiModelTestResults,
+                    isTestingAiModels = isTestingAiModels,
+                    onRunAiModelsTest = onRunAiModelsTest,
+                    onPublishDueSlots = onPublishDueSlots,
                 )
             }
         }

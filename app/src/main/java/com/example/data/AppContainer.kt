@@ -25,6 +25,7 @@ class AppContainer private constructor(application: Application) {
     val database: AngoMercadoDatabase = AngoMercadoDatabase.getInstance(application)
     val mediaStorage: LocalMediaStorage = LocalMediaStorage(application)
     val cloudClient: SupabaseCloudClient = SupabaseCloudClient(mediaStorage)
+    val realtimeManager: SupabaseRealtimeManager = SupabaseRealtimeManager(cloudClient)
     val syncQueueManager: SyncQueueManager = SyncQueueManager(application)
     val workManager: WorkManager = syncQueueManager.workManager
 
@@ -49,6 +50,10 @@ class AppContainer private constructor(application: Application) {
         syncQueueManager = syncQueueManager,
         onOfflineAction = { msg -> emitFeedback(msg) },
         socialFeedPostDao = database.socialFeedPostDao(),
+        connectionDao = database.userConnectionDao(),
+        onNewNotification = { notif ->
+            LocalNotificationHelper.notifyGeneralAlert(application, notif)
+        },
     )
 
     val socialChatRepository: SocialAndChatRepository = SocialAndChatRepository(
@@ -61,6 +66,7 @@ class AppContainer private constructor(application: Application) {
         database.savedPostDao(),
         database.feedbackReportDao(),
         cloudClient,
+        seedAgentsService = SeedAgentsService(cloudClient = cloudClient),
         productDao = database.productDao(),
         notificationDao = database.appNotificationDao(),
         onConnectionAccepted = { conn, notif ->
@@ -80,6 +86,9 @@ class AppContainer private constructor(application: Application) {
         },
         context = application,
         onOfflineAction = { msg -> emitFeedback(msg) },
+        onNewNotification = { notif ->
+            LocalNotificationHelper.notifyGeneralAlert(application, notif)
+        },
     )
 
     val installationActorId: String = securePrefs.getOrCreateInstallationActorId()
@@ -98,6 +107,8 @@ class AppContainer private constructor(application: Application) {
     val selectedMunicipality = MutableStateFlow("Todos")
     val communityMunicipality = MutableStateFlow("Todos")
     val detectedDeviceProvince = MutableStateFlow<String?>(null)
+    val activeChatConversationId = MutableStateFlow<String?>(null)
+    val pendingDeepLinkTarget = MutableStateFlow<Pair<String, Boolean>?>(null)
 
     // Shared guest commenter identity (stored encrypted via SecurePrefsManager)
     val guestName = MutableStateFlow(securePrefs.getString(SecurePrefsManager.KEY_GUEST_NAME, ""))
@@ -105,6 +116,7 @@ class AppContainer private constructor(application: Application) {
     val guestMunicipality = MutableStateFlow(securePrefs.getString(SecurePrefsManager.KEY_GUEST_MUNICIPALITY, "Ingombota"))
 
     init {
+        realtimeManager.start()
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val pendingPosts = database.socialFeedPostDao().getPendingUploadPosts()

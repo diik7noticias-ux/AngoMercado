@@ -723,7 +723,10 @@ fun ProductSocialCard(
             }
 
             // 2. Mosaico de Fotos / Vídeo com overlays na margem da imagem principal
-            val formattedTime = remember(product.createdAt) { FormatUtils.formatTime(product.createdAt) }
+            val dayMinuteBucket = System.currentTimeMillis() / 60_000L
+            val formattedTime = remember(product.createdAt, dayMinuteBucket) {
+                FormatUtils.formatPublicationDateTime(product.createdAt)
+            }
             val formattedPrice = remember(product.priceKwanza, product.priceOnRequest) {
                 FormatUtils.formatPrice(product.priceKwanza, product.priceOnRequest)
             }
@@ -1219,20 +1222,17 @@ fun UnifiedSocialCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    val isVerifiedOrCompany = post.authorBadge.contains("Verificado", ignoreCase = true) ||
-                        post.authorBadge.contains("Empresa", ignoreCase = true) ||
-                        post.authorBadge.contains("Oficial", ignoreCase = true) ||
-                        post.isSeed
+                    val isCompany = post.authorBadge.contains("Empresa", ignoreCase = true)
+                    val isStore = !isCompany && (post.isStoreAuthor() || post.authorBadge.contains("Loja", ignoreCase = true))
+                    val isVerified = !isCompany && !isStore && (post.authorBadge.contains("Verificado", ignoreCase = true) || post.isSeed)
+                    val isVerifiedOrCompany = isCompany || isStore || isVerified
 
-                    val isStoreUser = !post.isSeed && (
-                        post.isStoreAuthor() ||
-                            post.authorBadge.contains("Empresa", ignoreCase = true) ||
-                            post.authorBadge.contains("Loja", ignoreCase = true)
-                        )
                     val tierLabel = when {
-                        post.isSeed && post.authorBadge.isNotBlank() -> post.authorBadge
-                        isStoreUser -> "Loja Oficial"
-                        else -> "Membro"
+                        post.authorBadge.isNotBlank() -> post.authorBadge
+                        isCompany -> "Empresa"
+                        isStore -> "Loja Oficial"
+                        isVerified -> "Verificado"
+                        else -> "Básico"
                     }
 
                     // Linha superior: Nome + Verificado à esquerda | A enviar + Tipo de conta à direita
@@ -1260,7 +1260,11 @@ fun UnifiedSocialCard(
                                 Icon(
                                     imageVector = Icons.Filled.Verified,
                                     contentDescription = "Verificado",
-                                    tint = Color(0xFF1E88E5),
+                                    tint = when {
+                                        isCompany -> Color(0xFFD97706)
+                                        isStore -> Color(0xFF059669)
+                                        else -> Color(0xFF1E88E5)
+                                    },
                                     modifier = Modifier.size(15.dp),
                                 )
                             }
@@ -1301,9 +1305,10 @@ fun UnifiedSocialCard(
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = when {
-                                    post.isSeed -> MaterialTheme.colorScheme.secondaryContainer
-                                    isStoreUser -> Color(0xFFD97706).copy(alpha = 0.16f)
-                                    else -> Color(0xFF1E88E5).copy(alpha = 0.14f)
+                                    isCompany -> Color(0xFFF59E0B).copy(alpha = 0.18f)
+                                    isStore -> Color(0xFF10B981).copy(alpha = 0.18f)
+                                    isVerified -> Color(0xFF1E88E5).copy(alpha = 0.14f)
+                                    else -> MaterialTheme.colorScheme.surfaceVariant
                                 },
                             ) {
                                 Text(
@@ -1313,9 +1318,10 @@ fun UnifiedSocialCard(
                                         fontSize = 10.sp,
                                     ),
                                     color = when {
-                                        post.isSeed -> MaterialTheme.colorScheme.onSecondaryContainer
-                                        isStoreUser -> Color(0xFFB45309)
-                                        else -> Color(0xFF1565C0)
+                                        isCompany -> Color(0xFFB45309)
+                                        isStore -> Color(0xFF047857)
+                                        isVerified -> Color(0xFF1565C0)
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                                     },
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                 )
@@ -1407,7 +1413,10 @@ fun UnifiedSocialCard(
                 }
             }
 
-            val postFormattedTime = remember(post.createdAt) { FormatUtils.formatTime(post.createdAt) }
+            val postDayMinuteBucket = System.currentTimeMillis() / 60_000L
+            val postFormattedTime = remember(post.createdAt, postDayMinuteBucket) {
+                FormatUtils.formatPublicationDateTime(post.createdAt)
+            }
             val postCategoryBadge = remember(isMundo, post.emotionalCategory) {
                 when {
                     !isMundo && post.emotionalCategory.isNotBlank() -> EmotionalCategory.labelOf(post.emotionalCategory)

@@ -332,6 +332,7 @@ fun HomeScreen(
                 val matchesProv = selectedProvince == "Todas" ||
                     isNationalSponsor ||
                     matchesSocialProvince(post, selectedProvince) ||
+                    (post.isSeed && selectedMunicipality == "Todos") ||
                     (selectedCategory == HomeCategoryFilter.NEWS && post.feedType == FeedType.MUNDO)
                 val matchesMun = selectedMunicipality == "Todos" ||
                     isNationalSponsor ||
@@ -434,7 +435,7 @@ fun HomeScreen(
                 }
                 .testTag("home_pull_refresh"),
         ) {
-            if ((isInitialLoading || isRefreshing) && unifiedItems.isEmpty() && products.isEmpty() && allSocialPosts.isEmpty()) {
+            if (isInitialLoading || isRefreshing) {
                 KonexaoFeedSkeletonList(
                     showMediaPlaceholder = true,
                     testTag = "home_shimmer_skeleton",
@@ -506,7 +507,7 @@ fun HomeScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
                         .fillMaxSize()

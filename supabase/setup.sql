@@ -210,12 +210,16 @@ create table if not exists public.app_notifications (
     message text not null,
     category text not null default 'SYSTEM',
     target_product_id text null,
+    product_id text null,
+    feed_post_id text null,
     open_comments boolean not null default false,
     suggested_title text null,
     is_read boolean not null default false,
     created_at bigint not null
 );
 alter table public.app_notifications add column if not exists suggested_title text null;
+alter table public.app_notifications add column if not exists product_id text null;
+alter table public.app_notifications add column if not exists feed_post_id text null;
 
 -- 6. Configurações Globais e Coordenadas Bancárias (Protegida contra leitura/escrita direta de senha)
 create table if not exists public.app_config (
@@ -2261,7 +2265,13 @@ alter table public.feed_posts add column if not exists dislikes_count integer no
 alter table public.feed_posts add column if not exists author_connections_count integer not null default 0;
 alter table public.feed_posts add column if not exists media_paths_json text not null default '[]';
 alter table public.feed_posts add column if not exists views_count integer not null default 0;
+alter table public.feed_posts add column if not exists is_featured boolean not null default false;
+alter table public.feed_posts add column if not exists sponsored_until bigint not null default 0;
+alter table public.feed_posts add column if not exists sponsor_scope text not null default 'LOCAL';
+alter table public.feed_posts add column if not exists account_type text not null default 'PERSON';
+alter table public.feed_posts add column if not exists expires_at bigint not null default 0;
 create index if not exists idx_feed_posts_type on public.feed_posts(feed_type, created_at desc);
+create index if not exists idx_feed_posts_expires on public.feed_posts(expires_at);
 
 create table if not exists public.feed_comments (
     id text primary key,
@@ -2322,9 +2332,18 @@ insert into public.seed_agents (
     is_active, auto_post_enabled, auto_reply_enabled, confidence_threshold
 ) values
     ('seed_carlos', 'Carlos Mendes', 'COMUNIDADE', 'debate', 'Observador do dia-a-dia em Luanda, humor urbano angolano, debates sociais e alertas comunitários.', 'Voz da Comunidade', true, true, false, 0.72),
+    ('seed_teresa', 'Teresa Kipupa', 'COMUNIDADE', 'alerta', 'Jornalista comunitária focada em notícias locais de Luanda e províncias: saneamento, água, energia, estradas e feiras municipais.', 'Radar Comunitário', true, true, false, 0.74),
+    ('seed_joao', 'João Baptista', 'MERCADO', 'debate', 'Especialista em comércio local, segurança nas trocas e dicas práticas para vendedores e compradores.', 'Mentor de Vendas', true, true, false, 0.70),
+    ('seed_mateus', 'Dr. Mateus Gaspar', 'MERCADO', 'debate', 'Analista de economia e mercados em Angola: cotação do Kwanza, taxas de referência do BNA, preços da cesta básica e tesouraria.', 'Economia & Câmbio', true, true, false, 0.76),
     ('seed_marta', 'Marta Fernandes', 'MUNDO', '', 'Psicologia prática, relações saudáveis, desenvolvimento pessoal e reflexões do mundo contemporâneo.', 'Colunista Mundo', true, true, false, 0.75),
-    ('seed_joao', 'João Baptista', 'MERCADO', '', 'Especialista em comércio local, segurança nas trocas e dicas práticas para vendedores e compradores.', 'Mentor de Vendas', true, true, false, 0.70)
+    ('seed_afonso', 'Afonso Viana', 'MUNDO', '', 'Correspondente de assuntos internacionais e tendências globais: Angola de manhã, África à tarde e Mundo à noite.', 'Giro Global', true, true, false, 0.78),
+    ('seed_nzinga', 'Prof. Nzinga', 'COMUNIDADE', 'debate', 'Especialista em guias passo a passo, tutoriais práticos, finanças domésticas e métodos de aprendizagem em Angola.', 'Passo a Passo', true, true, false, 0.76)
 on conflict (id) do update set
+    full_name = excluded.full_name,
+    feed_scope = excluded.feed_scope,
+    default_category = excluded.default_category,
+    biography = excluded.biography,
+    badge = excluded.badge,
     auto_post_enabled = true,
     is_active = true;
 
@@ -2379,6 +2398,25 @@ begin
 end;
 $$;
 
+create or replace function public.cleanup_expired_seed_posts()
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_now bigint := (extract(epoch from now()) * 1000)::bigint;
+    v_deleted integer := 0;
+begin
+    delete from public.feed_posts
+    where is_seed = true
+      and expires_at > 0
+      and expires_at <= v_now;
+    get diagnostics v_deleted = row_count;
+    return v_deleted;
+end;
+$$;
+
 -- Políticas RLS explícitas para as tabelas sociais, chat e moderação
 alter table public.feed_posts enable row level security;
 alter table public.feed_comments enable row level security;
@@ -2416,4 +2454,30 @@ create policy "public_rw_feedback_reports" on public.feedback_reports for all us
 grant all on all tables in schema public to anon, authenticated;
 grant all on all sequences in schema public to anon, authenticated;
 grant execute on function public.cleanup_expired_notifications() to anon, authenticated;
+grant execute on function public.cleanup_expired_seed_posts() to anon, authenticated;
+
+-- Ativar Supabase Realtime para atualizações imediatas (publicações, comentários, notificações, conexões e chat)
+do $$
+declare
+    tbl text;
+begin
+    foreach tbl in array array[
+        'products',
+        'product_comments',
+        'feed_posts',
+        'feed_comments',
+        'app_notifications',
+        'user_connections',
+        'conversations',
+        'messages'
+    ] loop
+        begin
+            execute format('alter publication supabase_realtime add table public.%I', tbl);
+        exception
+            when duplicate_object then null;
+            when undefined_object then null;
+        end;
+    end loop;
+end $$;
+
 notify pgrst, 'reload schema';

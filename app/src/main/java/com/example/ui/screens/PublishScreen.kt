@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
@@ -67,6 +69,7 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import com.example.data.AngolaGeography
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -74,6 +77,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -155,25 +160,53 @@ fun PublishScreen(
         selfieUri: Uri?,
         inviteCode: String,
         companyNif: String,
-        onDone: (Result<Unit>) -> Unit,
+        onDone: (Result<SellerProfileEntity>) -> Unit,
     ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
     onVerifySellerRecovery: (suspend (String, String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)? = null,
     onSetSellerPin: ((String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit)? = null,
     onLoginSeller: ((SellerProfileEntity) -> Unit)? = null,
+    onCompleteAccountRecovery: (suspend (String, String, String, String) -> Result<SellerProfileEntity>)? = null,
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    BackHandler(onBack = onBack)
+
     if (sellerProfile == null) {
-        SellerRegistrationGate(
-            onCreateTempCameraImageUri = onCreateTempCameraImageUri,
-            onRegisterSeller = onRegisterSeller,
-            onVerifySellerRecovery = onVerifySellerRecovery,
-            onSetSellerPin = onSetSellerPin,
-            onLoginSeller = onLoginSeller,
-            isPublishGate = true,
-            onDismiss = onBack,
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Publicar na Konexão") },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("publish_back_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "Voltar",
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                )
+            },
+            containerColor = MaterialTheme.colorScheme.background,
             modifier = modifier,
-        )
+        ) { innerPadding ->
+            SellerRegistrationGate(
+                onCreateTempCameraImageUri = onCreateTempCameraImageUri,
+                onRegisterSeller = onRegisterSeller,
+                onVerifySellerRecovery = onVerifySellerRecovery,
+                onSetSellerPin = onSetSellerPin,
+                onLoginSeller = onLoginSeller,
+                onCompleteAccountRecovery = onCompleteAccountRecovery,
+                isPublishGate = true,
+                onDismiss = onBack,
+                modifier = Modifier.padding(innerPadding),
+            )
+        }
         return
     }
 
@@ -313,26 +346,49 @@ fun PublishScreen(
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 680.dp)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            // Clean Header + Destination Selector (STORE only; PERSON uses simplified social flow)
-            Text(
-                text = if (isPersonAccount) "Publicar na Konexão" else stringResource(R.string.publish_title),
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onBackground,
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = if (isPersonAccount) "Publicar na Konexão" else stringResource(R.string.publish_title),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("publish_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Voltar",
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
             )
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+        modifier = modifier,
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                // Destination Selector (STORE only; PERSON uses simplified social flow)
 
             if (!isPersonAccount) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -1557,7 +1613,8 @@ fun PublishScreen(
             }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(24.dp))
+            }
         }
     }
 

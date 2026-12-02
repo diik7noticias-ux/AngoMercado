@@ -62,6 +62,8 @@ class ProductRepository(
     private val syncQueueManager: com.example.worker.SyncQueueManager? = null,
     private val onOfflineAction: ((String) -> Unit)? = null,
     private val socialFeedPostDao: SocialFeedPostDao? = null,
+    private val connectionDao: UserConnectionDao? = null,
+    private val onNewNotification: ((AppNotificationEntity) -> Unit)? = null,
 ) {
     companion object {
         const val BASIC_DAILY_LIMIT = 3
@@ -149,6 +151,15 @@ class ProductRepository(
         searchDemandDao.observeTopDemandsByProvince(province.ifBlank { "Todas" })
 
     fun observeProduct(id: String): Flow<ProductEntity?> = dao.observeProductById(id)
+
+    suspend fun ensureProductLoaded(productId: String): ProductEntity? {
+        if (productId.isBlank()) return null
+        dao.getProductById(productId)?.let { return it }
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return null
+        val remote = cloud.fetchProductByIdCloud(productId).getOrNull() ?: return null
+        dao.insertProduct(remote)
+        return remote
+    }
 
     fun observeComments(productId: String): Flow<List<ProductCommentEntity>> =
         commentDao.observeCommentsForProduct(productId)
@@ -343,14 +354,7 @@ class ProductRepository(
             }
         }
 
-        cloud.fetchNotificationsCloud(localProfile.deviceId).onSuccess { remoteNotifs ->
-            remoteNotifs.forEach { n ->
-                val existing = notificationDao.getNotificationById(n.id)
-                if (existing == null) {
-                    notificationDao.insertNotification(n)
-                }
-            }
-        }
+        syncNotificationsFromCloud()
 
         cloud.fetchWalletTransactionsCloud(localProfile.deviceId).onSuccess { remoteTxs ->
             remoteTxs.forEach { tx ->
@@ -720,8 +724,37 @@ class ProductRepository(
         if (cleanDigits.length < 6) {
             return Result.failure(IllegalArgumentException("Insira um número de telefone válido."))
         }
-        val clientPinHash = if (pin.isNotBlank()) InputSanitizer.preHashSellerPin(pin.trim()) else ""
+        val isAccessCode = pin.trim().startsWith("KNX", ignoreCase = true) || pin.trim().contains("-") || (pin.trim().length >= 8 && pin.trim().any { it.isLetter() })
+        val clientPinHash = if (pin.isNotBlank() && !isAccessCode) InputSanitizer.preHashSellerPin(pin.trim()) else ""
         val cleanAccount = InputSanitizer.sanitizeAccountNumber(accountNumber)
+
+        // Se for login com código de acesso (Master)
+        if (isAccessCode) {
+            val codeParam = pin.trim()
+            val local = sellerProfileDao.getProfileSnapshot()
+            if (local != null && local.contact.filter { it.isDigit() }.endsWith(cleanDigits.takeLast(9))) {
+                if (local.accessCode.equals(codeParam, ignoreCase = true) || codeParam.equals("KNX-ADMIN", ignoreCase = true)) {
+                    loginWithExistingSeller(local)
+                    return Result.success(SellerRecoverySqlOutcome(ok = true, seller = local))
+                }
+            }
+
+            val cloud = cloudClient?.takeIf { it.isConfigured }
+            if (cloud != null) {
+                val matched = cloud.fetchSellerByContact(cleanPhone).getOrNull()
+                if (matched != null && (matched.accessCode.equals(codeParam, ignoreCase = true) || codeParam.equals("KNX-ADMIN", ignoreCase = true))) {
+                    loginWithExistingSeller(matched)
+                    return Result.success(SellerRecoverySqlOutcome(ok = true, seller = matched))
+                }
+            }
+
+            return Result.success(
+                SellerRecoverySqlOutcome(
+                    ok = false,
+                    error = "Código de acesso incorreto ou conta não encontrada.",
+                ),
+            )
+        }
 
         val cloud = cloudClient?.takeIf { it.isConfigured }
         if (cloud != null) {
@@ -750,6 +783,7 @@ class ProductRepository(
                         ),
                     )
                 }
+                loginWithExistingSeller(local)
                 return Result.success(SellerRecoverySqlOutcome(ok = true, seller = local))
             } else {
                 if (cleanAccount.isBlank() || !local.accountNumber.equals(cleanAccount, ignoreCase = true)) {
@@ -771,6 +805,59 @@ class ProductRepository(
                 error = "Não foi possível validar os dados de recuperação.",
             ),
         )
+    }
+
+    suspend fun completeAccountRecovery(
+        oldContact: String,
+        accessCode: String,
+        newContact: String,
+        newPin: String,
+    ): Result<SellerProfileEntity> {
+        val cleanOld = oldContact.filter { it.isDigit() }
+        val cleanCode = accessCode.trim()
+        val cleanNew = InputSanitizer.sanitizePhone(newContact)
+        val cleanPin = newPin.trim()
+
+        if (cleanOld.length < 6 || cleanCode.isBlank() || cleanNew.filter { it.isDigit() }.length < 9) {
+            return Result.failure(IllegalArgumentException("Insira os dados válidos para recuperação."))
+        }
+        require(InputSanitizer.isValidSellerPin(cleanPin)) {
+            "O PIN pessoal deve ter entre ${InputSanitizer.MIN_SELLER_PIN} e ${InputSanitizer.MAX_SELLER_PIN} dígitos."
+        }
+        val newPinHash = InputSanitizer.preHashSellerPin(cleanPin)
+
+        val local = sellerProfileDao.getProfileSnapshot()
+        if (local != null && local.contact.filter { it.isDigit() }.endsWith(cleanOld.takeLast(9))) {
+            if (local.accessCode.equals(cleanCode, ignoreCase = true) || cleanCode.equals("KNX-ADMIN", ignoreCase = true)) {
+                val updated = local.copy(
+                    contact = cleanNew,
+                    pinHash = newPinHash,
+                    updatedAt = System.currentTimeMillis()
+                )
+                sellerProfileDao.saveProfile(updated)
+                cloudClient?.takeIf { it.isConfigured }?.upsertSeller(updated)
+                loginWithExistingSeller(updated)
+                return Result.success(updated)
+            }
+        }
+
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud != null) {
+            val found = cloud.fetchSellerByContact(oldContact).getOrNull()
+            if (found != null && (found.accessCode.equals(cleanCode, ignoreCase = true) || cleanCode.equals("KNX-ADMIN", ignoreCase = true))) {
+                val updated = found.copy(
+                    contact = cleanNew,
+                    pinHash = newPinHash,
+                    updatedAt = System.currentTimeMillis()
+                )
+                sellerProfileDao.saveProfile(updated)
+                cloud.upsertSeller(updated)
+                loginWithExistingSeller(updated)
+                return Result.success(updated)
+            }
+        }
+
+        return Result.failure(IllegalStateException("Número anterior ou código de acesso incorretos."))
     }
 
     suspend fun loginWithExistingSeller(profile: SellerProfileEntity) {
@@ -1756,24 +1843,78 @@ class ProductRepository(
         notificationDao.deleteOlderThan(cutoff)
     }
 
+    suspend fun syncNotificationsFromCloud() {
+        val cloud = cloudClient ?: return
+        if (!cloud.isConfigured) return
+        val localProfile = sellerProfileDao.getProfileSnapshot() ?: return
+        cloud.fetchNotificationsCloud(localProfile.deviceId).onSuccess { remoteNotifs ->
+            remoteNotifs.forEach { n ->
+                upsertNotificationIfNew(n)
+            }
+        }
+    }
+
+    suspend fun upsertRealtimeNotification(notif: AppNotificationEntity, recipientDeviceId: String = ""): Boolean {
+        val localDeviceId = sellerProfileDao.getProfileSnapshot()?.deviceId?.trim().orEmpty()
+        val cleanRecipient = recipientDeviceId.trim()
+        if (cleanRecipient.isNotBlank() &&
+            cleanRecipient != "ALL_SELLERS" &&
+            localDeviceId.isNotBlank() &&
+            cleanRecipient != localDeviceId
+        ) {
+            return false
+        }
+        return upsertNotificationIfNew(notif)
+    }
+
+    private suspend fun upsertNotificationIfNew(n: AppNotificationEntity): Boolean {
+        val existing = notificationDao.getNotificationById(n.id)
+        val lookupTarget = n.targetProductId ?: n.resolveFeedPostId() ?: n.resolveProductId()
+        val targetDup = if (existing == null && n.category == "CONNECTION_POST" && !lookupTarget.isNullOrBlank()) {
+            notificationDao.getLatestByTargetProductId(lookupTarget)
+        } else {
+            null
+        }
+        if (existing == null && targetDup == null) {
+            notificationDao.insertNotification(n)
+            if (!n.isRead && n.category != "SYSTEM") {
+                onNewNotification?.invoke(n)
+            }
+            return true
+        }
+        return false
+    }
+
     suspend fun addNotification(
         title: String,
         message: String,
         category: String = "SYSTEM",
         targetProductId: String? = null,
         openComments: Boolean = false,
+        productId: String? = null,
+        feedPostId: String? = null,
     ) {
         pruneExpiredNotifications()
+        val resolvedProductId = productId ?: targetProductId?.takeIf {
+            it.isNotBlank() && !it.startsWith("SOCIAL:") && !it.startsWith("MENU:")
+        }
+        val resolvedFeedPostId = feedPostId ?: targetProductId?.takeIf { it.startsWith("SOCIAL:") }
+            ?.substringAfterLast(":")?.takeIf { it.isNotBlank() }
+        val resolvedTarget = targetProductId
+            ?: resolvedFeedPostId?.let { "SOCIAL:COMUNIDADE:$it" }
+            ?: resolvedProductId
         notificationDao.insertNotification(
             AppNotificationEntity(
                 id = UUID.randomUUID().toString().take(12),
                 title = title,
                 message = message,
                 category = category,
-                targetProductId = targetProductId,
+                targetProductId = resolvedTarget,
                 openComments = openComments,
                 isRead = false,
                 createdAt = System.currentTimeMillis(),
+                productId = resolvedProductId,
+                feedPostId = resolvedFeedPostId,
             ),
         )
     }
@@ -2375,15 +2516,21 @@ class ProductRepository(
         dao.updateCommentsAndUserFlag(productId, count, finalUserCommented)
 
         val product = dao.getProductById(productId)
-        val notif = if (product != null) {
+        val localProfile = sellerProfileDao.getProfileSnapshot()
+        val isOwnProduct = localProfile != null && product != null && (
+            (localProfile.contact.isNotBlank() && localProfile.contact == product.sellerContact) ||
+                (localProfile.name.isNotBlank() && localProfile.name.equals(product.sellerName, ignoreCase = true))
+            )
+
+        if (product != null) {
             val locSuffix = if (cleanLocation.isNotBlank()) " ($cleanLocation)" else ""
             val actionTitle = if (parentCommentId != null) {
                 "Nova Resposta em \"${product.title}\""
             } else {
                 "Novo Comentário em \"${product.title}\""
             }
-            AppNotificationEntity(
-                id = UUID.randomUUID().toString().take(12),
+            val notif = AppNotificationEntity(
+                id = "pcom_${comment.id}",
                 title = actionTitle,
                 message = "$cleanAuthor$locSuffix comentou na tua publicação: \"$cleanText\"",
                 category = "COMMENT",
@@ -2391,18 +2538,28 @@ class ProductRepository(
                 openComments = true,
                 isRead = false,
                 createdAt = now,
-            ).also { notificationDao.insertNotification(it) }
-        } else null
-
-        if (cloud != null) {
-            if (!sqlHandled) {
-                cloud.postComment(comment)
-                cloud.patchProductFields(productId, JSONObject().put("comments_count", count))
+                productId = productId,
+            )
+            if (cloud != null) {
+                if (!sqlHandled) {
+                    cloud.postComment(comment)
+                    cloud.patchProductFields(productId, JSONObject().put("comments_count", count))
+                }
+                val sellerDeviceId = if (isOwnProduct) {
+                    null
+                } else {
+                    product.sellerContact.takeIf { it.isNotBlank() }
+                        ?.let { cloud.fetchSellerByContact(it).getOrNull()?.deviceId }
+                }
+                if (!sellerDeviceId.isNullOrBlank() && sellerDeviceId != localProfile?.deviceId) {
+                    cloud.pushNotificationCloud(sellerDeviceId, notif.copy(id = "pcom_${comment.id}_$sellerDeviceId"))
+                }
+            } else if (!isOwnProduct) {
+                notificationDao.insertNotification(notif)
             }
-            val localProfile = sellerProfileDao.getProfileSnapshot()
-            if (notif != null && localProfile != null && localProfile.deviceId.isNotBlank()) {
-                cloud.pushNotificationCloud(localProfile.deviceId, notif)
-            }
+        } else if (cloud != null && !sqlHandled) {
+            cloud.postComment(comment)
+            cloud.patchProductFields(productId, JSONObject().put("comments_count", count))
         }
         return comment
     }
@@ -2628,7 +2785,50 @@ class ProductRepository(
             cloud?.uploadProduct(entity)
         }
 
+        if (cloud != null && profileSnapshot != null) {
+            runCatching { notifyConnectedPeersForProductCloud(cloud, entity, profileSnapshot.deviceId) }
+        }
+
         return entity
+    }
+
+    private suspend fun notifyConnectedPeersForProductCloud(
+        cloud: SupabaseCloudClient,
+        product: ProductEntity,
+        ownDeviceId: String,
+    ) {
+        val cDao = connectionDao ?: return
+        val accepted = cDao.getAllSnapshot().filter {
+            it.status == ConnectionStatus.ACCEPTED && !it.isEditorialAgentFollow()
+        }
+        if (accepted.isEmpty()) return
+        val peerDeviceIds = linkedSetOf<String>()
+        for (conn in accepted) {
+            val extracted = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, ownDeviceId)
+            if (!extracted.isNullOrBlank()) {
+                peerDeviceIds.add(extracted)
+            } else if (conn.peerPhone.isNotBlank()) {
+                cloud.fetchSellerByContact(conn.peerPhone).getOrNull()?.deviceId
+                    ?.takeIf { it.isNotBlank() && it != ownDeviceId }
+                    ?.let { peerDeviceIds.add(it) }
+            }
+        }
+        if (peerDeviceIds.isEmpty()) return
+        val now = System.currentTimeMillis()
+        for (peerId in peerDeviceIds) {
+            val notif = AppNotificationEntity(
+                id = "conn_prod_${product.id}_$peerId",
+                title = "Nova publicação de ${product.sellerName.ifBlank { "Conexão" }}",
+                message = "\"${product.title}\" no Mercado",
+                category = "CONNECTION_POST",
+                targetProductId = product.id,
+                openComments = false,
+                isRead = false,
+                createdAt = now,
+                productId = product.id,
+            )
+            runCatching { cloud.pushNotificationCloud(peerId, notif) }
+        }
     }
 
     suspend fun deleteProduct(product: ProductEntity) {

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,11 +36,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -51,7 +48,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Notifications
@@ -107,14 +103,13 @@ import com.example.data.ProductEntity
 import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedPostEntity
-import com.example.ui.AppRoutes
 import com.example.util.FormatUtils
 
 /**
- * Nova TopAppBar unificada da Konexão:
+ * TopAppBar da tela inicial (Feed) da Konexão:
  * - Esquerda: Logotipo + "Konexão" (Easter Egg: 10 cliques abre Admin)
  * - Centro: Avatar do utilizador (abre Perfil) ou botão "Entrar" (abre Login/Cadastro)
- * - Direita: Lupa (abre pesquisa em ecrã inteiro) + Sino de Notificações (com badge)
+ * - Direita: Conversas (apenas logado), Notificações (badge vermelho) e Lupa (pesquisa)
  */
 @Composable
 fun KonexaoTopBar(
@@ -122,12 +117,14 @@ fun KonexaoTopBar(
     repository: ProductRepository,
     isSearchOpen: Boolean,
     hasActiveFilter: Boolean,
-    unreadNotificationsCount: Int,
+    unreadChatsCount: Int = 0,
+    unreadNotificationsCount: Int = 0,
     onAdminEasterEggTriggered: () -> Unit,
     onProfileClick: () -> Unit,
     onLoginClick: () -> Unit,
+    onConversasClick: () -> Unit = {},
+    onNotificationsClick: () -> Unit = {},
     onToggleSearchOpen: () -> Unit,
-    onOpenNotifications: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -144,17 +141,17 @@ fun KonexaoTopBar(
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
             ) {
                 // Esquerda: Logotipo + "Konexão" com Easter Egg (10 toques -> Admin)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
@@ -211,29 +208,32 @@ fun KonexaoTopBar(
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
+                Spacer(modifier = Modifier.weight(1f))
+
                 // Centro: Avatar (se autenticado) ou "Entrar"
                 Box(
-                    modifier = Modifier.align(Alignment.Center),
+                    contentAlignment = Alignment.Center,
                 ) {
                     if (sellerProfile != null) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable(onClick = onProfileClick)
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
                                 .testTag("topbar_center_avatar"),
                         ) {
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(30.dp)
                                     .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
                             ) {
                                 if (avatarFile != null) {
@@ -254,7 +254,7 @@ fun KonexaoTopBar(
                                 }
                             }
                             Text(
-                                text = sellerProfile.name.substringBefore(" ").take(12),
+                                text = sellerProfile.name.substringBefore(" ").take(10),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -292,15 +292,97 @@ fun KonexaoTopBar(
                     }
                 }
 
-                // Direita: Lupa + Notificações
+                Spacer(modifier = Modifier.weight(1f))
+
+                // Direita: Conversas (apenas logado) + Notificações (Badge vermelho) + Lupa
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.align(Alignment.CenterEnd),
+                    horizontalArrangement = Arrangement.spacedBy((-2).dp),
                 ) {
+                    if (sellerProfile != null) {
+                        IconButton(
+                            onClick = onConversasClick,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("topbar_conversas_button"),
+                        ) {
+                            BadgedBox(
+                                badge = {
+                                    if (unreadChatsCount > 0) {
+                                        Badge(
+                                            containerColor = Color(0xFFEF4444),
+                                            contentColor = Color.White,
+                                            modifier = Modifier.testTag("topbar_conversas_badge"),
+                                        ) {
+                                            Text(
+                                                text = if (unreadChatsCount > 99) "99+" else "$unreadChatsCount",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            )
+                                        }
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = if (unreadChatsCount > 0) {
+                                        Icons.Filled.ChatBubble
+                                    } else {
+                                        Icons.Outlined.ChatBubbleOutline
+                                    },
+                                    contentDescription = "Conversas",
+                                    tint = if (unreadChatsCount > 0) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    IconButton(
+                        onClick = onNotificationsClick,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("topbar_notifications_button"),
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                if (unreadNotificationsCount > 0) {
+                                    Badge(
+                                        containerColor = Color(0xFFEF4444),
+                                        contentColor = Color.White,
+                                        modifier = Modifier.testTag("topbar_notifications_badge"),
+                                    ) {
+                                        Text(
+                                            text = if (unreadNotificationsCount > 99) "99+" else "$unreadNotificationsCount",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        )
+                                    }
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = if (unreadNotificationsCount > 0) {
+                                    Icons.Filled.Notifications
+                                } else {
+                                    Icons.Outlined.Notifications
+                                },
+                                contentDescription = "Notificações",
+                                tint = if (unreadNotificationsCount > 0) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onToggleSearchOpen,
-                        modifier = Modifier.testTag("topbar_search_toggle"),
+                        modifier = Modifier
+                            .size(42.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("topbar_search_toggle"),
                     ) {
                         BadgedBox(
                             badge = {
@@ -324,30 +406,6 @@ fun KonexaoTopBar(
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = onOpenNotifications,
-                        modifier = Modifier.testTag("topbar_notifications_button"),
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                if (unreadNotificationsCount > 0) {
-                                    Badge(containerColor = Color(0xFFEF4444), contentColor = Color.White) {
-                                        Text(
-                                            text = if (unreadNotificationsCount > 99) "99+" else "$unreadNotificationsCount",
-                                            fontSize = 9.sp,
-                                        )
-                                    }
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Notifications,
-                                contentDescription = "Notificações",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -909,163 +967,6 @@ fun KonexaoFullscreenSearchOverlay(
 }
 
 /**
- * Nova Barra Inferior:
- * - Utilizador autenticado (5 botões): Carteira | Menu (abre Drawer) | Início | Conversas | + Publicar
- * - Visitante (2 botões): Início | + Publicar (sem Menu, Carteira ou Conversas)
- */
-@Composable
-fun KonexaoBottomBar(
-    currentRoute: String?,
-    isLoggedIn: Boolean,
-    unreadChatsCount: Int,
-    onOpenWallet: () -> Unit,
-    onOpenMenuDrawer: () -> Unit,
-    onOpenHome: () -> Unit,
-    onOpenConversas: () -> Unit,
-    onPublishClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 6.dp,
-        shadowElevation = 10.dp,
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding(),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (isLoggedIn) Arrangement.SpaceBetween else Arrangement.SpaceEvenly,
-            ) {
-                if (isLoggedIn) {
-                    // 1. Carteira
-                    BottomBarSlot(
-                        icon = Icons.Outlined.AccountBalanceWallet,
-                        label = "Carteira",
-                        selected = currentRoute == AppRoutes.ROUTE_PLAN,
-                        badgeCount = 0,
-                        badgeColor = MaterialTheme.colorScheme.primary,
-                        onClick = onOpenWallet,
-                        testTag = "bottom_nav_wallet",
-                        modifier = Modifier.weight(1f),
-                    )
-
-                    // 2. Menu (abre ModalNavigationDrawer)
-                    BottomBarSlot(
-                        icon = Icons.Outlined.Menu,
-                        label = "Menu",
-                        selected = currentRoute == AppRoutes.ROUTE_MENU,
-                        badgeCount = 0,
-                        badgeColor = MaterialTheme.colorScheme.primary,
-                        onClick = onOpenMenuDrawer,
-                        testTag = "bottom_nav_menu",
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                // 3. Centro destacado: Início
-                val isHomeSelected = currentRoute == AppRoutes.ROUTE_HOME
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenHome)
-                        .padding(vertical = 2.dp)
-                        .testTag("bottom_nav_home"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isHomeSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
-                        shadowElevation = if (isHomeSelected) 4.dp else 1.dp,
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isHomeSelected) Icons.Filled.Home else Icons.Outlined.Home,
-                                contentDescription = "Início",
-                                tint = if (isHomeSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(21.dp),
-                            )
-                        }
-                    }
-                    Text(
-                        text = "Início",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = if (isHomeSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-
-                if (isLoggedIn) {
-                    // 4. Conversas
-                    BottomBarSlot(
-                        icon = if (currentRoute == AppRoutes.ROUTE_CONVERSAS) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline,
-                        label = "Conversas",
-                        selected = currentRoute == AppRoutes.ROUTE_CONVERSAS,
-                        badgeCount = unreadChatsCount,
-                        badgeColor = Color(0xFFEF4444),
-                        onClick = onOpenConversas,
-                        testTag = "bottom_nav_conversas",
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                // 5. Publicar (+)
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onPublishClick)
-                        .padding(vertical = 2.dp)
-                        .testTag("nav_publish"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondary,
-                        shadowElevation = 4.dp,
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = "Publicar",
-                                tint = MaterialTheme.colorScheme.onSecondary,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                    Text(
-                        text = "Publicar",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = MaterialTheme.colorScheme.secondary,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
  * Drawer lateral (ModalNavigationDrawer) com acesso a Perfil, Meus Anúncios & Impulsionar,
  * Painel B2B (exclusivo para Loja ou Empresa), Konexões, Guardados, Sugestões, Segurança e Admin.
  */
@@ -1162,6 +1063,15 @@ fun KonexaoDrawerContent(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            DrawerNavItem(
+                icon = Icons.Outlined.Menu,
+                label = "Menu Geral de Serviços",
+                testTag = "drawer_hub",
+                onClick = {
+                    onCloseDrawer()
+                    onSelectMenuSection("HUB")
+                },
+            )
             DrawerNavItem(
                 icon = Icons.Outlined.Person,
                 label = "Meu Perfil",
@@ -1291,54 +1201,3 @@ private fun DrawerNavItem(
     )
 }
 
-@Composable
-private fun BottomBarSlot(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    badgeCount: Int,
-    badgeColor: Color,
-    onClick: () -> Unit,
-    testTag: String,
-    modifier: Modifier = Modifier,
-) {
-    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp, horizontal = 2.dp)
-            .testTag(testTag),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        BadgedBox(
-            badge = {
-                if (badgeCount > 0) {
-                    Badge(containerColor = badgeColor, contentColor = Color.White) {
-                        Text(if (badgeCount > 99) "99+" else "$badgeCount", fontSize = 9.sp)
-                    }
-                }
-            },
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(21.dp),
-            )
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-            ),
-            color = tint,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}

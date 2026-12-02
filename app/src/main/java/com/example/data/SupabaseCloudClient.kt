@@ -8,6 +8,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -115,6 +117,22 @@ class SupabaseCloudClient(
             header("Prefer", prefer)
         }
         return this
+    }
+
+    fun anonKeyForRealtime(): String = anonKey
+
+    fun openRealtimeWebSocket(listener: WebSocketListener): WebSocket? {
+        if (!isConfigured) return null
+        val wsBase = when {
+            baseUrl.startsWith("https://") -> "wss://" + baseUrl.removePrefix("https://")
+            baseUrl.startsWith("http://") -> "ws://" + baseUrl.removePrefix("http://")
+            else -> return null
+        }
+        val encodedKey = java.net.URLEncoder.encode(anonKey, "UTF-8")
+        val req = Request.Builder()
+            .url("$wsBase/realtime/v1/websocket?apikey=$encodedKey&vsn=1.0.0")
+            .build()
+        return client.newWebSocket(req, listener)
     }
 
     // --- STORAGE ---
@@ -276,6 +294,55 @@ class SupabaseCloudClient(
         }
     }
 
+    private suspend fun parseAndHydrateProduct(obj: JSONObject, now: Long): ProductEntity {
+        val entity = ProductEntity(
+            id = obj.getString("id"),
+            title = obj.optString("title"),
+            description = obj.optString("description"),
+            priceKwanza = obj.optLong("price_kwanza", 0L),
+            priceOnRequest = obj.optBoolean("price_on_request", false),
+            isNegotiable = obj.optBoolean("is_negotiable", false),
+            postMode = obj.optString("post_mode", ProductPostMode.SELL).ifBlank { ProductPostMode.SELL },
+            category = obj.optString("category", "Outros"),
+            location = obj.optString("location"),
+            sellerName = obj.optString("seller_name"),
+            sellerContact = obj.optString("seller_contact"),
+            alternativeContact = obj.optString("alternative_contact"),
+            sellerAvatarPath = obj.optString("seller_avatar_path"),
+            sellerVerified = obj.optBoolean("seller_verified", false),
+            accountType = obj.optString("account_type", AccountType.STORE).ifBlank { AccountType.STORE },
+            originProvince = obj.optString("origin_province", "Luanda"),
+            originMunicipality = obj.optString("origin_municipality", "Luanda"),
+            targetProvince = obj.optString("target_province", "Luanda"),
+            targetMunicipality = obj.optString("target_municipality", "Luanda"),
+            isFeatured = obj.optBoolean("is_featured", false),
+            sponsoredUntil = obj.optLong("sponsored_until", 0L),
+            sponsorScope = obj.optString("sponsor_scope", SponsorScope.LOCAL).ifBlank { SponsorScope.LOCAL },
+            mediaType = obj.optString("media_type", ProductMediaType.PHOTOS.raw),
+            mediaPathsJson = obj.optString("media_paths_json", "[]"),
+            thumbnailPath = obj.optString("thumbnail_path"),
+            videoDurationMs = obj.optLong("video_duration_ms", 0L),
+            totalMediaBytes = obj.optLong("total_media_bytes", 0L),
+            createdAt = obj.optLong("created_at", now),
+            expiresAt = obj.optLong("expires_at", now + 48 * 3600 * 1000L),
+            likesCount = obj.optInt("likes_count", 0),
+            firesCount = obj.optInt("fires_count", 0),
+            commentsCount = obj.optInt("comments_count", 0),
+            viewsCount = obj.optInt("views_count", 0),
+            authorConnectionsCount = obj.optInt("author_connections_count", 0),
+        )
+        entity.mediaFilenames().forEach { fname ->
+            downloadMediaIfMissing("product-media", "products/${entity.id}/$fname", fname)
+        }
+        if (entity.thumbnailPath.isNotBlank()) {
+            downloadMediaIfMissing("product-media", "products/${entity.id}/${entity.thumbnailPath}", entity.thumbnailPath)
+        }
+        if (entity.sellerAvatarPath.isNotBlank()) {
+            downloadMediaIfMissing("product-media", "avatars/${entity.sellerAvatarPath}", entity.sellerAvatarPath)
+        }
+        return entity
+    }
+
     suspend fun fetchActiveProducts(): Result<List<ProductEntity>> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
         runCatching {
@@ -289,55 +356,29 @@ class SupabaseCloudClient(
             val arr = JSONArray(bodyStr)
             val result = mutableListOf<ProductEntity>()
             for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                val entity = ProductEntity(
-                    id = obj.getString("id"),
-                    title = obj.optString("title"),
-                    description = obj.optString("description"),
-                    priceKwanza = obj.optLong("price_kwanza", 0L),
-                    priceOnRequest = obj.optBoolean("price_on_request", false),
-                    isNegotiable = obj.optBoolean("is_negotiable", false),
-                    postMode = obj.optString("post_mode", ProductPostMode.SELL).ifBlank { ProductPostMode.SELL },
-                    category = obj.optString("category", "Outros"),
-                    location = obj.optString("location"),
-                    sellerName = obj.optString("seller_name"),
-                    sellerContact = obj.optString("seller_contact"),
-                    alternativeContact = obj.optString("alternative_contact"),
-                    sellerAvatarPath = obj.optString("seller_avatar_path"),
-                    sellerVerified = obj.optBoolean("seller_verified", false),
-                    accountType = obj.optString("account_type", AccountType.STORE).ifBlank { AccountType.STORE },
-                    originProvince = obj.optString("origin_province", "Luanda"),
-                    originMunicipality = obj.optString("origin_municipality", "Luanda"),
-                    targetProvince = obj.optString("target_province", "Luanda"),
-                    targetMunicipality = obj.optString("target_municipality", "Luanda"),
-                    isFeatured = obj.optBoolean("is_featured", false),
-                    sponsoredUntil = obj.optLong("sponsored_until", 0L),
-                    sponsorScope = obj.optString("sponsor_scope", SponsorScope.LOCAL).ifBlank { SponsorScope.LOCAL },
-                    mediaType = obj.optString("media_type", ProductMediaType.PHOTOS.raw),
-                    mediaPathsJson = obj.optString("media_paths_json", "[]"),
-                    thumbnailPath = obj.optString("thumbnail_path"),
-                    videoDurationMs = obj.optLong("video_duration_ms", 0L),
-                    totalMediaBytes = obj.optLong("total_media_bytes", 0L),
-                    createdAt = obj.optLong("created_at", now),
-                    expiresAt = obj.optLong("expires_at", now + 48 * 3600 * 1000L),
-                    likesCount = obj.optInt("likes_count", 0),
-                    firesCount = obj.optInt("fires_count", 0),
-                    commentsCount = obj.optInt("comments_count", 0),
-                    viewsCount = obj.optInt("views_count", 0),
-                    authorConnectionsCount = obj.optInt("author_connections_count", 0),
-                )
-                entity.mediaFilenames().forEach { fname ->
-                    downloadMediaIfMissing("product-media", "products/${entity.id}/$fname", fname)
-                }
-                if (entity.thumbnailPath.isNotBlank()) {
-                    downloadMediaIfMissing("product-media", "products/${entity.id}/${entity.thumbnailPath}", entity.thumbnailPath)
-                }
-                if (entity.sellerAvatarPath.isNotBlank()) {
-                    downloadMediaIfMissing("product-media", "avatars/${entity.sellerAvatarPath}", entity.sellerAvatarPath)
-                }
-                result.add(entity)
+                result.add(parseAndHydrateProduct(arr.getJSONObject(i), now))
             }
             result
+        }
+    }
+
+    suspend fun fetchProductByIdCloud(productId: String): Result<ProductEntity?> = withContext(Dispatchers.IO) {
+        if (!isConfigured || productId.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        }
+        runCatching {
+            val encodedId = java.net.URLEncoder.encode(productId.trim(), "UTF-8")
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/products?id=eq.$encodedId&limit=1")
+                .withSupabaseHeaders()
+                .get()
+                .build()
+            val bodyStr = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Erro ao buscar produto (${resp.code})")
+                resp.body?.string().orEmpty()
+            }
+            val arr = JSONArray(bodyStr)
+            if (arr.length() == 0) null else parseAndHydrateProduct(arr.getJSONObject(0), System.currentTimeMillis())
         }
     }
 
@@ -645,6 +686,8 @@ class SupabaseCloudClient(
                 put("seller_tier", profile.sellerTier)
                 if (includeExtended) {
                     put("account_type", profile.accountType)
+                    put("access_code", profile.accessCode)
+                    put("pin_hash", profile.pinHash)
                 }
                 put("company_nif", profile.companyNif)
                 put("name", profile.name)
@@ -1323,13 +1366,15 @@ class SupabaseCloudClient(
                     put("message", notif.message)
                     put("category", notif.category)
                     if (notif.targetProductId != null) put("target_product_id", notif.targetProductId)
+                    notif.resolveProductId()?.let { put("product_id", it) }
+                    notif.resolveFeedPostId()?.let { put("feed_post_id", it) }
                     put("open_comments", notif.openComments)
                     if (!notif.suggestedTitle.isNullOrBlank()) put("suggested_title", notif.suggestedTitle)
                     put("is_read", notif.isRead)
                     put("created_at", notif.createdAt)
                 }
                 val req = Request.Builder()
-                    .url("$baseUrl/rest/v1/app_notifications")
+                    .url("$baseUrl/rest/v1/app_notifications?on_conflict=id")
                     .withSupabaseHeaders("resolution=merge-duplicates")
                     .post(payload.toString().toRequestBody(jsonMediaType))
                     .build()
@@ -1583,37 +1628,40 @@ class SupabaseCloudClient(
             tier == SellerTier.COMPANY -> AccountType.STORE
             else -> AccountType.PERSON
         }
+        val rawAccessCode = o.optString("access_code", "")
         return SellerProfileEntity(
             id = 1,
             deviceId = o.optString("device_id"),
             accountNumber = o.optString("account_number"),
+            accessCode = if (rawAccessCode.isNotBlank()) rawAccessCode else ("KNX-" + (1000..9999).random() + "-" + (1000..9999).random()),
             sellerTier = tier,
             accountType = resolvedAcctType,
             companyNif = o.optString("company_nif"),
-        name = o.optString("name"),
-        bio = o.optString("bio"),
-        contact = o.optString("contact"),
-        originProvince = o.optString("origin_province", "Luanda"),
-        originMunicipality = o.optString("origin_municipality", "Luanda"),
-        targetProvince = o.optString("target_province", "Luanda"),
-        targetMunicipality = o.optString("target_municipality", "Luanda"),
-        avatarPath = o.optString("avatar_path"),
-        planType = o.optString("plan_type", SellerPlanType.TRIAL),
-        planStartedAt = o.optLong("plan_started_at", System.currentTimeMillis()),
-        planExpiresAt = o.optLong("plan_expires_at", System.currentTimeMillis()),
-        walletBalanceKz = o.optLong("wallet_balance_kz", 0L),
-        verificationBonusGranted = o.optBoolean("verification_bonus_granted", false),
-        lastSensitiveEditAt = o.optLong("last_sensitive_edit_at", 0L),
-        biNumber = o.optString("bi_number"),
-        biPhotoPath = o.optString("bi_photo_path"),
-        biBackPhotoPath = o.optString("bi_back_photo_path"),
-        selfiePhotoPath = o.optString("selfie_photo_path"),
-        biStatus = o.optString("bi_status", BiVerificationStatus.NONE),
-        biRejectionReason = o.optString("bi_rejection_reason"),
-        aiVerificationSummary = o.optString("ai_verification_summary"),
-        updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
-        referredBy = o.optString("referred_by"),
-        connectionsCount = o.optInt("connections_count", 0),
+            name = o.optString("name"),
+            bio = o.optString("bio"),
+            contact = o.optString("contact"),
+            originProvince = o.optString("origin_province", "Luanda"),
+            originMunicipality = o.optString("origin_municipality", "Luanda"),
+            targetProvince = o.optString("target_province", "Luanda"),
+            targetMunicipality = o.optString("target_municipality", "Luanda"),
+            avatarPath = o.optString("avatar_path"),
+            planType = o.optString("plan_type", SellerPlanType.TRIAL),
+            planStartedAt = o.optLong("plan_started_at", System.currentTimeMillis()),
+            planExpiresAt = o.optLong("plan_expires_at", System.currentTimeMillis()),
+            walletBalanceKz = o.optLong("wallet_balance_kz", 0L),
+            verificationBonusGranted = o.optBoolean("verification_bonus_granted", false),
+            lastSensitiveEditAt = o.optLong("last_sensitive_edit_at", 0L),
+            biNumber = o.optString("bi_number"),
+            biPhotoPath = o.optString("bi_photo_path"),
+            biBackPhotoPath = o.optString("bi_back_photo_path"),
+            selfiePhotoPath = o.optString("selfie_photo_path"),
+            biStatus = o.optString("bi_status", BiVerificationStatus.NONE),
+            biRejectionReason = o.optString("bi_rejection_reason"),
+            aiVerificationSummary = o.optString("ai_verification_summary"),
+            pinHash = o.optString("pin_hash"),
+            updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
+            referredBy = o.optString("referred_by"),
+            connectionsCount = o.optInt("connections_count", 0),
         )
     }
 
@@ -1637,17 +1685,25 @@ class SupabaseCloudClient(
                 buildList {
                     for (i in 0 until arr.length()) {
                         val o = arr.getJSONObject(i)
+                        val rawTarget = o.optString("target_product_id").takeIf { it.isNotBlank() && it != "null" }
+                        val rawProdId = o.optString("product_id").takeIf { it.isNotBlank() && it != "null" }
+                        val rawFeedPostId = o.optString("feed_post_id").takeIf { it.isNotBlank() && it != "null" }
+                        val resolvedTarget = rawTarget
+                            ?: rawFeedPostId?.let { "SOCIAL:COMUNIDADE:$it" }
+                            ?: rawProdId
                         add(
                             AppNotificationEntity(
                                 id = o.getString("id"),
                                 title = o.optString("title"),
                                 message = o.optString("message"),
                                 category = o.optString("category", "SYSTEM"),
-                                targetProductId = o.optString("target_product_id").takeIf { it.isNotBlank() && it != "null" },
+                                targetProductId = resolvedTarget,
                                 openComments = o.optBoolean("open_comments", false),
                                 suggestedTitle = o.optString("suggested_title").takeIf { it.isNotBlank() && it != "null" },
                                 isRead = o.optBoolean("is_read", false),
                                 createdAt = o.optLong("created_at", System.currentTimeMillis()),
+                                productId = rawProdId,
+                                feedPostId = rawFeedPostId,
                             ),
                         )
                     }
@@ -2049,6 +2105,51 @@ class SupabaseCloudClient(
 
     // --- COMUNIDADE & MUNDO FEEDS, CHAT (TEXTO APENAS) E AGENTES IA ---
 
+    private suspend fun parseAndHydrateSocialPost(o: JSONObject): SocialFeedPostEntity {
+        val createdAtMs = o.optLong("created_at", System.currentTimeMillis())
+        val isSeedPost = o.optBoolean("is_seed", false)
+        val rawExpiresAt = o.optLong("expires_at", 0L)
+        val effectiveExpiresAt = if (isSeedPost && rawExpiresAt <= 0L) {
+            createdAtMs + SeedAgentsService.AGENT_POST_DURATION_MS
+        } else {
+            rawExpiresAt
+        }
+        val post = SocialFeedPostEntity(
+            id = o.getString("id"),
+            feedType = o.optString("feed_type", FeedType.COMUNIDADE),
+            emotionalCategory = o.optString("emotional_category"),
+            title = o.optString("title"),
+            description = o.optString("description"),
+            mediaPathsJson = o.optString("media_paths_json", "[]").ifBlank { "[]" },
+            authorId = o.optString("author_id"),
+            authorName = o.optString("author_name", "Participante"),
+            authorAvatar = o.optString("author_avatar"),
+            authorLocation = o.optString("author_location", "Luanda, AO"),
+            authorBadge = o.optString("author_badge"),
+            isSeed = isSeedPost,
+            isFeatured = o.optBoolean("is_featured", false),
+            sponsoredUntil = o.optLong("sponsored_until", 0L),
+            sponsorScope = o.optString("sponsor_scope", SponsorScope.LOCAL).ifBlank { SponsorScope.LOCAL },
+            accountType = o.optString("account_type", AccountType.PERSON).ifBlank { AccountType.PERSON },
+            likesCount = o.optInt("likes_count", 0),
+            dislikesCount = o.optInt("dislikes_count", 0),
+            commentsCount = o.optInt("comments_count", 0),
+            viewsCount = o.optInt("views_count", 0),
+            authorConnectionsCount = o.optInt("author_connections_count", 0),
+            createdAt = createdAtMs,
+            expiresAt = effectiveExpiresAt,
+        )
+        post.mediaFilenames().forEach { fname ->
+            if (!fname.startsWith("http://") && !fname.startsWith("https://")) {
+                downloadMediaIfMissing("product-media", "social/${post.id}/$fname", fname)
+            }
+        }
+        if (post.authorAvatar.isNotBlank() && !post.authorAvatar.startsWith("http")) {
+            downloadMediaIfMissing("product-media", "avatars/${post.authorAvatar}", post.authorAvatar)
+        }
+        return post
+    }
+
     suspend fun fetchSocialFeedPostsCloud(limit: Int = 80): Result<List<SocialFeedPostEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
@@ -2065,36 +2166,30 @@ class SupabaseCloudClient(
                 val arr = JSONArray(body)
                 buildList {
                     for (i in 0 until arr.length()) {
-                        val o = arr.getJSONObject(i)
-                        add(
-                            SocialFeedPostEntity(
-                                id = o.getString("id"),
-                                feedType = o.optString("feed_type", FeedType.COMUNIDADE),
-                                emotionalCategory = o.optString("emotional_category"),
-                                title = o.optString("title"),
-                                description = o.optString("description"),
-                                mediaPathsJson = o.optString("media_paths_json", "[]").ifBlank { "[]" },
-                                authorId = o.optString("author_id"),
-                                authorName = o.optString("author_name", "Participante"),
-                                authorAvatar = o.optString("author_avatar"),
-                                authorLocation = o.optString("author_location", "Luanda, AO"),
-                                authorBadge = o.optString("author_badge"),
-                                isSeed = o.optBoolean("is_seed", false),
-                                isFeatured = o.optBoolean("is_featured", false),
-                                sponsoredUntil = o.optLong("sponsored_until", 0L),
-                                sponsorScope = o.optString("sponsor_scope", SponsorScope.LOCAL).ifBlank { SponsorScope.LOCAL },
-                                accountType = o.optString("account_type", AccountType.PERSON).ifBlank { AccountType.PERSON },
-                                likesCount = o.optInt("likes_count", 0),
-                                dislikesCount = o.optInt("dislikes_count", 0),
-                                commentsCount = o.optInt("comments_count", 0),
-                                viewsCount = o.optInt("views_count", 0),
-                                authorConnectionsCount = o.optInt("author_connections_count", 0),
-                                createdAt = o.optLong("created_at", System.currentTimeMillis()),
-                                expiresAt = o.optLong("expires_at", 0L),
-                            ),
-                        )
+                        add(parseAndHydrateSocialPost(arr.getJSONObject(i)))
                     }
                 }
+            }
+        }
+
+    suspend fun fetchSocialPostByIdCloud(postId: String): Result<SocialFeedPostEntity?> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || postId.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            }
+            runCatching {
+                val encodedId = java.net.URLEncoder.encode(postId.trim(), "UTF-8")
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/feed_posts?id=eq.$encodedId&limit=1")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                val body = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro ao buscar publicação (${resp.code})")
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONArray(body)
+                if (arr.length() == 0) null else parseAndHydrateSocialPost(arr.getJSONObject(0))
             }
         }
 
@@ -2102,6 +2197,24 @@ class SupabaseCloudClient(
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.success(Unit)
             runCatching {
+                post.mediaFilenames().forEach { fname ->
+                    if (!fname.startsWith("http://") && !fname.startsWith("https://")) {
+                        val f = mediaStorage.getMediaFile(fname)
+                        if (f != null && f.exists()) {
+                            runCatching {
+                                uploadMediaFile("product-media", "social/${post.id}/$fname", f, "image/jpeg")
+                            }
+                        }
+                    }
+                }
+                if (post.authorAvatar.isNotBlank() && !post.authorAvatar.startsWith("http")) {
+                    val af = mediaStorage.getMediaFile(post.authorAvatar)
+                    if (af != null && af.exists()) {
+                        runCatching {
+                            uploadMediaFile("product-media", "avatars/${post.authorAvatar}", af, "image/jpeg")
+                        }
+                    }
+                }
                 fun buildPayload(includeExtended: Boolean) = JSONObject().apply {
                     put("id", post.id)
                     put("feed_type", post.feedType)
@@ -2153,6 +2266,43 @@ class SupabaseCloudClient(
             }
         }
 
+    suspend fun fetchSocialFeedCommentsCloud(postId: String): Result<List<SocialFeedCommentEntity>> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || postId.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            }
+            runCatching {
+                val encodedId = java.net.URLEncoder.encode(postId.trim(), "UTF-8")
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/feed_comments?post_id=eq.$encodedId&order=created_at.asc&limit=200")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                val body = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro comentários sociais (${resp.code})")
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONArray(body)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(
+                            SocialFeedCommentEntity(
+                                id = o.getString("id"),
+                                postId = o.optString("post_id", postId),
+                                authorName = o.optString("author_name", "Participante"),
+                                authorLocation = o.optString("author_location"),
+                                text = o.optString("text"),
+                                parentCommentId = o.optString("parent_comment_id").takeIf { it.isNotBlank() && it != "null" },
+                                isSeedReply = o.optBoolean("is_seed_reply", false),
+                                createdAt = o.optLong("created_at", System.currentTimeMillis()),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
     suspend fun upsertSocialFeedCommentCloud(comment: SocialFeedCommentEntity): Result<Unit> =
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.success(Unit)
@@ -2194,6 +2344,41 @@ class SupabaseCloudClient(
             }
         }
 
+    suspend fun fetchConversationsCloud(limit: Int = 60): Result<List<ChatConversationEntity>> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            runCatching {
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/conversations?order=last_message_at.desc&limit=$limit")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                val body = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro conversas (${resp.code})")
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONArray(body)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(
+                            ChatConversationEntity(
+                                id = o.getString("id"),
+                                contextType = o.optString("context_type", ChatContextType.MARKET),
+                                contextTitle = o.optString("context_title"),
+                                peerId = o.optString("peer_id"),
+                                peerName = o.optString("peer_name", "Contacto Konexão"),
+                                peerPhone = o.optString("peer_phone"),
+                                peerAvatar = o.optString("peer_avatar"),
+                                lastMessageText = o.optString("last_message_text"),
+                                lastMessageAt = o.optLong("last_message_at", System.currentTimeMillis()),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
     suspend fun upsertConversationCloud(conv: ChatConversationEntity): Result<Unit> =
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.success(Unit)
@@ -2216,6 +2401,44 @@ class SupabaseCloudClient(
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw IllegalStateException("Erro conversa (${resp.code})")
+                }
+            }
+        }
+
+    suspend fun fetchMessagesForConversationCloud(conversationId: String, limit: Int = 120): Result<List<ChatMessageEntity>> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || conversationId.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            }
+            runCatching {
+                val enc = java.net.URLEncoder.encode(conversationId.trim(), "UTF-8")
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/messages?conversation_id=eq.$enc&order=created_at.asc&limit=$limit")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                val body = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro mensagens (${resp.code})")
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONArray(body)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(
+                            ChatMessageEntity(
+                                id = o.getString("id"),
+                                conversationId = o.optString("conversation_id", conversationId),
+                                senderId = o.optString("sender_id"),
+                                senderName = o.optString("sender_name", "Contacto"),
+                                text = o.optString("text"),
+                                replyToText = o.optString("reply_to_text"),
+                                replyToSender = o.optString("reply_to_sender"),
+                                isEdited = o.optBoolean("is_edited", false),
+                                createdAt = o.optLong("created_at", System.currentTimeMillis()),
+                            ),
+                        )
+                    }
                 }
             }
         }
@@ -2441,6 +2664,118 @@ class SupabaseCloudClient(
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw IllegalStateException("Erro registo (${resp.code})")
+                }
+            }
+        }
+
+    // --- SUPABASE EDGE FUNCTION: SEED AGENTS AI (Mistral, Groq, Gemini, OpenRouter) ---
+
+    private fun edgeFunctionHttpClient(): OkHttpClient = client.newBuilder()
+        .readTimeout(55, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    suspend fun invokePublishDueAgentSlotsCloud(): Result<List<SocialFeedPostEntity>> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            runCatching {
+                val body = JSONObject().put("action", "publish_due_slots").toString()
+                val req = Request.Builder()
+                    .url("$baseUrl/functions/v1/seed-agents-ai")
+                    .withSupabaseHeaders()
+                    .post(body.toRequestBody(jsonMediaType))
+                    .build()
+                val raw = edgeFunctionHttpClient().newCall(req).execute().use { resp ->
+                    val text = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("Edge Function seed-agents-ai HTTP ${resp.code}: ${text.take(120)}")
+                    }
+                    text
+                }
+                val root = JSONObject(raw)
+                if (!root.optBoolean("ok", false)) {
+                    throw IllegalStateException(root.optString("error", "Falha na Edge Function"))
+                }
+                val arr = root.optJSONArray("posts") ?: JSONArray()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        add(parseAndHydrateSocialPost(arr.getJSONObject(i)))
+                    }
+                }
+            }
+        }
+
+    suspend fun invokeSeedAgentGenerateCloud(
+        agentId: String,
+        topic: String,
+        category: String,
+    ): Result<SocialFeedPostEntity> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("action", "generate_post")
+                    put("agentId", agentId)
+                    put("topic", topic)
+                    put("category", category)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/functions/v1/seed-agents-ai")
+                    .withSupabaseHeaders()
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                val raw = edgeFunctionHttpClient().newCall(req).execute().use { resp ->
+                    val text = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("Edge Function seed-agents-ai HTTP ${resp.code}: ${text.take(120)}")
+                    }
+                    text
+                }
+                val root = JSONObject(raw)
+                if (!root.optBoolean("ok", false)) {
+                    throw IllegalStateException(root.optString("error", "Falha na Edge Function"))
+                }
+                val postObj = root.optJSONObject("post")
+                    ?: throw IllegalStateException("Resposta sem post gerado.")
+                parseAndHydrateSocialPost(postObj)
+            }
+        }
+
+    suspend fun invokeTestAiModelsCloud(): Result<List<AiModelTestResult>> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            runCatching {
+                val body = JSONObject().put("action", "test_models").toString()
+                val req = Request.Builder()
+                    .url("$baseUrl/functions/v1/seed-agents-ai")
+                    .withSupabaseHeaders()
+                    .post(body.toRequestBody(jsonMediaType))
+                    .build()
+                val raw = edgeFunctionHttpClient().newCall(req).execute().use { resp ->
+                    val text = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("Edge Function seed-agents-ai HTTP ${resp.code}: ${text.take(120)}")
+                    }
+                    text
+                }
+                val root = JSONObject(raw)
+                if (!root.optBoolean("ok", false)) {
+                    throw IllegalStateException(root.optString("error", "Erro ao testar chaves no Supabase"))
+                }
+                val arr = root.optJSONArray("results") ?: JSONArray()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(
+                            AiModelTestResult(
+                                modelKey = o.optString("modelKey"),
+                                displayName = o.optString("displayName"),
+                                isOnline = o.optBoolean("isOnline", false),
+                                latencyMs = o.optLong("latencyMs", 0L),
+                                message = o.optString("message"),
+                            ),
+                        )
+                    }
                 }
             }
         }

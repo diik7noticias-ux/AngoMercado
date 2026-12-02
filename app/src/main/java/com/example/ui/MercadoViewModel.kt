@@ -14,6 +14,7 @@ import com.example.data.ProductEntity
 import com.example.data.ProductMediaType
 import com.example.data.ProductPostMode
 import com.example.data.PublishProductRequest
+import com.example.data.RealtimeTable
 import com.example.data.SearchDemandEntity
 import com.example.data.SecurePrefsManager
 import com.example.util.InputSanitizer
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -237,12 +239,59 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
             if (repository.isCloudConfigured) {
                 try {
                     repository.syncVitrineFromCloud(container.currentActorIds())
+                    socialChatRepository.notifyForNewConnectedPublications()
                 } finally {
                     isInitialVitrineLoading.value = false
                 }
                 container.refreshStorageBytes()
             } else {
                 isInitialVitrineLoading.value = false
+            }
+        }
+        viewModelScope.launch {
+            var lastProductSyncAt = 0L
+            var lastNotifSyncAt = 0L
+            container.realtimeManager.events.collect { event ->
+                if (!repository.isCloudConfigured) return@collect
+                val now = System.currentTimeMillis()
+                when (event.table) {
+                    RealtimeTable.PRODUCTS -> {
+                        if (now - lastProductSyncAt >= 1_200L) {
+                            lastProductSyncAt = now
+                            runCatching {
+                                repository.syncVitrineFromCloud(container.currentActorIds())
+                                socialChatRepository.notifyForNewConnectedPublications()
+                            }
+                        }
+                    }
+                    RealtimeTable.PRODUCT_COMMENTS -> {
+                        if (event.productId.isNotBlank()) {
+                            runCatching { repository.syncCommentsFromCloud(event.productId, container.currentActorIds()) }
+                        }
+                        if (now - lastProductSyncAt >= 2_000L) {
+                            lastProductSyncAt = now
+                            runCatching { repository.syncVitrineFromCloud(container.currentActorIds()) }
+                        }
+                    }
+                    RealtimeTable.APP_NOTIFICATIONS -> {
+                        if (now - lastNotifSyncAt >= 800L) {
+                            lastNotifSyncAt = now
+                            runCatching { repository.syncSellerReceiptsAndWalletFromCloud() }
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                delay(20_000L)
+                if (repository.isCloudConfigured) {
+                    runCatching {
+                        repository.syncVitrineFromCloud(container.currentActorIds())
+                        socialChatRepository.notifyForNewConnectedPublications()
+                    }
+                }
             }
         }
     }
@@ -307,6 +356,9 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
 
     fun observeProduct(productId: String): Flow<ProductEntity?> =
         repository.observeProduct(productId)
+
+    suspend fun ensureProductLoaded(productId: String): ProductEntity? =
+        repository.ensureProductLoaded(productId)
 
     fun observeComments(productId: String): Flow<List<ProductCommentEntity>> =
         repository.observeComments(productId)

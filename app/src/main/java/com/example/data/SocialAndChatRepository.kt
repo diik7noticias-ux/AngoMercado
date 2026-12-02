@@ -17,13 +17,19 @@ class SocialAndChatRepository(
     private val savedPostDao: SavedPostDao,
     private val feedbackReportDao: FeedbackReportDao,
     private val cloudClient: SupabaseCloudClient? = null,
-    private val seedAgentsService: SeedAgentsService = SeedAgentsService(),
+    private val seedAgentsService: SeedAgentsService = SeedAgentsService(cloudClient = cloudClient),
     private val productDao: ProductDao? = null,
     private val notificationDao: AppNotificationDao? = null,
     private val onConnectionAccepted: ((UserConnectionEntity, AppNotificationEntity) -> Unit)? = null,
     private val context: android.content.Context? = null,
     private val onOfflineAction: ((String) -> Unit)? = null,
+    private val onNewNotification: ((AppNotificationEntity) -> Unit)? = null,
 ) {
+    @Volatile
+    private var lastEdgeDueSlotsSyncAt: Long = 0L
+
+    @Volatile
+    private var syncedAgentsRegistryOnce: Boolean = false
     val comunidadePosts: Flow<List<SocialFeedPostEntity>> = feedPostDao.observePostsByFeed(FeedType.COMUNIDADE)
     val mundoPosts: Flow<List<SocialFeedPostEntity>> = feedPostDao.observePostsByFeed(FeedType.MUNDO)
     val conversations: Flow<List<ChatConversationEntity>> = chatDao.observeConversations()
@@ -32,42 +38,105 @@ class SocialAndChatRepository(
     val savedPosts: Flow<List<SavedPostEntity>> = savedPostDao.observeAll()
     val feedbackReports: Flow<List<FeedbackReportEntity>> = feedbackReportDao.observeAll()
 
+    fun observePostById(postId: String): Flow<SocialFeedPostEntity?> =
+        feedPostDao.observePostById(postId)
+
+    suspend fun ensureSocialPostLoaded(postId: String): SocialFeedPostEntity? {
+        if (postId.isBlank()) return null
+        feedPostDao.getPostById(postId)?.let { return it }
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return null
+        val remote = cloud.fetchSocialPostByIdCloud(postId).getOrNull() ?: return null
+        feedPostDao.upsert(remote)
+        return remote
+    }
+
     fun observeCommentsForPost(postId: String): Flow<List<SocialFeedCommentEntity>> =
         feedCommentDao.observeCommentsForPost(postId)
+
+    suspend fun syncSocialCommentsFromCloud(postId: String) {
+        if (postId.isBlank()) return
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        cloud.fetchSocialFeedCommentsCloud(postId).onSuccess { remote ->
+            if (remote.isNotEmpty()) {
+                feedCommentDao.upsertAll(remote)
+                val count = feedCommentDao.countForPost(postId)
+                feedPostDao.updateCommentsCount(postId, count)
+            }
+        }
+    }
 
     fun observeMessages(conversationId: String): Flow<List<ChatMessageEntity>> =
         chatDao.observeMessages(conversationId)
 
     suspend fun ensureSeedDataInitialized() {
-        seedAgentDao.upsertAll(seedAgentsService.defaultAgents())
-
-        // Gerar 3 publicações diárias automáticas por agente (Manhã 08h, Tarde 13h, Noite 19h)
-        // Preserva likes, visualizações e contagem de comentários existentes na base local
-        val dailyPosts = seedAgentsService.generateDailyAgentPosts()
-        if (dailyPosts.isNotEmpty()) {
-            val merged = dailyPosts.map { seed ->
-                val existing = feedPostDao.getPostById(seed.id)
-                if (existing != null) {
-                    seed.copy(
-                        userLiked = existing.userLiked,
-                        likesCount = maxOf(seed.likesCount, existing.likesCount),
-                        userDisliked = existing.userDisliked,
-                        dislikesCount = maxOf(seed.dislikesCount, existing.dislikesCount),
-                        reactionsJson = existing.reactionsJson,
-                        userReactionEmoji = existing.userReactionEmoji,
-                        commentsCount = existing.commentsCount,
-                        viewsCount = maxOf(seed.viewsCount, existing.viewsCount),
-                    )
-                } else {
-                    seed
-                }
+        val defaults = seedAgentsService.defaultAgents()
+        val existingAgents = seedAgentDao.getAllSnapshot().associateBy { it.id }
+        val mergedAgents = defaults.map { def ->
+            val current = existingAgents[def.id]
+            if (current != null) {
+                def.copy(
+                    isActive = current.isActive,
+                    autoPostEnabled = current.autoPostEnabled,
+                    autoReplyEnabled = current.autoReplyEnabled,
+                    confidenceThreshold = current.confidenceThreshold,
+                    postsCount = maxOf(def.postsCount, current.postsCount),
+                    repliesCount = maxOf(def.repliesCount, current.repliesCount),
+                    updatedAt = current.updatedAt,
+                )
+            } else {
+                def
             }
-            feedPostDao.upsertAll(merged)
+        }
+        seedAgentDao.upsertAll(mergedAgents)
+
+        val now = System.currentTimeMillis()
+        // Limpa publicações de agentes já expiradas (>24h) da base local
+        feedPostDao.getAllPostsSnapshot()
+            .filter { it.isSeed && it.isExpired(now) }
+            .forEach { expired -> feedPostDao.deleteById(expired.id) }
+
+        // Gerar 3 publicações diárias automáticas por agente (Manhã 08h, Tarde 13h, Noite 19h) válidas por 24h
+        // Preserva likes, visualizações e contagem de comentários existentes na base local
+        val dailyPosts = seedAgentsService.generateDailyAgentPosts(now)
+        if (dailyPosts.isNotEmpty()) {
+            val activeAgentsById = mergedAgents.associateBy { it.id }
+            val merged = dailyPosts
+                .filter { post ->
+                    val cfg = activeAgentsById[post.authorId]
+                    cfg == null || (cfg.isActive && cfg.autoPostEnabled)
+                }
+                .map { seed ->
+                    val existing = feedPostDao.getPostById(seed.id)
+                    if (existing != null) {
+                        val preferExistingContent = existing.title.isNotBlank() &&
+                            existing.description.length >= seed.description.length / 2 &&
+                            existing.title.length <= InputSanitizer.MAX_PRODUCT_TITLE
+                        seed.copy(
+                            title = if (preferExistingContent) existing.title else seed.title,
+                            description = if (preferExistingContent) existing.description else seed.description,
+                            mediaPathsJson = if (existing.mediaPathsJson != "[]") existing.mediaPathsJson else seed.mediaPathsJson,
+                            userLiked = existing.userLiked,
+                            likesCount = maxOf(seed.likesCount, existing.likesCount),
+                            userDisliked = existing.userDisliked,
+                            dislikesCount = maxOf(seed.dislikesCount, existing.dislikesCount),
+                            reactionsJson = existing.reactionsJson,
+                            userReactionEmoji = existing.userReactionEmoji,
+                            commentsCount = existing.commentsCount,
+                            viewsCount = maxOf(seed.viewsCount, existing.viewsCount),
+                            expiresAt = if (existing.expiresAt > 0L) existing.expiresAt else seed.expiresAt,
+                        )
+                    } else {
+                        seed
+                    }
+                }
+            if (merged.isNotEmpty()) {
+                feedPostDao.upsertAll(merged)
+            }
         }
 
         // Publicações de mercado dos agentes (João Baptista e Dr. Mateus Gaspar)
         if (productDao != null) {
-            val marketAgentProducts = seedAgentsService.generateDailyMarketAgentProducts()
+            val marketAgentProducts = seedAgentsService.generateDailyMarketAgentProducts(now)
             marketAgentProducts.forEach { prod ->
                 val existing = productDao.getProductById(prod.id)
                 if (existing == null) {
@@ -80,45 +149,79 @@ class SocialAndChatRepository(
     suspend fun syncFeedsFromCloud() {
         ensureSeedDataInitialized()
         val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        val now = System.currentTimeMillis()
+
+        if (!syncedAgentsRegistryOnce) {
+            syncedAgentsRegistryOnce = true
+            coroutineScope {
+                seedAgentsService.defaultAgents().map { agent ->
+                    async { runCatching { cloud.upsertSeedAgentConfigCloud(agent) } }
+                }.awaitAll()
+            }
+        }
 
         // 1. Buscar primeiro o feed remoto para resposta imediata
         val remoteIds = mutableSetOf<String>()
         cloud.fetchSocialFeedPostsCloud().onSuccess { remote ->
             remote.forEach { remoteIds.add(it.id) }
             if (remote.isNotEmpty()) {
-                val merged = remote.map { r ->
-                    val local = feedPostDao.getPostById(r.id)
-                    if (local != null) {
-                        val preferLocalSeedCopy = r.isSeed && local.isSeed &&
-                            (r.title.length > InputSanitizer.MAX_PRODUCT_TITLE || r.authorId == "seed_marta")
-                        r.copy(
-                            title = if (preferLocalSeedCopy) local.title else r.title.take(InputSanitizer.MAX_PRODUCT_TITLE),
-                            description = if (preferLocalSeedCopy) local.description else r.description,
-                            userLiked = local.userLiked,
-                            likesCount = maxOf(r.likesCount, local.likesCount),
-                            userDisliked = local.userDisliked,
-                            dislikesCount = maxOf(r.dislikesCount, local.dislikesCount),
-                            commentsCount = maxOf(r.commentsCount, local.commentsCount),
-                            viewsCount = maxOf(r.viewsCount, local.viewsCount),
-                            authorConnectionsCount = maxOf(r.authorConnectionsCount, local.authorConnectionsCount),
-                            reactionsJson = local.reactionsJson,
-                            userReactionEmoji = local.userReactionEmoji,
-                            mediaPathsJson = if (r.mediaPathsJson == "[]" && local.mediaPathsJson != "[]") {
-                                local.mediaPathsJson
-                            } else {
-                                r.mediaPathsJson
-                            },
-                        )
-                    } else {
-                        r
+                val merged = remote
+                    .filterNot { it.isSeed && it.isExpired(now) }
+                    .map { r ->
+                        val local = feedPostDao.getPostById(r.id)
+                        if (local != null) {
+                            val preferLocalSeedCopy = r.isSeed && local.isSeed &&
+                                r.title.length > InputSanitizer.MAX_PRODUCT_TITLE
+                            r.copy(
+                                title = if (preferLocalSeedCopy) local.title else r.title.take(InputSanitizer.MAX_PRODUCT_TITLE),
+                                description = if (preferLocalSeedCopy) local.description else r.description,
+                                userLiked = local.userLiked,
+                                likesCount = maxOf(r.likesCount, local.likesCount),
+                                userDisliked = local.userDisliked,
+                                dislikesCount = maxOf(r.dislikesCount, local.dislikesCount),
+                                commentsCount = maxOf(r.commentsCount, local.commentsCount),
+                                viewsCount = maxOf(r.viewsCount, local.viewsCount),
+                                authorConnectionsCount = maxOf(r.authorConnectionsCount, local.authorConnectionsCount),
+                                reactionsJson = local.reactionsJson,
+                                userReactionEmoji = local.userReactionEmoji,
+                                mediaPathsJson = if (r.mediaPathsJson == "[]" && local.mediaPathsJson != "[]") {
+                                    local.mediaPathsJson
+                                } else {
+                                    r.mediaPathsJson
+                                },
+                                expiresAt = when {
+                                    r.expiresAt > 0L -> r.expiresAt
+                                    local.expiresAt > 0L -> local.expiresAt
+                                    r.isSeed -> r.createdAt + SeedAgentsService.AGENT_POST_DURATION_MS
+                                    else -> 0L
+                                },
+                            )
+                        } else {
+                            r
+                        }
                     }
+                if (merged.isNotEmpty()) {
+                    feedPostDao.upsertAll(merged)
                 }
-                feedPostDao.upsertAll(merged)
             }
         }
 
-        // 2. Enviar em paralelo apenas os slots diários em falta no Supabase (evita 27 chamadas sequenciais)
-        val missingDailySeeds = seedAgentsService.generateDailyAgentPosts().filter { it.id !in remoteIds }
+        // 2. Se houver slots diários (Manhã, Tarde, Noite) em falta no Supabase para os 7 agentes,
+        // aciona a Edge Function (Mistral, Groq, Gemini e OpenRouter configurados no Supabase)
+        val dueSlotsNow = seedAgentsService.generateDailyAgentPosts(now)
+        val hasMissingDueSlots = dueSlotsNow.any { it.id !in remoteIds }
+        if (hasMissingDueSlots && (now - lastEdgeDueSlotsSyncAt) >= 300_000L) {
+            lastEdgeDueSlotsSyncAt = now
+            cloud.invokePublishDueAgentSlotsCloud().onSuccess { edgePosts ->
+                if (edgePosts.isNotEmpty()) {
+                    edgePosts.forEach { remoteIds.add(it.id) }
+                    feedPostDao.upsertAll(edgePosts)
+                }
+            }
+        }
+
+        // 3. Fallback: garante no Supabase apenas os slots ainda ausentes caso a Edge Function não tenha respondido
+        val missingDailySeeds = dueSlotsNow.filter { it.id !in remoteIds }
         if (missingDailySeeds.isNotEmpty()) {
             coroutineScope {
                 missingDailySeeds.map { seedPost ->
@@ -192,6 +295,10 @@ class SocialAndChatRepository(
             if (res?.isSuccess == true) {
                 synced = true
                 feedPostDao.upsert(post.copy(syncStatus = "SYNCED"))
+                val cloud = cloudClient
+                if (cloud != null && profile != null) {
+                    runCatching { notifyConnectedPeersForSocialPostCloud(cloud, post, profile.deviceId) }
+                }
             }
         } catch (e: Exception) {
             synced = false
@@ -215,6 +322,46 @@ class SocialAndChatRepository(
             }
         }
         return post
+    }
+
+    private suspend fun notifyConnectedPeersForSocialPostCloud(
+        cloud: SupabaseCloudClient,
+        post: SocialFeedPostEntity,
+        ownDeviceId: String,
+    ) {
+        val accepted = connectionDao.getAllSnapshot().filter {
+            it.status == ConnectionStatus.ACCEPTED && !it.isEditorialAgentFollow()
+        }
+        if (accepted.isEmpty()) return
+        val peerDeviceIds = linkedSetOf<String>()
+        for (conn in accepted) {
+            val extracted = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, ownDeviceId)
+            if (!extracted.isNullOrBlank()) {
+                peerDeviceIds.add(extracted)
+            } else if (conn.peerPhone.isNotBlank()) {
+                cloud.fetchSellerByContact(conn.peerPhone).getOrNull()?.deviceId
+                    ?.takeIf { it.isNotBlank() && it != ownDeviceId }
+                    ?.let { peerDeviceIds.add(it) }
+            }
+        }
+        if (peerDeviceIds.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val areaLabel = if (post.feedType == FeedType.MUNDO) "Mundo" else "Comunidade"
+        val snippet = post.title.ifBlank { post.description.take(45) }
+        for (peerId in peerDeviceIds) {
+            val notif = AppNotificationEntity(
+                id = "conn_post_${post.id}_$peerId",
+                title = "Nova publicação de ${post.authorName}",
+                message = "\"$snippet\" em $areaLabel",
+                category = "CONNECTION_POST",
+                targetProductId = "SOCIAL:${post.feedType}:${post.id}",
+                openComments = false,
+                isRead = false,
+                createdAt = now,
+                feedPostId = post.id,
+            )
+            runCatching { cloud.pushNotificationCloud(peerId, notif) }
+        }
     }
 
     suspend fun incrementPostViews(postId: String) {
@@ -317,8 +464,33 @@ class SocialAndChatRepository(
         )
         feedCommentDao.insert(comment)
         val count = feedCommentDao.countForPost(post.id)
-        feedPostDao.updateCommentsCount(post.id, maxOf(count, post.commentsCount + 1))
-        cloudClient?.takeIf { it.isConfigured }?.upsertSocialFeedCommentCloud(comment)
+        val nextCount = maxOf(count, post.commentsCount + 1)
+        feedPostDao.updateCommentsCount(post.id, nextCount)
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud != null) {
+            cloud.upsertSocialFeedCommentCloud(comment)
+            val myDeviceId = profile?.deviceId?.trim().orEmpty()
+            if (!post.isSeed && post.authorId.isNotBlank() && post.authorId != myDeviceId) {
+                val locSuffix = if (resolvedLoc.isNotBlank()) " ($resolvedLoc)" else ""
+                val titleSnippet = post.title.ifBlank { post.description.take(36) }
+                val notif = AppNotificationEntity(
+                    id = "scom_${comment.id}_${post.authorId}",
+                    title = if (parentCommentId.isNullOrBlank()) {
+                        "Novo comentário em \"$titleSnippet\""
+                    } else {
+                        "Nova resposta em \"$titleSnippet\""
+                    },
+                    message = "$resolvedName$locSuffix comentou: \"$cleanText\"",
+                    category = "COMMENT",
+                    targetProductId = "SOCIAL:${post.feedType}:${post.id}",
+                    openComments = true,
+                    isRead = false,
+                    createdAt = comment.createdAt,
+                    feedPostId = post.id,
+                )
+                runCatching { cloud.pushNotificationCloud(post.authorId, notif) }
+            }
+        }
     }
 
     // --- KONEXÕES (CONECTADOS, SOLICITAÇÕES & BLOQUEIOS) ---
@@ -473,7 +645,30 @@ class SocialAndChatRepository(
                         val local = connectionDao.getById(remote.id)
                         if (local == null) {
                             connectionDao.upsert(remote)
-                            if (remote.status == ConnectionStatus.ACCEPTED) countChanged = true
+                            if (remote.status == ConnectionStatus.ACCEPTED) {
+                                countChanged = true
+                            } else if (remote.status == ConnectionStatus.PENDING_INCOMING) {
+                                val requesterId = remote.id.split("__").getOrNull(1).orEmpty()
+                                val reqNotifId = if (requesterId.isNotBlank()) {
+                                    "creq_notif_${requesterId}_$myDeviceId"
+                                } else {
+                                    "creq_notif_${remote.id}"
+                                }
+                                if (notificationDao != null && notificationDao.getNotificationById(reqNotifId) == null) {
+                                    val reqNotif = AppNotificationEntity(
+                                        id = reqNotifId,
+                                        title = "Novo pedido de conexão",
+                                        message = "${remote.peerName} quer conectar-se contigo. Aceite em Menu > Konexões > Pedidos.",
+                                        category = "CONNECTION_REQUEST",
+                                        targetProductId = "MENU:CONNECTIONS",
+                                        openComments = false,
+                                        isRead = false,
+                                        createdAt = remote.createdAt,
+                                    )
+                                    notificationDao.insertNotification(reqNotif)
+                                    onNewNotification?.invoke(reqNotif)
+                                }
+                            }
                         } else if (local.status != ConnectionStatus.BLOCKED && local.status != remote.status) {
                             connectionDao.upsert(local.copy(status = remote.status))
                             countChanged = true
@@ -481,7 +676,36 @@ class SocialAndChatRepository(
                     }
 
                     remote.id.startsWith("creq__${myDeviceId}__") -> {
-                        val local = connectionDao.getById(remote.id) ?: continue
+                        val local = connectionDao.getById(remote.id)
+                        if (local == null) {
+                            val targetDeviceId = remote.id.split("__").getOrNull(2).orEmpty()
+                            val targetProfile = if (targetDeviceId.isNotBlank()) {
+                                cloud.fetchSellerProfileCloud(targetDeviceId).getOrNull()
+                            } else {
+                                null
+                            }
+                            if (targetProfile != null) {
+                                val mappedStatus = if (remote.status == ConnectionStatus.PENDING_INCOMING) {
+                                    ConnectionStatus.PENDING_OUTGOING
+                                } else {
+                                    remote.status
+                                }
+                                val restored = UserConnectionEntity(
+                                    id = remote.id,
+                                    peerName = targetProfile.name.ifBlank { "Utilizador Konexão" },
+                                    peerPhone = targetProfile.contact,
+                                    peerLocation = "${targetProfile.originMunicipality}, ${targetProfile.originProvince}",
+                                    peerBadge = targetProfile.tierLabel(),
+                                    status = mappedStatus,
+                                    createdAt = remote.createdAt,
+                                )
+                                connectionDao.upsert(restored)
+                                if (mappedStatus == ConnectionStatus.ACCEPTED) {
+                                    countChanged = true
+                                }
+                            }
+                            continue
+                        }
                         if (local.status == ConnectionStatus.PENDING_OUTGOING && remote.status == ConnectionStatus.ACCEPTED) {
                             val updated = local.copy(status = ConnectionStatus.ACCEPTED)
                             connectionDao.upsert(updated)
@@ -600,46 +824,53 @@ class SocialAndChatRepository(
             .filter { it.status == ConnectionStatus.ACCEPTED }
         if (acceptedConnections.isEmpty()) return emptyList()
 
-        val connByName = acceptedConnections.associateBy { it.peerName.trim().lowercase() }
         val profile = sellerProfileDao.getProfileSnapshot()
         val ownName = profile?.name?.trim()?.lowercase().orEmpty()
         val ownContact = profile?.contact?.trim().orEmpty()
         val ownDevice = profile?.deviceId?.trim().orEmpty()
+        val matcher = ConnectedPublicationMatcher.Index(acceptedConnections, ownDevice)
         val cutoff48h = now - ProductRepository.NOTIFICATION_TTL_MS
-        val cutoff24h = now - (24L * 3_600_000L)
         val created = mutableListOf<AppNotificationEntity>()
 
-        // 1. Publicações da Comunidade e Mundo (incluindo Agentes seguidos)
+        // 1. Publicações da Comunidade e Mundo (incluindo Agentes seguidos e conexões por ID, telefone ou nome)
         val recentSocial = feedPostDao.getAllPostsSnapshot()
-            .filter { it.createdAt >= cutoff48h }
+            .filter { it.createdAt >= cutoff48h && !it.isExpired(now) }
         for (post in recentSocial) {
             val authorKey = post.authorName.trim().lowercase()
-            if (authorKey.isBlank() || authorKey == ownName) continue
+            if (authorKey.isBlank()) continue
             if (ownDevice.isNotBlank() && post.authorId == ownDevice) continue
-            val conn = connByName[authorKey] ?: continue
-            if (post.createdAt < conn.createdAt - 300_000L) continue
+            if (ownDevice.isBlank() && ownName.isNotBlank() && authorKey == ownName) continue
+            val conn = matcher.match(
+                authorId = post.authorId,
+                authorContact = "",
+                authorName = post.authorName,
+            ) ?: continue
+            if (!ConnectedPublicationMatcher.isWithinPublicationWindow(post.createdAt, conn.createdAt)) continue
 
+            val targetId = "SOCIAL:${post.feedType}:${post.id}"
             val notifId = "conn_post_${post.id}"
-            if (notifDao.getNotificationById(notifId) != null) continue
+            val cloudNotifId = if (ownDevice.isNotBlank()) "conn_post_${post.id}_$ownDevice" else ""
+            val alreadyExists = notifDao.getNotificationById(notifId) != null ||
+                (cloudNotifId.isNotBlank() && notifDao.getNotificationById(cloudNotifId) != null) ||
+                notifDao.getLatestByTargetProductId(targetId) != null
+            if (alreadyExists) continue
 
-            val notifTitle = "Nova publicação de ${post.authorName}"
-            val maxPerDay = if (conn.isEditorialAgentFollow() || post.isSeed) 3 else 2
-            val recentFromAuthor = notifDao.countConnectionPostsByTitleSince(notifTitle, cutoff24h)
-            if (recentFromAuthor >= maxPerDay) continue
-
+            val displayAuthor = post.authorName.ifBlank { conn.peerName }
             val areaLabel = if (post.feedType == FeedType.MUNDO) "Mundo" else "Comunidade"
             val notif = AppNotificationEntity(
                 id = notifId,
-                title = notifTitle,
+                title = "Nova publicação de $displayAuthor",
                 message = "\"${post.title.ifBlank { post.description.take(45) }}\" em $areaLabel",
                 category = "CONNECTION_POST",
-                targetProductId = "SOCIAL:${post.feedType}:${post.id}",
+                targetProductId = targetId,
                 openComments = false,
                 isRead = false,
-                createdAt = now,
+                createdAt = maxOf(post.createdAt, now),
+                feedPostId = post.id,
             )
             notifDao.insertNotification(notif)
             created.add(notif)
+            onNewNotification?.invoke(notif)
         }
 
         // 2. Anúncios de utilizadores conectados no Mercado
@@ -647,30 +878,38 @@ class SocialAndChatRepository(
             .filter { it.createdAt >= cutoff48h && !it.isExpired(now) }
         for (prod in recentProducts) {
             val sellerKey = prod.sellerName.trim().lowercase()
-            if (sellerKey.isBlank() || sellerKey == ownName) continue
-            if (ownContact.isNotBlank() && prod.sellerContact == ownContact) continue
-            val conn = connByName[sellerKey] ?: continue
-            if (prod.createdAt < conn.createdAt - 300_000L) continue
+            if (sellerKey.isBlank() && prod.sellerContact.isBlank()) continue
+            if (ownContact.isNotBlank() && prod.sellerContact.filter { it.isDigit() } == ownContact.filter { it.isDigit() }) continue
+            if (ownName.isNotBlank() && ownContact.isBlank() && sellerKey == ownName) continue
+            val conn = matcher.match(
+                authorId = "",
+                authorContact = prod.sellerContact,
+                authorName = prod.sellerName,
+            ) ?: continue
+            if (!ConnectedPublicationMatcher.isWithinPublicationWindow(prod.createdAt, conn.createdAt)) continue
 
             val notifId = "conn_prod_${prod.id}"
-            if (notifDao.getNotificationById(notifId) != null) continue
+            val cloudNotifId = if (ownDevice.isNotBlank()) "conn_prod_${prod.id}_$ownDevice" else ""
+            val alreadyExists = notifDao.getNotificationById(notifId) != null ||
+                (cloudNotifId.isNotBlank() && notifDao.getNotificationById(cloudNotifId) != null) ||
+                notifDao.getLatestByTargetProductId(prod.id) != null
+            if (alreadyExists) continue
 
-            val notifTitle = "Nova publicação de ${prod.sellerName}"
-            val recentFromAuthor = notifDao.countConnectionPostsByTitleSince(notifTitle, cutoff24h)
-            if (recentFromAuthor >= 2) continue
-
+            val displaySeller = prod.sellerName.ifBlank { conn.peerName }
             val notif = AppNotificationEntity(
                 id = notifId,
-                title = notifTitle,
+                title = "Nova publicação de $displaySeller",
                 message = "\"${prod.title}\" no Mercado",
                 category = "CONNECTION_POST",
                 targetProductId = prod.id,
                 openComments = false,
                 isRead = false,
-                createdAt = now,
+                createdAt = maxOf(prod.createdAt, now),
+                productId = prod.id,
             )
             notifDao.insertNotification(notif)
             created.add(notif)
+            onNewNotification?.invoke(notif)
         }
 
         return created
@@ -834,6 +1073,60 @@ class SocialAndChatRepository(
         chatDao.deleteConversation(conversationId)
     }
 
+    suspend fun syncConversationsAndMessagesFromCloud(activeConversationId: String? = null) {
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        val profile = sellerProfileDao.getProfileSnapshot()
+        val myDeviceId = profile?.deviceId?.trim().orEmpty()
+        val myPhoneDigits = profile?.contact?.filter { it.isDigit() }.orEmpty()
+        val accepted = connectionDao.getAllSnapshot().filter { it.status == ConnectionStatus.ACCEPTED }
+        val peerIds = accepted.mapNotNull { ConnectedPublicationMatcher.extractPeerDeviceId(it.id, myDeviceId) }.toSet()
+        val peerPhones = accepted.map { it.peerPhone.filter { ch -> ch.isDigit() } }.filter { it.length >= 6 }.toSet()
+        val peerNames = accepted.map { it.peerName.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+
+        cloud.fetchConversationsCloud().onSuccess { remoteConvs ->
+            val updatedIds = linkedSetOf<String>()
+            for (rc in remoteConvs) {
+                val local = chatDao.getConversationById(rc.id)
+                val phoneDigits = rc.peerPhone.filter { it.isDigit() }
+                val belongsToUser = local != null ||
+                    (myDeviceId.isNotBlank() && (rc.peerId == myDeviceId || rc.id.contains(myDeviceId))) ||
+                    (myPhoneDigits.length >= 6 && phoneDigits == myPhoneDigits) ||
+                    (rc.peerId.isNotBlank() && rc.peerId in peerIds) ||
+                    (phoneDigits.length >= 6 && phoneDigits in peerPhones) ||
+                    rc.peerName.trim().lowercase() in peerNames
+                if (!belongsToUser) continue
+
+                val hasNewRemoteMsg = local != null && rc.lastMessageAt > local.lastMessageAt &&
+                    rc.id != activeConversationId
+                val nextUnread = when {
+                    rc.id == activeConversationId -> 0
+                    local == null -> 1
+                    hasNewRemoteMsg -> local.unreadCount + 1
+                    else -> local.unreadCount
+                }
+                chatDao.upsertConversation(
+                    rc.copy(
+                        unreadCount = nextUnread,
+                        isFavorite = local?.isFavorite ?: false,
+                    ),
+                )
+                if (local == null || rc.lastMessageAt > local.lastMessageAt || rc.id == activeConversationId) {
+                    updatedIds.add(rc.id)
+                }
+            }
+            if (!activeConversationId.isNullOrBlank()) {
+                updatedIds.add(activeConversationId)
+            }
+            for (convId in updatedIds.take(8)) {
+                cloud.fetchMessagesForConversationCloud(convId).onSuccess { msgs ->
+                    if (msgs.isNotEmpty()) {
+                        chatDao.upsertMessages(msgs)
+                    }
+                }
+            }
+        }
+    }
+
     // --- SEED AGENTS ADMIN ACTIONS ---
 
     suspend fun updateSeedAgentConfig(agent: SeedAgentConfigEntity) {
@@ -854,7 +1147,14 @@ class SocialAndChatRepository(
 
         val generated = seedAgentsService.generatePostForAgent(agent, topic, category)
         val now = System.currentTimeMillis()
-        val post = SocialFeedPostEntity(
+        val post = generated.persistedPost?.copy(
+            title = generated.persistedPost.title.take(InputSanitizer.MAX_PRODUCT_TITLE),
+            expiresAt = if (generated.persistedPost.expiresAt > 0L) {
+                generated.persistedPost.expiresAt
+            } else {
+                generated.persistedPost.createdAt + SeedAgentsService.AGENT_POST_DURATION_MS
+            },
+        ) ?: SocialFeedPostEntity(
             id = "seed_gen_" + UUID.randomUUID().toString().take(10),
             feedType = generated.feedType,
             emotionalCategory = generated.emotionalCategory,
@@ -862,7 +1162,7 @@ class SocialAndChatRepository(
             description = generated.description,
             authorId = agent.id,
             authorName = agent.fullName,
-            authorLocation = if (generated.feedType == FeedType.MUNDO) "Benguela / Global" else "Luanda, AO",
+            authorLocation = if (generated.feedType == FeedType.MUNDO) "Luanda / Global" else "Luanda, AO",
             authorBadge = agent.badge,
             isSeed = true,
             likesCount = 0,
@@ -870,18 +1170,106 @@ class SocialAndChatRepository(
             commentsCount = 0,
             authorConnectionsCount = 280 + ((agent.id.hashCode() and 0x7FFFFFFF) % 120),
             createdAt = now,
+            expiresAt = now + SeedAgentsService.AGENT_POST_DURATION_MS,
         )
         feedPostDao.upsert(post)
         val updatedAgent = agent.copy(postsCount = agent.postsCount + 1, updatedAt = now)
         seedAgentDao.upsert(updatedAgent)
         cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
-            cloud.upsertSocialFeedPostCloud(post)
+            if (generated.persistedPost == null) {
+                cloud.upsertSocialFeedPostCloud(post)
+            }
             cloud.upsertSeedAgentConfigCloud(updatedAgent)
         }
         notifyForNewConnectedPublications(now)
         return generated
     }
 
+    suspend fun publishDueAgentSlotsViaCloud(): Result<Int> {
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+            ?: return Result.failure(IllegalStateException("Supabase não configurado."))
+        lastEdgeDueSlotsSyncAt = System.currentTimeMillis()
+        return cloud.invokePublishDueAgentSlotsCloud().map { posts ->
+            if (posts.isNotEmpty()) {
+                feedPostDao.upsertAll(posts)
+            }
+            posts.size
+        }
+    }
+
     suspend fun testAllAiModels(): List<AiModelTestResult> =
         seedAgentsService.testAllAiModels()
+}
+
+object ConnectedPublicationMatcher {
+    private const val GRACE_WINDOW_MS = 3_600_000L // 1h tolerância para fuso horário/sincronização
+
+    fun extractPeerDeviceId(connectionId: String, ownDeviceId: String): String? {
+        if (!connectionId.startsWith("creq__")) return null
+        val parts = connectionId.split("__")
+        if (parts.size < 3) return null
+        val requester = parts[1].trim()
+        val target = parts[2].trim()
+        return when {
+            ownDeviceId.isNotBlank() && requester == ownDeviceId && target.isNotBlank() -> target
+            ownDeviceId.isNotBlank() && target == ownDeviceId && requester.isNotBlank() -> requester
+            else -> target.ifBlank { requester }.takeIf { it.isNotBlank() && it != ownDeviceId }
+        }
+    }
+
+    fun isWithinPublicationWindow(postCreatedAt: Long, connectionCreatedAt: Long): Boolean {
+        if (connectionCreatedAt <= 0L) return true
+        return postCreatedAt >= (connectionCreatedAt - GRACE_WINDOW_MS)
+    }
+
+    class Index(
+        acceptedConnections: List<UserConnectionEntity>,
+        ownDeviceId: String,
+    ) {
+        private val byDeviceId = linkedMapOf<String, UserConnectionEntity>()
+        private val byPhoneDigits = linkedMapOf<String, UserConnectionEntity>()
+        private val byNameLower = linkedMapOf<String, UserConnectionEntity>()
+
+        private fun normalizePhoneKey(raw: String): String {
+            val digits = raw.filter { it.isDigit() }
+            return if (digits.length >= 9) digits.takeLast(9) else digits
+        }
+
+        init {
+            for (conn in acceptedConnections) {
+                if (conn.status != ConnectionStatus.ACCEPTED) continue
+                extractPeerDeviceId(conn.id, ownDeviceId)?.let { devId ->
+                    byDeviceId.putIfAbsent(devId, conn)
+                }
+                val phoneKey = normalizePhoneKey(conn.peerPhone)
+                if (phoneKey.length >= 6) {
+                    byPhoneDigits.putIfAbsent(phoneKey, conn)
+                }
+                val nameKey = conn.peerName.trim().lowercase()
+                if (nameKey.isNotBlank()) {
+                    byNameLower.putIfAbsent(nameKey, conn)
+                }
+            }
+        }
+
+        fun match(
+            authorId: String,
+            authorContact: String,
+            authorName: String,
+        ): UserConnectionEntity? {
+            val cleanId = authorId.trim()
+            if (cleanId.isNotBlank()) {
+                byDeviceId[cleanId]?.let { return it }
+            }
+            val contactKey = normalizePhoneKey(authorContact)
+            if (contactKey.length >= 6) {
+                byPhoneDigits[contactKey]?.let { return it }
+            }
+            val cleanName = authorName.trim().lowercase()
+            if (cleanName.isNotBlank()) {
+                byNameLower[cleanName]?.let { return it }
+            }
+            return null
+        }
+    }
 }

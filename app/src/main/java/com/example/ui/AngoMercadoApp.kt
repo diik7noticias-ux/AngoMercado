@@ -3,13 +3,15 @@ package com.example.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,28 +20,14 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -58,14 +46,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -79,11 +65,10 @@ import com.example.data.ConnectionStatus
 import com.example.data.FeedType
 import com.example.data.FeedbackKind
 import com.example.data.SavedTargetType
-import com.example.ui.components.KonexaoBottomBar
 import com.example.ui.components.KonexaoDrawerContent
 import com.example.ui.components.KonexaoFullscreenSearchOverlay
+import com.example.ui.components.KonexaoGlobeSpeedDial
 import com.example.ui.components.KonexaoTopBar
-import com.example.ui.components.NotificationsSheet
 import com.example.ui.components.SellerAuthDialog
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.ComunidadeScreen
@@ -91,12 +76,52 @@ import com.example.ui.screens.ConversasScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MenuScreen
 import com.example.ui.screens.MundoScreen
+import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.PublishScreen
 import com.example.ui.screens.SellerPlanScreen
+import com.example.ui.screens.SocialPostDetailScreen
 import com.example.ui.screens.VitrineScreen
 import com.example.util.DeviceLocationResolver
 import kotlinx.coroutines.launch
+
+sealed class NotificationRouteTarget {
+    data object Connections : NotificationRouteTarget()
+    data class SocialPost(val postId: String, val openComments: Boolean) : NotificationRouteTarget()
+    data class MarketProduct(val productId: String, val openComments: Boolean) : NotificationRouteTarget()
+    data class SuggestedPublish(val title: String) : NotificationRouteTarget()
+}
+
+object NotificationNavigationHelper {
+    fun resolve(
+        targetProductId: String?,
+        openComments: Boolean,
+        suggestedTitle: String? = null,
+        productId: String? = null,
+        feedPostId: String? = null,
+    ): NotificationRouteTarget? {
+        if (!suggestedTitle.isNullOrBlank()) {
+            return NotificationRouteTarget.SuggestedPublish(suggestedTitle)
+        }
+        val cleanFeedPostId = feedPostId?.trim()?.takeIf { it.isNotBlank() }
+        if (cleanFeedPostId != null) {
+            return NotificationRouteTarget.SocialPost(cleanFeedPostId, openComments)
+        }
+        val cleanProductId = productId?.trim()?.takeIf { it.isNotBlank() }
+        if (cleanProductId != null) {
+            return NotificationRouteTarget.MarketProduct(cleanProductId, openComments)
+        }
+        val pid = targetProductId?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return when {
+            pid == "MENU:CONNECTIONS" -> NotificationRouteTarget.Connections
+            pid.startsWith("SOCIAL:") -> {
+                val postId = pid.substringAfterLast(":").trim()
+                if (postId.isNotBlank()) NotificationRouteTarget.SocialPost(postId, openComments) else null
+            }
+            else -> NotificationRouteTarget.MarketProduct(pid, openComments)
+        }
+    }
+}
 
 object AppRoutes {
     const val ROUTE_HOME = "home"
@@ -105,20 +130,16 @@ object AppRoutes {
     const val ROUTE_PUBLISH = "publish"
     const val ROUTE_MUNDO = "mundo"
     const val ROUTE_CONVERSAS = "conversas"
+    const val ROUTE_NOTIFICATIONS = "notifications"
+    const val ROUTE_MY_POSTS = "my_posts"
     const val ROUTE_MENU = "menu"
     const val ROUTE_DETAIL = "detail"
     const val ROUTE_DETAIL_PATTERN = "detail/{productId}?openComments={openComments}"
+    const val ROUTE_SOCIAL_DETAIL = "social_detail"
+    const val ROUTE_SOCIAL_DETAIL_PATTERN = "social_detail/{postId}?openComments={openComments}"
     const val ROUTE_PLAN = "seller_plan"
     const val ROUTE_ADMIN = "admin"
 }
-
-private data class TopLevelDestination(
-    val route: String,
-    val label: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
-    val testTag: String,
-)
 
 @Composable
 fun AngoMercadoApp(
@@ -131,6 +152,28 @@ fun AngoMercadoApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val topSnackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val splashContext = LocalContext.current
+
+    var isAppInitializing by remember { mutableStateOf(true) }
+    var startupNetworkWarning by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        val quality = com.example.util.NetworkUtils.checkNetworkQuality(splashContext)
+        when (quality) {
+            com.example.util.NetworkQuality.OFFLINE -> {
+                startupNetworkWarning = "Sem ligação à internet. A carregar em modo offline."
+            }
+            com.example.util.NetworkQuality.SLOW -> {
+                startupNetworkWarning = "Ligação à internet lenta. O carregamento pode demorar."
+            }
+            com.example.util.NetworkQuality.ONLINE -> {
+                startupNetworkWarning = null
+            }
+        }
+        kotlinx.coroutines.delay(if (startupNetworkWarning != null) 1800L else 1200L)
+        isAppInitializing = false
+    }
+
+
 
     val vitrineState by mercadoViewModel.vitrineState.collectAsStateWithLifecycle()
     val allProducts by viewModel.repository.allProducts.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -155,6 +198,8 @@ fun AngoMercadoApp(
     val mundoPosts by comunidadeViewModel.mundoPostsState.collectAsStateWithLifecycle()
     val conversations by comunidadeViewModel.conversationsState.collectAsStateWithLifecycle()
     val seedAgents by comunidadeViewModel.seedAgentsState.collectAsStateWithLifecycle()
+    val aiModelTestResults by comunidadeViewModel.aiModelTestResults.collectAsStateWithLifecycle()
+    val isTestingAiModels by comunidadeViewModel.isTestingAiModels.collectAsStateWithLifecycle()
     val connections by comunidadeViewModel.connectionsState.collectAsStateWithLifecycle()
     val savedPosts by comunidadeViewModel.savedPostsState.collectAsStateWithLifecycle()
     val feedbackReports by comunidadeViewModel.feedbackReportsState.collectAsStateWithLifecycle()
@@ -240,7 +285,7 @@ fun AngoMercadoApp(
     var requestedMenuSection by remember { mutableStateOf<String?>(null) }
     var lastFeedContext by remember { mutableStateOf("MERCADO") }
     var selectedConversationId by remember { mutableStateOf<String?>(null) }
-    var showNotificationsSheet by remember { mutableStateOf(false) }
+    var isGlobeMenuExpanded by remember { mutableStateOf(false) }
     var showAuthDialog by remember { mutableStateOf(false) }
     var pendingReportTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) } // targetId, title, author
 
@@ -258,59 +303,33 @@ fun AngoMercadoApp(
         }
     }
     LaunchedEffect(currentRoute) {
+        isGlobeMenuExpanded = false
         when (currentRoute) {
             AppRoutes.ROUTE_HOME, AppRoutes.ROUTE_VITRINE -> lastFeedContext = "MERCADO"
             AppRoutes.ROUTE_COMUNIDADE -> lastFeedContext = FeedType.COMUNIDADE
             AppRoutes.ROUTE_MUNDO -> lastFeedContext = FeedType.MUNDO
         }
     }
-    val isDetailRoute = currentRoute == AppRoutes.ROUTE_DETAIL_PATTERN
+    val isDetailRoute = currentRoute == AppRoutes.ROUTE_DETAIL_PATTERN ||
+        currentRoute == AppRoutes.ROUTE_SOCIAL_DETAIL_PATTERN
     val isActiveChatThread = currentRoute == AppRoutes.ROUTE_CONVERSAS && selectedConversationId != null
     val showTopKonexaoChrome = currentRoute in setOf(
         AppRoutes.ROUTE_HOME,
         AppRoutes.ROUTE_VITRINE,
         AppRoutes.ROUTE_COMUNIDADE,
         AppRoutes.ROUTE_MUNDO,
-    ) || (currentRoute == AppRoutes.ROUTE_CONVERSAS && !isActiveChatThread)
+    )
     val hideNavChrome = currentRoute in setOf(
         AppRoutes.ROUTE_DETAIL_PATTERN,
+        AppRoutes.ROUTE_SOCIAL_DETAIL_PATTERN,
         AppRoutes.ROUTE_PLAN,
         AppRoutes.ROUTE_ADMIN,
         AppRoutes.ROUTE_MENU,
+        AppRoutes.ROUTE_NOTIFICATIONS,
+        AppRoutes.ROUTE_MY_POSTS,
     ) || isActiveChatThread
-
-    val topDestinations = remember {
-        listOf(
-            TopLevelDestination(
-                route = AppRoutes.ROUTE_HOME,
-                label = "Início",
-                selectedIcon = Icons.Filled.Home,
-                unselectedIcon = Icons.Outlined.Home,
-                testTag = "rail_home",
-            ),
-            TopLevelDestination(
-                route = AppRoutes.ROUTE_PLAN,
-                label = "Carteira",
-                selectedIcon = Icons.Filled.AccountBalanceWallet,
-                unselectedIcon = Icons.Outlined.AccountBalanceWallet,
-                testTag = "rail_wallet",
-            ),
-            TopLevelDestination(
-                route = AppRoutes.ROUTE_CONVERSAS,
-                label = "Conversas",
-                selectedIcon = Icons.Filled.ChatBubble,
-                unselectedIcon = Icons.Outlined.ChatBubbleOutline,
-                testTag = "rail_conversas",
-            ),
-            TopLevelDestination(
-                route = AppRoutes.ROUTE_PUBLISH,
-                label = "Publicar",
-                selectedIcon = Icons.Filled.AddCircle,
-                unselectedIcon = Icons.Outlined.AddCircleOutline,
-                testTag = "rail_publish",
-            ),
-        )
-    }
+    val isModalPopupOpen = showAuthDialog || isSearchBarOpen || pendingReportTarget != null
+    val showGlobeFab = !isAppInitializing && !isModalPopupOpen
 
     LaunchedEffect(viewModel) {
         viewModel.reactionFeedback.collect { message ->
@@ -326,6 +345,10 @@ fun AngoMercadoApp(
         if (route != AppRoutes.ROUTE_CONVERSAS) {
             selectedConversationId = null
         }
+        if (route == AppRoutes.ROUTE_HOME) {
+            val popped = navController.popBackStack(AppRoutes.ROUTE_HOME, inclusive = false)
+            if (popped) return
+        }
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
@@ -333,6 +356,62 @@ fun AngoMercadoApp(
             launchSingleTop = true
             restoreState = true
         }
+    }
+
+    fun goHomeFast() {
+        selectedConversationId = null
+        val popped = navController.popBackStack(AppRoutes.ROUTE_HOME, inclusive = false)
+        if (!popped) {
+            navigateTopLevel(AppRoutes.ROUTE_HOME)
+        }
+    }
+
+    fun navigateFromNotification(
+        targetProductId: String?,
+        openComments: Boolean,
+        suggestedTitle: String? = null,
+        productId: String? = null,
+        feedPostId: String? = null,
+    ) {
+        when (
+            val resolved = NotificationNavigationHelper.resolve(
+                targetProductId = targetProductId,
+                openComments = openComments,
+                suggestedTitle = suggestedTitle,
+                productId = productId,
+                feedPostId = feedPostId,
+            )
+        ) {
+            is NotificationRouteTarget.SuggestedPublish -> {
+                mercadoViewModel.prefillPublishTitle(resolved.title)
+                navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
+            }
+            is NotificationRouteTarget.Connections -> {
+                requestedMenuSection = "CONNECTIONS"
+                navController.navigate(AppRoutes.ROUTE_MENU)
+            }
+            is NotificationRouteTarget.SocialPost -> {
+                navController.navigate("${AppRoutes.ROUTE_SOCIAL_DETAIL}/${resolved.postId}?openComments=${resolved.openComments}")
+            }
+            is NotificationRouteTarget.MarketProduct -> {
+                navController.navigate("${AppRoutes.ROUTE_DETAIL}/${resolved.productId}?openComments=${resolved.openComments}")
+            }
+            null -> Unit
+        }
+    }
+
+    val pendingDeepLink by viewModel.pendingDeepLinkTarget.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingDeepLink, isAppInitializing) {
+        val target = pendingDeepLink
+        if (!isAppInitializing && target != null) {
+            viewModel.consumePendingDeepLink()
+            navigateFromNotification(target.first, target.second)
+        }
+    }
+
+    LaunchedEffect(selectedConversationId, currentRoute) {
+        val activeId = if (currentRoute == AppRoutes.ROUTE_CONVERSAS) selectedConversationId else null
+        comunidadeViewModel.setActiveChatConversationId(activeId)
     }
 
     val isLoggedIn = sellerProfile != null
@@ -355,158 +434,56 @@ fun AngoMercadoApp(
             )
         },
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 600.dp
-
+        Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                bottomBar = {
-                    if (!useRail && showTopKonexaoChrome) {
-                        KonexaoBottomBar(
-                            currentRoute = currentRoute,
-                            isLoggedIn = isLoggedIn,
-                            unreadChatsCount = unreadChatsCount,
-                            onOpenWallet = { navController.navigate(AppRoutes.ROUTE_PLAN) },
-                            onOpenMenuDrawer = { scope.launch { drawerState.open() } },
-                            onOpenHome = { navigateTopLevel(AppRoutes.ROUTE_HOME) },
-                            onOpenConversas = { navigateTopLevel(AppRoutes.ROUTE_CONVERSAS) },
-                            onPublishClick = {
-                                val dest = if (sellerProfile?.isPersonAccount() == true) {
-                                    FeedType.COMUNIDADE
-                                } else {
-                                    "MERCADO"
-                                }
-                                mercadoViewModel.onPublishDestinationChanged(dest)
-                                navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
-                            },
-                        )
-                    }
-                },
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
             ) { innerPadding ->
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
+                        .padding(innerPadding)
+                        .then(
+                            if (showTopKonexaoChrome) Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                            else Modifier,
+                        ),
                 ) {
-                    if (useRail && !hideNavChrome) {
-                        val visibleRailDestinations = if (isLoggedIn) {
-                            topDestinations
-                        } else {
-                            topDestinations.filter {
-                                it.route == AppRoutes.ROUTE_HOME || it.route == AppRoutes.ROUTE_PUBLISH
-                            }
-                        }
-                        NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .windowInsetsPadding(WindowInsets.statusBars),
-                        ) {
-                            visibleRailDestinations.forEach { dest ->
-                                val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = {
-                                        if (dest.route == AppRoutes.ROUTE_PUBLISH) {
-                                            val publishDest = if (sellerProfile?.isPersonAccount() == true) {
-                                                FeedType.COMUNIDADE
-                                            } else {
-                                                "MERCADO"
-                                            }
-                                            mercadoViewModel.onPublishDestinationChanged(publishDest)
-                                            navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
-                                        } else if (dest.route == AppRoutes.ROUTE_PLAN) {
-                                            navController.navigate(AppRoutes.ROUTE_PLAN)
-                                        } else {
-                                            navigateTopLevel(dest.route)
-                                        }
-                                    },
-                                    icon = {
-                                        if (dest.route == AppRoutes.ROUTE_CONVERSAS && unreadChatsCount > 0) {
-                                            BadgedBox(
-                                                badge = {
-                                                    Badge { Text(if (unreadChatsCount > 9) "9+" else "$unreadChatsCount") }
-                                                },
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                    contentDescription = dest.label,
-                                                )
-                                            }
-                                        } else {
-                                            Icon(
-                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                contentDescription = dest.label,
-                                            )
-                                        }
-                                    },
-                                    label = {
-                                        Text(
-                                            text = dest.label,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    },
-                                    modifier = Modifier.testTag(dest.testTag),
-                                )
-                            }
-                            if (isLoggedIn) {
-                                NavigationRailItem(
-                                    selected = drawerState.isOpen || currentRoute == AppRoutes.ROUTE_MENU,
-                                    onClick = { scope.launch { drawerState.open() } },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (drawerState.isOpen) Icons.Filled.Menu else Icons.Outlined.Menu,
-                                            contentDescription = "Menu",
-                                        )
-                                    },
-                                    label = { Text("Menu", maxLines = 1, softWrap = false) },
-                                    modifier = Modifier.testTag("rail_menu_button"),
-                                )
-                            }
-                        }
+                    if (showTopKonexaoChrome) {
+                        val hasActiveFilter = vitrineState.searchQuery.isNotBlank() ||
+                            selectedProvince != "Todas" ||
+                            selectedMunicipality != "Todos"
+                        KonexaoTopBar(
+                            sellerProfile = sellerProfile,
+                            repository = viewModel.repository,
+                            isSearchOpen = isSearchBarOpen,
+                            hasActiveFilter = hasActiveFilter,
+                            unreadChatsCount = unreadChatsCount,
+                            unreadNotificationsCount = unreadNotificationsCount,
+                            onAdminEasterEggTriggered = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
+                            onProfileClick = {
+                                requestedMenuSection = "PROFILE"
+                                navController.navigate(AppRoutes.ROUTE_MENU)
+                            },
+                            onLoginClick = { showAuthDialog = true },
+                            onConversasClick = { navigateTopLevel(AppRoutes.ROUTE_CONVERSAS) },
+                            onNotificationsClick = { navController.navigate(AppRoutes.ROUTE_NOTIFICATIONS) },
+                            onToggleSearchOpen = { viewModel.setSearchBarOpen(!isSearchBarOpen) },
+                        )
                     }
 
-                    Column(
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxSize()
-                            .then(
-                                if (isDetailRoute) Modifier
-                                else Modifier.windowInsetsPadding(WindowInsets.statusBars),
-                            ),
+                            .fillMaxWidth(),
                     ) {
-                        if (showTopKonexaoChrome) {
-                            val hasActiveFilter = vitrineState.searchQuery.isNotBlank() ||
-                                selectedProvince != "Todas" ||
-                                selectedMunicipality != "Todos"
-                            KonexaoTopBar(
-                                sellerProfile = sellerProfile,
-                                repository = viewModel.repository,
-                                isSearchOpen = isSearchBarOpen,
-                                hasActiveFilter = hasActiveFilter,
-                                unreadNotificationsCount = unreadNotificationsCount,
-                                onAdminEasterEggTriggered = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
-                                onProfileClick = {
-                                    requestedMenuSection = "PROFILE"
-                                    navController.navigate(AppRoutes.ROUTE_MENU)
-                                },
-                                onLoginClick = { showAuthDialog = true },
-                                onToggleSearchOpen = { viewModel.setSearchBarOpen(!isSearchBarOpen) },
-                                onOpenNotifications = { showNotificationsSheet = true },
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
+                        NavHost(
+                            navController = navController,
+                            startDestination = AppRoutes.ROUTE_HOME,
+                            enterTransition = { fadeIn(animationSpec = tween(110)) },
+                            exitTransition = { fadeOut(animationSpec = tween(90)) },
+                            popEnterTransition = { fadeIn(animationSpec = tween(110)) },
+                            popExitTransition = { fadeOut(animationSpec = tween(90)) },
                         ) {
-                            NavHost(
-                                navController = navController,
-                                startDestination = AppRoutes.ROUTE_HOME,
-                            ) {
                             composable(AppRoutes.ROUTE_HOME) {
                                 HomeScreen(
                                     products = allProducts,
@@ -531,7 +508,7 @@ fun AngoMercadoApp(
                                         mercadoViewModel.clearSearch()
                                         mercadoViewModel.onProvinceSelected("Todas")
                                     },
-                                    isInitialLoading = isInitialFeedsLoading && vitrineState.isInitialLoading,
+                                    isInitialLoading = isInitialFeedsLoading || vitrineState.isInitialLoading,
                                     isRefreshing = isRefreshingFeeds || vitrineState.isRefreshing,
                                     onRefresh = {
                                         comunidadeViewModel.refreshFeeds()
@@ -858,12 +835,13 @@ fun AngoMercadoApp(
                                         inviteCode = inviteCode,
                                         companyNif = companyNif,
                                     ) { res ->
-                                        onDone(res.map { })
+                                        onDone(res)
                                     }
                                 },
                                 onVerifySellerRecovery = viewModel::verifySellerRecovery,
                                 onSetSellerPin = viewModel::setSellerPin,
                                 onLoginSeller = viewModel::loginSeller,
+                                onCompleteAccountRecovery = viewModel::completeAccountRecovery,
                                 onBack = { navController.popBackStack() },
                             )
                         }
@@ -950,8 +928,143 @@ fun AngoMercadoApp(
                                     }
                                     comunidadeViewModel.deleteChatConversation(convId)
                                 },
-                                onOpenMenu = { navController.navigate(AppRoutes.ROUTE_MENU) },
+                                onBack = { navController.popBackStack() },
                                 searchQuery = chatSearchQuery,
+                            )
+                        }
+
+                        composable(AppRoutes.ROUTE_NOTIFICATIONS) {
+                            NotificationsScreen(
+                                notifications = notifications,
+                                onMarkRead = viewModel::markNotificationRead,
+                                onMarkAllRead = viewModel::markAllNotificationsRead,
+                                onClearRead = viewModel::clearReadNotifications,
+                                onNotificationClick = { notif ->
+                                    navigateFromNotification(
+                                        targetProductId = notif.targetProductId,
+                                        openComments = notif.openComments,
+                                        suggestedTitle = notif.suggestedTitle,
+                                        productId = notif.productId,
+                                        feedPostId = notif.feedPostId,
+                                    )
+                                },
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+
+                        composable(AppRoutes.ROUTE_MY_POSTS) {
+                            val myProducts = remember(vitrineState.products, sellerProfile) {
+                                val prof = sellerProfile
+                                if (prof == null) {
+                                    emptyList()
+                                } else {
+                                    vitrineState.products.filter { item ->
+                                        (prof.contact.isNotBlank() && item.sellerContact == prof.contact) ||
+                                            item.sellerName.equals(prof.name, ignoreCase = true)
+                                    }
+                                }
+                            }
+                            MenuScreen(
+                                sellerProfile = sellerProfile,
+                                myProducts = myProducts,
+                                topSearchDemands = topSearchDemands,
+                                receipts = allReceipts,
+                                walletTransactions = walletTransactions,
+                                adminConfig = adminConfig,
+                                repository = viewModel.repository,
+                                onCreateTempCameraImageUri = viewModel::createTempCameraImageUri,
+                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, inviteCode, companyNif, onDone ->
+                                    viewModel.registerSellerProfile(
+                                        tier = tier,
+                                        name = name,
+                                        contact = contact,
+                                        province = prov,
+                                        municipality = mun,
+                                        securityPin = securityPin,
+                                        avatarUri = avatarUri,
+                                        biNumber = biNum,
+                                        biFrontUri = biFront,
+                                        biBackUri = biBack,
+                                        selfieUri = selfie,
+                                        inviteCode = inviteCode,
+                                        companyNif = companyNif,
+                                    ) { res ->
+                                        onDone(res)
+                                    }
+                                },
+                                onVerifySellerRecovery = viewModel::verifySellerRecovery,
+                                onSetSellerPin = viewModel::setSellerPin,
+                                onCompleteAccountRecovery = viewModel::completeAccountRecovery,
+                                onLoginSeller = { profile -> viewModel.loginSeller(profile) },
+                                onLogoutSeller = { viewModel.logoutSeller() },
+                                onUpdateSensitiveProfile = viewModel::updateSensitiveProfile,
+                                onSubmitWalletTopUp = carteiraViewModel::submitWalletTopUp,
+                                onFindRecipientByAccount = carteiraViewModel::findRecipientByAccount,
+                                onTransferDt = carteiraViewModel::transferDtToAccount,
+                                onPurchasePlanWithWallet = carteiraViewModel::purchasePlanWithWallet,
+                                onSponsorProductWithWallet = carteiraViewModel::sponsorProductWithWallet,
+                                onBoostItemWithWallet = carteiraViewModel::boostItemWithWallet,
+                                onOpenVerifyAccount = { navController.navigate(AppRoutes.ROUTE_PLAN) },
+                                onRenewProduct = mercadoViewModel::renewProduct,
+                                onProductClick = { productId ->
+                                    navController.navigate("${AppRoutes.ROUTE_DETAIL}/$productId?openComments=false")
+                                },
+                                onPublishDemandClick = { term ->
+                                    mercadoViewModel.prefillPublishTitle(term)
+                                    mercadoViewModel.onPublishDestinationChanged("MERCADO")
+                                    navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
+                                },
+                                onSyncReceipts = carteiraViewModel::syncSellerReceiptsNow,
+                                onGetReferralStats = carteiraViewModel::getReferralStats,
+                                requestedSection = null,
+                                onConsumedRequestedSection = {},
+                                onNavigateBack = { navController.popBackStack() },
+                                comunidadePosts = comunidadePosts,
+                                mundoPosts = mundoPosts,
+                                allMarketProducts = allProducts,
+                                connections = connections,
+                                savedPosts = savedPosts,
+                                feedbackReports = feedbackReports,
+                                themeMode = themeMode,
+                                wellbeingDailyLimit = wellbeingDailyLimit,
+                                wellbeingPauseMinutes = wellbeingPauseMinutes,
+                                biometricTxRequired = biometricTxRequired,
+                                onToggleBiometricTx = viewModel::setBiometricTxRequired,
+                                onSelectThemeMode = viewModel::setThemeMode,
+                                onSaveWellbeing = viewModel::updateWellbeingSettings,
+                                onAddConnection = { name, phone, loc ->
+                                    comunidadeViewModel.connectWithPeer(peerName = name, peerPhone = phone, peerLocation = loc)
+                                },
+                                onUpdateConnectionStatus = comunidadeViewModel::updateConnectionStatus,
+                                onRemoveConnection = comunidadeViewModel::removeConnection,
+                                onStartDirectChat = { conn ->
+                                    comunidadeViewModel.openDirectTextChatWithConnection(conn) { conv ->
+                                        selectedConversationId = conv.id
+                                        navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
+                                    }
+                                },
+                                onRemoveSavedPost = { item ->
+                                    comunidadeViewModel.toggleSaveItem(
+                                        targetId = item.targetId,
+                                        targetType = item.targetType,
+                                        title = item.title,
+                                        subtitle = item.subtitle,
+                                        authorName = item.authorName,
+                                    )
+                                },
+                                onSubmitFeedbackOrReport = { kind, reason, details, onDone ->
+                                    comunidadeViewModel.submitSuggestionOrReport(
+                                        kind = kind,
+                                        reason = reason,
+                                        details = details,
+                                    ) { res ->
+                                        onDone(res.map { })
+                                    }
+                                },
+                                onOpenAdmin = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
+                                initialFeedContext = lastFeedContext,
+                                initialSectionKey = "MY_ADS",
+                                onUpdateBasicAvatar = viewModel::updateBasicAvatar,
                             )
                         }
 
@@ -992,11 +1105,12 @@ fun AngoMercadoApp(
                                         inviteCode = inviteCode,
                                         companyNif = companyNif,
                                     ) { res ->
-                                        onDone(res.map { })
+                                        onDone(res)
                                     }
                                 },
                                 onVerifySellerRecovery = viewModel::verifySellerRecovery,
                                 onSetSellerPin = viewModel::setSellerPin,
+                                onCompleteAccountRecovery = viewModel::completeAccountRecovery,
                                 onLoginSeller = { profile -> viewModel.loginSeller(profile) },
                                 onLogoutSeller = { viewModel.logoutSeller() },
                                 onUpdateSensitiveProfile = viewModel::updateSensitiveProfile,
@@ -1083,9 +1197,19 @@ fun AngoMercadoApp(
                             val openComments = backStackEntry.arguments?.getBoolean("openComments") ?: false
                             val product by mercadoViewModel.observeProduct(productId)
                                 .collectAsStateWithLifecycle(initialValue = null)
+                            var isLoadingProduct by remember(productId) { mutableStateOf(true) }
+                            LaunchedEffect(productId) {
+                                isLoadingProduct = true
+                                try {
+                                    mercadoViewModel.ensureProductLoaded(productId)
+                                } finally {
+                                    isLoadingProduct = false
+                                }
+                            }
 
                             ProductDetailScreen(
                                 product = product,
+                                isLoading = isLoadingProduct,
                                 repository = viewModel.repository,
                                 onBack = { navController.popBackStack() },
                                 onToggleFeatured = mercadoViewModel::toggleFeaturedProduct,
@@ -1130,6 +1254,88 @@ fun AngoMercadoApp(
                                             snackbarHostState.showSnackbar("Produto apagado do telefone.")
                                         }
                                     }
+                                },
+                            )
+                        }
+
+                        composable(
+                            route = AppRoutes.ROUTE_SOCIAL_DETAIL_PATTERN,
+                            arguments = listOf(
+                                navArgument("postId") { type = NavType.StringType },
+                                navArgument("openComments") {
+                                    type = NavType.BoolType
+                                    defaultValue = false
+                                },
+                            ),
+                        ) { backStackEntry ->
+                            val postId = backStackEntry.arguments?.getString("postId") ?: ""
+                            val openComments = backStackEntry.arguments?.getBoolean("openComments") ?: false
+                            val post by comunidadeViewModel.observeSocialPost(postId)
+                                .collectAsStateWithLifecycle(initialValue = null)
+                            var isLoadingPost by remember(postId) { mutableStateOf(true) }
+                            LaunchedEffect(postId) {
+                                isLoadingPost = true
+                                try {
+                                    comunidadeViewModel.ensureSocialPostLoaded(postId)
+                                } finally {
+                                    isLoadingPost = false
+                                }
+                            }
+
+                            SocialPostDetailScreen(
+                                postId = postId,
+                                post = post,
+                                isLoading = isLoadingPost,
+                                repository = viewModel.repository,
+                                sellerProfile = sellerProfile,
+                                guestCommenter = guestCommenter,
+                                deviceProvince = detectedDeviceProvince,
+                                onDeviceProvinceResolved = comunidadeViewModel::setDetectedDeviceProvince,
+                                onRequestDeviceProvincePermission = requestDeviceProvincePermission,
+                                openCommentsInitially = openComments,
+                                onBack = { navController.popBackStack() },
+                                onSyncComments = comunidadeViewModel::syncSocialCommentsForPost,
+                                onRecordView = comunidadeViewModel::recordSocialPostView,
+                                onToggleLike = comunidadeViewModel::toggleSocialPostLike,
+                                onToggleDislike = comunidadeViewModel::toggleSocialPostDislike,
+                                onReactEmoji = comunidadeViewModel::reactToSocialPost,
+                                onObserveComments = comunidadeViewModel::observeSocialComments,
+                                onAddComment = comunidadeViewModel::addSocialComment,
+                                onOpenTextChat = { targetPost ->
+                                    comunidadeViewModel.openCommunityTextChat(targetPost) { conv ->
+                                        selectedConversationId = conv.id
+                                        navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
+                                    }
+                                },
+                                savedTargetIds = savedTargetIds,
+                                connectedPeerNames = connectedPeerNames,
+                                connectionStatusByPeer = connectionStatusByPeer,
+                                onConnectAuthor = { targetPost, onDone ->
+                                    comunidadeViewModel.connectWithPeer(
+                                        peerName = targetPost.authorName,
+                                        peerLocation = targetPost.authorLocation,
+                                        peerBadge = targetPost.authorBadge,
+                                        targetDeviceId = if (!targetPost.isSeed) targetPost.authorId else "",
+                                        isAgentFollow = targetPost.isSeed,
+                                        onResult = onDone,
+                                    )
+                                },
+                                onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
+                                onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
+                                onUnfollowAgent = { targetPost ->
+                                    comunidadeViewModel.unfollowAgent(targetPost.authorName)
+                                },
+                                onToggleSavePost = { targetPost ->
+                                    comunidadeViewModel.toggleSaveItem(
+                                        targetId = targetPost.id,
+                                        targetType = if (targetPost.feedType == FeedType.MUNDO) SavedTargetType.MUNDO else SavedTargetType.COMUNIDADE,
+                                        title = targetPost.title,
+                                        subtitle = targetPost.description.take(90),
+                                        authorName = targetPost.authorName,
+                                    )
+                                },
+                                onReportPost = { targetPost ->
+                                    pendingReportTarget = Triple(targetPost.id, targetPost.title, targetPost.authorName)
                                 },
                             )
                         }
@@ -1189,6 +1395,10 @@ fun AngoMercadoApp(
                                 seedAgents = seedAgents,
                                 onUpdateSeedAgent = comunidadeViewModel::updateSeedAgentConfig,
                                 onTriggerSeedAgentPost = comunidadeViewModel::triggerSeedAgentPost,
+                                aiModelTestResults = aiModelTestResults,
+                                isTestingAiModels = isTestingAiModels,
+                                onRunAiModelsTest = comunidadeViewModel::runAiModelsTest,
+                                onPublishDueSlots = comunidadeViewModel::publishDueAgentSlots,
                             )
                         }
                         }
@@ -1209,15 +1419,58 @@ fun AngoMercadoApp(
                             onProductClick = { pid ->
                                 navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=false")
                             },
-                            onSocialPostClick = { _ ->
+                            onSocialPostClick = { post ->
                                 viewModel.setSearchBarOpen(false)
-                                navigateTopLevel(AppRoutes.ROUTE_HOME)
+                                navController.navigate("${AppRoutes.ROUTE_SOCIAL_DETAIL}/${post.id}?openComments=false")
                             },
                             onClose = { viewModel.setSearchBarOpen(false) },
                         )
                     }
                 }
             }
+
+        if (showGlobeFab) {
+            KonexaoGlobeSpeedDial(
+                currentRoute = currentRoute,
+                isLoggedIn = isLoggedIn,
+                isExpanded = isGlobeMenuExpanded,
+                onExpandedChange = { isGlobeMenuExpanded = it },
+                onGoHome = { goHomeFast() },
+                onRefreshHome = {
+                    comunidadeViewModel.refreshFeeds()
+                    mercadoViewModel.refreshVitrine { count ->
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Página inicial atualizada ($count anúncios ativos)")
+                        }
+                    }
+                },
+                onOpenWallet = { navController.navigate(AppRoutes.ROUTE_PLAN) },
+                onOpenMyPosts = { navController.navigate(AppRoutes.ROUTE_MY_POSTS) },
+                onOpenPublish = {
+                    val dest = if (sellerProfile?.isPersonAccount() == true) {
+                        FeedType.COMUNIDADE
+                    } else {
+                        "MERCADO"
+                    }
+                    mercadoViewModel.onPublishDestinationChanged(dest)
+                    navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
+                },
+                onOpenMenu = {
+                    requestedMenuSection = null
+                    navController.navigate(AppRoutes.ROUTE_MENU)
+                },
+                onOpenLogin = { showAuthDialog = true },
+                onLogout = {
+                    viewModel.logoutSeller {
+                        if (currentRoute in setOf(AppRoutes.ROUTE_PLAN, AppRoutes.ROUTE_MY_POSTS, AppRoutes.ROUTE_CONVERSAS)) {
+                            goHomeFast()
+                        }
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Sessão terminada.")
+                        }
+                    }
+                },
+            )
         }
 
         if (showAuthDialog) {
@@ -1240,43 +1493,16 @@ fun AngoMercadoApp(
                         inviteCode = inviteCode,
                         companyNif = companyNif,
                     ) { res ->
-                        onDone(res.map { })
+                        onDone(res)
                     }
                 },
                 onVerifySellerRecovery = viewModel::verifySellerRecovery,
                 onSetSellerPin = viewModel::setSellerPin,
+                onCompleteAccountRecovery = viewModel::completeAccountRecovery,
                 onLoginSeller = { profile ->
                     showAuthDialog = false
                     viewModel.loginSeller(profile)
                 },
-            )
-        }
-
-        if (showNotificationsSheet) {
-            NotificationsSheet(
-                notifications = notifications,
-                onMarkRead = viewModel::markNotificationRead,
-                onMarkAllRead = viewModel::markAllNotificationsRead,
-                onClearRead = viewModel::clearReadNotifications,
-                onNotificationClick = { notif ->
-                    showNotificationsSheet = false
-                    val suggested = notif.suggestedTitle
-                    val pid = notif.targetProductId
-                    if (!suggested.isNullOrBlank()) {
-                        mercadoViewModel.prefillPublishTitle(suggested)
-                        navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
-                    } else if (!pid.isNullOrBlank()) {
-                        when {
-                            pid == "MENU:CONNECTIONS" -> {
-                                requestedMenuSection = "CONNECTIONS"
-                                navController.navigate(AppRoutes.ROUTE_MENU)
-                            }
-                            pid.startsWith("SOCIAL:") -> navigateTopLevel(AppRoutes.ROUTE_HOME)
-                            else -> navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=${notif.openComments}")
-                        }
-                    }
-                },
-                onDismiss = { showNotificationsSheet = false },
             )
         }
 
@@ -1374,7 +1600,76 @@ fun AngoMercadoApp(
                     )
                 }
             }
+        }
+
+        if (isAppInitializing) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.padding(24.dp),
+                ) {
+                    androidx.compose.material3.Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(80.dp),
+                        shadowElevation = 8.dp,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "K",
+                                style = MaterialTheme.typography.headlineLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Konexão",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        ),
+                    )
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(36.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 3.dp,
+                    )
+                    if (startupNetworkWarning != null) {
+                        androidx.compose.material3.Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth(0.85f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CloudOff,
+                                    contentDescription = "Offline",
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                                Text(
+                                    text = startupNetworkWarning.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+    }
 }
+

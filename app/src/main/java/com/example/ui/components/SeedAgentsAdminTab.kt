@@ -59,10 +59,15 @@ fun SeedAgentsAdminTab(
     agents: List<SeedAgentConfigEntity>,
     onUpdateAgent: (SeedAgentConfigEntity) -> Unit,
     onTriggerAgentPost: (agentId: String, topic: String, category: String, onResult: (Result<GeneratedAgentPost>) -> Unit) -> Unit,
+    aiModelTestResults: List<com.example.data.AiModelTestResult> = emptyList(),
+    isTestingAiModels: Boolean = false,
+    onRunAiModelsTest: () -> Unit = {},
+    onPublishDueSlots: (onResult: (Result<Int>) -> Unit) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var agentToGenerate by remember { mutableStateOf<SeedAgentConfigEntity?>(null) }
+    var isPublishingBatch by remember { mutableStateOf(false) }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -75,28 +80,114 @@ fun SeedAgentsAdminTab(
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
+                Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Psychology,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(28.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Agentes IA de Semente",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Psychology,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(28.dp),
                         )
-                        Text(
-                            text = "Controlo de publicações automáticas e respostas na Comunidade, Mundo e Mercado.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Agentes IA de Semente (3x/dia • 24h)",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = "Mistral, Groq, Gemini e OpenRouter via Supabase. Publicações às 08h, 13h e 19h (validade 24h).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = onRunAiModelsTest,
+                            enabled = !isTestingAiModels,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("test_supabase_ai_models_button"),
+                        ) {
+                            Text(
+                                text = if (isTestingAiModels) "A testar..." else "Testar 4 IAs",
+                                maxLines = 1,
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                if (!isPublishingBatch) {
+                                    isPublishingBatch = true
+                                    onPublishDueSlots { res ->
+                                        isPublishingBatch = false
+                                        res.onSuccess { count ->
+                                            val msg = if (count > 0) {
+                                                "$count publicações dos agentes geradas via Supabase!"
+                                            } else {
+                                                "Todos os 7 agentes já têm os turnos atuais publicados!"
+                                            }
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }.onFailure { err ->
+                                            Toast.makeText(
+                                                context,
+                                                err.message ?: "Erro ao publicar turnos via Supabase.",
+                                                Toast.LENGTH_LONG,
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isPublishingBatch,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("publish_due_slots_button"),
+                        ) {
+                            Text(
+                                text = if (isPublishingBatch) "A publicar..." else "Publicar Turnos",
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    if (aiModelTestResults.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            aiModelTestResults.forEach { res ->
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = if (res.isOnline) {
+                                        androidx.compose.ui.graphics.Color(0xFF2E7D32).copy(alpha = 0.14f)
+                                    } else {
+                                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(modifier = Modifier.padding(8.dp)) {
+                                        Text(
+                                            text = "${if (res.isOnline) "✅" else "⚠️"} ${res.displayName} (${res.latencyMs}ms)",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = res.message,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

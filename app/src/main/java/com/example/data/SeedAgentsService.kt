@@ -1,6 +1,7 @@
 package com.example.data
 
 import com.example.BuildConfig
+import com.example.util.CopyWritingPsychologyHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -19,6 +20,7 @@ data class GeneratedAgentPost(
     val feedType: String,
     val emotionalCategory: String,
     val agent: SeedAgentConfigEntity,
+    val persistedPost: SocialFeedPostEntity? = null,
 )
 
 data class AiModelTestResult(
@@ -36,7 +38,12 @@ class SeedAgentsService(
     private val openRouterKeyProvider: () -> String = {
         try { BuildConfig.OPENROUTER_API_KEY } catch (_: Throwable) { "" }
     },
+    private val cloudClient: SupabaseCloudClient? = null,
 ) {
+    companion object {
+        const val AGENT_POST_DURATION_MS: Long = 24L * 3_600_000L
+    }
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -51,7 +58,7 @@ class SeedAgentsService(
             feedScope = FeedType.COMUNIDADE,
             defaultCategory = EmotionalCategory.DEBATE,
             biography = "Observador do dia-a-dia em Luanda, humor urbano angolano, debates sociais e alertas comunitários.",
-            badge = "Voz da Comunidade",
+            badge = "Verificado • Voz da Comunidade",
             isActive = true,
             autoPostEnabled = true,
             autoReplyEnabled = false,
@@ -66,7 +73,7 @@ class SeedAgentsService(
             feedScope = FeedType.COMUNIDADE,
             defaultCategory = EmotionalCategory.ALERTA,
             biography = "Jornalista comunitária focada em notícias locais de Luanda e províncias: saneamento, água, energia, estradas e feiras municipais.",
-            badge = "Radar Comunitário",
+            badge = "Empresa • Radar Comunitário",
             isActive = true,
             autoPostEnabled = true,
             autoReplyEnabled = false,
@@ -81,7 +88,7 @@ class SeedAgentsService(
             feedScope = FeedType.MERCADO,
             defaultCategory = EmotionalCategory.DEBATE,
             biography = "Especialista em comércio local, segurança nas trocas e dicas práticas para vendedores e compradores.",
-            badge = "Mentor de Vendas",
+            badge = "Loja Oficial • Mentor de Vendas",
             isActive = true,
             autoPostEnabled = true,
             autoReplyEnabled = false,
@@ -96,7 +103,7 @@ class SeedAgentsService(
             feedScope = FeedType.MERCADO,
             defaultCategory = EmotionalCategory.DEBATE,
             biography = "Analista de economia e mercados em Angola: cotação do Kwanza, taxas de referência do BNA, preços da cesta básica e tesouraria.",
-            badge = "Economia & Câmbio",
+            badge = "Empresa • Economia & Câmbio",
             isActive = true,
             autoPostEnabled = true,
             autoReplyEnabled = false,
@@ -111,7 +118,7 @@ class SeedAgentsService(
             feedScope = FeedType.MUNDO,
             defaultCategory = "",
             biography = "Psicologia prática, relações saudáveis, desenvolvimento pessoal e reflexões do mundo contemporâneo.",
-            badge = "Colunista Mundo",
+            badge = "Verificado • Colunista Mundo",
             isActive = true,
             autoPostEnabled = true,
             autoReplyEnabled = false,
@@ -126,7 +133,7 @@ class SeedAgentsService(
             feedScope = FeedType.MUNDO,
             defaultCategory = "",
             biography = "Correspondente de assuntos internacionais e tendências globais: Angola de manhã, África à tarde e Mundo à noite.",
-            badge = "Giro Global",
+            badge = "Empresa • Giro Global",
             isActive = true,
             autoPostEnabled = true,
             autoReplyEnabled = false,
@@ -141,7 +148,7 @@ class SeedAgentsService(
             feedScope = FeedType.COMUNIDADE,
             defaultCategory = EmotionalCategory.DEBATE,
             biography = "Especialista em guias passo a passo, tutoriais práticos, finanças domésticas e métodos de aprendizagem em Angola.",
-            badge = "Passo a Passo",
+            badge = "Verificado • Passo a Passo",
             isActive = true,
             autoPostEnabled = true,
             autoReplyEnabled = false,
@@ -158,18 +165,14 @@ class SeedAgentsService(
         emptyList()
 
     /**
-     * Algoritmo determinístico, ultrarrápido e sem custos de API:
-     * Publica 3 vezes por dia (Manhã 08h, Tarde 13h, Noite 19h) para cada um dos 6 agentes.
-     * Cobre o dia atual (conforme a hora atual) e os últimos 2 dias com rotação rica e contextual.
+     * Gera publicações 3 vezes por dia (Manhã 08h, Tarde 13h, Noite 19h WAT) para todos os 7 agentes.
+     * Cada publicação tem duração exata de 24 horas (expiresAt = createdAt + 24h).
      */
     fun generateDailyAgentPosts(now: Long = System.currentTimeMillis()): List<SocialFeedPostEntity> {
         val result = mutableListOf<SocialFeedPostEntity>()
         val timeZone = TimeZone.getTimeZone("GMT+1") // Fuso horário de Angola (WAT)
 
-        val cal = Calendar.getInstance(timeZone)
-        cal.timeInMillis = now
-
-        for (dayOffset in 2 downTo 0) {
+        for (dayOffset in 1 downTo 0) {
             val targetTime = now - (dayOffset * 86_400_000L)
             val dayCal = Calendar.getInstance(timeZone).apply { timeInMillis = targetTime }
             val year = dayCal.get(Calendar.YEAR)
@@ -181,21 +184,21 @@ class SeedAgentsService(
             dayCal.set(Calendar.MILLISECOND, 0)
             val midnight = dayCal.timeInMillis
 
-            // Slot 1: Manhã (08:00)
+            // Slot 1: Manhã (08:00 WAT)
             val slot1Time = midnight + 8 * 3_600_000L
-            if (slot1Time <= now) {
+            if (slot1Time <= now && (slot1Time + AGENT_POST_DURATION_MS) > now) {
                 result.addAll(buildSlotPosts(year, dayOfYear, slot = 1, timestamp = slot1Time))
             }
 
-            // Slot 2: Tarde (13:00)
+            // Slot 2: Tarde (13:00 WAT)
             val slot2Time = midnight + 13 * 3_600_000L
-            if (slot2Time <= now) {
+            if (slot2Time <= now && (slot2Time + AGENT_POST_DURATION_MS) > now) {
                 result.addAll(buildSlotPosts(year, dayOfYear, slot = 2, timestamp = slot2Time))
             }
 
-            // Slot 3: Noite (19:00)
+            // Slot 3: Noite (19:00 WAT)
             val slot3Time = midnight + 19 * 3_600_000L
-            if (slot3Time <= now) {
+            if (slot3Time <= now && (slot3Time + AGENT_POST_DURATION_MS) > now) {
                 result.addAll(buildSlotPosts(year, dayOfYear, slot = 3, timestamp = slot3Time))
             }
         }
@@ -253,7 +256,7 @@ class SeedAgentsService(
                 commentsCount = 0,
                 viewsCount = 145 + (dayOfYear % 90),
                 createdAt = now - (2 * 3600_000L),
-                expiresAt = now + (48 * 3600_000L),
+                expiresAt = (now - (2 * 3600_000L)) + AGENT_POST_DURATION_MS,
             ),
         )
 
@@ -296,7 +299,7 @@ class SeedAgentsService(
                 commentsCount = 0,
                 viewsCount = 110 + (dayOfYear % 70),
                 createdAt = now - (4 * 3600_000L),
-                expiresAt = now + (48 * 3600_000L),
+                expiresAt = (now - (4 * 3600_000L)) + AGENT_POST_DURATION_MS,
             ),
         )
 
@@ -336,7 +339,8 @@ class SeedAgentsService(
                     2 -> "Talatona, Luanda"
                     else -> "Kilamba, Luanda"
                 },
-                authorBadge = "Voz da Comunidade",
+                authorBadge = "Verificado • Voz da Comunidade",
+                accountType = AccountType.PERSON,
                 isSeed = true,
                 likesCount = carlosLikes,
                 commentsCount = 0,
@@ -365,7 +369,8 @@ class SeedAgentsService(
                 authorId = "seed_teresa",
                 authorName = "Teresa Kipupa",
                 authorLocation = teresaNews.third,
-                authorBadge = "Radar Comunitário",
+                authorBadge = "Empresa • Radar Comunitário",
+                accountType = AccountType.STORE,
                 isSeed = true,
                 likesCount = teresaLikes,
                 commentsCount = 0,
@@ -398,7 +403,8 @@ class SeedAgentsService(
                     2 -> "Huambo, Centro"
                     else -> "Viana, Luanda"
                 },
-                authorBadge = "Mentor de Vendas",
+                authorBadge = "Loja Oficial • Mentor de Vendas",
+                accountType = AccountType.STORE,
                 isSeed = true,
                 likesCount = joaoLikes,
                 commentsCount = 0,
@@ -431,7 +437,8 @@ class SeedAgentsService(
                     2 -> "Talatona, Luanda"
                     else -> "Luanda, AO"
                 },
-                authorBadge = "Economia & Câmbio",
+                authorBadge = "Empresa • Economia & Câmbio",
+                accountType = AccountType.STORE,
                 isSeed = true,
                 likesCount = mateusLikes,
                 commentsCount = 0,
@@ -464,7 +471,8 @@ class SeedAgentsService(
                     2 -> "Luanda / Benguela"
                     else -> "Lobito, Benguela"
                 },
-                authorBadge = "Colunista Mundo",
+                authorBadge = "Verificado • Colunista Mundo",
+                accountType = AccountType.PERSON,
                 isSeed = true,
                 likesCount = martaLikes,
                 commentsCount = 0,
@@ -497,13 +505,45 @@ class SeedAgentsService(
                     2 -> "Joanesburgo / Luanda"
                     else -> "Genebra / Luanda"
                 },
-                authorBadge = "Giro Global",
+                authorBadge = "Empresa • Giro Global",
+                accountType = AccountType.STORE,
                 isSeed = true,
                 likesCount = afonsoLikes,
                 commentsCount = 0,
                 viewsCount = afonsoViews,
                 authorConnectionsCount = afonsoConnections,
                 createdAt = timestamp + 50_000L,
+            ),
+        )
+
+        // 7. Prof. Nzinga (Comunidade - Passo a Passo & Tutoriais Práticos)
+        val nzingaArticle = nzingaTutorials[(dayOfYear + slot) % nzingaTutorials.size]
+        val nzingaLikes = 24 + ((dayOfYear * 11 + slot * 9) % 24)
+        val nzingaViews = 88 + ((dayOfYear * 13 + slot * 21) % 135)
+        val nzingaConnections = 295 + ((dayOfYear * 7 + slot * 17) % 160)
+        rawPosts.add(
+            SocialFeedPostEntity(
+                id = "seed_daily_nzinga_${year}_d${dayOfYear}_s${slot}",
+                feedType = FeedType.COMUNIDADE,
+                emotionalCategory = EmotionalCategory.DEBATE,
+                title = nzingaArticle.first,
+                description = nzingaArticle.second,
+                authorId = "seed_nzinga",
+                authorName = "Prof. Nzinga",
+                authorLocation = when (slot) {
+                    1 -> "Kilamba, Luanda"
+                    2 -> "Ingombota, Luanda"
+                    else -> "Talatona, Luanda"
+                },
+                authorBadge = "Verificado • Passo a Passo",
+                accountType = AccountType.PERSON,
+                isSeed = true,
+                likesCount = nzingaLikes,
+                commentsCount = 0,
+                viewsCount = nzingaViews,
+                authorConnectionsCount = nzingaConnections,
+                createdAt = timestamp + 60_000L,
+                expiresAt = (timestamp + 60_000L) + AGENT_POST_DURATION_MS,
             ),
         )
 
@@ -516,12 +556,18 @@ class SeedAgentsService(
                 rawCategory = post.emotionalCategory,
                 seedIndex = (dayOfYear * 3) + slot + index,
             )
-            val enhancedDesc = "${post.description}\n\n📌 Fonte: ${resolved.source}"
+            val psyDesc = CopyWritingPsychologyHelper.applyPsychologicalCopywriting(
+                rawText = post.description,
+                agentBadge = post.authorBadge,
+                topic = clampedTitle,
+            )
+            val enhancedDesc = "$psyDesc\n\n📌 Fonte: ${resolved.source}"
             post.copy(
                 title = clampedTitle,
                 mediaPathsJson = ProductEntity.encodeStringListJson(resolved.images),
                 description = enhancedDesc,
                 emotionalCategory = if (post.emotionalCategory.isBlank()) resolved.categoryLabel else post.emotionalCategory,
+                expiresAt = if (post.expiresAt > 0L) post.expiresAt else post.createdAt + AGENT_POST_DURATION_MS,
             )
         }
     }
@@ -933,6 +979,15 @@ class SeedAgentsService(
      * - OpenRouter (Gateway Router)
      */
     suspend fun testAllAiModels(): List<AiModelTestResult> = withContext(Dispatchers.IO) {
+        // Prioriza chamada direta à Edge Function do Supabase onde estão configurados Mistral, Groq, Gemini e OpenRouter
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud != null) {
+            val edgeResults = cloud.invokeTestAiModelsCloud().getOrNull()
+            if (!edgeResults.isNullOrEmpty()) {
+                return@withContext edgeResults
+            }
+        }
+
         val results = mutableListOf<AiModelTestResult>()
 
         val geminiKey = geminiKeyProvider().trim().trim('"', '\'')
@@ -944,33 +999,33 @@ class SeedAgentsService(
         val hasOpenRouter = openRouterKey.isNotBlank() &&
             !openRouterKey.equals("OPENROUTER_API_KEY_DEFAULT_VALUE", ignoreCase = true)
 
-        // 1. Teste Gemini (Direct ou via OpenRouter)
-        val geminiTest = testGeminiModel(geminiKey, hasGemini, openRouterKey, hasOpenRouter)
-        results.add(geminiTest)
+        // 1. Teste Gemini
+        results.add(testGeminiModel(geminiKey, hasGemini, openRouterKey, hasOpenRouter))
 
-        // 2. Teste Mistral (via OpenRouter)
-        val mistralTest = testOpenRouterModel(
-            modelId = "mistralai/mistral-large-2411",
-            displayName = "Mistral (Mistral Large 2411)",
-            modelKey = "mistral",
-            openRouterKey = openRouterKey,
-            hasKey = hasOpenRouter,
+        // 2. Teste Mistral
+        results.add(
+            testOpenRouterModel(
+                modelId = "mistralai/mistral-large-2411",
+                displayName = "Mistral (Supabase / OpenRouter)",
+                modelKey = "mistral",
+                openRouterKey = openRouterKey,
+                hasKey = hasOpenRouter,
+            ),
         )
-        results.add(mistralTest)
 
-        // 3. Teste Grok (via OpenRouter)
-        val grokTest = testOpenRouterModel(
-            modelId = "x-ai/grok-2-1212",
-            displayName = "Grok (xAI Grok-2)",
-            modelKey = "grok",
-            openRouterKey = openRouterKey,
-            hasKey = hasOpenRouter,
+        // 3. Teste Groq
+        results.add(
+            testOpenRouterModel(
+                modelId = "meta-llama/llama-3.3-70b-instruct",
+                displayName = "Groq Llama 3.3 (Supabase / OpenRouter)",
+                modelKey = "groq",
+                openRouterKey = openRouterKey,
+                hasKey = hasOpenRouter,
+            ),
         )
-        results.add(grokTest)
 
         // 4. Teste OpenRouter Gateway
-        val openRouterTest = testOpenRouterGateway(openRouterKey, hasOpenRouter)
-        results.add(openRouterTest)
+        results.add(testOpenRouterGateway(openRouterKey, hasOpenRouter))
 
         results
     }
@@ -1117,6 +1172,26 @@ class SeedAgentsService(
         }
         val cleanTopic = topic.trim()
 
+        // 1. Prioriza chamada server-side via Supabase Edge Function (usa MISTRAL_API_KEY, GROQ_API_KEY, GEMINI_API_KEY e OPENROUTER_API_KEY)
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud != null) {
+            val edgePost = cloud.invokeSeedAgentGenerateCloud(
+                agentId = agent.id,
+                topic = cleanTopic,
+                category = effectiveCategory,
+            ).getOrNull()
+            if (edgePost != null) {
+                return@withContext GeneratedAgentPost(
+                    title = clampTitle30(edgePost.title),
+                    description = edgePost.description,
+                    feedType = edgePost.feedType,
+                    emotionalCategory = edgePost.emotionalCategory,
+                    agent = agent,
+                    persistedPost = edgePost,
+                )
+            }
+        }
+
         val geminiKey = geminiKeyProvider().trim().trim('"', '\'')
         val hasGeminiKey = geminiKey.isNotBlank() &&
             !geminiKey.equals("GEMINI_API_KEY_DEFAULT_VALUE", ignoreCase = true) &&
@@ -1126,13 +1201,11 @@ class SeedAgentsService(
         val hasOpenRouterKey = openRouterKey.isNotBlank() &&
             !openRouterKey.equals("OPENROUTER_API_KEY_DEFAULT_VALUE", ignoreCase = true)
 
-        // Tentativa com IA se houver chave configurada
+        // Tentativa direta se houver chave local configurada
         if (hasOpenRouterKey) {
-            // Rota inteligente por persona:
-            // Dr. Mateus Gaspar e Afonso Viana usam Mistral ou Grok via OpenRouter
             val modelId = when (agent.id) {
-                "seed_mateus" -> "x-ai/grok-2-1212"
-                "seed_afonso" -> "mistralai/mistral-large-2411"
+                "seed_mateus", "seed_nzinga" -> "meta-llama/llama-3.3-70b-instruct"
+                "seed_afonso", "seed_teresa" -> "mistralai/mistral-large-2411"
                 else -> "google/gemini-2.0-flash-001"
             }
             val openRouterAttempt = runCatching {
@@ -1170,6 +1243,10 @@ class SeedAgentsService(
                 val t = clampTitle30(cleanTopic.ifBlank { "Dica Rápida para Vender Mais" })
                 t to "Dica prática de vendas (${agent.fullName}): Em '$t', descreve o estado real do artigo, indica claramente o município de entrega e responde rápido para gerar confiança imediata."
             }
+            "seed_nzinga" -> {
+                val t = clampTitle30(cleanTopic.ifBlank { "Guia Prático Passo a Passo" })
+                t to "Tutorial de ${agent.fullName} sobre '$t':\n\n1. Define um objetivo claro para hoje.\n2. Executa os passos básicos com disciplina antes de complicar.\n3. Avalia os resultados ao fim do dia.\n\nQual destes passos vais aplicar primeiro?"
+            }
             else -> when (effectiveCategory) {
                 EmotionalCategory.HUMOR -> {
                     val t = clampTitle30(cleanTopic.ifBlank { "Cenas das ruas de Luanda" })
@@ -1188,7 +1265,7 @@ class SeedAgentsService(
 
         GeneratedAgentPost(
             title = clampTitle30(title),
-            description = body,
+            description = CopyWritingPsychologyHelper.applyPsychologicalCopywriting(body, agent.badge, title),
             feedType = targetFeed,
             emotionalCategory = effectiveCategory,
             agent = agent,
@@ -1255,7 +1332,7 @@ class SeedAgentsService(
 
         return GeneratedAgentPost(
             title = clampTitle30(title),
-            description = description.take(450),
+            description = CopyWritingPsychologyHelper.applyPsychologicalCopywriting(description, agent.badge, title),
             feedType = targetFeed,
             emotionalCategory = effectiveCategory,
             agent = agent,
@@ -1330,7 +1407,7 @@ class SeedAgentsService(
 
         return GeneratedAgentPost(
             title = clampTitle30(title),
-            description = description.take(450),
+            description = CopyWritingPsychologyHelper.applyPsychologicalCopywriting(description, agent.badge, title),
             feedType = targetFeed,
             emotionalCategory = effectiveCategory,
             agent = agent,

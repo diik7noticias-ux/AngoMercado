@@ -70,7 +70,7 @@ data class SocialFeedPostEntity(
     fun isStoreAuthor(): Boolean = accountType == AccountType.STORE
 
     fun isExpired(now: Long = System.currentTimeMillis()): Boolean =
-        !isSeed && expiresAt > 0L && now >= expiresAt
+        expiresAt > 0L && now >= expiresAt
 
     fun isSponsorActive(now: Long = System.currentTimeMillis()): Boolean =
         isFeatured && (sponsoredUntil <= 0L || now < sponsoredUntil)
@@ -177,6 +177,9 @@ interface SocialFeedPostDao {
 
     @Query("SELECT * FROM social_feed_posts WHERE id = :id LIMIT 1")
     suspend fun getPostById(id: String): SocialFeedPostEntity?
+
+    @Query("SELECT * FROM social_feed_posts WHERE id = :id LIMIT 1")
+    fun observePostById(id: String): Flow<SocialFeedPostEntity?>
 
     @Query("SELECT * FROM social_feed_posts WHERE syncStatus = 'PENDING_UPLOAD' ORDER BY createdAt ASC")
     suspend fun getPendingUploadPosts(): List<SocialFeedPostEntity>

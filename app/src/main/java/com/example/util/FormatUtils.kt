@@ -57,6 +57,36 @@ object FormatUtils {
         return sdf.format(Date(timestamp))
     }
 
+    fun formatPublicationDateTime(
+        timestamp: Long,
+        now: Long = System.currentTimeMillis(),
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+    ): String {
+        val timeFmt = SimpleDateFormat("HH:mm", angolaLocale).apply { this.timeZone = timeZone }
+        val timeStr = timeFmt.format(Date(timestamp))
+
+        val targetCal = java.util.Calendar.getInstance(timeZone).apply { timeInMillis = timestamp }
+        val todayCal = java.util.Calendar.getInstance(timeZone).apply { timeInMillis = now }
+        if (targetCal.get(java.util.Calendar.YEAR) == todayCal.get(java.util.Calendar.YEAR) &&
+            targetCal.get(java.util.Calendar.DAY_OF_YEAR) == todayCal.get(java.util.Calendar.DAY_OF_YEAR)
+        ) {
+            return "hoje $timeStr"
+        }
+
+        val yesterdayCal = java.util.Calendar.getInstance(timeZone).apply {
+            timeInMillis = now
+            add(java.util.Calendar.DAY_OF_YEAR, -1)
+        }
+        if (targetCal.get(java.util.Calendar.YEAR) == yesterdayCal.get(java.util.Calendar.YEAR) &&
+            targetCal.get(java.util.Calendar.DAY_OF_YEAR) == yesterdayCal.get(java.util.Calendar.DAY_OF_YEAR)
+        ) {
+            return "ontem $timeStr"
+        }
+
+        val fullFmt = SimpleDateFormat("dd/MM/yyyy HH:mm", angolaLocale).apply { this.timeZone = timeZone }
+        return fullFmt.format(Date(timestamp))
+    }
+
     fun formatRelativeTime(timestamp: Long): String {
         val diffMs = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
         val minutes = diffMs / 60_000L

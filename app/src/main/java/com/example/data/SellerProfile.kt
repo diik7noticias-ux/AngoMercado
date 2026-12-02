@@ -19,6 +19,7 @@ object SellerPlanType {
 object SellerTier {
     const val BASIC = "BASIC"
     const val VERIFIED = "VERIFIED"
+    const val STORE = "STORE"
     const val COMPANY = "COMPANY"
 }
 
@@ -39,6 +40,7 @@ data class SellerProfileEntity(
     @PrimaryKey val id: Int = 1,
     val deviceId: String = "",
     val accountNumber: String = "",
+    val accessCode: String = "KNX-" + (1000..9999).random() + "-" + (1000..9999).random(),
     val sellerTier: String = SellerTier.BASIC,
     val accountType: String = AccountType.PERSON,
     val companyNif: String = "",
@@ -92,33 +94,46 @@ data class SellerProfileEntity(
         return ((remaining + dayMs - 1) / dayMs).toInt().coerceAtLeast(1)
     }
 
-    fun isStoreAccount(): Boolean = accountType == AccountType.STORE || sellerTier == SellerTier.COMPANY
+    fun isStoreAccount(): Boolean = accountType == AccountType.STORE || sellerTier == SellerTier.COMPANY || sellerTier == SellerTier.STORE
 
     fun isPersonAccount(): Boolean = !isStoreAccount()
 
-    fun isCompanyAccount(): Boolean = isStoreAccount()
+    fun isCompanyAccount(): Boolean = sellerTier == SellerTier.COMPANY || (companyNif.isNotBlank() && biStatus == BiVerificationStatus.VERIFIED)
 
     fun isVerifiedSeller(): Boolean = biStatus == BiVerificationStatus.VERIFIED
 
-    fun publicRoleBadge(): String = if (isStoreAccount()) "Loja Oficial" else "Membro"
-
-    fun tierLabel(): String = when {
-        isStoreAccount() && isVerifiedSeller() -> "Loja Oficial Verificada"
-        isStoreAccount() -> "Loja ou Empresa"
-        isVerifiedSeller() -> "Membro Verificado"
-        else -> "Membro"
+    fun resolvedUserType(): String = when {
+        isCompanyAccount() -> SellerTier.COMPANY
+        isStoreAccount() -> SellerTier.STORE
+        isVerifiedSeller() || sellerTier == SellerTier.VERIFIED -> SellerTier.VERIFIED
+        else -> SellerTier.BASIC
     }
 
-    fun dailyPublishLimit(): Int = when {
-        isStoreAccount() && isVerifiedSeller() -> 10
-        isVerifiedSeller() -> 5
+    fun publicRoleBadge(): String = when (resolvedUserType()) {
+        SellerTier.COMPANY -> "Empresa"
+        SellerTier.STORE -> "Loja Oficial"
+        SellerTier.VERIFIED -> "Verificado"
+        else -> "Básico"
+    }
+
+    fun tierLabel(): String = when (resolvedUserType()) {
+        SellerTier.COMPANY -> "Empresa Oficial"
+        SellerTier.STORE -> "Loja Oficial"
+        SellerTier.VERIFIED -> "Membro Verificado"
+        else -> "Membro Básico"
+    }
+
+    fun dailyPublishLimit(): Int = when (resolvedUserType()) {
+        SellerTier.COMPANY -> 20
+        SellerTier.STORE -> 10
+        SellerTier.VERIFIED -> 5
         else -> 3
     }
 
-    fun maxHumanConnectionsLimit(): Int = when {
-        isStoreAccount() && isVerifiedSeller() -> 1000
-        isStoreAccount() -> 500
-        isVerifiedSeller() -> 200
+    fun maxHumanConnectionsLimit(): Int = when (resolvedUserType()) {
+        SellerTier.COMPANY -> 5000
+        SellerTier.STORE -> 1000
+        SellerTier.VERIFIED -> 300
         else -> 50
     }
 }

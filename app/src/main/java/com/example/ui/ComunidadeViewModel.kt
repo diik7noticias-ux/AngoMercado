@@ -14,6 +14,7 @@ import com.example.data.FeedType
 import com.example.data.FeedbackReportEntity
 import com.example.data.GeneratedAgentPost
 import com.example.data.ProductEntity
+import com.example.data.RealtimeTable
 import com.example.data.SavedPostEntity
 import com.example.data.SeedAgentConfigEntity
 import com.example.data.SocialFeedCommentEntity
@@ -107,6 +108,7 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
             if (repository.isCloudConfigured) {
                 try {
                     socialChatRepository.syncFeedsFromCloud()
+                    socialChatRepository.syncConversationsAndMessagesFromCloud(container.activeChatConversationId.value)
                 } finally {
                     isInitialFeedsLoading.value = false
                 }
@@ -114,11 +116,82 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
             socialChatRepository.notifyForNewConnectedPublications()
         }
         viewModelScope.launch {
-            while (isActive) {
-                delay(20_000L)
-                if (repository.isCloudConfigured) {
-                    runCatching { socialChatRepository.syncConnectionsFromCloud() }
+            var lastFeedSyncAt = 0L
+            var lastConnSyncAt = 0L
+            var lastChatSyncAt = 0L
+            container.realtimeManager.events.collect { event ->
+                if (!repository.isCloudConfigured) return@collect
+                val now = System.currentTimeMillis()
+                when (event.table) {
+                    RealtimeTable.FEED_POSTS -> {
+                        if (now - lastFeedSyncAt >= 1_200L) {
+                            lastFeedSyncAt = now
+                            runCatching { socialChatRepository.syncFeedsFromCloud() }
+                        }
+                    }
+                    RealtimeTable.FEED_COMMENTS -> {
+                        if (event.postId.isNotBlank()) {
+                            runCatching { socialChatRepository.syncSocialCommentsFromCloud(event.postId) }
+                        }
+                        if (now - lastFeedSyncAt >= 2_000L) {
+                            lastFeedSyncAt = now
+                            runCatching { socialChatRepository.syncFeedsFromCloud() }
+                        }
+                    }
+                    RealtimeTable.USER_CONNECTIONS -> {
+                        if (now - lastConnSyncAt >= 1_000L) {
+                            lastConnSyncAt = now
+                            runCatching {
+                                socialChatRepository.syncConnectionsFromCloud()
+                                socialChatRepository.notifyForNewConnectedPublications()
+                            }
+                        }
+                    }
+                    RealtimeTable.CONVERSATIONS, RealtimeTable.MESSAGES -> {
+                        if (now - lastChatSyncAt >= 800L) {
+                            lastChatSyncAt = now
+                            runCatching {
+                                socialChatRepository.syncConversationsAndMessagesFromCloud(
+                                    container.activeChatConversationId.value,
+                                )
+                            }
+                        }
+                    }
+                    else -> Unit
                 }
+            }
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                delay(15_000L)
+                if (repository.isCloudConfigured) {
+                    runCatching {
+                        socialChatRepository.syncFeedsFromCloud()
+                        socialChatRepository.syncConversationsAndMessagesFromCloud(container.activeChatConversationId.value)
+                    }
+                }
+            }
+        }
+    }
+
+    fun observeSocialPost(postId: String): Flow<SocialFeedPostEntity?> =
+        socialChatRepository.observePostById(postId)
+
+    suspend fun ensureSocialPostLoaded(postId: String): SocialFeedPostEntity? =
+        socialChatRepository.ensureSocialPostLoaded(postId)
+
+    fun syncSocialCommentsForPost(postId: String) {
+        if (!repository.isCloudConfigured || postId.isBlank()) return
+        viewModelScope.launch {
+            runCatching { socialChatRepository.syncSocialCommentsFromCloud(postId) }
+        }
+    }
+
+    fun setActiveChatConversationId(conversationId: String?) {
+        container.activeChatConversationId.value = conversationId
+        if (!conversationId.isNullOrBlank() && repository.isCloudConfigured) {
+            viewModelScope.launch {
+                runCatching { socialChatRepository.syncConversationsAndMessagesFromCloud(conversationId) }
             }
         }
     }
@@ -518,6 +591,15 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             val res = runCatching {
                 socialChatRepository.triggerSeedAgentPost(agentId, topic, category)
+            }
+            onResult(res)
+        }
+    }
+
+    fun publishDueAgentSlots(onResult: (Result<Int>) -> Unit = {}) {
+        viewModelScope.launch {
+            val res = runCatching {
+                socialChatRepository.publishDueAgentSlotsViaCloud().getOrThrow()
             }
             onResult(res)
         }

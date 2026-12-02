@@ -81,7 +81,20 @@ data class AppNotificationEntity(
     val suggestedTitle: String? = null,
     val isRead: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
-)
+    val productId: String? = null,
+    val feedPostId: String? = null,
+) {
+    fun resolveProductId(): String? =
+        productId?.trim()?.takeIf { it.isNotBlank() }
+            ?: targetProductId?.trim()?.takeIf {
+                it.isNotBlank() && !it.startsWith("SOCIAL:") && !it.startsWith("MENU:")
+            }
+
+    fun resolveFeedPostId(): String? =
+        feedPostId?.trim()?.takeIf { it.isNotBlank() }
+            ?: targetProductId?.trim()?.takeIf { it.startsWith("SOCIAL:") }
+                ?.substringAfterLast(":")?.trim()?.takeIf { it.isNotBlank() }
+}
 
 @Entity(tableName = "search_demands")
 data class SearchDemandEntity(
@@ -199,6 +212,9 @@ interface AppNotificationDao {
 
     @Query("SELECT * FROM app_notifications WHERE id = :id LIMIT 1")
     suspend fun getNotificationById(id: String): AppNotificationEntity?
+
+    @Query("SELECT * FROM app_notifications WHERE targetProductId = :targetId OR productId = :targetId OR feedPostId = :targetId ORDER BY createdAt DESC LIMIT 1")
+    suspend fun getLatestByTargetProductId(targetId: String): AppNotificationEntity?
 
     @Query("UPDATE app_notifications SET isRead = 1 WHERE id = :id")
     suspend fun markAsRead(id: String)
