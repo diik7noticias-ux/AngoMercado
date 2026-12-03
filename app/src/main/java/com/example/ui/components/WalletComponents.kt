@@ -1,0 +1,1537 @@
+package com.example.ui.components
+
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AddCard
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CardGiftcard
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.data.AdminConfigEntity
+import com.example.data.BiVerificationStatus
+import com.example.data.DtTransferCloudResult
+import com.example.data.FeedType
+import com.example.data.PaymentReceiptEntity
+import com.example.data.ProductEntity
+import com.example.data.ProductRepository
+import com.example.data.ReceiptStatus
+import com.example.data.ReferralStatsOutcome
+import com.example.data.SellerPlanType
+import com.example.data.SellerProfileEntity
+import com.example.data.SocialFeedPostEntity
+import com.example.data.SponsorScope
+import com.example.data.WalletTransactionEntity
+import com.example.data.WalletTxType
+import com.example.util.BiometricAuthHelper
+import com.example.util.FormatUtils
+import com.example.util.ShareHelper
+
+@Composable
+fun WalletPendingAnalysisBanner(
+    pendingCount: Int,
+    latestReceipt: PaymentReceiptEntity?,
+    modifier: Modifier = Modifier,
+) {
+    val amber = Color(0xFFD98218)
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = amber.copy(alpha = 0.12f),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, amber.copy(alpha = 0.4f), MaterialTheme.shapes.large)
+            .testTag("wallet_pending_analysis_banner"),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CircularProgressIndicator(strokeWidth = 2.5.dp, color = amber, modifier = Modifier.size(22.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (pendingCount == 1) "Comprovativo em análise" else "$pendingCount comprovativos em análise",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = amber,
+                )
+                val refDetail = latestReceipt?.transactionRef?.takeIf { it.isNotBlank() }?.let { "Op. $it • " } ?: ""
+                Text(
+                    text = "${refDetail}O saldo em DT será atualizado automaticamente após confirmação.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun WalletTopUpSection(
+    profile: SellerProfileEntity,
+    adminConfig: AdminConfigEntity?,
+    receipts: List<PaymentReceiptEntity>,
+    onOpenVerifyAccount: () -> Unit,
+    onSubmitWalletTopUp: ((Uri, (Result<PaymentReceiptEntity>) -> Unit) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val isVerified = profile.isVerifiedSeller()
+    val isStore = profile.isStoreAccount()
+    val canTopUpAndTransfer = isVerified && isStore
+
+    val myWalletReceipts = remember(receipts, profile.deviceId) {
+        receipts.filter {
+            it.planType == SellerPlanType.WALLET_TOPUP &&
+                (it.deviceId.isBlank() || it.deviceId == profile.deviceId)
+        }
+    }
+    val pendingTopUpCount = remember(myWalletReceipts) {
+        myWalletReceipts.count { it.status == ReceiptStatus.PENDING }
+    }
+
+    var receiptUri by remember { mutableStateOf<Uri?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
+
+    val pickReceiptLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> if (uri != null) receiptUri = uri }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (pendingTopUpCount > 0) {
+            WalletPendingAnalysisBanner(
+                pendingCount = pendingTopUpCount,
+                latestReceipt = myWalletReceipts.firstOrNull { it.status == ReceiptStatus.PENDING },
+            )
+        }
+
+        if (!canTopUpAndTransfer) {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Outlined.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = if (!isStore) "Carregamento exclusivo para Lojas" else "Verificação de BI necessária",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                    Text(
+                        text = if (!isStore) {
+                            "Contas Pessoa (Membro) não carregam via comprovativo bancário. Pode receber DT no seu Nº de Conta (${profile.accountNumber.ifBlank { profile.deviceId }}) ou ganhar +${ProductRepository.REFERRAL_BONUS_DT} DT convidando amigos."
+                        } else if (profile.biStatus == BiVerificationStatus.PENDING) {
+                            "O seu BI está em análise. Assim que for aprovado, o carregamento por comprovativo e transferências P2P ficarão disponíveis automaticamente."
+                        } else {
+                            "Apenas Lojas/Empresas com BI verificado podem carregar a carteira por comprovativo bancário. Verifique o seu BI para desbloquear e ganhar +${ProductRepository.VERIFIED_WELCOME_BONUS_DT} DT."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (isStore && profile.biStatus != BiVerificationStatus.PENDING) {
+                        Button(
+                            onClick = onOpenVerifyAccount,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("topup_verify_bi_button"),
+                        ) {
+                            Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Verificar BI (+300 DT Bónus)")
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        val expressVal = adminConfig?.paymentExpressPhone ?: "923 000 000"
+        val ibanVal = adminConfig?.paymentIban ?: "AO06 0000 0000 0000 0000 0000 0"
+        val beneficiaryVal = adminConfig?.paymentBeneficiary ?: "Konexão Administração"
+
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "1. Dados para transferência (1 Kz = 1 DT • mín. ${ProductRepository.MIN_TOPUP_DT} DT)",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                )
+                Text("Titular: $beneficiaryVal", style = MaterialTheme.typography.bodySmall)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Express: $expressVal",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(expressVal))
+                            Toast.makeText(context, "Número Express copiado!", Toast.LENGTH_SHORT).show()
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("topup_copy_express_button"),
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Copiar Express", modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Copiar", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "IBAN: $ibanVal",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(ibanVal))
+                            Toast.makeText(context, "IBAN copiado!", Toast.LENGTH_SHORT).show()
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("topup_copy_iban_button"),
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Copiar IBAN", modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Copiar", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+                .clip(MaterialTheme.shapes.large)
+                .clickable {
+                    pickReceiptLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                .testTag("topup_pick_receipt_card"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (receiptUri != null) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context).data(receiptUri).crossfade(true).build(),
+                        contentDescription = "Pré-visualização do comprovativo selecionado",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .height(190.dp)
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.medium),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Comprovativo selecionado ✓",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color(0xFF2E7D32),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                pickReceiptLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }) {
+                                Text("Alterar")
+                            }
+                            TextButton(onClick = { receiptUri = null }) {
+                                Text("Remover")
+                            }
+                        }
+                    }
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.ReceiptLong,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp),
+                    )
+                    Text(
+                        text = "2. Toque aqui para escolher a imagem do comprovativo",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    )
+                }
+            }
+        }
+
+        Button(
+            onClick = {
+                val uri = receiptUri ?: return@Button
+                if (onSubmitWalletTopUp == null) {
+                    Toast.makeText(context, "Função de carregamento indisponível.", Toast.LENGTH_SHORT).show()
+                    return@Button
+                }
+                isSubmitting = true
+                onSubmitWalletTopUp(uri) { res ->
+                    isSubmitting = false
+                    res.onSuccess {
+                        receiptUri = null
+                        Toast.makeText(context, "Comprovativo enviado para análise!", Toast.LENGTH_LONG).show()
+                    }.onFailure { err ->
+                        Toast.makeText(context, err.message ?: "Erro ao enviar comprovativo.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            enabled = !isSubmitting && receiptUri != null && onSubmitWalletTopUp != null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("topup_submit_button"),
+        ) {
+            Text(if (isSubmitting) "A enviar..." else "Enviar Comprovativo")
+        }
+    }
+}
+
+@Composable
+fun UnifiedWalletBody(
+    profile: SellerProfileEntity?,
+    adminConfig: AdminConfigEntity?,
+    receipts: List<PaymentReceiptEntity>,
+    walletTransactions: List<WalletTransactionEntity>,
+    biometricTxRequired: Boolean,
+    onSyncReceipts: () -> Unit,
+    onOpenTopUp: (() -> Unit)? = null,
+    onSubmitWalletTopUp: ((Uri, (Result<PaymentReceiptEntity>) -> Unit) -> Unit)? = null,
+    onFindRecipientByAccount: ((String, (Result<SellerProfileEntity?>) -> Unit) -> Unit)? = null,
+    onTransferDt: ((String, Long, String, (Result<DtTransferCloudResult>) -> Unit) -> Unit)? = null,
+    onGetReferralStats: (suspend () -> ReferralStatsOutcome)? = null,
+    onOpenVerifyAccount: (() -> Unit)? = null,
+    onRequestInlineBiForm: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+
+    val isVerified = profile?.isVerifiedSeller() == true
+    val isStore = profile?.isStoreAccount() == true
+    val canTopUpAndTransfer = isVerified && isStore
+    val displayAccount = profile?.accountNumber?.ifBlank { profile.deviceId } ?: "AM-000000"
+    val biStatus = profile?.biStatus ?: BiVerificationStatus.NONE
+
+    var isBalanceUnlocked by remember(biometricTxRequired) { mutableStateOf(!biometricTxRequired) }
+    var showInlineTopUp by remember { mutableStateOf(false) }
+    var showAllTransactions by remember { mutableStateOf(false) }
+
+    // Transfer state
+    var recipientAccountInput by remember { mutableStateOf("") }
+    var checkedRecipient by remember { mutableStateOf<SellerProfileEntity?>(null) }
+    var recipientLookupMessage by remember { mutableStateOf<String?>(null) }
+    var transferAmountInput by remember { mutableStateOf("") }
+    var transferNoteInput by remember { mutableStateOf("") }
+    var isLookingUpRecipient by remember { mutableStateOf(false) }
+    var isTransferring by remember { mutableStateOf(false) }
+
+    var referralStats by remember(profile?.deviceId) {
+        mutableStateOf(ReferralStatsOutcome(ok = false, referredBy = profile?.referredBy.orEmpty()))
+    }
+
+    LaunchedEffect(profile?.deviceId) {
+        if (profile != null) {
+            onSyncReceipts()
+            if (onGetReferralStats != null) {
+                referralStats = onGetReferralStats()
+            }
+        }
+    }
+
+    fun autenticarBiometria(
+        title: String = "Autenticação Biométrica",
+        subtitle: String = "Confirme a sua identidade para continuar",
+        onSuccess: () -> Unit,
+    ) {
+        BiometricAuthHelper.autenticarBiometria(
+            context = context,
+            title = title,
+            subtitle = subtitle,
+            onSuccess = onSuccess,
+            onError = { errMsg ->
+                Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+            },
+        )
+    }
+
+    val myWalletReceipts = remember(receipts, profile?.deviceId) {
+        val devId = profile?.deviceId.orEmpty()
+        receipts.filter {
+            it.planType == SellerPlanType.WALLET_TOPUP &&
+                (it.deviceId.isBlank() || it.deviceId == devId)
+        }
+    }
+    val pendingTopUpCount = remember(myWalletReceipts) {
+        myWalletReceipts.count { it.status == ReceiptStatus.PENDING }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (pendingTopUpCount > 0) {
+            WalletPendingAnalysisBanner(
+                pendingCount = pendingTopUpCount,
+                latestReceipt = myWalletReceipts.firstOrNull { it.status == ReceiptStatus.PENDING },
+            )
+        }
+
+        // 1. SALDO & Nº DE CONTA
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Saldo da Carteira (1 DT = 1 Kz)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                )
+                if (!biometricTxRequired || isBalanceUnlocked) {
+                    Text(
+                        text = FormatUtils.formatDt(profile?.walletBalanceKz ?: 0L),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.testTag("wallet_balance_value"),
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "••••• DT",
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                autenticarBiometria(
+                                    title = "Ver Saldo da Carteira",
+                                    subtitle = "Autentique-se para revelar o saldo em DT",
+                                ) {
+                                    isBalanceUnlocked = true
+                                }
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("wallet_unlock_balance_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Fingerprint,
+                                contentDescription = "Desbloquear saldo com biometria",
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Ver Saldo")
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Nº de Conta / Registo Pessoal",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = displayAccount,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                clipboardManager.setText(AnnotatedString(displayAccount))
+                                Toast.makeText(context, "Nº de conta copiado: $displayAccount", Toast.LENGTH_SHORT).show()
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("wallet_copy_account_button"),
+                        ) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copiar Nº de Conta", modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Copiar", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+
+                when {
+                    canTopUpAndTransfer -> {
+                        Text(
+                            text = "Loja Oficial Verificada ✓ • Pode carregar, transferir DT e patrocinar anúncios.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
+                        )
+                        Button(
+                            onClick = {
+                                if (onOpenTopUp != null) {
+                                    onOpenTopUp()
+                                } else {
+                                    showInlineTopUp = !showInlineTopUp
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("wallet_open_topup_button"),
+                        ) {
+                            Icon(Icons.Outlined.AddCard, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (onOpenTopUp == null && showInlineTopUp) "Fechar Carregamento" else "Carregar a Carteira",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
+                    }
+                    !isStore -> {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Conta Pessoa (Membro): receba DT no Nº de Conta ($displayAccount), ganhe +${ProductRepository.REFERRAL_BONUS_DT} DT convidando amigos e impulsione publicações. Carregamentos por comprovativo e transferências P2P são exclusivos de Lojas verificadas.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                    }
+                    biStatus == BiVerificationStatus.PENDING -> {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = Color(0xFFFFF3E0),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Outlined.Schedule, contentDescription = null, tint = Color(0xFFE65100), modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "Verificação do BI em análise. Carregamentos e transferências serão desbloqueados após aprovação.",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = Color(0xFFE65100),
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Verifique o BI da sua Loja para desbloquear carregamentos, transferências P2P e ganhar +${ProductRepository.VERIFIED_WELCOME_BONUS_DT} DT de bónus.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                        if (onRequestInlineBiForm != null || onOpenVerifyAccount != null) {
+                            Button(
+                                onClick = {
+                                    onRequestInlineBiForm?.invoke() ?: onOpenVerifyAccount?.invoke()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("wallet_verify_for_bonus_button"),
+                            ) {
+                                Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Verificar BI (+300 DT Bónus)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. CARREGAMENTO INLINE (quando aberto em ecrã único sem subsecção separada)
+        if (canTopUpAndTransfer && profile != null && onOpenTopUp == null) {
+            AnimatedVisibility(
+                visible = showInlineTopUp,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                WalletTopUpSection(
+                    profile = profile,
+                    adminConfig = adminConfig,
+                    receipts = receipts,
+                    onOpenVerifyAccount = { onRequestInlineBiForm?.invoke() ?: onOpenVerifyAccount?.invoke() },
+                    onSubmitWalletTopUp = onSubmitWalletTopUp,
+                )
+            }
+        }
+
+        // 3. TRANSFERÊNCIA P2P (Lojas Verificadas)
+        if (canTopUpAndTransfer && profile != null) {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = "Transferir DT para Outra Conta",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                    Text(
+                        text = "Envie DT para qualquer membro ou loja usando o Nº de Conta pessoal.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = recipientAccountInput,
+                            onValueChange = {
+                                recipientAccountInput = it.uppercase().trim()
+                                checkedRecipient = null
+                                recipientLookupMessage = null
+                            },
+                            label = { Text("Nº Conta Destino") },
+                            placeholder = { Text("Ex: AM-123456") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("wallet_transfer_account_input"),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val acct = recipientAccountInput.trim()
+                                if (acct.length < 4 || onFindRecipientByAccount == null) {
+                                    Toast.makeText(context, "Informe o Nº de conta completo.", Toast.LENGTH_SHORT).show()
+                                    return@OutlinedButton
+                                }
+                                isLookingUpRecipient = true
+                                onFindRecipientByAccount(acct) { res ->
+                                    isLookingUpRecipient = false
+                                    res.onSuccess { found ->
+                                        checkedRecipient = found
+                                        recipientLookupMessage = if (found != null) {
+                                            "Destinatário: ${found.name} (${if (found.isVerifiedSeller()) "Verificado ✓" else "Membro"})"
+                                        } else {
+                                            "Nenhuma conta encontrada com o nº $acct."
+                                        }
+                                    }.onFailure { err ->
+                                        checkedRecipient = null
+                                        recipientLookupMessage = err.message ?: "Erro ao verificar conta."
+                                    }
+                                }
+                            },
+                            enabled = !isLookingUpRecipient && !isTransferring,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("wallet_verify_recipient_button"),
+                        ) {
+                            Text(if (isLookingUpRecipient) "..." else "Verificar")
+                        }
+                    }
+
+                    if (!recipientLookupMessage.isNullOrBlank()) {
+                        Text(
+                            text = recipientLookupMessage ?: "",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = if (checkedRecipient != null) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = transferAmountInput,
+                        onValueChange = { raw -> transferAmountInput = raw.filter { it.isDigit() }.take(8) },
+                        label = { Text("Valor em DT (mín. ${ProductRepository.MIN_TRANSFER_DT} DT)") },
+                        placeholder = { Text("Ex: 100") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("wallet_transfer_amount_input"),
+                    )
+
+                    OutlinedTextField(
+                        value = transferNoteInput,
+                        onValueChange = { transferNoteInput = it.take(80) },
+                        label = { Text("Motivo / Nota (opcional)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("wallet_transfer_note_input"),
+                    )
+
+                    Button(
+                        onClick = {
+                            val amt = transferAmountInput.toLongOrNull() ?: 0L
+                            val acct = recipientAccountInput.trim().uppercase()
+                            if (acct.length < 4 || onTransferDt == null) {
+                                Toast.makeText(context, "Informe o Nº de conta de destino.", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            if (amt < ProductRepository.MIN_TRANSFER_DT) {
+                                Toast.makeText(context, "O valor mínimo é ${ProductRepository.MIN_TRANSFER_DT} DT.", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            val executeTransfer = {
+                                isTransferring = true
+                                onTransferDt(acct, amt, transferNoteInput.trim()) { res ->
+                                    isTransferring = false
+                                    res.onSuccess { result ->
+                                        recipientAccountInput = ""
+                                        checkedRecipient = null
+                                        recipientLookupMessage = null
+                                        transferAmountInput = ""
+                                        transferNoteInput = ""
+                                        Toast.makeText(
+                                            context,
+                                            "Enviou ${FormatUtils.formatDt(amt)} para ${result.recipientName.ifBlank { acct }}!",
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    }.onFailure { err ->
+                                        Toast.makeText(context, err.message ?: "Erro ao transferir DT.", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                            if (biometricTxRequired) {
+                                autenticarBiometria(
+                                    title = "Confirmar Transferência P2P",
+                                    subtitle = "Autorize o envio de ${FormatUtils.formatDt(amt)} para $acct",
+                                ) {
+                                    isBalanceUnlocked = true
+                                    executeTransfer()
+                                }
+                            } else {
+                                executeTransfer()
+                            }
+                        },
+                        enabled = !isTransferring && profile.walletBalanceKz >= ProductRepository.MIN_TRANSFER_DT,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("wallet_send_transfer_button"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (isTransferring) "A transferir..." else "Enviar DT")
+                    }
+                }
+            }
+        }
+
+        // 4. CONVIDAR AMIGOS (+100 DT)
+        if (profile != null) {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Outlined.CardGiftcard, contentDescription = null, tint = Color(0xFF2E7D32))
+                        Text(
+                            text = "Convidar Amigos (+100 DT)",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                    Text(
+                        text = "Partilhe o seu código pessoal. Quando um amigo criar conta com o seu código, recebe +${ProductRepository.REFERRAL_BONUS_DT} DT na carteira!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = Color(0xFF2E7D32).copy(alpha = 0.10f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Seu Código: $displayAccount",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFF1B5E20),
+                            )
+                            Text(
+                                text = "${referralStats.totalInvites} amigo(s) convidado(s) • Total ganho: +${FormatUtils.formatDt(referralStats.totalBonusDt)}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = Color(0xFF2E7D32),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                clipboardManager.setText(AnnotatedString(displayAccount))
+                                Toast.makeText(context, "Código copiado: $displayAccount", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("wallet_copy_invite_button"),
+                        ) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Copiar Código")
+                        }
+
+                        Button(
+                            onClick = {
+                                ShareHelper.shareInviteCode(context, profile.name, displayAccount)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("wallet_share_invite_button"),
+                        ) {
+                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Convidar")
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. EXTRATO DE MOVIMENTOS
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+                .testTag("wallet_transactions_card"),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Outlined.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = "Extrato de Movimentos",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                    if (walletTransactions.size > 4) {
+                        TextButton(
+                            onClick = { showAllTransactions = !showAllTransactions },
+                            modifier = Modifier.testTag("wallet_toggle_transactions_button"),
+                        ) {
+                            Text(if (showAllTransactions) "Mostrar menos" else "Ver todos (${walletTransactions.size})")
+                            Icon(
+                                imageVector = if (showAllTransactions) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+
+                if (walletTransactions.isEmpty()) {
+                    Text(
+                        text = "Ainda não existem movimentos registados nesta carteira.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    val visibleTxs = if (showAllTransactions) walletTransactions else walletTransactions.take(4)
+                    visibleTxs.forEachIndexed { idx, tx ->
+                        val isCredit = tx.amountKz >= 0L
+                        val amountColor = if (isCredit) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error
+                        val txIcon = when (tx.type) {
+                            WalletTxType.SPONSOR_AD -> Icons.Outlined.LocalFireDepartment
+                            WalletTxType.BONUS, WalletTxType.REFERRAL_BONUS -> Icons.Outlined.CardGiftcard
+                            WalletTxType.TOPUP, WalletTxType.TRANSFER_IN -> Icons.Outlined.ArrowDownward
+                            else -> Icons.Outlined.ArrowUpward
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = amountColor.copy(alpha = 0.12f),
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = txIcon,
+                                        contentDescription = null,
+                                        tint = amountColor,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = tx.description,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = FormatUtils.formatDate(tx.createdAt),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (tx.syncStatus != "SYNCED") {
+                                        Text(
+                                            text = if (tx.syncStatus == "FAILED") "• Falhou" else "• Pendente",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (tx.syncStatus == "FAILED") MaterialTheme.colorScheme.error else Color(0xFFD98218),
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = (if (isCredit) "+" else "-") + FormatUtils.formatDt(kotlin.math.abs(tx.amountKz)),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = amountColor,
+                            )
+                        }
+                        if (idx < visibleTxs.lastIndex) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. PATROCÍNIO & PUBLICAÇÃO ILIMITADA
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f), MaterialTheme.shapes.large),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Outlined.LocalFireDepartment, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                    Text(
+                        text = "Patrocínio de Publicações (DT)",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+                Text(
+                    text = "A publicação é 100% gratuita e ilimitada. O saldo DT serve para impulsionar publicações (desde ${ProductRepository.SPONSOR_PRICE_12H_DT} DT Local / ${ProductRepository.SPONSOR_PRICE_1D_DT} DT Nacional) e transferir para outras contas.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+private data class BoostDialogTarget(
+    val id: String,
+    val title: String,
+    val isProduct: Boolean,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun UnifiedMyAdsSection(
+    myProducts: List<ProductEntity>,
+    comunidadePosts: List<SocialFeedPostEntity>,
+    mundoPosts: List<SocialFeedPostEntity>,
+    initialTab: String,
+    walletBalanceKz: Long,
+    isStoreAccount: Boolean,
+    isVerifiedAccount: Boolean,
+    onProductClick: (String) -> Unit,
+    onRenewProduct: (ProductEntity) -> Unit,
+    onBoostItemWithWallet: (targetId: String, isProduct: Boolean, scope: String, days: Int, onResult: (Result<Unit>) -> Unit) -> Unit,
+    onGoToWalletOrTopUp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val now = System.currentTimeMillis()
+    val socialPosts = remember(comunidadePosts, mundoPosts) {
+        (comunidadePosts + mundoPosts).distinctBy { it.id }.sortedByDescending { it.createdAt }
+    }
+
+    var selectedTab by remember(initialTab, isStoreAccount) {
+        mutableStateOf(
+            when {
+                !isStoreAccount && myProducts.isEmpty() -> "SOCIAL"
+                initialTab == FeedType.COMUNIDADE || initialTab == FeedType.MUNDO || initialTab == "SOCIAL" -> "SOCIAL"
+                else -> "MERCADO"
+            },
+        )
+    }
+
+    var boostTarget by remember { mutableStateOf<BoostDialogTarget?>(null) }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (isStoreAccount || myProducts.isNotEmpty()) {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = selectedTab == "MERCADO",
+                    onClick = { selectedTab = "MERCADO" },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    modifier = Modifier.testTag("my_ads_tab_mercado"),
+                ) {
+                    Text("Mercado (${myProducts.size})")
+                }
+                SegmentedButton(
+                    selected = selectedTab == "SOCIAL",
+                    onClick = { selectedTab = "SOCIAL" },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    modifier = Modifier.testTag("my_ads_tab_social"),
+                ) {
+                    Text("Comunidade & Mundo (${socialPosts.size})")
+                }
+            }
+        }
+
+        if (selectedTab == "MERCADO") {
+            if (myProducts.isEmpty()) {
+                EmptyMyAdsCard("Ainda não tem anúncios publicados no Mercado.")
+            } else {
+                myProducts.forEach { prod ->
+                    val expired = prod.isExpired(now)
+                    val sponsored = prod.isSponsorActive(now)
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+                            .clip(MaterialTheme.shapes.large)
+                            .clickable { onProductClick(prod.id) },
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Storefront,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = prod.title,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (sponsored) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                    ) {
+                                        Text(
+                                            text = "🔥 Patrocinado",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                } else if (expired) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                    ) {
+                                        Text(
+                                            text = "Expirado",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "${FormatUtils.formatPrice(prod.priceKwanza, prod.priceOnRequest)} • ${prod.originMunicipality}, ${prod.originProvince}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (!sponsored) {
+                                    Button(
+                                        onClick = {
+                                            boostTarget = BoostDialogTarget(
+                                                id = prod.id,
+                                                title = prod.title,
+                                                isProduct = true,
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("my_ad_boost_${prod.id}"),
+                                    ) {
+                                        Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Impulsionar")
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onRenewProduct(prod)
+                                        Toast.makeText(context, "Anúncio renovado!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("my_ad_renew_${prod.id}"),
+                                ) {
+                                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Renovar")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            if (socialPosts.isEmpty()) {
+                EmptyMyAdsCard("Ainda não tem publicações na Comunidade ou no Mundo.")
+            } else {
+                socialPosts.forEach { post ->
+                    val sponsored = post.isSponsorActive(now)
+                    val displayTitle = post.title.ifBlank { post.description.take(45) }
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = displayTitle,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (sponsored) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                    ) {
+                                        Text(
+                                            text = "🔥 Impulsionado",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = post.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${if (post.feedType == FeedType.MUNDO) "Mundo" else "Comunidade"} • ${FormatUtils.formatRelativeTime(post.createdAt)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (!sponsored) {
+                                    Button(
+                                        onClick = {
+                                            boostTarget = BoostDialogTarget(
+                                                id = post.id,
+                                                title = displayTitle,
+                                                isProduct = false,
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("my_social_boost_${post.id}"),
+                                    ) {
+                                        Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Impulsionar")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    boostTarget?.let { target ->
+        var selectedScope by remember(target.id) { mutableStateOf(SponsorScope.LOCAL) }
+        var selectedDays by remember(target.id) { mutableIntStateOf(1) }
+        var isBoosting by remember(target.id) { mutableStateOf(false) }
+
+        val cost = ProductRepository.boostCostForScopeAndDays(selectedScope, selectedDays)
+        val hasEnough = walletBalanceKz >= cost
+
+        AlertDialog(
+            onDismissRequest = { if (!isBoosting) boostTarget = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.LocalFireDepartment,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                )
+            },
+            title = { Text("Impulsionar Publicação") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = target.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text("Alcance:", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = selectedScope == SponsorScope.LOCAL,
+                            onClick = { selectedScope = SponsorScope.LOCAL },
+                            label = { Text("Local (desde 50 DT)") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            ),
+                        )
+                        FilterChip(
+                            selected = selectedScope == SponsorScope.NATIONAL,
+                            onClick = { selectedScope = SponsorScope.NATIONAL },
+                            label = { Text("Todo Angola (desde 100 DT)") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            ),
+                        )
+                    }
+                    Text("Duração:", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1, 3, 7).forEach { days ->
+                            val dCost = ProductRepository.boostCostForScopeAndDays(selectedScope, days)
+                            FilterChip(
+                                selected = selectedDays == days,
+                                onClick = { selectedDays = days },
+                                label = { Text("${days}d • ${FormatUtils.formatDt(dCost)}") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                ),
+                            )
+                        }
+                    }
+                    HorizontalDivider()
+                    Text(
+                        text = "Saldo atual: ${FormatUtils.formatDt(walletBalanceKz)} • Custo: ${FormatUtils.formatDt(cost)}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (hasEnough) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    )
+                    if (!hasEnough) {
+                        Text(
+                            text = when {
+                                !isStoreAccount -> "Saldo insuficiente. Receba DT no seu Nº de Conta ou convide amigos (+100 DT)."
+                                !isVerifiedAccount -> "Saldo insuficiente. Verifique o BI da sua loja para receber +300 DT e carregar."
+                                else -> "Saldo insuficiente. Carregue a sua carteira para impulsionar."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (hasEnough) {
+                    Button(
+                        onClick = {
+                            isBoosting = true
+                            onBoostItemWithWallet(target.id, target.isProduct, selectedScope, selectedDays) { res ->
+                                isBoosting = false
+                                res.onSuccess {
+                                    boostTarget = null
+                                    Toast.makeText(context, "Publicação impulsionada!", Toast.LENGTH_SHORT).show()
+                                }.onFailure { err ->
+                                    Toast.makeText(context, err.message ?: "Erro ao impulsionar.", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        enabled = !isBoosting,
+                    ) {
+                        Text(if (isBoosting) "A aplicar..." else "Confirmar (-${FormatUtils.formatDt(cost)})")
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            boostTarget = null
+                            onGoToWalletOrTopUp()
+                        },
+                    ) {
+                        Text(
+                            when {
+                                !isStoreAccount -> "Abrir Carteira"
+                                !isVerifiedAccount -> "Verificar BI / Carteira"
+                                else -> "Carregar a Carteira"
+                            },
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { if (!isBoosting) boostTarget = null },
+                    enabled = !isBoosting,
+                ) {
+                    Text("Cancelar")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun EmptyMyAdsCard(message: String) {
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.AccountBalanceWallet,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(28.dp),
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}

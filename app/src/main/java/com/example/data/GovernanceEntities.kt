@@ -197,6 +197,9 @@ interface PaymentReceiptDao {
 
     @Query("UPDATE payment_receipts SET status = :status, rejectionReason = :reason, reviewedAt = :reviewedAt WHERE id = :id")
     suspend fun updateStatus(id: String, status: String, reason: String, reviewedAt: Long)
+
+    @Query("DELETE FROM payment_receipts")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -230,6 +233,9 @@ interface AppNotificationDao {
 
     @Query("DELETE FROM app_notifications WHERE createdAt < :cutoffMs")
     suspend fun deleteOlderThan(cutoffMs: Long)
+
+    @Query("DELETE FROM app_notifications")
+    suspend fun clearAll()
 }
 
 @Dao

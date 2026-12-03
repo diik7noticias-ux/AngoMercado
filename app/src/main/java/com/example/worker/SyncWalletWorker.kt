@@ -45,12 +45,37 @@ class SyncWalletWorker(
                         amountDt = amountDt,
                         note = note,
                     )
-                    if (transferRes.isSuccess && transferRes.getOrNull()?.ok == true) {
+                    val outcome = transferRes.getOrNull()
+                    if (transferRes.isSuccess && outcome?.ok == true) {
                         cloudClient.upsertWalletTransactionCloud(tx.copy(syncStatus = "SYNCED"))
                         container.database.walletTransactionDao().updateSyncStatus(tx.id, "SYNCED")
                         Result.success()
-                    } else if (transferRes.isSuccess && transferRes.getOrNull()?.ok == false) {
-                        Result.retry()
+                    } else if (transferRes.isSuccess && outcome?.ok == false) {
+                        // Rejeição definitiva do servidor (saldo insuficiente, conta inválida, etc.):
+                        // estornar dedução otimista local e marcar como FAILED em vez de tentar para sempre.
+                        val profileDao = container.database.sellerProfileDao()
+                        val currentProfile = profileDao.getProfileSnapshot()
+                        if (currentProfile != null && currentProfile.deviceId == tx.deviceId) {
+                            profileDao.saveProfile(
+                                currentProfile.copy(
+                                    walletBalanceKz = currentProfile.walletBalanceKz + amountDt,
+                                    updatedAt = System.currentTimeMillis(),
+                                ),
+                            )
+                        }
+                        container.database.walletTransactionDao().updateSyncStatus(tx.id, "FAILED")
+                        val reason = outcome.error.ifBlank { "Transferência recusada pelo servidor." }
+                        container.database.appNotificationDao().insertNotification(
+                            com.example.data.AppNotificationEntity(
+                                id = "notif_${tx.id.takeLast(8)}",
+                                title = "Transferência não concluída",
+                                message = "$reason O valor de $amountDt DT foi reposto na sua carteira.",
+                                category = "PAYMENT",
+                                isRead = false,
+                                createdAt = System.currentTimeMillis(),
+                            ),
+                        )
+                        Result.failure()
                     } else {
                         Result.retry()
                     }

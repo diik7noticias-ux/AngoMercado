@@ -2364,12 +2364,19 @@ class SupabaseCloudClient(
                         add(
                             ChatConversationEntity(
                                 id = o.getString("id"),
-                                contextType = o.optString("context_type", ChatContextType.MARKET),
+                                contextType = o.optString("context_type", ChatContextType.PERSONAL),
                                 contextTitle = o.optString("context_title"),
                                 peerId = o.optString("peer_id"),
                                 peerName = o.optString("peer_name", "Contacto Konexão"),
                                 peerPhone = o.optString("peer_phone"),
                                 peerAvatar = o.optString("peer_avatar"),
+                                peerAccountType = o.optString("peer_account_type", AccountType.PERSON),
+                                peerBadge = o.optString("peer_badge"),
+                                initiatorId = o.optString("initiator_id"),
+                                initiatorName = o.optString("initiator_name"),
+                                initiatorPhone = o.optString("initiator_phone"),
+                                initiatorAccountType = o.optString("initiator_account_type", AccountType.PERSON),
+                                initiatorBadge = o.optString("initiator_badge"),
                                 lastMessageText = o.optString("last_message_text"),
                                 lastMessageAt = o.optLong("last_message_at", System.currentTimeMillis()),
                             ),
@@ -2383,7 +2390,7 @@ class SupabaseCloudClient(
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.success(Unit)
             runCatching {
-                val payload = JSONObject().apply {
+                fun buildPayload(includeExtended: Boolean): JSONObject = JSONObject().apply {
                     put("id", conv.id)
                     put("context_type", conv.contextType)
                     put("context_title", conv.contextTitle)
@@ -2393,14 +2400,36 @@ class SupabaseCloudClient(
                     put("peer_avatar", conv.peerAvatar)
                     put("last_message_text", conv.lastMessageText)
                     put("last_message_at", conv.lastMessageAt)
+                    if (includeExtended) {
+                        put("peer_account_type", conv.peerAccountType)
+                        put("peer_badge", conv.peerBadge)
+                        put("initiator_id", conv.initiatorId)
+                        put("initiator_name", conv.initiatorName)
+                        put("initiator_phone", conv.initiatorPhone)
+                        put("initiator_account_type", conv.initiatorAccountType)
+                        put("initiator_badge", conv.initiatorBadge)
+                    }
                 }
                 val req = Request.Builder()
                     .url("$baseUrl/rest/v1/conversations?on_conflict=id")
                     .withSupabaseHeaders("resolution=merge-duplicates")
-                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .post(buildPayload(true).toString().toRequestBody(jsonMediaType))
                     .build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("Erro conversa (${resp.code})")
+                val firstCode = client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) return@runCatching
+                    resp.code
+                }
+                if (firstCode == 400 || firstCode == 404) {
+                    val fallbackReq = Request.Builder()
+                        .url("$baseUrl/rest/v1/conversations?on_conflict=id")
+                        .withSupabaseHeaders("resolution=merge-duplicates")
+                        .post(buildPayload(false).toString().toRequestBody(jsonMediaType))
+                        .build()
+                    client.newCall(fallbackReq).execute().use { resp ->
+                        if (!resp.isSuccessful) throw IllegalStateException("Erro conversa (${resp.code})")
+                    }
+                } else {
+                    throw IllegalStateException("Erro conversa ($firstCode)")
                 }
             }
         }
@@ -2435,6 +2464,8 @@ class SupabaseCloudClient(
                                 replyToText = o.optString("reply_to_text"),
                                 replyToSender = o.optString("reply_to_sender"),
                                 isEdited = o.optBoolean("is_edited", false),
+                                deliveryStatus = o.optString("delivery_status", MessageDeliveryStatus.SENT)
+                                    .ifBlank { MessageDeliveryStatus.SENT },
                                 createdAt = o.optLong("created_at", System.currentTimeMillis()),
                             ),
                         )
@@ -2447,7 +2478,7 @@ class SupabaseCloudClient(
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.success(Unit)
             runCatching {
-                val payload = JSONObject().apply {
+                fun buildPayload(includeDeliveryStatus: Boolean): JSONObject = JSONObject().apply {
                     put("id", msg.id)
                     put("conversation_id", msg.conversationId)
                     put("sender_id", msg.senderId)
@@ -2457,14 +2488,109 @@ class SupabaseCloudClient(
                     put("reply_to_sender", msg.replyToSender)
                     put("is_edited", msg.isEdited)
                     put("created_at", msg.createdAt)
+                    if (includeDeliveryStatus) {
+                        put("delivery_status", msg.deliveryStatus)
+                    }
                 }
                 val req = Request.Builder()
                     .url("$baseUrl/rest/v1/messages?on_conflict=id")
                     .withSupabaseHeaders("resolution=merge-duplicates")
-                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .post(buildPayload(true).toString().toRequestBody(jsonMediaType))
+                    .build()
+                val firstCode = client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) return@runCatching
+                    resp.code
+                }
+                if (firstCode == 400 || firstCode == 404) {
+                    val fallbackReq = Request.Builder()
+                        .url("$baseUrl/rest/v1/messages?on_conflict=id")
+                        .withSupabaseHeaders("resolution=merge-duplicates")
+                        .post(buildPayload(false).toString().toRequestBody(jsonMediaType))
+                        .build()
+                    client.newCall(fallbackReq).execute().use { resp ->
+                        if (!resp.isSuccessful) throw IllegalStateException("Erro mensagem (${resp.code})")
+                    }
+                } else {
+                    throw IllegalStateException("Erro mensagem ($firstCode)")
+                }
+            }
+        }
+
+    suspend fun updateMessagesDeliveryStatusCloud(
+        conversationId: String,
+        senderId: String,
+        upToCreatedAt: Long,
+        newStatus: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured || conversationId.isBlank() || senderId.isBlank()) {
+            return@withContext Result.success(Unit)
+        }
+        runCatching {
+            val encConv = java.net.URLEncoder.encode(conversationId.trim(), "UTF-8")
+            val encSender = java.net.URLEncoder.encode(senderId.trim(), "UTF-8")
+            val filter = if (newStatus == MessageDeliveryStatus.DELIVERED) {
+                "&delivery_status=neq.READ"
+            } else {
+                ""
+            }
+            val payload = JSONObject().apply {
+                put("delivery_status", newStatus)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/messages?conversation_id=eq.$encConv&sender_id=eq.$encSender&created_at=lte.$upToCreatedAt$filter")
+                .withSupabaseHeaders()
+                .patch(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 400 && resp.code != 404) {
+                    throw IllegalStateException("Erro estado entrega (${resp.code})")
+                }
+            }
+        }
+    }
+
+    suspend fun deleteMessageCloud(messageId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || messageId.isBlank()) return@withContext Result.success(Unit)
+            runCatching {
+                val enc = java.net.URLEncoder.encode(messageId.trim(), "UTF-8")
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/messages?id=eq.$enc")
+                    .withSupabaseHeaders()
+                    .delete()
                     .build()
                 client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("Erro mensagem (${resp.code})")
+                    if (!resp.isSuccessful && resp.code != 404) {
+                        throw IllegalStateException("Erro ao apagar mensagem (${resp.code})")
+                    }
+                }
+            }
+        }
+
+    suspend fun deleteConversationCloud(conversationId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || conversationId.isBlank()) return@withContext Result.success(Unit)
+            runCatching {
+                val enc = java.net.URLEncoder.encode(conversationId.trim(), "UTF-8")
+                val delMsgsReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/messages?conversation_id=eq.$enc")
+                    .withSupabaseHeaders()
+                    .delete()
+                    .build()
+                client.newCall(delMsgsReq).execute().use { resp ->
+                    if (!resp.isSuccessful && resp.code != 404) {
+                        throw IllegalStateException("Erro ao apagar mensagens (${resp.code})")
+                    }
+                }
+                val delConvReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/conversations?id=eq.$enc")
+                    .withSupabaseHeaders()
+                    .delete()
+                    .build()
+                client.newCall(delConvReq).execute().use { resp ->
+                    if (!resp.isSuccessful && resp.code != 404) {
+                        throw IllegalStateException("Erro ao apagar conversa (${resp.code})")
+                    }
                 }
             }
         }

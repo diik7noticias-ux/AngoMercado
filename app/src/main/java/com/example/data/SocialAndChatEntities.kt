@@ -29,9 +29,33 @@ object EmotionalCategory {
 }
 
 object ChatContextType {
+    const val COMMERCIAL = "COMMERCIAL"
+    const val PERSONAL = "PERSONAL"
+
+    // Legado (mantido apenas para compatibilidade de registos antigos na BD/Supabase)
     const val MARKET = "MARKET"
     const val COMMUNITY = "COMMUNITY"
     const val DIRECT = "DIRECT"
+
+    fun isCommercial(value: String): Boolean =
+        value == COMMERCIAL || value == MARKET
+}
+
+object MessageDeliveryStatus {
+    const val SENDING = "SENDING"
+    const val SENT = "SENT"
+    const val DELIVERED = "DELIVERED"
+    const val READ = "READ"
+
+    fun rank(status: String): Int = when (status) {
+        READ -> 3
+        DELIVERED -> 2
+        SENT -> 1
+        else -> 0
+    }
+
+    fun maxOfStatus(a: String, b: String): String =
+        if (rank(a) >= rank(b)) a else b
 }
 
 @Entity(tableName = "social_feed_posts")
@@ -122,17 +146,30 @@ data class SocialFeedCommentEntity(
 @Entity(tableName = "chat_conversations")
 data class ChatConversationEntity(
     @PrimaryKey val id: String,
-    val contextType: String = ChatContextType.MARKET,
+    val contextType: String = ChatContextType.PERSONAL,
     val contextTitle: String = "",
     val peerId: String = "",
     val peerName: String,
     val peerPhone: String = "",
     val peerAvatar: String = "",
+    val peerAccountType: String = AccountType.PERSON,
+    val peerBadge: String = "",
+    val initiatorId: String = "",
+    val initiatorName: String = "",
+    val initiatorPhone: String = "",
+    val initiatorAccountType: String = AccountType.PERSON,
+    val initiatorBadge: String = "",
     val lastMessageText: String = "",
     val lastMessageAt: Long = System.currentTimeMillis(),
     val unreadCount: Int = 0,
     val isFavorite: Boolean = false,
-)
+) {
+    fun isCommercialPeer(): Boolean =
+        peerAccountType == AccountType.STORE ||
+            ChatContextType.isCommercial(contextType) ||
+            peerBadge.contains("Empresa", ignoreCase = true) ||
+            peerBadge.contains("Loja", ignoreCase = true)
+}
 
 @Entity(tableName = "chat_messages")
 data class ChatMessageEntity(
@@ -144,6 +181,7 @@ data class ChatMessageEntity(
     val replyToText: String = "",
     val replyToSender: String = "",
     val isEdited: Boolean = false,
+    val deliveryStatus: String = MessageDeliveryStatus.SENT,
     val createdAt: Long = System.currentTimeMillis(),
 )
 
@@ -267,6 +305,9 @@ interface ChatDao {
     @Query("SELECT * FROM chat_conversations ORDER BY isFavorite DESC, lastMessageAt DESC")
     fun observeConversations(): Flow<List<ChatConversationEntity>>
 
+    @Query("SELECT * FROM chat_conversations ORDER BY isFavorite DESC, lastMessageAt DESC")
+    suspend fun getAllConversationsSnapshot(): List<ChatConversationEntity>
+
     @Query("SELECT * FROM chat_conversations WHERE id = :id LIMIT 1")
     suspend fun getConversationById(id: String): ChatConversationEntity?
 
@@ -288,6 +329,9 @@ interface ChatDao {
     @Query("SELECT * FROM chat_messages WHERE conversationId = :conversationId ORDER BY createdAt ASC")
     fun observeMessages(conversationId: String): Flow<List<ChatMessageEntity>>
 
+    @Query("SELECT * FROM chat_messages WHERE conversationId = :conversationId ORDER BY createdAt ASC")
+    suspend fun getMessagesSnapshot(conversationId: String): List<ChatMessageEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMessage(message: ChatMessageEntity)
 
@@ -297,11 +341,28 @@ interface ChatDao {
     @Query("UPDATE chat_messages SET text = :newText, isEdited = 1 WHERE id = :messageId")
     suspend fun editMessage(messageId: String, newText: String)
 
+    @Query("UPDATE chat_messages SET deliveryStatus = :status WHERE id = :messageId")
+    suspend fun updateMessageDeliveryStatus(messageId: String, status: String)
+
+    @Query("UPDATE chat_messages SET deliveryStatus = :status WHERE conversationId = :conversationId AND senderId = :senderId AND createdAt <= :upToCreatedAt AND deliveryStatus != 'READ'")
+    suspend fun markOutgoingMessagesStatus(
+        conversationId: String,
+        senderId: String,
+        upToCreatedAt: Long,
+        status: String,
+    )
+
     @Query("DELETE FROM chat_messages WHERE id = :messageId")
     suspend fun deleteMessage(messageId: String)
 
     @Query("DELETE FROM chat_messages WHERE conversationId = :conversationId")
     suspend fun deleteMessagesForConversation(conversationId: String)
+
+    @Query("DELETE FROM chat_conversations")
+    suspend fun clearAllConversations()
+
+    @Query("DELETE FROM chat_messages")
+    suspend fun clearAllMessages()
 }
 
 @Dao
@@ -419,6 +480,9 @@ interface UserConnectionDao {
 
     @Query("DELETE FROM user_connections WHERE id LIKE 'conn_seed_%'")
     suspend fun deleteSeedConnections()
+
+    @Query("DELETE FROM user_connections")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -434,6 +498,9 @@ interface SavedPostDao {
 
     @Query("DELETE FROM saved_posts WHERE targetId = :targetId")
     suspend fun deleteById(targetId: String)
+
+    @Query("DELETE FROM saved_posts")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -449,5 +516,8 @@ interface FeedbackReportDao {
 
     @Query("UPDATE feedback_reports SET status = :status WHERE id = :id")
     suspend fun updateStatus(id: String, status: String)
+
+    @Query("DELETE FROM feedback_reports")
+    suspend fun clearAll()
 }
 

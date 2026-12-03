@@ -164,6 +164,11 @@ fun ProductDetailScreen(
         }
     }
 
+    val isOwner = product != null && sellerProfile != null && (
+        (sellerProfile.contact.isNotBlank() && sellerProfile.contact == product.sellerContact) ||
+            (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(product.sellerName, ignoreCase = true))
+        )
+
     BackHandler(onBack = onBack)
 
     Scaffold(
@@ -197,15 +202,17 @@ fun ProductDetailScreen(
                                 contentDescription = "Partilhar produto",
                             )
                         }
-                        IconButton(
-                            onClick = { showDeleteDialog = true },
-                            modifier = Modifier.testTag("detail_delete_icon"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
-                                contentDescription = "Apagar produto",
-                                tint = MaterialTheme.colorScheme.error,
-                            )
+                        if (isOwner) {
+                            IconButton(
+                                onClick = { showDeleteDialog = true },
+                                modifier = Modifier.testTag("detail_delete_icon"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Apagar produto",
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            }
                         }
                     }
                 },
@@ -258,10 +265,6 @@ fun ProductDetailScreen(
         val mediaType = product.mediaTypeEnum()
         val isExpired = product.isExpired()
         val remainingHours = product.remainingHours()
-        val isOwner = sellerProfile != null && (
-            (sellerProfile.contact.isNotBlank() && sellerProfile.contact == product.sellerContact) ||
-                (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(product.sellerName, ignoreCase = true))
-            )
 
         Box(
             modifier = Modifier
@@ -669,7 +672,11 @@ fun ProductDetailScreen(
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Text(
-                                            text = "Vendedor / Anunciante: ${product.sellerName}",
+                                            text = if (product.isWantedRequest()) {
+                                                "Procurado por: ${product.sellerName}"
+                                            } else {
+                                                "Anunciante: ${product.sellerName}"
+                                            },
                                             style = MaterialTheme.typography.titleSmall,
                                             color = MaterialTheme.colorScheme.onSurface,
                                         )
@@ -897,24 +904,25 @@ fun ProductDetailScreen(
                         Text("Partilhar com Amigos")
                     }
 
-                    // Delete Button
-                    OutlinedButton(
-                        onClick = { showDeleteDialog = true },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("detail_delete_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Apagar Anúncio")
+                    if (isOwner) {
+                        OutlinedButton(
+                            onClick = { showDeleteDialog = true },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("detail_delete_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Apagar Anúncio")
+                        }
                     }
                 }
             }
@@ -958,7 +966,12 @@ fun ProductDetailScreen(
                 (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(product.sellerName, ignoreCase = true))
             )
         val initialTier = inferAuthorAccountTier(
-            badge = if (product.sellerVerified) "Verificado" else "Básico",
+            badge = when {
+                product.isStoreAuthor() && product.sellerVerified -> "Empresa Verificada"
+                product.isStoreAuthor() -> "Loja Oficial"
+                product.sellerVerified -> "Verificado"
+                else -> "Básico"
+            },
             isVerified = product.sellerVerified,
             remoteProfile = if (isSelf) sellerProfile else null,
         )

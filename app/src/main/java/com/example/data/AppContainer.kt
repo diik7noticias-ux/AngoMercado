@@ -125,11 +125,17 @@ class AppContainer private constructor(application: Application) {
                 }
                 val pendingTxs = database.walletTransactionDao().getPendingTransactions()
                 pendingTxs.forEach { tx ->
+                    val recoveredRecipient = if (tx.type == com.example.data.WalletTxType.TRANSFER_OUT) {
+                        val afterPrefix = tx.description.substringAfter("Transferência para ", "").trim()
+                        afterPrefix.substringBefore(" •").trim().takeIf { !it.contains("(") && it.length >= 4 }.orEmpty()
+                    } else {
+                        ""
+                    }
                     syncQueueManager.scheduleWalletSync(
                         txId = tx.id,
-                        recipientAccount = "",
+                        recipientAccount = recoveredRecipient,
                         amountDt = kotlin.math.abs(tx.amountKz),
-                        note = tx.description,
+                        note = tx.description.substringAfter(" • ", ""),
                     )
                 }
             } catch (e: Exception) {}

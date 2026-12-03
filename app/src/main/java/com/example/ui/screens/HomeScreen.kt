@@ -623,6 +623,7 @@ fun HomeScreen(
     activeContactProduct?.let { product ->
         HomeContactOwnerDialog(
             product = product,
+            isLoggedIn = sellerProfile != null,
             onStartInternalChat = {
                 activeContactProduct = null
                 onOpenMarketChat(product)
@@ -647,7 +648,12 @@ fun HomeScreen(
                 (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(product.sellerName, ignoreCase = true))
             )
         val initialTier = inferAuthorAccountTier(
-            badge = if (product.sellerVerified) "Verificado" else "Básico",
+            badge = when {
+                product.isStoreAuthor() && product.sellerVerified -> "Empresa Verificada"
+                product.isStoreAuthor() -> "Loja Oficial"
+                product.sellerVerified -> "Verificado"
+                else -> "Básico"
+            },
             isVerified = product.sellerVerified,
             remoteProfile = if (isSelf) sellerProfile else null,
         )
@@ -727,7 +733,7 @@ fun HomeScreen(
             )
         val isVerifiedBadge = post.authorBadge.contains("Verificad", ignoreCase = true)
         val initialTier = inferAuthorAccountTier(
-            badge = post.authorBadge,
+            badge = post.authorBadge.ifBlank { if (post.isStoreAuthor()) "Loja Oficial" else "Membro" },
             isVerified = isVerifiedBadge,
             isSeed = post.isSeed,
             remoteProfile = if (isSelf) sellerProfile else null,
@@ -771,6 +777,7 @@ fun HomeScreen(
 @Composable
 private fun HomeContactOwnerDialog(
     product: ProductEntity,
+    isLoggedIn: Boolean,
     onStartInternalChat: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -849,7 +856,13 @@ private fun HomeContactOwnerDialog(
                 ) {
                     Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Conversar na Konexão")
+                    Text(
+                        if (isLoggedIn) {
+                            "Conversar na Konexão"
+                        } else {
+                            "Conversar na Konexão (requer conta)"
+                        },
+                    )
                 }
                 if (waInternational.isNotBlank()) {
                     OutlinedButton(

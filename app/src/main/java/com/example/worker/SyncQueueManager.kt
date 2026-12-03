@@ -46,6 +46,10 @@ class SyncQueueManager(private val context: Context) {
             .addTag("sync_wallet_$txId")
             .build()
 
-        workManager.enqueue(syncRequest)
+        workManager.enqueueUniqueWork(
+            "sync_wallet_$txId",
+            androidx.work.ExistingWorkPolicy.KEEP,
+            syncRequest,
+        )
     }
 }

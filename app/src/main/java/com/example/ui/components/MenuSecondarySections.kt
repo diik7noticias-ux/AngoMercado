@@ -282,6 +282,7 @@ fun MenuSavedAndStatsSection(
     mundoPosts: List<SocialFeedPostEntity>,
     onRemoveSaved: (SavedPostEntity) -> Unit,
     onOpenProduct: (String) -> Unit,
+    onOpenSocialPost: (String) -> Unit = {},
 ) {
     val totalMarketLikes = marketProducts.sumOf { it.likesCount }
     val totalSocialLikes = comunidadePosts.sumOf { it.likesCount } + mundoPosts.sumOf { it.likesCount }
@@ -370,6 +371,8 @@ fun MenuSavedAndStatsSection(
                     }
                     if (saved.targetType == "MERCADO") {
                         TextButton(onClick = { onOpenProduct(saved.targetId) }) { Text("Ver") }
+                    } else {
+                        TextButton(onClick = { onOpenSocialPost(saved.targetId) }) { Text("Ver") }
                     }
                     IconButton(onClick = { onRemoveSaved(saved) }) {
                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remover dos guardados", tint = MaterialTheme.colorScheme.error)
@@ -499,12 +502,14 @@ fun MenuSettingsSection(
     themeMode: String,
     wellbeingDailyLimit: Int,
     wellbeingPauseMinutes: Int,
+    isLoggedIn: Boolean = true,
     biometricTxRequired: Boolean = false,
     onToggleBiometricTx: (Boolean) -> Unit = {},
     onOpenBiometricSettings: () -> Unit = {},
     onSelectThemeMode: (String) -> Unit,
     onSaveWellbeing: (dailyLimitMinutes: Int, pauseIntervalMinutes: Int) -> Unit,
     onOpenProfileSecurity: () -> Unit,
+    onOpenAuth: () -> Unit = {},
     onOpenPrivacyPolicy: () -> Unit,
 ) {
     var limitSlider by remember(wellbeingDailyLimit) { mutableFloatStateOf(wellbeingDailyLimit.toFloat()) }
@@ -580,64 +585,72 @@ fun MenuSettingsSection(
         }
     }
 
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+    if (isLoggedIn) {
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Icon(Icons.Outlined.Fingerprint, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Column {
-                        Text(
-                            text = "Exigir biometria para transações",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        )
-                        Text(
-                            text = if (biometricTxRequired) "Ativa para saldo e transferências P2P" else "Desativada",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Outlined.Fingerprint, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column {
+                            Text(
+                                text = "Exigir biometria para transações",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            )
+                            Text(
+                                text = if (biometricTxRequired) "Ativa para saldo e transferências P2P" else "Desativada",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
+                    Switch(
+                        checked = biometricTxRequired,
+                        onCheckedChange = onToggleBiometricTx,
+                        modifier = Modifier.testTag("settings_biometric_quick_switch"),
+                    )
                 }
-                Switch(
-                    checked = biometricTxRequired,
-                    onCheckedChange = onToggleBiometricTx,
-                    modifier = Modifier.testTag("settings_biometric_quick_switch"),
-                )
-            }
-            OutlinedButton(
-                onClick = onOpenBiometricSettings,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .testTag("settings_open_biometric_screen_button"),
-            ) {
-                Icon(Icons.Outlined.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Configurar Segurança Biométrica")
+                OutlinedButton(
+                    onClick = onOpenBiometricSettings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_open_biometric_screen_button"),
+                ) {
+                    Icon(Icons.Outlined.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Configurar Segurança Biométrica")
+                }
             }
         }
     }
 
     OutlinedButton(
-        onClick = onOpenProfileSecurity,
+        onClick = if (isLoggedIn) onOpenProfileSecurity else onOpenAuth,
         modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize(),
     ) {
         Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(8.dp))
-        Text("Conta, PIN de Segurança & Verificação BI")
+        Text(
+            if (isLoggedIn) {
+                "Conta, PIN de Segurança & Verificação BI"
+            } else {
+                "Entrar / Criar Conta & Segurança"
+            },
+        )
     }
 
     OutlinedButton(

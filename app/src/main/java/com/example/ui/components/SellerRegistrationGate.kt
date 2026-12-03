@@ -704,9 +704,9 @@ private fun SellerAuthFlowContent(
 
                 Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     TierChoiceCard(
-                        title = "1. Pessoa",
-                        quota = "Conta Pessoal • Grátis",
-                        perks = "Publique na Comunidade, converse e faça conexões.",
+                        title = "1. Conta Pessoal",
+                        quota = "Uso Particular • Grátis",
+                        perks = "Para conversar e interagir na comunidade.",
                         isVerified = false,
                         isCompany = false,
                         selected = selectedTier == SellerTier.BASIC,
@@ -714,9 +714,9 @@ private fun SellerAuthFlowContent(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     TierChoiceCard(
-                        title = "2. Loja ou Empresa",
-                        quota = "Conta Comercial • Loja Oficial",
-                        perks = "Venda no Mercado, painel B2B, carteira e patrocínios.",
+                        title = "2. Conta Comercial",
+                        quota = "Loja ou Empresa",
+                        perks = "Para vender produtos e gerir negócios.",
                         isVerified = true,
                         isCompany = true,
                         selected = selectedTier == SellerTier.COMPANY,
@@ -733,7 +733,7 @@ private fun SellerAuthFlowContent(
             // ==========================================
             "REGISTER_FORM" -> {
                 AuthStepHeader(
-                    title = if (selectedTier == SellerTier.COMPANY) "Cadastro - Loja ou Empresa" else "Cadastro - Conta Pessoa",
+                    title = if (selectedTier == SellerTier.COMPANY) "Cadastro - Conta Comercial" else "Cadastro - Conta Pessoal",
                     subtitle = "Preencha os seus dados:",
                     onBack = { mode = "REGISTER_TIERS" },
                 )
@@ -741,7 +741,7 @@ private fun SellerAuthFlowContent(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it; errorMessage = null },
-                    label = { Text("Nome próprio ou da Loja *") },
+                    label = { Text(if (selectedTier == SellerTier.COMPANY) "Nome da Loja ou Empresa *" else "Nome completo *") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -865,24 +865,14 @@ private fun SellerAuthFlowContent(
                                         )
                                     }
                                     OutlinedButton(
-                                        onClick = {
-                                            val pair = onCreateTempCameraImageUri()
-                                            activeCameraPair = pair
-                                            pendingCaptureTarget = "BI_FRONT"
-                                            takePictureLauncher.launch(pair.second)
-                                        },
+                                        onClick = { launchCameraFor("BI_FRONT") },
                                     ) {
                                         Text("Tirar Nova Foto")
                                     }
                                 }
                             } else {
                                 Button(
-                                    onClick = {
-                                        val pair = onCreateTempCameraImageUri()
-                                        activeCameraPair = pair
-                                        pendingCaptureTarget = "BI_FRONT"
-                                        takePictureLauncher.launch(pair.second)
-                                    },
+                                    onClick = { launchCameraFor("BI_FRONT") },
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {

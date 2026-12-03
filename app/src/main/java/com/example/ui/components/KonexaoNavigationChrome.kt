@@ -338,43 +338,43 @@ fun KonexaoTopBar(
                                 )
                             }
                         }
-                    }
-                    IconButton(
-                        onClick = onNotificationsClick,
-                        modifier = Modifier
-                            .size(42.dp)
-                            .minimumInteractiveComponentSize()
-                            .testTag("topbar_notifications_button"),
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                if (unreadNotificationsCount > 0) {
-                                    Badge(
-                                        containerColor = Color(0xFFEF4444),
-                                        contentColor = Color.White,
-                                        modifier = Modifier.testTag("topbar_notifications_badge"),
-                                    ) {
-                                        Text(
-                                            text = if (unreadNotificationsCount > 99) "99+" else "$unreadNotificationsCount",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        )
-                                    }
-                                }
-                            },
+                        IconButton(
+                            onClick = onNotificationsClick,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("topbar_notifications_button"),
                         ) {
-                            Icon(
-                                imageVector = if (unreadNotificationsCount > 0) {
-                                    Icons.Filled.Notifications
-                                } else {
-                                    Icons.Outlined.Notifications
+                            BadgedBox(
+                                badge = {
+                                    if (unreadNotificationsCount > 0) {
+                                        Badge(
+                                            containerColor = Color(0xFFEF4444),
+                                            contentColor = Color.White,
+                                            modifier = Modifier.testTag("topbar_notifications_badge"),
+                                        ) {
+                                            Text(
+                                                text = if (unreadNotificationsCount > 99) "99+" else "$unreadNotificationsCount",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            )
+                                        }
+                                    }
                                 },
-                                contentDescription = "Notificações",
-                                tint = if (unreadNotificationsCount > 0) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = if (unreadNotificationsCount > 0) {
+                                        Icons.Filled.Notifications
+                                    } else {
+                                        Icons.Outlined.Notifications
+                                    },
+                                    contentDescription = "Notificações",
+                                    tint = if (unreadNotificationsCount > 0) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
                         }
                     }
                     IconButton(

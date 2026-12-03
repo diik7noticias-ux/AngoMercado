@@ -1543,15 +1543,31 @@ fun PublishScreen(
                                     } else {
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
-                                            text = "Saldo insuficiente para ${form.sponsorDays} dias. Escolha menos dias ou carregue a carteira.",
+                                            text = when {
+                                                isPersonAccount -> "Saldo insuficiente para ${form.sponsorDays} dias. Receba DT no seu Nº de Conta ou ganhe +100 DT convidando amigos."
+                                                !isVerifiedSeller -> "Saldo insuficiente para ${form.sponsorDays} dias. Verifique o BI da sua loja para receber +300 DT e carregar."
+                                                else -> "Saldo insuficiente para ${form.sponsorDays} dias. Escolha menos dias ou carregue a carteira."
+                                            },
                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                             color = MaterialTheme.colorScheme.onErrorContainer,
                                         )
                                         TextButton(
-                                            onClick = onOpenWalletTopUp,
+                                            onClick = {
+                                                if (!isPersonAccount && !isVerifiedSeller) {
+                                                    onOpenSellerPlan()
+                                                } else {
+                                                    onOpenWalletTopUp()
+                                                }
+                                            },
                                             modifier = Modifier.align(Alignment.End),
                                         ) {
-                                            Text("Carregar a Carteira")
+                                            Text(
+                                                when {
+                                                    isPersonAccount -> "Abrir Carteira"
+                                                    !isVerifiedSeller -> "Verificar BI (+300 DT)"
+                                                    else -> "Carregar a Carteira"
+                                                },
+                                            )
                                         }
                                     }
                                 }
@@ -1631,18 +1647,35 @@ fun PublishScreen(
             title = { Text("Saldo Insuficiente na Carteira") },
             text = {
                 Text(
-                    "Não tem saldo suficiente para patrocinar este produto (mínimo de ${FormatUtils.formatDt(minSponsorCost)} para 1 dia; saldo atual: ${FormatUtils.formatDt(walletBalance)}).",
+                    when {
+                        isPersonAccount ->
+                            "Saldo atual: ${FormatUtils.formatDt(walletBalance)} (mínimo de ${FormatUtils.formatDt(minSponsorCost)}). Contas Pessoa podem receber DT no Nº de Conta ou ganhar +100 DT convidando amigos."
+                        !isVerifiedSeller ->
+                            "Saldo atual: ${FormatUtils.formatDt(walletBalance)} (mínimo de ${FormatUtils.formatDt(minSponsorCost)}). Verifique o BI da sua loja para receber +300 DT de bónus e desbloquear carregamentos."
+                        else ->
+                            "Não tem saldo suficiente para patrocinar este produto (mínimo de ${FormatUtils.formatDt(minSponsorCost)} para 1 dia; saldo atual: ${FormatUtils.formatDt(walletBalance)})."
+                    },
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
                         showInsufficientSponsorBalanceDialog = false
-                        onOpenWalletTopUp()
+                        if (!isPersonAccount && !isVerifiedSeller) {
+                            onOpenSellerPlan()
+                        } else {
+                            onOpenWalletTopUp()
+                        }
                     },
                     modifier = Modifier.testTag("sponsor_dialog_topup_button"),
                 ) {
-                    Text("Carregar")
+                    Text(
+                        when {
+                            isPersonAccount -> "Abrir Carteira"
+                            !isVerifiedSeller -> "Verificar BI"
+                            else -> "Carregar"
+                        },
+                    )
                 }
             },
             dismissButton = {

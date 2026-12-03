@@ -165,7 +165,8 @@ fun inferAuthorAccountTier(
             else -> AuthorAccountTier.BASIC
         }
     }
-    val hasCompanyBadge = badge.contains("Empresa", ignoreCase = true)
+    val hasCompanyBadge = badge.contains("Empresa", ignoreCase = true) ||
+        badge.contains("Loja", ignoreCase = true)
     val hasVerifiedBadge = isVerified || badge.contains("Verificad", ignoreCase = true)
     return when {
         hasCompanyBadge && hasVerifiedBadge -> AuthorAccountTier.COMPANY_VERIFIED
@@ -1946,7 +1947,7 @@ fun AuthorProfileBottomSheet(
         effectiveTier == AuthorAccountTier.COMPANY -> "Conta Empresa"
         effectiveTier == AuthorAccountTier.VERIFIED -> "Conta Verificada"
         effectiveTier == AuthorAccountTier.EDITORIAL_AI -> author.badge.ifBlank { "Conta Verificada" }
-        else -> "Utilizador Básico"
+        else -> "Membro Konexão"
     }
 
     val tierPillBg = when (effectiveTier) {
@@ -2177,12 +2178,12 @@ fun AuthorProfileBottomSheet(
 
                         AuthorAccountTier.BASIC -> {
                             Text(
-                                text = "Perfil Básico",
+                                text = "Membro Konexão",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Conta padrão sem verificação documental (BI). Conecte-se para conversar.",
+                                text = "Perfil pessoal na Konexão. Conecte-se para conversar.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -2292,7 +2293,9 @@ fun AuthorProfileBottomSheet(
                 }
             }
 
-            // 4. Secção de Conexão & Chat (Pedido -> Conexão enviada -> Aceite -> Notificação -> Enviar mensagem)
+            // 4. Secção de Conexão & Chat (Comercial: chat aberto; Pessoa: Pedido -> Aceite -> Enviar mensagem)
+            val isCommercialAuthor = effectiveTier == AuthorAccountTier.COMPANY ||
+                effectiveTier == AuthorAccountTier.COMPANY_VERIFIED
             when {
                 author.isSelf -> {
                     Surface(
@@ -2348,13 +2351,7 @@ fun AuthorProfileBottomSheet(
                             Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (effectiveTier == AuthorAccountTier.COMPANY ||
-                                    effectiveTier == AuthorAccountTier.COMPANY_VERIFIED
-                                ) {
-                                    "Enviar mensagem à Empresa"
-                                } else {
-                                    "Enviar mensagem"
-                                },
+                                text = if (isCommercialAuthor) "Enviar mensagem à Empresa" else "Enviar mensagem",
                                 fontWeight = FontWeight.Bold,
                             )
                         }
@@ -2382,6 +2379,23 @@ fun AuthorProfileBottomSheet(
                 }
 
                 currentConnectionStatus == ConnectionStatus.PENDING_OUTGOING -> {
+                    if (!author.isSeed && isCommercialAuthor) {
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                author.onStartChat()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("author_sheet_commercial_chat_button"),
+                        ) {
+                            Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Enviar mensagem à Empresa", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
@@ -2404,7 +2418,7 @@ fun AuthorProfileBottomSheet(
                                 text = if (author.isSeed) {
                                     "Pedido de conexão enviado para ${author.name}. A aguardar confirmação."
                                 } else {
-                                    "Pedido enviado! Assim que ${author.name} aceitar, receberás uma notificação e poderás enviar mensagem."
+                                    "Pedido enviado! Assim que ${author.name} aceitar, receberás uma notificação."
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -2443,6 +2457,22 @@ fun AuthorProfileBottomSheet(
                 }
 
                 currentConnectionStatus == ConnectionStatus.PENDING_INCOMING -> {
+                    if (!author.isSeed && isCommercialAuthor) {
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                author.onStartChat()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("author_sheet_commercial_chat_button"),
+                        ) {
+                            Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Enviar mensagem à Empresa", fontWeight = FontWeight.Bold)
+                        }
+                    }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -2472,64 +2502,100 @@ fun AuthorProfileBottomSheet(
                 }
 
                 else -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("author_sheet_chat_locked_hint"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    if (!author.isSeed && isCommercialAuthor) {
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                author.onStartChat()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("author_sheet_commercial_chat_button"),
+                        ) {
+                            Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Enviar mensagem à Empresa", fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("author_sheet_chat_locked_hint"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PersonAdd,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = if (author.isSeed) {
+                                        "Conecte-se para acompanhar as novidades e publicações deste perfil."
+                                    } else {
+                                        "Envie um pedido de conexão. Só depois de ser aceite poderá enviar mensagens."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    if (isCommercialAuthor && !author.isSeed) {
+                        OutlinedButton(
+                            onClick = {
+                                author.onConnect { success ->
+                                    if (success) {
+                                        currentConnectionStatus = ConnectionStatus.PENDING_OUTGOING
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("author_sheet_connect_button"),
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.PersonAdd,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(18.dp),
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Conectar à Empresa", fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                author.onConnect { success ->
+                                    if (success) {
+                                        currentConnectionStatus = ConnectionStatus.PENDING_OUTGOING
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("author_sheet_connect_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.PersonAdd,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (author.isSeed) {
-                                    "Conecte-se para acompanhar as novidades e publicações deste perfil."
-                                } else {
-                                    "Envie um pedido de conexão. Só depois de ser aceite poderá enviar mensagens."
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = "Conectar",
+                                fontWeight = FontWeight.Bold,
                             )
                         }
-                    }
-
-                    Button(
-                        onClick = {
-                            author.onConnect { success ->
-                                if (success) {
-                                    currentConnectionStatus = ConnectionStatus.PENDING_OUTGOING
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("author_sheet_connect_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PersonAdd,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = when {
-                                effectiveTier == AuthorAccountTier.COMPANY ||
-                                    effectiveTier == AuthorAccountTier.COMPANY_VERIFIED
-                                -> "Conectar à Empresa"
-                                else -> "Conectar"
-                            },
-                            fontWeight = FontWeight.Bold,
-                        )
                     }
                 }
             }

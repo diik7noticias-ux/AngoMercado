@@ -534,7 +534,10 @@ fun AngoMercadoApp(
                                         mercadoViewModel.addComment(prodId, name, loc, text, parentId, gProv, gMun, onResult)
                                     },
                                     onOpenMarketChat = { product ->
-                                        comunidadeViewModel.openMarketTextChat(product) { conv ->
+                                        comunidadeViewModel.openMarketTextChat(
+                                            product = product,
+                                            onAuthRequired = { showAuthDialog = true },
+                                        ) { conv ->
                                             selectedConversationId = conv.id
                                             navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
                                         }
@@ -567,7 +570,10 @@ fun AngoMercadoApp(
                                     onObserveSocialComments = comunidadeViewModel::observeSocialComments,
                                     onAddSocialComment = comunidadeViewModel::addSocialComment,
                                     onOpenSocialChat = { post ->
-                                        comunidadeViewModel.openCommunityTextChat(post) { conv ->
+                                        comunidadeViewModel.openCommunityTextChat(
+                                            post = post,
+                                            onAuthRequired = { showAuthDialog = true },
+                                        ) { conv ->
                                             selectedConversationId = conv.id
                                             navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
                                         }
@@ -630,7 +636,10 @@ fun AngoMercadoApp(
                                 },
                                 onProvinceSelected = mercadoViewModel::onProvinceSelected,
                                 onOpenTextChat = { product ->
-                                    comunidadeViewModel.openMarketTextChat(product) { conv ->
+                                    comunidadeViewModel.openMarketTextChat(
+                                        product = product,
+                                        onAuthRequired = { showAuthDialog = true },
+                                    ) { conv ->
                                         selectedConversationId = conv.id
                                         navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
                                     }
@@ -708,7 +717,10 @@ fun AngoMercadoApp(
                                 onObserveComments = comunidadeViewModel::observeSocialComments,
                                 onAddComment = comunidadeViewModel::addSocialComment,
                                 onStartTextChat = { post ->
-                                    comunidadeViewModel.openCommunityTextChat(post) { conv ->
+                                    comunidadeViewModel.openCommunityTextChat(
+                                        post = post,
+                                        onAuthRequired = { showAuthDialog = true },
+                                    ) { conv ->
                                         selectedConversationId = conv.id
                                         navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
                                     }
@@ -816,7 +828,9 @@ fun AngoMercadoApp(
                                 todayPublishCount = todayPublishCount,
                                 onOpenSellerPlan = { navController.navigate(AppRoutes.ROUTE_PLAN) },
                                 onOpenWalletTopUp = {
-                                    requestedMenuSection = "WALLET"
+                                    val canTopUp = sellerProfile?.isStoreAccount() == true &&
+                                        sellerProfile?.isVerifiedSeller() == true
+                                    requestedMenuSection = if (canTopUp) "WALLET_TOPUP" else "WALLET"
                                     navController.navigate(AppRoutes.ROUTE_MENU)
                                 },
                                 onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, inviteCode, companyNif, onDone ->
@@ -860,7 +874,10 @@ fun AngoMercadoApp(
                                 onObserveComments = comunidadeViewModel::observeSocialComments,
                                 onAddComment = comunidadeViewModel::addSocialComment,
                                 onStartTextChat = { post ->
-                                    comunidadeViewModel.openCommunityTextChat(post) { conv ->
+                                    comunidadeViewModel.openCommunityTextChat(
+                                        post = post,
+                                        onAuthRequired = { showAuthDialog = true },
+                                    ) { conv ->
                                         selectedConversationId = conv.id
                                         navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
                                     }
@@ -927,6 +944,15 @@ fun AngoMercadoApp(
                                         selectedConversationId = null
                                     }
                                     comunidadeViewModel.deleteChatConversation(convId)
+                                },
+                                connections = connections,
+                                onStartDirectChat = { conn ->
+                                    comunidadeViewModel.openDirectTextChatWithConnection(
+                                        conn = conn,
+                                        onAuthRequired = { showAuthDialog = true },
+                                    ) { conv ->
+                                        selectedConversationId = conv.id
+                                    }
                                 },
                                 onBack = { navController.popBackStack() },
                                 searchQuery = chatSearchQuery,
@@ -1038,7 +1064,10 @@ fun AngoMercadoApp(
                                 onUpdateConnectionStatus = comunidadeViewModel::updateConnectionStatus,
                                 onRemoveConnection = comunidadeViewModel::removeConnection,
                                 onStartDirectChat = { conn ->
-                                    comunidadeViewModel.openDirectTextChatWithConnection(conn) { conv ->
+                                    comunidadeViewModel.openDirectTextChatWithConnection(
+                                        conn = conn,
+                                        onAuthRequired = { showAuthDialog = true },
+                                    ) { conv ->
                                         selectedConversationId = conv.id
                                         navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
                                     }
@@ -1154,7 +1183,10 @@ fun AngoMercadoApp(
                                 onUpdateConnectionStatus = comunidadeViewModel::updateConnectionStatus,
                                 onRemoveConnection = comunidadeViewModel::removeConnection,
                                 onStartDirectChat = { conn ->
-                                    comunidadeViewModel.openDirectTextChatWithConnection(conn) { conv ->
+                                    comunidadeViewModel.openDirectTextChatWithConnection(
+                                        conn = conn,
+                                        onAuthRequired = { showAuthDialog = true },
+                                    ) { conv ->
                                         selectedConversationId = conv.id
                                         navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
                                     }
@@ -1242,7 +1274,10 @@ fun AngoMercadoApp(
                                 onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
                                 onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
                                 onOpenTextChat = { targetProduct ->
-                                    comunidadeViewModel.openMarketTextChat(targetProduct) { conv ->
+                                    comunidadeViewModel.openMarketTextChat(
+                                        product = targetProduct,
+                                        onAuthRequired = { showAuthDialog = true },
+                                    ) { conv ->
                                         selectedConversationId = conv.id
                                         navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
                                     }
@@ -1302,7 +1337,10 @@ fun AngoMercadoApp(
                                 onObserveComments = comunidadeViewModel::observeSocialComments,
                                 onAddComment = comunidadeViewModel::addSocialComment,
                                 onOpenTextChat = { targetPost ->
-                                    comunidadeViewModel.openCommunityTextChat(targetPost) { conv ->
+                                    comunidadeViewModel.openCommunityTextChat(
+                                        post = targetPost,
+                                        onAuthRequired = { showAuthDialog = true },
+                                    ) { conv ->
                                         selectedConversationId = conv.id
                                         navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
                                     }
@@ -1347,6 +1385,8 @@ fun AngoMercadoApp(
                                 repository = viewModel.repository,
                                 adminConfig = adminConfig,
                                 receipts = allReceipts,
+                                walletTransactions = walletTransactions,
+                                onSyncReceipts = carteiraViewModel::syncSellerReceiptsNow,
                                 onCreateTempCameraImageUri = viewModel::createTempCameraImageUri,
                                 onBack = { navController.popBackStack() },
                                 showBackButton = true,
@@ -1433,6 +1473,7 @@ fun AngoMercadoApp(
             KonexaoGlobeSpeedDial(
                 currentRoute = currentRoute,
                 isLoggedIn = isLoggedIn,
+                isCommercial = sellerProfile?.isStoreAccount() == true,
                 isExpanded = isGlobeMenuExpanded,
                 onExpandedChange = { isGlobeMenuExpanded = it },
                 onGoHome = { goHomeFast() },
@@ -1460,6 +1501,7 @@ fun AngoMercadoApp(
                     navController.navigate(AppRoutes.ROUTE_MENU)
                 },
                 onOpenLogin = { showAuthDialog = true },
+                onOpenAdmin = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
                 onLogout = {
                     viewModel.logoutSeller {
                         if (currentRoute in setOf(AppRoutes.ROUTE_PLAN, AppRoutes.ROUTE_MY_POSTS, AppRoutes.ROUTE_CONVERSAS)) {

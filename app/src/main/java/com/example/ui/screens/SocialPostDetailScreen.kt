@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.ChatIdentityHelper
 import com.example.data.ConnectionStatus
 import com.example.data.FeedType
 import com.example.data.ProductRepository
@@ -264,8 +265,25 @@ fun SocialPostDetailScreen(
                                     Text("Comentar (${comments.size})")
                                 }
                                 if (!isOwner && !post.isSeed) {
+                                    val peerKey = post.authorName.trim().lowercase()
+                                    val isConnected = peerKey in connectedPeerNames
+                                    val connStatus = connectionStatusByPeer[peerKey]
+                                        ?: if (isConnected) ConnectionStatus.ACCEPTED else null
+                                    val isCommercialAuthor = ChatIdentityHelper.isCommercialAccount(
+                                        post.accountType,
+                                        post.authorBadge,
+                                    )
+                                    val canChatNow = isCommercialAuthor || connStatus == ConnectionStatus.ACCEPTED
                                     OutlinedButton(
-                                        onClick = { onOpenTextChat(post) },
+                                        onClick = {
+                                            when {
+                                                canChatNow -> onOpenTextChat(post)
+                                                connStatus == ConnectionStatus.PENDING_INCOMING -> onAcceptConnection(post.authorName)
+                                                connStatus == ConnectionStatus.PENDING_OUTGOING -> Unit
+                                                else -> onConnectAuthor(post) {}
+                                            }
+                                        },
+                                        enabled = canChatNow || connStatus != ConnectionStatus.PENDING_OUTGOING,
                                         modifier = Modifier
                                             .weight(1f)
                                             .minimumInteractiveComponentSize()
@@ -277,7 +295,16 @@ fun SocialPostDetailScreen(
                                             modifier = Modifier.size(18.dp),
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Conversar")
+                                        Text(
+                                            text = when {
+                                                canChatNow -> "Conversar"
+                                                connStatus == ConnectionStatus.PENDING_OUTGOING -> "Pedido enviado"
+                                                connStatus == ConnectionStatus.PENDING_INCOMING -> "Aceitar conexão"
+                                                else -> "Conectar p/ conversar"
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                             }
@@ -379,7 +406,7 @@ fun SocialPostDetailScreen(
                         ?: if (isConnected) ConnectionStatus.ACCEPTED else null
                     val isVerifiedBadge = post.authorBadge.contains("Verificad", ignoreCase = true)
                     val initialTier = inferAuthorAccountTier(
-                        badge = post.authorBadge,
+                        badge = post.authorBadge.ifBlank { if (post.isStoreAuthor()) "Loja Oficial" else "Membro" },
                         isVerified = isVerifiedBadge,
                         isSeed = post.isSeed,
                         remoteProfile = if (isOwner) sellerProfile else null,

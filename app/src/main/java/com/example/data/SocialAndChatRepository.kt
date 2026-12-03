@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.util.ChatAttachmentCodec
 import com.example.util.InputSanitizer
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -37,6 +38,14 @@ class SocialAndChatRepository(
     val connections: Flow<List<UserConnectionEntity>> = connectionDao.observeAll()
     val savedPosts: Flow<List<SavedPostEntity>> = savedPostDao.observeAll()
     val feedbackReports: Flow<List<FeedbackReportEntity>> = feedbackReportDao.observeAll()
+
+    suspend fun clearSessionData() {
+        chatDao.clearAllMessages()
+        chatDao.clearAllConversations()
+        connectionDao.clearAll()
+        savedPostDao.clearAll()
+        feedbackReportDao.clearAll()
+    }
 
     fun observePostById(postId: String): Flow<SocialFeedPostEntity?> =
         feedPostDao.observePostById(postId)
@@ -505,6 +514,10 @@ class SocialAndChatRepository(
         isAgentFollow: Boolean = false,
     ): UserConnectionEntity {
         val cleanName = InputSanitizer.requireSafeText(peerName, "Nome", 60, required = true)
+        val authProfile = sellerProfileDao.getProfileSnapshot()
+        if (authProfile == null || authProfile.name.isBlank()) {
+            throw ChatAuthRequiredException("Entre ou crie a sua conta para se conectar na Konexão.")
+        }
         val slug = cleanName.lowercase().filter { it.isLetterOrDigit() }.take(20)
         val existingByName = connectionDao.getAllSnapshot()
             .firstOrNull { it.peerName.equals(cleanName, ignoreCase = true) }
@@ -976,7 +989,7 @@ class SocialAndChatRepository(
         feedbackReportDao.updateStatus(id, "RESOLVED")
     }
 
-    // --- TEXT-ONLY CHAT (NO CALLS, NO AUDIO, NO VIDEO, NO MEDIA) ---
+    // --- CHAT UNIFICADO (PESSOA & COMERCIAL • TEXTO, ÁUDIO AAC & FICHEIROS) ---
 
     suspend fun openOrCreateTextConversation(
         contextType: String,
@@ -984,25 +997,139 @@ class SocialAndChatRepository(
         peerId: String,
         peerName: String,
         peerPhone: String = "",
+        peerAccountType: String = AccountType.PERSON,
+        peerBadge: String = "",
         initialSystemHint: String = "",
     ): ChatConversationEntity {
-        val cleanPeerId = peerId.trim().ifBlank { peerName.lowercase().filter { it.isLetterOrDigit() }.take(16) }
-        val cleanContextKey = contextTitle.lowercase().filter { it.isLetterOrDigit() }.take(18)
-        val convId = "chat_${contextType.lowercase()}_${cleanPeerId}_$cleanContextKey"
-        val existing = chatDao.getConversationById(convId)
-        if (existing != null) {
-            chatDao.markConversationRead(existing.id)
-            return existing
+        val profile = sellerProfileDao.getProfileSnapshot()
+        if (profile == null || profile.name.isBlank()) {
+            throw ChatAuthRequiredException("Entre ou crie a sua conta para iniciar conversas na Konexão.")
         }
+
+        val myDeviceId = profile.deviceId.trim()
+        val myPhone = profile.contact.trim()
+        val myName = profile.name.trim()
+        val myAccountType = if (profile.isStoreAccount()) AccountType.STORE else AccountType.PERSON
+        val myBadge = profile.publicRoleBadge()
+
+        val cleanPeerId = peerId.trim()
+        val cleanPeerName = peerName.trim().ifBlank { "Contacto Konexão" }
+        val cleanPeerPhone = peerPhone.trim()
+
+        if (
+            ChatIdentityHelper.isSameParticipant(
+                aId = myDeviceId,
+                aPhone = myPhone,
+                aName = myName,
+                bId = cleanPeerId,
+                bPhone = cleanPeerPhone,
+                bName = cleanPeerName,
+            )
+        ) {
+            throw IllegalStateException("Não é possível iniciar uma conversa consigo mesmo.")
+        }
+
+        // Enriquecer identidade com Conexões locais se existir correspondência
+        val allConnections = connectionDao.getAllSnapshot()
+        val matchedConn = allConnections.firstOrNull { conn ->
+            val connPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, myDeviceId).orEmpty()
+            ChatIdentityHelper.isSameParticipant(
+                aId = connPeerId,
+                aPhone = conn.peerPhone,
+                aName = conn.peerName,
+                bId = cleanPeerId,
+                bPhone = cleanPeerPhone,
+                bName = cleanPeerName,
+            )
+        }
+        val resolvedPeerId = cleanPeerId.ifBlank {
+            matchedConn?.let { ConnectedPublicationMatcher.extractPeerDeviceId(it.id, myDeviceId) }.orEmpty()
+        }
+        val resolvedPeerPhone = cleanPeerPhone.ifBlank { matchedConn?.peerPhone.orEmpty() }
+        val resolvedPeerBadge = ChatIdentityHelper.resolveBadgeLabel(
+            rawBadge = peerBadge.ifBlank { matchedConn?.peerBadge.orEmpty() },
+            accountType = peerAccountType,
+        )
+        val resolvedPeerAccountType = if (
+            ChatIdentityHelper.isCommercialAccount(peerAccountType, resolvedPeerBadge) ||
+            ChatContextType.isCommercial(contextType)
+        ) {
+            AccountType.STORE
+        } else {
+            AccountType.PERSON
+        }
+        val normalizedContextType = if (resolvedPeerAccountType == AccountType.STORE) {
+            ChatContextType.COMMERCIAL
+        } else {
+            ChatContextType.PERSONAL
+        }
+        val normalizedTopic = contextTitle.trim()
+            .takeIf { it.isNotBlank() && !it.equals("Konexão Direta", ignoreCase = true) }
+            .orEmpty()
+
+        val symmetricId = ChatIdentityHelper.buildSymmetricConversationId(
+            myDeviceId = myDeviceId,
+            myPhone = myPhone,
+            myName = myName,
+            peerId = resolvedPeerId,
+            peerPhone = resolvedPeerPhone,
+            peerName = cleanPeerName,
+        )
+
+        // Procurar conversa já existente com a mesma pessoa (incluindo IDs legados)
+        val allConvs = chatDao.getAllConversationsSnapshot()
+        val existing = allConvs.firstOrNull { conv ->
+            conv.id == symmetricId ||
+                ChatIdentityHelper.isSameParticipant(
+                    aId = conv.peerId,
+                    aPhone = conv.peerPhone,
+                    aName = conv.peerName,
+                    bId = resolvedPeerId,
+                    bPhone = resolvedPeerPhone,
+                    bName = cleanPeerName,
+                )
+        }
+
+        if (existing != null) {
+            markConversationRead(existing.id)
+            val updatedExisting = existing.copy(
+                contextType = if (normalizedContextType == ChatContextType.COMMERCIAL) {
+                    ChatContextType.COMMERCIAL
+                } else {
+                    existing.contextType
+                },
+                contextTitle = normalizedTopic.ifBlank { existing.contextTitle },
+                peerId = existing.peerId.ifBlank { resolvedPeerId },
+                peerPhone = existing.peerPhone.ifBlank { resolvedPeerPhone },
+                peerAccountType = if (resolvedPeerAccountType == AccountType.STORE) AccountType.STORE else existing.peerAccountType,
+                peerBadge = resolvedPeerBadge.ifBlank { existing.peerBadge },
+                unreadCount = 0,
+            )
+            if (updatedExisting != existing) {
+                chatDao.upsertConversation(updatedExisting)
+                cloudClient?.takeIf { it.isConfigured }?.upsertConversationCloud(updatedExisting)
+            }
+            return updatedExisting
+        }
+
         val now = System.currentTimeMillis()
         val conv = ChatConversationEntity(
-            id = convId,
-            contextType = contextType,
-            contextTitle = contextTitle,
-            peerId = cleanPeerId,
-            peerName = peerName.ifBlank { "Contacto Konexão" },
-            peerPhone = peerPhone,
-            lastMessageText = initialSystemHint.ifBlank { "Conversa iniciada • $contextTitle" },
+            id = symmetricId,
+            contextType = normalizedContextType,
+            contextTitle = normalizedTopic,
+            peerId = resolvedPeerId,
+            peerName = cleanPeerName,
+            peerPhone = resolvedPeerPhone,
+            peerAccountType = resolvedPeerAccountType,
+            peerBadge = resolvedPeerBadge,
+            initiatorId = myDeviceId,
+            initiatorName = myName,
+            initiatorPhone = myPhone,
+            initiatorAccountType = myAccountType,
+            initiatorBadge = myBadge,
+            lastMessageText = initialSystemHint.ifBlank {
+                if (normalizedTopic.isNotBlank()) "Sobre: $normalizedTopic" else "Conversa iniciada"
+            },
             lastMessageAt = now,
             unreadCount = 0,
             isFavorite = false,
@@ -1014,6 +1141,25 @@ class SocialAndChatRepository(
 
     suspend fun markConversationRead(conversationId: String) {
         chatDao.markConversationRead(conversationId)
+        val profile = sellerProfileDao.getProfileSnapshot()
+        val myDeviceId = profile?.deviceId?.trim().orEmpty()
+        val msgs = chatDao.getMessagesSnapshot(conversationId)
+        val incomingUnread = msgs.filter { msg ->
+            msg.senderId != myDeviceId && msg.deliveryStatus != MessageDeliveryStatus.READ
+        }
+        if (incomingUnread.isNotEmpty()) {
+            val bySender = incomingUnread.groupBy { it.senderId }
+            bySender.forEach { (senderId, senderMsgs) ->
+                val maxTs = senderMsgs.maxOfOrNull { it.createdAt } ?: return@forEach
+                chatDao.markOutgoingMessagesStatus(conversationId, senderId, maxTs, MessageDeliveryStatus.READ)
+                cloudClient?.takeIf { it.isConfigured }?.updateMessagesDeliveryStatusCloud(
+                    conversationId = conversationId,
+                    senderId = senderId,
+                    upToCreatedAt = maxTs,
+                    newStatus = MessageDeliveryStatus.READ,
+                )
+            }
+        }
     }
 
     suspend fun toggleConversationFavorite(conv: ChatConversationEntity) {
@@ -1028,71 +1174,116 @@ class SocialAndChatRepository(
         replyTo: ChatMessageEntity? = null,
     ): ChatMessageEntity {
         val cleanText = InputSanitizer.requireSafeText(rawText, "Mensagem", 600, required = true, allowNewlines = true)
+        val previewText = ChatAttachmentCodec.friendlyPreviewText(cleanText)
+        val replyPreview = replyTo?.text?.let { ChatAttachmentCodec.friendlyPreviewText(it) }?.take(120).orEmpty()
         val now = System.currentTimeMillis()
+        val hasCloud = cloudClient?.isConfigured == true
+        val initialStatus = if (hasCloud) MessageDeliveryStatus.SENDING else MessageDeliveryStatus.SENT
         val msg = ChatMessageEntity(
             id = "msg_" + UUID.randomUUID().toString().take(12),
             conversationId = conversation.id,
             senderId = senderId,
             senderName = senderName.ifBlank { "Eu" },
             text = cleanText,
-            replyToText = replyTo?.text?.take(120).orEmpty(),
+            replyToText = replyPreview,
             replyToSender = replyTo?.senderName.orEmpty(),
             isEdited = false,
+            deliveryStatus = initialStatus,
             createdAt = now,
         )
         chatDao.upsertMessage(msg)
+
+        val profile = sellerProfileDao.getProfileSnapshot()
         val updatedConv = conversation.copy(
-            lastMessageText = cleanText,
+            initiatorId = conversation.initiatorId.ifBlank { profile?.deviceId.orEmpty() },
+            initiatorName = conversation.initiatorName.ifBlank { profile?.name.orEmpty() },
+            initiatorPhone = conversation.initiatorPhone.ifBlank { profile?.contact.orEmpty() },
+            initiatorAccountType = if (profile?.isStoreAccount() == true) AccountType.STORE else conversation.initiatorAccountType,
+            initiatorBadge = profile?.publicRoleBadge().orEmpty().ifBlank { conversation.initiatorBadge },
+            lastMessageText = previewText,
             lastMessageAt = now,
             unreadCount = 0,
         )
         chatDao.upsertConversation(updatedConv)
-        cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
+
+        if (hasCloud) {
+            val cloud = cloudClient!!
             cloud.upsertConversationCloud(updatedConv)
-            cloud.upsertTextMessageCloud(msg)
+            val sentMsg = msg.copy(deliveryStatus = MessageDeliveryStatus.SENT)
+            val cloudResult = cloud.upsertTextMessageCloud(sentMsg)
+            if (cloudResult.isSuccess) {
+                chatDao.updateMessageDeliveryStatus(msg.id, MessageDeliveryStatus.SENT)
+                return sentMsg
+            }
         }
         return msg
     }
 
     suspend fun editTextMessage(message: ChatMessageEntity, newText: String) {
         val clean = InputSanitizer.requireSafeText(newText, "Mensagem", 600, required = true, allowNewlines = true)
+        val previewText = ChatAttachmentCodec.friendlyPreviewText(clean)
         chatDao.editMessage(message.id, clean)
         val conv = chatDao.getConversationById(message.conversationId)
         if (conv != null) {
-            chatDao.upsertConversation(conv.copy(lastMessageText = clean))
+            chatDao.upsertConversation(conv.copy(lastMessageText = previewText))
         }
         cloudClient?.takeIf { it.isConfigured }?.upsertTextMessageCloud(message.copy(text = clean, isEdited = true))
     }
 
     suspend fun deleteTextMessage(message: ChatMessageEntity) {
         chatDao.deleteMessage(message.id)
+        cloudClient?.takeIf { it.isConfigured }?.deleteMessageCloud(message.id)
     }
 
     suspend fun deleteConversation(conversationId: String) {
         chatDao.deleteMessagesForConversation(conversationId)
         chatDao.deleteConversation(conversationId)
+        cloudClient?.takeIf { it.isConfigured }?.deleteConversationCloud(conversationId)
     }
 
     suspend fun syncConversationsAndMessagesFromCloud(activeConversationId: String? = null) {
         val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
         val profile = sellerProfileDao.getProfileSnapshot()
         val myDeviceId = profile?.deviceId?.trim().orEmpty()
-        val myPhoneDigits = profile?.contact?.filter { it.isDigit() }.orEmpty()
+        val myPhoneKey = ChatIdentityHelper.normalizePhoneKey(profile?.contact.orEmpty())
+        val myName = profile?.name?.trim().orEmpty()
+        val myCanonicalKey = ChatIdentityHelper.canonicalParticipantKey(myDeviceId, myPhoneKey, myName)
         val accepted = connectionDao.getAllSnapshot().filter { it.status == ConnectionStatus.ACCEPTED }
         val peerIds = accepted.mapNotNull { ConnectedPublicationMatcher.extractPeerDeviceId(it.id, myDeviceId) }.toSet()
-        val peerPhones = accepted.map { it.peerPhone.filter { ch -> ch.isDigit() } }.filter { it.length >= 6 }.toSet()
+        val peerPhones = accepted.map { ChatIdentityHelper.normalizePhoneKey(it.peerPhone) }.filter { it.length >= 6 }.toSet()
         val peerNames = accepted.map { it.peerName.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
 
         cloud.fetchConversationsCloud().onSuccess { remoteConvs ->
             val updatedIds = linkedSetOf<String>()
             for (rc in remoteConvs) {
                 val local = chatDao.getConversationById(rc.id)
-                val phoneDigits = rc.peerPhone.filter { it.isDigit() }
+                val peerPhoneKey = ChatIdentityHelper.normalizePhoneKey(rc.peerPhone)
+                val initPhoneKey = ChatIdentityHelper.normalizePhoneKey(rc.initiatorPhone)
+
+                val isPeerMe = ChatIdentityHelper.isSameParticipant(
+                    aId = myDeviceId,
+                    aPhone = myPhoneKey,
+                    aName = myName,
+                    bId = rc.peerId,
+                    bPhone = peerPhoneKey,
+                    bName = rc.peerName,
+                )
+                val isInitiatorMe = rc.initiatorId.isNotBlank() && ChatIdentityHelper.isSameParticipant(
+                    aId = myDeviceId,
+                    aPhone = myPhoneKey,
+                    aName = myName,
+                    bId = rc.initiatorId,
+                    bPhone = initPhoneKey,
+                    bName = rc.initiatorName,
+                )
+
                 val belongsToUser = local != null ||
-                    (myDeviceId.isNotBlank() && (rc.peerId == myDeviceId || rc.id.contains(myDeviceId))) ||
-                    (myPhoneDigits.length >= 6 && phoneDigits == myPhoneDigits) ||
+                    isPeerMe ||
+                    isInitiatorMe ||
+                    (myDeviceId.isNotBlank() && rc.id.contains(myDeviceId, ignoreCase = true)) ||
+                    rc.id.contains(myCanonicalKey, ignoreCase = true) ||
                     (rc.peerId.isNotBlank() && rc.peerId in peerIds) ||
-                    (phoneDigits.length >= 6 && phoneDigits in peerPhones) ||
+                    (peerPhoneKey.length >= 6 && peerPhoneKey in peerPhones) ||
                     rc.peerName.trim().lowercase() in peerNames
                 if (!belongsToUser) continue
 
@@ -1104,8 +1295,50 @@ class SocialAndChatRepository(
                     hasNewRemoteMsg -> local.unreadCount + 1
                     else -> local.unreadCount
                 }
+
+                // Se fui o destinatário desta conversa na nuvem (isPeerMe && !isInitiatorMe),
+                // inverter a perspetiva para mostrar sempre os dados do remetente (Utilizador 1).
+                val displayPeerId: String
+                val displayPeerName: String
+                val displayPeerPhone: String
+                val displayPeerAccountType: String
+                val displayPeerBadge: String
+                if (isPeerMe && !isInitiatorMe) {
+                    displayPeerId = rc.initiatorId.ifBlank { local?.peerId.orEmpty() }
+                    displayPeerName = rc.initiatorName.ifBlank { local?.peerName.orEmpty() }.ifBlank { "Contacto Konexão" }
+                    displayPeerPhone = rc.initiatorPhone.ifBlank { local?.peerPhone.orEmpty() }
+                    displayPeerAccountType = if (rc.initiatorName.isNotBlank()) rc.initiatorAccountType else local?.peerAccountType ?: AccountType.PERSON
+                    displayPeerBadge = rc.initiatorBadge.ifBlank { local?.peerBadge.orEmpty() }
+                } else {
+                    displayPeerId = rc.peerId.ifBlank { local?.peerId.orEmpty() }
+                    displayPeerName = rc.peerName.ifBlank { local?.peerName.orEmpty() }.ifBlank { "Contacto Konexão" }
+                    displayPeerPhone = rc.peerPhone.ifBlank { local?.peerPhone.orEmpty() }
+                    displayPeerAccountType = if (rc.peerAccountType == AccountType.STORE || local?.peerAccountType == AccountType.STORE) {
+                        AccountType.STORE
+                    } else {
+                        rc.peerAccountType
+                    }
+                    displayPeerBadge = rc.peerBadge.ifBlank { local?.peerBadge.orEmpty() }
+                }
+
+                val normalizedContext = if (
+                    displayPeerAccountType == AccountType.STORE ||
+                    ChatContextType.isCommercial(rc.contextType)
+                ) {
+                    ChatContextType.COMMERCIAL
+                } else {
+                    ChatContextType.PERSONAL
+                }
+
                 chatDao.upsertConversation(
                     rc.copy(
+                        contextType = normalizedContext,
+                        peerId = displayPeerId,
+                        peerName = displayPeerName,
+                        peerPhone = displayPeerPhone,
+                        peerAccountType = displayPeerAccountType,
+                        peerBadge = displayPeerBadge,
+                        lastMessageText = ChatAttachmentCodec.friendlyPreviewText(rc.lastMessageText),
                         unreadCount = nextUnread,
                         isFavorite = local?.isFavorite ?: false,
                     ),
@@ -1117,11 +1350,65 @@ class SocialAndChatRepository(
             if (!activeConversationId.isNullOrBlank()) {
                 updatedIds.add(activeConversationId)
             }
-            for (convId in updatedIds.take(8)) {
-                cloud.fetchMessagesForConversationCloud(convId).onSuccess { msgs ->
-                    if (msgs.isNotEmpty()) {
-                        chatDao.upsertMessages(msgs)
+            for (convId in updatedIds.take(10)) {
+                cloud.fetchMessagesForConversationCloud(convId).onSuccess { remoteMsgs ->
+                    if (remoteMsgs.isEmpty()) return@onSuccess
+                    val existingLocal = chatDao.getMessagesSnapshot(convId).associateBy { it.id }
+                    val latestPeerMsgTs = remoteMsgs
+                        .filter { msg -> msg.senderId != myDeviceId && msg.senderId.isNotBlank() }
+                        .maxOfOrNull { it.createdAt } ?: 0L
+
+                    val merged = remoteMsgs.map { remote ->
+                        val localMsg = existingLocal[remote.id]
+                        var bestStatus = MessageDeliveryStatus.maxOfStatus(
+                            localMsg?.deliveryStatus ?: MessageDeliveryStatus.SENT,
+                            remote.deliveryStatus,
+                        )
+                        // Se o destinatário já respondeu depois desta mensagem minha, ela foi lida
+                        if (remote.senderId == myDeviceId && latestPeerMsgTs >= remote.createdAt && latestPeerMsgTs > 0L) {
+                            bestStatus = MessageDeliveryStatus.READ
+                        }
+                        remote.copy(deliveryStatus = bestStatus)
                     }
+                    chatDao.upsertMessages(merged)
+
+                    // Se a conversa tinha um peerName provisório ("Contacto Konexão"), corrigir com base no remetente real
+                    val firstPeerMsg = merged.firstOrNull { msg ->
+                        msg.senderId != myDeviceId && msg.senderName.isNotBlank() && msg.senderName != "Eu"
+                    }
+                    if (firstPeerMsg != null) {
+                        val conv = chatDao.getConversationById(convId)
+                        if (conv != null && (conv.peerName == "Contacto Konexão" || ChatIdentityHelper.isSameParticipant(
+                                myDeviceId, myPhoneKey, myName, conv.peerId, conv.peerPhone, conv.peerName,
+                            ))
+                        ) {
+                            chatDao.upsertConversation(
+                                conv.copy(
+                                    peerId = conv.peerId.ifBlank { firstPeerMsg.senderId },
+                                    peerName = firstPeerMsg.senderName,
+                                ),
+                            )
+                        }
+                    }
+
+                    // Enviar recibos de entrega (DELIVERED) ou leitura (READ) para mensagens recebidas
+                    val targetReceiptStatus = if (convId == activeConversationId) {
+                        MessageDeliveryStatus.READ
+                    } else {
+                        MessageDeliveryStatus.DELIVERED
+                    }
+                    merged
+                        .filter { msg ->
+                            msg.senderId != myDeviceId &&
+                                msg.senderId.isNotBlank() &&
+                                MessageDeliveryStatus.rank(msg.deliveryStatus) < MessageDeliveryStatus.rank(targetReceiptStatus)
+                        }
+                        .groupBy { it.senderId }
+                        .forEach { (senderId, senderMsgs) ->
+                            val maxTs = senderMsgs.maxOfOrNull { it.createdAt } ?: return@forEach
+                            chatDao.markOutgoingMessagesStatus(convId, senderId, maxTs, targetReceiptStatus)
+                            cloud.updateMessagesDeliveryStatusCloud(convId, senderId, maxTs, targetReceiptStatus)
+                        }
                 }
             }
         }
@@ -1273,3 +1560,82 @@ object ConnectedPublicationMatcher {
         }
     }
 }
+
+class ChatAuthRequiredException(message: String) : IllegalStateException(message)
+
+object ChatIdentityHelper {
+    fun normalizePhoneKey(raw: String): String {
+        val digits = raw.filter { it.isDigit() }
+        return if (digits.length >= 9) digits.takeLast(9) else digits
+    }
+
+    fun canonicalParticipantKey(
+        deviceId: String,
+        phone: String,
+        name: String,
+    ): String {
+        val cleanId = deviceId.trim()
+        if (cleanId.isNotBlank() && !cleanId.startsWith("creq__")) {
+            val safeId = cleanId.lowercase().filter { it.isLetterOrDigit() || it == '_' }.take(24)
+            if (safeId.isNotBlank()) return "id_$safeId"
+        }
+        val phoneKey = normalizePhoneKey(phone)
+        if (phoneKey.length >= 6) return "ph_$phoneKey"
+        val safeName = name.trim().lowercase().filter { it.isLetterOrDigit() }.take(20).ifBlank { "user" }
+        return "nm_$safeName"
+    }
+
+    fun buildSymmetricConversationId(
+        myDeviceId: String,
+        myPhone: String,
+        myName: String,
+        peerId: String,
+        peerPhone: String,
+        peerName: String,
+    ): String {
+        val k1 = canonicalParticipantKey(myDeviceId, myPhone, myName)
+        val k2 = canonicalParticipantKey(peerId, peerPhone, peerName)
+        val sorted = listOf(k1, k2).sorted()
+        return "chat_v2_${sorted[0]}__${sorted[1]}"
+    }
+
+    fun isCommercialAccount(accountType: String, badge: String): Boolean =
+        accountType == AccountType.STORE ||
+            badge.contains("Empresa", ignoreCase = true) ||
+            badge.contains("Loja", ignoreCase = true)
+
+    fun resolveBadgeLabel(rawBadge: String, accountType: String): String {
+        val trimmed = rawBadge.trim()
+        if (trimmed.isNotBlank()) return trimmed
+        return if (accountType == AccountType.STORE) "Loja Oficial" else ""
+    }
+
+    fun isSameParticipant(
+        aId: String,
+        aPhone: String,
+        aName: String,
+        bId: String,
+        bPhone: String,
+        bName: String,
+    ): Boolean {
+        val cleanAId = aId.trim()
+        val cleanBId = bId.trim()
+        if (cleanAId.isNotBlank() && cleanBId.isNotBlank() &&
+            !cleanAId.startsWith("creq__") && !cleanBId.startsWith("creq__") &&
+            cleanAId == cleanBId
+        ) {
+            return true
+        }
+        val phoneA = normalizePhoneKey(aPhone)
+        val phoneB = normalizePhoneKey(bPhone)
+        if (phoneA.length >= 6 && phoneB.length >= 6 && phoneA == phoneB) {
+            return true
+        }
+        val nameA = aName.trim().lowercase()
+        val nameB = bName.trim().lowercase()
+        return nameA.isNotBlank() && nameB.isNotBlank() && nameA == nameB &&
+            (cleanAId.isBlank() || cleanBId.isBlank()) &&
+            (phoneA.isBlank() || phoneB.isBlank())
+    }
+}
+

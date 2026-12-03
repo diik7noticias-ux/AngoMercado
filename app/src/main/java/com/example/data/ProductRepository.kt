@@ -120,6 +120,16 @@ class ProductRepository(
             days >= 7 -> SPONSOR_PRICE_7D_DT
             else -> days * SPONSOR_PRICE_1D_DT
         }
+
+        fun boostCostForScopeAndDays(scope: String, days: Int): Long {
+            val validDays = days.coerceIn(1, 30)
+            val nationalCost = sponsorCostForDays(validDays)
+            return if (scope == SponsorScope.NATIONAL) {
+                nationalCost
+            } else {
+                (nationalCost / 2L).coerceAtLeast(SPONSOR_PRICE_12H_DT)
+            }
+        }
     }
 
     @Volatile
@@ -308,28 +318,66 @@ class ProductRepository(
         if (localProfile.deviceId.isBlank()) return
 
         cloud.fetchSellerProfileCloud(localProfile.deviceId).onSuccess { remoteProfile ->
-            if (remoteProfile != null && remoteProfile.updatedAt >= localProfile.updatedAt) {
-                val keepBiFiles = remoteProfile.biStatus == BiVerificationStatus.PENDING
+            if (remoteProfile != null) {
+                val hasPendingOutgoingWalletTx = walletTransactionDao.getPendingTransactions().any {
+                    it.type == WalletTxType.TRANSFER_OUT
+                }
+                val keepBiFiles = remoteProfile.biStatus == BiVerificationStatus.PENDING ||
+                    (localProfile.biStatus == BiVerificationStatus.PENDING && remoteProfile.biStatus == BiVerificationStatus.NONE)
                 val ensuredAccount = remoteProfile.accountNumber.ifBlank {
                     localProfile.accountNumber.ifBlank { generateAccountNumber(remoteProfile.deviceId) }
                 }
-                val cleaned = remoteProfile.copy(
-                    id = 1,
-                    accountNumber = ensuredAccount,
-                    avatarPath = localProfile.avatarPath.ifBlank { remoteProfile.avatarPath },
-                    biPhotoPath = if (keepBiFiles) localProfile.biPhotoPath else "",
-                    biBackPhotoPath = if (keepBiFiles) localProfile.biBackPhotoPath else "",
-                    selfiePhotoPath = if (keepBiFiles) localProfile.selfiePhotoPath else "",
-                )
-                sellerProfileDao.saveProfile(cleaned)
-                dao.updateAllSellerVerified(cleaned.isVerifiedSeller())
-                if (!keepBiFiles) {
-                    val toRemove = listOf(
-                        localProfile.biPhotoPath,
-                        localProfile.biBackPhotoPath,
-                        localProfile.selfiePhotoPath,
-                    ).filter { it.isNotBlank() }
-                    if (toRemove.isNotEmpty()) mediaStorage.deleteFiles(toRemove)
+                if (remoteProfile.updatedAt >= localProfile.updatedAt) {
+                    val cleaned = remoteProfile.copy(
+                        id = 1,
+                        accountNumber = ensuredAccount,
+                        avatarPath = localProfile.avatarPath.ifBlank { remoteProfile.avatarPath },
+                        biPhotoPath = if (keepBiFiles) localProfile.biPhotoPath else "",
+                        biBackPhotoPath = if (keepBiFiles) localProfile.biBackPhotoPath else "",
+                        selfiePhotoPath = if (keepBiFiles) localProfile.selfiePhotoPath else "",
+                        walletBalanceKz = if (hasPendingOutgoingWalletTx) {
+                            localProfile.walletBalanceKz
+                        } else {
+                            remoteProfile.walletBalanceKz
+                        },
+                    )
+                    sellerProfileDao.saveProfile(cleaned)
+                    dao.updateAllSellerVerified(cleaned.isVerifiedSeller())
+                    if (!keepBiFiles) {
+                        val toRemove = listOf(
+                            localProfile.biPhotoPath,
+                            localProfile.biBackPhotoPath,
+                            localProfile.selfiePhotoPath,
+                        ).filter { it.isNotBlank() }
+                        if (toRemove.isNotEmpty()) mediaStorage.deleteFiles(toRemove)
+                    }
+                } else if (!hasPendingOutgoingWalletTx) {
+                    // Mesmo que o perfil local tenha sido editado recentemente (ex: avatar/bio),
+                    // saldo, estado do BI e bónus vindos do servidor são autoritativos.
+                    val resolvedBiStatus = if (
+                        localProfile.biStatus == BiVerificationStatus.PENDING &&
+                        remoteProfile.biStatus == BiVerificationStatus.NONE
+                    ) {
+                        localProfile.biStatus
+                    } else {
+                        remoteProfile.biStatus
+                    }
+                    val merged = localProfile.copy(
+                        accountNumber = ensuredAccount,
+                        walletBalanceKz = remoteProfile.walletBalanceKz,
+                        verificationBonusGranted = localProfile.verificationBonusGranted || remoteProfile.verificationBonusGranted,
+                        biStatus = resolvedBiStatus,
+                        biRejectionReason = remoteProfile.biRejectionReason.ifBlank { localProfile.biRejectionReason },
+                        sellerTier = if (resolvedBiStatus == BiVerificationStatus.VERIFIED) {
+                            remoteProfile.sellerTier
+                        } else {
+                            localProfile.sellerTier
+                        },
+                    )
+                    if (merged != localProfile) {
+                        sellerProfileDao.saveProfile(merged)
+                        dao.updateAllSellerVerified(merged.isVerifiedSeller())
+                    }
                 }
             }
         }
@@ -681,6 +729,8 @@ class ProductRepository(
     suspend fun logoutSeller() {
         sellerProfileDao.clearProfile()
         walletTransactionDao.clearAll()
+        receiptDao.clearAll()
+        notificationDao.clearAll()
     }
 
     suspend fun setSellerPin(oldPin: String, newPin: String): SellerProfileEntity {
@@ -983,7 +1033,16 @@ class ProductRepository(
         val res = try {
             cloud.transferDtCloud(sender.deviceId, cleanTarget, amountDt, note).getOrThrow()
         } catch (e: Exception) {
-            // Rede falhou a meio da transferência: guardar no Room com estado PENDING e agendar Worker
+            val noConnectionBeforeSend = e is java.net.UnknownHostException || e is java.net.ConnectException
+            if (!noConnectionBeforeSend) {
+                // Evita débito duplicado em caso de timeout após envio ou rejeição do servidor.
+                runCatching { syncSellerReceiptsAndWalletFromCloud() }
+                throw IllegalStateException(
+                    "Ligação instável durante a transferência. Verifique o saldo e o extrato antes de tentar novamente.",
+                    e,
+                )
+            }
+            // Sem ligação ao servidor: guardar no Room com estado PENDING e agendar Worker
             val updatedBalance = sender.walletBalanceKz - amountDt
             val updatedSender = sender.copy(
                 walletBalanceKz = updatedBalance,
@@ -1040,7 +1099,17 @@ class ProductRepository(
             syncStatus = "SYNCED",
         )
         walletTransactionDao.insertTransaction(tx)
-        cloud.upsertWalletTransactionCloud(tx)
+        val txUploadResult = cloud.upsertWalletTransactionCloud(tx)
+        if (txUploadResult.isFailure) {
+            // Transferência já foi concluída no servidor; agendar apenas o registo no extrato sem re-transferir.
+            walletTransactionDao.updateSyncStatus(tx.id, "PENDING")
+            syncQueueManager?.scheduleWalletSync(
+                txId = tx.id,
+                recipientAccount = "",
+                amountDt = amountDt,
+                note = note,
+            )
+        }
         return res
     }
 
@@ -1368,15 +1437,10 @@ class ProductRepository(
         }
 
         val planLabel = planLabel(receipt.planType)
-        val activeLimit = if (profile != null && profile.deviceId == receipt.deviceId) {
-            profile.dailyPublishLimit()
-        } else {
-            BASIC_DAILY_LIMIT
-        }
         val notif = AppNotificationEntity(
             id = UUID.randomUUID().toString().take(12),
             title = "Pagamento Confirmado!",
-            message = "O seu $planLabel (Op. ${receipt.transactionRef}) foi aprovado! Já pode publicar até $activeLimit produtos por dia.",
+            message = "O seu $planLabel (Op. ${receipt.transactionRef}) foi aprovado e ativado na sua conta.",
             category = "PAYMENT",
             isRead = false,
             createdAt = now,
@@ -1555,8 +1619,7 @@ class ProductRepository(
             ?: throw IllegalStateException("Inicie sessão primeiro.")
         val cleanScope = if (scope == SponsorScope.NATIONAL) SponsorScope.NATIONAL else SponsorScope.LOCAL
         val validDays = days.coerceIn(1, 30)
-        val dailyRate = if (cleanScope == SponsorScope.NATIONAL) SPONSOR_PRICE_1D_DT else SPONSOR_PRICE_12H_DT
-        val cost = dailyRate * validDays
+        val cost = boostCostForScopeAndDays(cleanScope, validDays)
         require(profile.walletBalanceKz >= cost) {
             "Saldo insuficiente na carteira ($cost DT necessários para impulsionar por $validDays dia(s))."
         }
@@ -1749,8 +1812,8 @@ class ProductRepository(
         }
         val notif = AppNotificationEntity(
             id = UUID.randomUUID().toString().take(12),
-            title = "Selo Vendedor Verificado + 300 DT!",
-            message = "O seu BI (frente/verso) e selfie foram validados! Recebeu ${VERIFIED_WELCOME_BONUS_DT} DT na carteira, selo ✓ e 5 publicações/dia.",
+            title = "Selo Verificado + 300 DT!",
+            message = "O seu BI (frente/verso) e selfie foram validados! Recebeu ${VERIFIED_WELCOME_BONUS_DT} DT na carteira e o selo Verificado ✓.",
             category = "BI",
             isRead = false,
             createdAt = System.currentTimeMillis(),

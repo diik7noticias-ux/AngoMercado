@@ -28,7 +28,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SavedPostEntity::class,
         FeedbackReportEntity::class,
     ],
-    version = 27,
+    version = 28,
     exportSchema = false,
 )
 abstract class AngoMercadoDatabase : RoomDatabase() {
@@ -95,6 +95,19 @@ abstract class AngoMercadoDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_27_28 = object : Migration(27, 28) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE chat_conversations ADD COLUMN peerAccountType TEXT NOT NULL DEFAULT 'PERSON'")
+                db.execSQL("ALTER TABLE chat_conversations ADD COLUMN peerBadge TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE chat_conversations ADD COLUMN initiatorId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE chat_conversations ADD COLUMN initiatorName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE chat_conversations ADD COLUMN initiatorPhone TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE chat_conversations ADD COLUMN initiatorAccountType TEXT NOT NULL DEFAULT 'PERSON'")
+                db.execSQL("ALTER TABLE chat_conversations ADD COLUMN initiatorBadge TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE chat_messages ADD COLUMN deliveryStatus TEXT NOT NULL DEFAULT 'SENT'")
+            }
+        }
+
         fun getInstance(context: Context): AngoMercadoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -102,7 +115,7 @@ abstract class AngoMercadoDatabase : RoomDatabase() {
                     AngoMercadoDatabase::class.java,
                     "angomercado.db",
                 )
-                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27)
+                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }

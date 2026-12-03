@@ -12,6 +12,7 @@ import com.example.data.AppNotificationEntity
 import com.example.data.ProductRepository
 import com.example.data.RealtimeTable
 import com.example.data.SecurePrefsManager
+import com.example.data.BiVerificationStatus
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
 import com.example.data.SellerRecoverySqlOutcome
@@ -376,6 +377,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     fun logoutSeller(onDone: () -> Unit = {}) {
         viewModelScope.launch {
             repository.logoutSeller()
+            container.socialChatRepository.clearSessionData()
             securePrefs.clearSellerSession()
             container.refreshStorageBytes()
             onDone()
