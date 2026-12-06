@@ -787,33 +787,12 @@ private fun MenuHubContent(
     onLogout: () -> Unit,
 ) {
     val context = LocalContext.current
-    var adminTapCount by remember { mutableIntStateOf(0) }
-    var lastAdminTapAt by remember { mutableStateOf(0L) }
-
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable {
-                val now = System.currentTimeMillis()
-                val nextCount = if (now - lastAdminTapAt > 2500L) 1 else adminTapCount + 1
-                lastAdminTapAt = now
-                if (nextCount >= 10) {
-                    adminTapCount = 0
-                    onOpenAdmin()
-                } else {
-                    adminTapCount = nextCount
-                    if (nextCount >= 7) {
-                        Toast.makeText(
-                            context,
-                            "Faltam ${10 - nextCount} toque(s) para Administração",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                }
-            }
             .testTag("menu_brand_secret_admin_header"),
     ) {
         Row(

@@ -458,11 +458,14 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    val countdownClockMs: StateFlow<Long> = container.countdownClockMs
+
     fun refreshVitrine(onCompleted: (Int) -> Unit = {}) {
         if (isRefreshing.value) return
         viewModelScope.launch {
             isRefreshing.value = true
             try {
+                container.sweepExpiredPublications()
                 if (repository.isCloudConfigured) {
                     repository.syncVitrineFromCloud(container.currentActorIds())
                 }

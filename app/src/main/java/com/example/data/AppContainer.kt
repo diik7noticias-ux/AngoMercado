@@ -3,15 +3,18 @@ package com.example.data
 import android.app.Application
 import androidx.work.WorkManager
 import com.example.util.LocalNotificationHelper
+import com.example.util.PublicationCountdownEngine
 import com.example.worker.SyncQueueManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -115,10 +118,15 @@ class AppContainer private constructor(application: Application) {
     val guestProvince = MutableStateFlow(securePrefs.getString(SecurePrefsManager.KEY_GUEST_PROVINCE, "Luanda"))
     val guestMunicipality = MutableStateFlow(securePrefs.getString(SecurePrefsManager.KEY_GUEST_MUNICIPALITY, "Ingombota"))
 
+    private val _countdownClockMs = MutableStateFlow(System.currentTimeMillis())
+    val countdownClockMs: StateFlow<Long> = _countdownClockMs.asStateFlow()
+
     init {
         realtimeManager.start()
+        syncQueueManager.schedulePublicationLifecycleSweep()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                sweepExpiredPublications()
                 val pendingPosts = database.socialFeedPostDao().getPendingUploadPosts()
                 pendingPosts.forEach { post ->
                     syncQueueManager.schedulePostUpload(post.id)
@@ -140,6 +148,29 @@ class AppContainer private constructor(application: Application) {
                 }
             } catch (e: Exception) {}
         }
+        // Relógio inteligente de contagem regressiva para todos os tipos de publicação
+        CoroutineScope(Dispatchers.IO).launch {
+            while (isActive) {
+                val now = System.currentTimeMillis()
+                _countdownClockMs.value = now
+                val products = runCatching { database.productDao().getAllProductsSnapshot() }.getOrDefault(emptyList())
+                val posts = runCatching { database.socialFeedPostDao().getAllPostsSnapshot() }.getOrDefault(emptyList())
+                val hasExpiredNow = products.any { (it.isFeatured && it.sponsoredUntil in 1..now) } ||
+                    posts.any { it.isExpired(now) || (it.isFeatured && it.sponsoredUntil in 1..now) }
+                if (hasExpiredNow) {
+                    runCatching { sweepExpiredPublications(now) }
+                }
+                val nextDelay = PublicationCountdownEngine.computeNextWakeDelayMs(products, posts, now)
+                delay(nextDelay)
+            }
+        }
+    }
+
+    suspend fun sweepExpiredPublications(now: Long = System.currentTimeMillis()): Int {
+        val marketChanges = runCatching { productRepository.sweepExpiredMarketAndSponsors(now) }.getOrDefault(0)
+        val socialChanges = runCatching { socialChatRepository.sweepExpiredSocialAndSponsors(now) }.getOrDefault(0)
+        _countdownClockMs.value = now
+        return marketChanges + socialChanges
     }
 
     suspend fun currentActorId(): String =

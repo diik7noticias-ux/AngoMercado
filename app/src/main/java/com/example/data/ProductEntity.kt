@@ -80,10 +80,16 @@ data class ProductEntity(
 
     fun isExpired(now: Long = System.currentTimeMillis()): Boolean = now >= expiresAt
 
+    fun remainingMillis(now: Long = System.currentTimeMillis()): Long =
+        (expiresAt - now).coerceAtLeast(0L)
+
     fun remainingHours(now: Long = System.currentTimeMillis()): Int {
         val diff = expiresAt - now
         return if (diff <= 0L) 0 else ((diff / (60 * 60 * 1000L)).toInt().coerceAtLeast(1))
     }
+
+    fun remainingFormatted(now: Long = System.currentTimeMillis()): String =
+        com.example.util.PublicationCountdownEngine.formatDuration(remainingMillis(now))
 
     fun isSponsorActive(now: Long = System.currentTimeMillis()): Boolean =
         isFeatured && (sponsoredUntil <= 0L || now < sponsoredUntil)
@@ -92,6 +98,11 @@ data class ProductEntity(
         if (!isFeatured || sponsoredUntil <= 0L) return 0
         val diff = sponsoredUntil - now
         return if (diff <= 0L) 0 else ((diff + 3_599_999L) / 3_600_000L).toInt().coerceAtLeast(1)
+    }
+
+    fun remainingSponsorFormatted(now: Long = System.currentTimeMillis()): String {
+        if (!isFeatured || sponsoredUntil <= 0L) return "Inativo"
+        return com.example.util.PublicationCountdownEngine.formatDuration((sponsoredUntil - now).coerceAtLeast(0L))
     }
 
     fun regionReachMap(): Map<String, Int> = decodeIntMapJson(regionReachJson)

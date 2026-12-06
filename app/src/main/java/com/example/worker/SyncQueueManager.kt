@@ -52,4 +52,19 @@ class SyncQueueManager(private val context: Context) {
             syncRequest,
         )
     }
+
+    fun schedulePublicationLifecycleSweep() {
+        val request = androidx.work.PeriodicWorkRequestBuilder<PublicationLifecycleWorker>(
+            1,
+            TimeUnit.HOURS,
+        )
+            .addTag("publication_lifecycle_sweep")
+            .build()
+
+        workManager.enqueueUniquePeriodicWork(
+            "konexao_publication_lifecycle_sweep",
+            androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+            request,
+        )
+    }
 }

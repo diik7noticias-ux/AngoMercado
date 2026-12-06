@@ -84,7 +84,6 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.AdminConfigEntity
 import com.example.data.AdminMemberEntity
-import com.example.data.AdminRoles
 import com.example.data.BiVerificationStatus
 import com.example.data.GeneratedAgentPost
 import com.example.data.PaymentReceiptEntity
@@ -209,8 +208,6 @@ fun AdminScreen(
             if (!isAuthenticated) {
                 AdminLoginPane(
                     hasAdminAccount = (adminConfig?.hasAdminPassword == true) || !adminConfig?.passwordHash.isNullOrBlank(),
-                    defaultEmail = adminConfig?.adminEmail?.ifBlank { AdminRoles.PRIMARY_ADMIN_EMAIL }
-                        ?: AdminRoles.PRIMARY_ADMIN_EMAIL,
                     onSetupAdmin = onSetupAdmin,
                     onLoginAdmin = onLoginAdmin,
                     modifier = Modifier
@@ -257,12 +254,11 @@ fun AdminScreen(
 @Composable
 private fun AdminLoginPane(
     hasAdminAccount: Boolean,
-    defaultEmail: String,
     onSetupAdmin: (email: String, password: String, onResult: (Result<Unit>) -> Unit) -> Unit,
     onLoginAdmin: (email: String, password: String, onResult: (Boolean) -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var email by remember(defaultEmail) { mutableStateOf(defaultEmail) }
+    var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -298,9 +294,9 @@ private fun AdminLoginPane(
 
         Text(
             text = if (hasAdminAccount) {
-                "Entre com o e-mail principal (${AdminRoles.PRIMARY_ADMIN_EMAIL}) ou com o e-mail de um membro autorizado da equipa."
+                "Entre com o seu e-mail e senha autorizados pela administração da Konexão."
             } else {
-                "Primeiro acesso: defina a senha do Administrador Principal (${AdminRoles.PRIMARY_ADMIN_EMAIL}) para proteger este painel e gerir cargos."
+                "Primeiro acesso: defina o e-mail e a senha do Administrador Principal para proteger este painel e gerir cargos."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -99,10 +99,9 @@ class SocialAndChatRepository(
         seedAgentDao.upsertAll(mergedAgents)
 
         val now = System.currentTimeMillis()
-        // Limpa publicações de agentes já expiradas (>24h) da base local
-        feedPostDao.getAllPostsSnapshot()
-            .filter { it.isSeed && it.isExpired(now) }
-            .forEach { expired -> feedPostDao.deleteById(expired.id) }
+        // Limpa todas as publicações sociais e de agentes expiradas + desativa patrocínios vencidos
+        feedPostDao.deactivateExpiredSponsors(now)
+        feedPostDao.deleteExpiredSocialPosts(now)
 
         // Gerar 3 publicações diárias automáticas por agente (Manhã 08h, Tarde 13h, Noite 19h) válidas por 24h
         // Preserva likes, visualizações e contagem de comentários existentes na base local
@@ -175,7 +174,7 @@ class SocialAndChatRepository(
             remote.forEach { remoteIds.add(it.id) }
             if (remote.isNotEmpty()) {
                 val merged = remote
-                    .filterNot { it.isSeed && it.isExpired(now) }
+                    .filterNot { it.isExpired(now) }
                     .map { r ->
                         val local = feedPostDao.getPostById(r.id)
                         if (local != null) {
@@ -1482,6 +1481,12 @@ class SocialAndChatRepository(
             }
             posts.size
         }
+    }
+
+    suspend fun sweepExpiredSocialAndSponsors(now: Long = System.currentTimeMillis()): Int {
+        val deactivatedSponsors = feedPostDao.deactivateExpiredSponsors(now)
+        val deletedPosts = feedPostDao.deleteExpiredSocialPosts(now)
+        return deactivatedSponsors + deletedPosts
     }
 
     suspend fun testAllAiModels(): List<AiModelTestResult> =

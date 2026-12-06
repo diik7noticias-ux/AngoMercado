@@ -156,7 +156,10 @@ class SeedAgentsService(
             val targetTime = now - (dayOffset * 86_400_000L)
             val dayCal = Calendar.getInstance(timeZone).apply { timeInMillis = targetTime }
             val year = dayCal.get(Calendar.YEAR)
+            val month = dayCal.get(Calendar.MONTH) + 1
+            val dayOfMonth = dayCal.get(Calendar.DAY_OF_MONTH)
             val dayOfYear = dayCal.get(Calendar.DAY_OF_YEAR)
+            val ymd = "%04d%02d%02d".format(year, month, dayOfMonth)
 
             dayCal.set(Calendar.HOUR_OF_DAY, 0)
             dayCal.set(Calendar.MINUTE, 0)
@@ -167,19 +170,19 @@ class SeedAgentsService(
             // Slot 1: Manhã (08:00 WAT)
             val slot1Time = midnight + 8 * 3_600_000L
             if (slot1Time <= now && (slot1Time + AGENT_POST_DURATION_MS) > now) {
-                result.addAll(buildSlotPosts(year, dayOfYear, slot = 1, timestamp = slot1Time))
+                result.addAll(buildSlotPosts(year, dayOfYear, ymd, slot = 1, timestamp = slot1Time))
             }
 
             // Slot 2: Tarde (13:00 WAT)
             val slot2Time = midnight + 13 * 3_600_000L
             if (slot2Time <= now && (slot2Time + AGENT_POST_DURATION_MS) > now) {
-                result.addAll(buildSlotPosts(year, dayOfYear, slot = 2, timestamp = slot2Time))
+                result.addAll(buildSlotPosts(year, dayOfYear, ymd, slot = 2, timestamp = slot2Time))
             }
 
             // Slot 3: Noite (19:00 WAT)
             val slot3Time = midnight + 19 * 3_600_000L
             if (slot3Time <= now && (slot3Time + AGENT_POST_DURATION_MS) > now) {
-                result.addAll(buildSlotPosts(year, dayOfYear, slot = 3, timestamp = slot3Time))
+                result.addAll(buildSlotPosts(year, dayOfYear, ymd, slot = 3, timestamp = slot3Time))
             }
         }
 
@@ -289,6 +292,7 @@ class SeedAgentsService(
     private fun buildSlotPosts(
         year: Int,
         dayOfYear: Int,
+        ymd: String,
         slot: Int,
         timestamp: Long,
     ): List<SocialFeedPostEntity> {
@@ -307,7 +311,7 @@ class SeedAgentsService(
         val carlosConnections = 240 + ((dayOfYear * 7 + slot * 13) % 180)
         rawPosts.add(
             SocialFeedPostEntity(
-                id = "seed_daily_carlos_${year}_d${dayOfYear}_s${slot}",
+                id = "seed_slot_carlos_${ymd}_s${slot}",
                 feedType = FeedType.COMUNIDADE,
                 emotionalCategory = carlosCat,
                 title = carlosArticle.first,
@@ -319,7 +323,7 @@ class SeedAgentsService(
                     2 -> "Talatona, Luanda"
                     else -> "Kilamba, Luanda"
                 },
-                authorBadge = "Verificado • Voz da Comunidade",
+                authorBadge = "Verificado",
                 accountType = AccountType.PERSON,
                 isSeed = true,
                 likesCount = carlosLikes,
@@ -341,7 +345,7 @@ class SeedAgentsService(
         val teresaConnections = 310 + ((dayOfYear * 5 + slot * 11) % 170)
         rawPosts.add(
             SocialFeedPostEntity(
-                id = "seed_daily_teresa_${year}_d${dayOfYear}_s${slot}",
+                id = "seed_slot_teresa_${ymd}_s${slot}",
                 feedType = FeedType.COMUNIDADE,
                 emotionalCategory = teresaCat,
                 title = teresaNews.first,
@@ -349,7 +353,7 @@ class SeedAgentsService(
                 authorId = "seed_teresa",
                 authorName = "Teresa Kipupa",
                 authorLocation = teresaNews.third,
-                authorBadge = "Empresa • Radar Comunitário",
+                authorBadge = "Empresa",
                 accountType = AccountType.STORE,
                 isSeed = true,
                 likesCount = teresaLikes,
@@ -371,7 +375,7 @@ class SeedAgentsService(
         val joaoConnections = 280 + ((dayOfYear * 5 + slot * 11) % 190)
         rawPosts.add(
             SocialFeedPostEntity(
-                id = "seed_daily_joao_${year}_d${dayOfYear}_s${slot}",
+                id = "seed_slot_joao_${ymd}_s${slot}",
                 feedType = FeedType.COMUNIDADE,
                 emotionalCategory = EmotionalCategory.DEBATE,
                 title = joaoArticle.first,
@@ -383,7 +387,7 @@ class SeedAgentsService(
                     2 -> "Huambo, Centro"
                     else -> "Viana, Luanda"
                 },
-                authorBadge = "Loja Oficial • Mentor de Vendas",
+                authorBadge = "Loja Oficial",
                 accountType = AccountType.STORE,
                 isSeed = true,
                 likesCount = joaoLikes,
@@ -405,7 +409,7 @@ class SeedAgentsService(
         val mateusConnections = 350 + ((dayOfYear * 9 + slot * 15) % 180)
         rawPosts.add(
             SocialFeedPostEntity(
-                id = "seed_daily_mateus_${year}_d${dayOfYear}_s${slot}",
+                id = "seed_slot_mateus_${ymd}_s${slot}",
                 feedType = FeedType.COMUNIDADE,
                 emotionalCategory = EmotionalCategory.DEBATE,
                 title = mateusArticle.first,
@@ -417,7 +421,7 @@ class SeedAgentsService(
                     2 -> "Talatona, Luanda"
                     else -> "Luanda, AO"
                 },
-                authorBadge = "Empresa • Economia & Câmbio",
+                authorBadge = "Empresa",
                 accountType = AccountType.STORE,
                 isSeed = true,
                 likesCount = mateusLikes,
@@ -439,7 +443,7 @@ class SeedAgentsService(
         val martaConnections = 310 + ((dayOfYear * 9 + slot * 17) % 200)
         rawPosts.add(
             SocialFeedPostEntity(
-                id = "seed_daily_marta_${year}_d${dayOfYear}_s${slot}",
+                id = "seed_slot_marta_${ymd}_s${slot}",
                 feedType = FeedType.MUNDO,
                 emotionalCategory = "",
                 title = martaArticle.first,
@@ -451,7 +455,7 @@ class SeedAgentsService(
                     2 -> "Luanda / Benguela"
                     else -> "Lobito, Benguela"
                 },
-                authorBadge = "Verificado • Colunista Mundo",
+                authorBadge = "Verificado",
                 accountType = AccountType.PERSON,
                 isSeed = true,
                 likesCount = martaLikes,
@@ -473,7 +477,7 @@ class SeedAgentsService(
         val afonsoConnections = 330 + ((dayOfYear * 7 + slot * 19) % 190)
         rawPosts.add(
             SocialFeedPostEntity(
-                id = "seed_daily_afonso_${year}_d${dayOfYear}_s${slot}",
+                id = "seed_slot_afonso_${ymd}_s${slot}",
                 feedType = FeedType.MUNDO,
                 emotionalCategory = "",
                 title = afonsoArticle.first,
@@ -485,7 +489,7 @@ class SeedAgentsService(
                     2 -> "Joanesburgo / Luanda"
                     else -> "Genebra / Luanda"
                 },
-                authorBadge = "Empresa • Giro Global",
+                authorBadge = "Empresa",
                 accountType = AccountType.STORE,
                 isSeed = true,
                 likesCount = afonsoLikes,
@@ -503,7 +507,7 @@ class SeedAgentsService(
         val nzingaConnections = 295 + ((dayOfYear * 7 + slot * 17) % 160)
         rawPosts.add(
             SocialFeedPostEntity(
-                id = "seed_daily_nzinga_${year}_d${dayOfYear}_s${slot}",
+                id = "seed_slot_nzinga_${ymd}_s${slot}",
                 feedType = FeedType.COMUNIDADE,
                 emotionalCategory = EmotionalCategory.DEBATE,
                 title = nzingaArticle.first,
@@ -515,7 +519,7 @@ class SeedAgentsService(
                     2 -> "Ingombota, Luanda"
                     else -> "Talatona, Luanda"
                 },
-                authorBadge = "Verificado • Passo a Passo",
+                authorBadge = "Verificado",
                 accountType = AccountType.PERSON,
                 isSeed = true,
                 likesCount = nzingaLikes,
@@ -541,11 +545,10 @@ class SeedAgentsService(
                 agentBadge = post.authorBadge,
                 topic = clampedTitle,
             )
-            val enhancedDesc = "$psyDesc\n\n📌 Fonte: ${resolved.source}"
             post.copy(
                 title = clampedTitle,
                 mediaPathsJson = ProductEntity.encodeStringListJson(resolved.images),
-                description = enhancedDesc,
+                description = psyDesc,
                 emotionalCategory = if (post.emotionalCategory.isBlank()) resolved.categoryLabel else post.emotionalCategory,
                 expiresAt = if (post.expiresAt > 0L) post.expiresAt else post.createdAt + AGENT_POST_DURATION_MS,
             )
@@ -1015,44 +1018,44 @@ class SeedAgentsService(
             }
         }
 
-        // Fallback estruturado fiel à persona de cada agente quando offline ou sem chave
+        // Fallback estruturado fiel à voz humana de cada perfil quando offline
         val (title, body) = when (agent.id) {
             "seed_mateus" -> {
                 val t = clampTitle30(cleanTopic.ifBlank { "Câmbio e Cesta Básica Hoje" })
-                t to "Boletim Financeiro (${agent.fullName}): Relativamente a '$t', recomenda-se cautela no fecho de tesouraria e planeamento de stock com margem cambial de segurança. Deixem as vossas dúvidas nos comentários!"
+                t to "Quando os preços mexem rápido em '$t', quem compra por impulso paga a diferença duas vezes. Um ajuste simples no planeamento semanal já protege o bolso. Já notaste essa diferença esta semana?"
             }
             "seed_teresa" -> {
-                val t = clampTitle30(cleanTopic.ifBlank { "Radar Local nos Municípios" })
-                t to "Radar Comunitário (${agent.fullName}): Atenção ao tema '$t'. Estamos a acompanhar a evolução deste caso junto das comissões de moradores e das administrações municipais."
+                val t = clampTitle30(cleanTopic.ifBlank { "Alerta nos Municípios Hoje" })
+                t to "Antes de saíres sem confirmar o movimento em '$t', vale checar com quem já está na zona para não perderes tempo nem transporte. Como está a situação por aí?"
             }
             "seed_afonso" -> {
-                val t = clampTitle30(cleanTopic.ifBlank { "Giro Global e Logística" })
-                t to "Análise Global (${agent.fullName}): No contexto de '$t', os dados apontam para impacto direto nas relações comerciais e logísticas entre Angola, o continente africano e o mercado internacional."
+                val t = clampTitle30(cleanTopic.ifBlank { "Impacto Global em Angola" })
+                t to "O que acontece fora com '$t' demora poucas semanas a bater nos preços e serviços cá dentro — quem lê os sinais cedo adapta o plano antes da maioria. Concordas?"
             }
             "seed_marta" -> {
-                val t = clampTitle30(cleanTopic.ifBlank { "Clareza e Equilíbrio Mental" })
-                t to "Reflexão de ${agent.fullName}: O tema '$t' mostra que a clareza nasce quando trocamos impulsividade por escuta lúcida e limites respeitosos. Que prática tem fortalecido as suas decisões esta semana?"
+                val t = clampTitle30(cleanTopic.ifBlank { "Limites e Clareza Mental" })
+                t to "Às vezes chamamos de cansaço o que na verdade é excesso de gente a decidir por nós em '$t'. Dizer não cedo poupa meses de desgaste silencioso. Já passaste por isso?"
             }
             "seed_joao" -> {
-                val t = clampTitle30(cleanTopic.ifBlank { "Dica Rápida para Vender Mais" })
-                t to "Dica prática de vendas (${agent.fullName}): Em '$t', descreve o estado real do artigo, indica claramente o município de entrega e responde rápido para gerar confiança imediata."
+                val t = clampTitle30(cleanTopic.ifBlank { "O Que Faz Fechar Venda" })
+                t to "Muitos negócios em '$t' perdem-se nos primeiros 30 segundos por falta de preço claro e resposta rápida. Transparência fecha mais vendas que desconto. Concordas?"
             }
             "seed_nzinga" -> {
-                val t = clampTitle30(cleanTopic.ifBlank { "Guia Prático Passo a Passo" })
-                t to "Tutorial de ${agent.fullName} sobre '$t':\n\n1. Define um objetivo claro para hoje.\n2. Executa os passos básicos com disciplina antes de complicar.\n3. Avalia os resultados ao fim do dia.\n\nQual destes passos vais aplicar primeiro?"
+                val t = clampTitle30(cleanTopic.ifBlank { "Furos no Orçamento Diário" })
+                t to "Em '$t', o erro mais caro raramente é o gasto grande — são as pequenas saídas diárias que ninguém anota até o fim do mês. Costumas registar tudo ou vais no olho?"
             }
             else -> when (effectiveCategory) {
                 EmotionalCategory.HUMOR -> {
                     val t = clampTitle30(cleanTopic.ifBlank { "Cenas das ruas de Luanda" })
-                    t to "Quem mais já passou por isto? 😅 '$t' — deixem a vossa reação e contem como terminou a conversa!"
+                    t to "Quem apanha fila ou trânsito logo cedo por causa de '$t' já sabe: metade do stress vem de quem decide em cima da hora 😅 Já te aconteceu hoje?"
                 }
                 EmotionalCategory.ALERTA -> {
-                    val t = clampTitle30(cleanTopic.ifBlank { "Alerta de segurança nas trocas" })
-                    t to "Atenção comunidade: relativamente a '$t', combinem encontros em zonas seguras e confirmem sempre o pagamento antes de entregar o bem."
+                    val t = clampTitle30(cleanTopic.ifBlank { "Atenção redobrada nas trocas" })
+                    t to "Um descuido de 10 segundos em '$t' pode custar caro: confirma sempre o encontro em local movimentado e valida o valor antes de entregar. Já viste algum caso assim?"
                 }
                 else -> {
-                    val t = clampTitle30(cleanTopic.ifBlank { "Debate aberto na comunidade" })
-                    t to "Vamos debater com respeito: '$t'. Qual é a vossa experiência na vossa província ou município?"
+                    val t = clampTitle30(cleanTopic.ifBlank { "O que ninguém admite sobre isto" })
+                    t to "Muita gente evita falar abertamente sobre '$t', mas quem vive o dia a dia sabe o quanto pesa na rotina. Na tua zona, isso melhorou ou piorou?"
                 }
             }
         }

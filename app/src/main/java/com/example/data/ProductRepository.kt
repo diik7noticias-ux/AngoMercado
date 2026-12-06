@@ -1906,6 +1906,20 @@ class ProductRepository(
         notificationDao.deleteOlderThan(cutoff)
     }
 
+    /**
+     * Ciclo local automático para anúncios e patrocínios do Mercado:
+     * 1) Desativa destaques (sponsoredUntil <= now) mantendo o anúncio ativo se dentro das 48h.
+     * 2) Elimina definitivamente anúncios expirados há mais de 7 dias (após expirar ficam ocultos
+     *    na vitrine pública mas disponíveis para o dono renovar durante 7 dias).
+     */
+    suspend fun sweepExpiredMarketAndSponsors(now: Long = System.currentTimeMillis()): Int {
+        val deactivatedSponsors = dao.deactivateExpiredSponsors(now)
+        val staleBefore = now - com.example.util.PublicationCountdownEngine.MARKET_OWNER_GRACE_AFTER_EXPIRY_MS
+        val deletedStale = dao.deleteStaleExpiredProducts(staleBefore)
+        pruneExpiredNotifications()
+        return deactivatedSponsors + deletedStale
+    }
+
     suspend fun syncNotificationsFromCloud() {
         val cloud = cloudClient ?: return
         if (!cloud.isConfigured) return

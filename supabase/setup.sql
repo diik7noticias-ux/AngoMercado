@@ -38,6 +38,9 @@ alter table public.sellers add column if not exists verification_bonus_granted b
 alter table public.sellers add column if not exists last_sensitive_edit_at bigint not null default 0;
 alter table public.sellers add column if not exists referred_by text not null default '';
 alter table public.sellers add column if not exists connections_count integer not null default 0;
+alter table public.sellers add column if not exists account_type text not null default 'PERSON';
+alter table public.sellers add column if not exists access_code text not null default '';
+alter table public.sellers add column if not exists pin_hash text not null default '';
 create unique index if not exists idx_sellers_account_number_unique on public.sellers (account_number) where account_number <> '';
 
 -- 1b. Tabela privada para PIN de Segurança de Vendedores (nunca exposta via REST)
@@ -87,6 +90,8 @@ alter table public.products add column if not exists sponsored_until bigint not 
 alter table public.products add column if not exists alternative_contact text not null default '';
 alter table public.products add column if not exists views_count integer not null default 0;
 alter table public.products add column if not exists author_connections_count integer not null default 0;
+alter table public.products add column if not exists account_type text not null default 'STORE';
+alter table public.products add column if not exists sponsor_scope text not null default 'LOCAL';
 create index if not exists idx_products_expires on public.products(expires_at);
 
 -- 3. Tabela de Comentários e Respostas Encadeadas (Máx. 1 comentário por utilizador/dispositivo por anúncio)
@@ -286,10 +291,12 @@ create table if not exists public.search_demands (
     term_key text primary key,
     display_term text not null,
     province text not null default 'Todas',
+    municipality text not null default 'Todos',
     searches_count integer not null default 1,
     last_searched_at bigint not null default 0,
     last_notified_at bigint not null default 0
 );
+alter table public.search_demands add column if not exists municipality text not null default 'Todos';
 
 -- ============================================================================
 -- 8c. Limites de Caracteres & Anti-Injeção nas Tabelas (NOT VALID para compatibilidade)
@@ -2279,9 +2286,11 @@ create table if not exists public.feed_comments (
     author_name text not null,
     author_location text not null default '',
     text text not null,
+    parent_comment_id text null,
     is_seed_reply boolean not null default false,
     created_at bigint not null default 0
 );
+alter table public.feed_comments add column if not exists parent_comment_id text null;
 create index if not exists idx_feed_comments_post on public.feed_comments(post_id, created_at asc);
 
 create table if not exists public.conversations (
@@ -2292,9 +2301,23 @@ create table if not exists public.conversations (
     peer_name text not null,
     peer_phone text not null default '',
     peer_avatar text not null default '',
+    peer_account_type text not null default 'PERSON',
+    peer_badge text not null default '',
+    initiator_id text not null default '',
+    initiator_name text not null default '',
+    initiator_phone text not null default '',
+    initiator_account_type text not null default 'PERSON',
+    initiator_badge text not null default '',
     last_message_text text not null default '',
     last_message_at bigint not null default 0
 );
+alter table public.conversations add column if not exists peer_account_type text not null default 'PERSON';
+alter table public.conversations add column if not exists peer_badge text not null default '';
+alter table public.conversations add column if not exists initiator_id text not null default '';
+alter table public.conversations add column if not exists initiator_name text not null default '';
+alter table public.conversations add column if not exists initiator_phone text not null default '';
+alter table public.conversations add column if not exists initiator_account_type text not null default 'PERSON';
+alter table public.conversations add column if not exists initiator_badge text not null default '';
 create index if not exists idx_conversations_last_msg on public.conversations(last_message_at desc);
 
 -- Chat estritamente baseado em texto (sem áudio, vídeo ou chamadas)
@@ -2307,8 +2330,10 @@ create table if not exists public.messages (
     reply_to_text text not null default '',
     reply_to_sender text not null default '',
     is_edited boolean not null default false,
+    delivery_status text not null default 'SENT',
     created_at bigint not null default 0
 );
+alter table public.messages add column if not exists delivery_status text not null default 'SENT';
 create index if not exists idx_messages_conv on public.messages(conversation_id, created_at asc);
 
 create table if not exists public.seed_agents (
@@ -2331,13 +2356,13 @@ insert into public.seed_agents (
     id, full_name, feed_scope, default_category, biography, badge,
     is_active, auto_post_enabled, auto_reply_enabled, confidence_threshold
 ) values
-    ('seed_carlos', 'Carlos Mendes', 'COMUNIDADE', 'debate', 'Observador do dia-a-dia em Luanda, humor urbano angolano, debates sociais e alertas comunitários.', 'Voz da Comunidade', true, true, false, 0.72),
-    ('seed_teresa', 'Teresa Kipupa', 'COMUNIDADE', 'alerta', 'Jornalista comunitária focada em notícias locais de Luanda e províncias: saneamento, água, energia, estradas e feiras municipais.', 'Radar Comunitário', true, true, false, 0.74),
-    ('seed_joao', 'João Baptista', 'MERCADO', 'debate', 'Especialista em comércio local, segurança nas trocas e dicas práticas para vendedores e compradores.', 'Mentor de Vendas', true, true, false, 0.70),
-    ('seed_mateus', 'Dr. Mateus Gaspar', 'MERCADO', 'debate', 'Analista de economia e mercados em Angola: cotação do Kwanza, taxas de referência do BNA, preços da cesta básica e tesouraria.', 'Economia & Câmbio', true, true, false, 0.76),
-    ('seed_marta', 'Marta Fernandes', 'MUNDO', '', 'Psicologia prática, relações saudáveis, desenvolvimento pessoal e reflexões do mundo contemporâneo.', 'Colunista Mundo', true, true, false, 0.75),
-    ('seed_afonso', 'Afonso Viana', 'MUNDO', '', 'Correspondente de assuntos internacionais e tendências globais: Angola de manhã, África à tarde e Mundo à noite.', 'Giro Global', true, true, false, 0.78),
-    ('seed_nzinga', 'Prof. Nzinga', 'COMUNIDADE', 'debate', 'Especialista em guias passo a passo, tutoriais práticos, finanças domésticas e métodos de aprendizagem em Angola.', 'Passo a Passo', true, true, false, 0.76)
+    ('seed_carlos', 'Carlos Mendes', 'COMUNIDADE', 'debate', 'Observador do dia-a-dia em Luanda, humor urbano angolano, trânsito, vizinhança e dilemas cotidianos.', 'Verificado', true, true, false, 0.72),
+    ('seed_teresa', 'Teresa Kipupa', 'COMUNIDADE', 'alerta', 'Acompanha acontecimentos reais nos municípios de Luanda e províncias: energia, água, estradas, serviços e segurança.', 'Empresa', true, true, false, 0.74),
+    ('seed_joao', 'João Baptista', 'MERCADO', 'debate', 'Comerciante experiente focado em negociação inteligente, proteção contra burlas e confiança entre comprador e vendedor.', 'Loja Oficial', true, true, false, 0.70),
+    ('seed_mateus', 'Dr. Mateus Gaspar', 'MERCADO', 'debate', 'Analista financeiro focado em Kwanza, câmbio, preços da cesta básica, poder de compra e decisões de bolso.', 'Empresa', true, true, false, 0.76),
+    ('seed_marta', 'Marta Fernandes', 'MUNDO', '', 'Escreve sobre psicologia prática, limites emocionais, foco, relações e hábitos silenciosos que moldam resultados.', 'Verificado', true, true, false, 0.75),
+    ('seed_afonso', 'Afonso Viana', 'MUNDO', '', 'Acompanha Angola, África e o Mundo: tecnologia, energia, rotas comerciais e mudanças globais que chegam ao nosso mercado.', 'Empresa', true, true, false, 0.78),
+    ('seed_nzinga', 'Prof. Nzinga', 'COMUNIDADE', 'debate', 'Especialista em finanças pessoais simples, produtividade, pequenos negócios e decisões práticas do dia a dia.', 'Verificado', true, true, false, 0.76)
 on conflict (id) do update set
     full_name = excluded.full_name,
     feed_scope = excluded.feed_scope,
@@ -2346,6 +2371,26 @@ on conflict (id) do update set
     badge = excluded.badge,
     auto_post_enabled = true,
     is_active = true;
+
+-- Normalizar selos e vida útil de 24h em publicações antigas dos agentes
+update public.feed_posts
+set
+    author_badge = case author_id
+        when 'seed_teresa' then 'Empresa'
+        when 'seed_mateus' then 'Empresa'
+        when 'seed_afonso' then 'Empresa'
+        when 'seed_joao' then 'Loja Oficial'
+        else 'Verificado'
+    end,
+    account_type = case
+        when author_id in ('seed_teresa', 'seed_joao', 'seed_mateus', 'seed_afonso') then 'STORE'
+        else 'PERSON'
+    end,
+    expires_at = case
+        when expires_at <= 0 and created_at > 0 then created_at + 86400000::bigint
+        else expires_at
+    end
+where is_seed = true;
 
 create table if not exists public.user_connections (
     id text primary key,
@@ -2455,6 +2500,93 @@ grant all on all tables in schema public to anon, authenticated;
 grant all on all sequences in schema public to anon, authenticated;
 grant execute on function public.cleanup_expired_notifications() to anon, authenticated;
 grant execute on function public.cleanup_expired_seed_posts() to anon, authenticated;
+
+-- Automação no servidor: publicação automática às 08h, 13h e 19h WAT (07:00, 12:00, 18:00 UTC)
+-- e limpeza automática de publicações de agentes com mais de 24h
+create or replace function public.trigger_seed_agents_edge_slots()
+returns bigint
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+    v_auth_token text := null;
+    v_headers jsonb;
+    v_request_id bigint := 0;
+begin
+    begin
+        execute $q$
+            select decrypted_secret
+            from vault.decrypted_secrets
+            where name in ('supabase_anon_key', 'konexao_edge_auth')
+            order by created_at desc
+            limit 1
+        $q$ into v_auth_token;
+    exception when others then
+        v_auth_token := null;
+    end;
+
+    v_headers := jsonb_build_object('Content-Type', 'application/json');
+    if v_auth_token is not null and btrim(v_auth_token) <> '' then
+        v_headers := v_headers || jsonb_build_object(
+            'apikey', v_auth_token,
+            'Authorization', 'Bearer ' || v_auth_token
+        );
+    end if;
+
+    begin
+        select net.http_post(
+            url := 'https://ihemburcstvgrufrigzo.supabase.co/functions/v1/seed-agents-ai',
+            headers := v_headers,
+            body := '{"action":"publish_due_slots"}'::jsonb,
+            timeout_milliseconds := 25000
+        ) into v_request_id;
+    exception when undefined_function or invalid_schema_name then
+        v_request_id := 0;
+    end;
+
+    return coalesce(v_request_id, 0);
+end;
+$$;
+
+revoke all on function public.trigger_seed_agents_edge_slots() from public, anon, authenticated;
+
+do $$
+begin
+    begin
+        create extension if not exists pg_cron with schema extensions;
+    exception when others then null;
+    end;
+    begin
+        create extension if not exists pg_net with schema extensions;
+    exception when others then null;
+    end;
+
+    begin
+        perform cron.unschedule('konexao_cleanup_expired_seed_posts');
+    exception when others then null;
+    end;
+    begin
+        perform cron.unschedule('konexao_seed_agents_daily_wat');
+    exception when others then null;
+    end;
+
+    begin
+        perform cron.schedule(
+            'konexao_cleanup_expired_seed_posts',
+            '5 * * * *',
+            'select public.cleanup_expired_seed_posts(); select public.cleanup_expired_notifications();'
+        );
+        perform cron.schedule(
+            'konexao_seed_agents_daily_wat',
+            '0 7,12,18 * * *',
+            'select public.trigger_seed_agents_edge_slots();'
+        );
+    exception when others then null;
+    end;
+end $$;
+
+select public.cleanup_expired_seed_posts();
 
 -- Ativar Supabase Realtime para atualizações imediatas (publicações, comentários, notificações, conexões e chat)
 do $$

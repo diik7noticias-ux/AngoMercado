@@ -206,11 +206,14 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
     fun observeChatMessages(conversationId: String): Flow<List<ChatMessageEntity>> =
         socialChatRepository.observeMessages(conversationId)
 
+    val countdownClockMs: StateFlow<Long> = container.countdownClockMs
+
     fun refreshFeeds() {
         if (_isRefreshingFeeds.value) return
         viewModelScope.launch {
             _isRefreshingFeeds.value = true
             try {
+                container.sweepExpiredPublications()
                 socialChatRepository.ensureSeedDataInitialized()
                 if (repository.isCloudConfigured) {
                     socialChatRepository.syncFeedsFromCloud()

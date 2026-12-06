@@ -28,6 +28,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.AdminMemberEntity
 import com.example.data.AdminRoles
@@ -313,6 +316,7 @@ private fun AdminMemberEditorDialog(
     var email by remember(existing) { mutableStateOf(existing?.email ?: "") }
     var displayName by remember(existing) { mutableStateOf(existing?.displayName ?: "") }
     var password by remember(existing) { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
     var role by remember(existing) { mutableStateOf(existing?.role ?: AdminRoles.FINANCE) }
     var canReviewPayments by remember(existing) { mutableStateOf(existing?.canReviewPayments ?: true) }
     var canReviewBi by remember(existing) { mutableStateOf(existing?.canReviewBi ?: false) }
@@ -379,7 +383,7 @@ private fun AdminMemberEditorDialog(
                     },
                     enabled = existing == null,
                     label = { Text("E-mail do Membro") },
-                    placeholder = { Text("ex: equipa@angomercado.ao") },
+                    placeholder = { Text("ex: equipa@konexao.ao") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier
@@ -403,13 +407,21 @@ private fun AdminMemberEditorDialog(
                     },
                     label = {
                         Text(
-                            if (existing == null) "Senha de Acesso Inicial"
+                            if (existing == null) "Senha de Acesso Inicial (mín. 4 caracteres)"
                             else "Nova Senha (deixe vazio para manter)",
                         )
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(
+                                imageVector = if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (showPassword) "Ocultar senha" else "Mostrar senha",
+                            )
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("member_password_input"),
@@ -485,19 +497,34 @@ private fun AdminMemberEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onSave(
-                        email,
-                        displayName,
-                        password.takeIf { it.isNotBlank() },
-                        role,
-                        canReviewPayments,
-                        canReviewBi,
-                        canModerateProducts,
-                        canManagePaymentInfo,
-                        canManageAdmins,
-                        isActive,
-                    ) { err ->
-                        errorMsg = err
+                    val cleanEmail = email.trim()
+                    val cleanPass = password.trim()
+                    when {
+                        !cleanEmail.contains("@") || cleanEmail.length < 5 -> {
+                            errorMsg = "Digite um e-mail válido."
+                        }
+                        existing == null && cleanPass.length < 4 -> {
+                            errorMsg = "Defina uma senha inicial (mín. 4 caracteres) para este membro entrar."
+                        }
+                        existing != null && cleanPass.isNotEmpty() && cleanPass.length < 4 -> {
+                            errorMsg = "A nova senha deve ter pelo menos 4 caracteres."
+                        }
+                        else -> {
+                            onSave(
+                                cleanEmail,
+                                displayName,
+                                cleanPass.takeIf { it.isNotEmpty() },
+                                role,
+                                canReviewPayments,
+                                canReviewBi,
+                                canModerateProducts,
+                                canManagePaymentInfo,
+                                canManageAdmins,
+                                isActive,
+                            ) { err ->
+                                errorMsg = err
+                            }
+                        }
                     }
                 },
                 modifier = Modifier.testTag("member_save_button"),

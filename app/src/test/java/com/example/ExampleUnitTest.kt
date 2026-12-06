@@ -15,10 +15,12 @@ import com.example.data.SearchDemandEntity
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
 import com.example.data.SellerTier
+import com.example.data.SocialFeedPostEntity
 import com.example.data.WalletTxType
 import com.example.util.FormatUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -952,5 +954,68 @@ class ExampleUnitTest {
             assertFalse(post.isExpired(now))
             assertTrue(post.isExpired(post.expiresAt))
         }
+    }
+
+    @Test
+    fun publicationCountdownEngine_coversAllPublicationTypesAndActions() {
+        val now = 1_700_000_000_000L
+
+        val marketProduct = ProductEntity(
+            id = "mkt_1",
+            title = "Gerador",
+            description = "Novo",
+            priceKwanza = 50000L,
+            category = "Casa",
+            location = "Luanda",
+            sellerName = "Vendedor",
+            sellerContact = "923000000",
+            isFeatured = true,
+            sponsoredUntil = now + 90_000L, // 1m 30s
+            createdAt = now,
+            expiresAt = now + (48L * 3_600_000L),
+        )
+        val marketSnap = com.example.util.PublicationCountdownEngine.evaluateProduct(marketProduct, now)
+        assertFalse(marketSnap.isExpired)
+        assertEquals("2d 0h", marketSnap.formattedRemaining)
+        assertEquals(
+            com.example.util.ExpirationAction.DEACTIVATE_AND_GRACE_KEEP,
+            marketSnap.onExpireAction,
+        )
+
+        val sponsorSnap = com.example.util.PublicationCountdownEngine.evaluateProductSponsor(marketProduct, now)
+        assertNotNull(sponsorSnap)
+        assertEquals("1m 30s", sponsorSnap!!.formattedRemaining)
+        assertEquals(
+            com.example.util.ExpirationAction.DEACTIVATE_SPONSOR_ONLY,
+            sponsorSnap.onExpireAction,
+        )
+
+        val userSocialPost = SocialFeedPostEntity(
+            id = "soc_user_1",
+            feedType = "COMUNIDADE",
+            title = "Debate",
+            description = "Opinião",
+            authorName = "Ana",
+            isSeed = false,
+            createdAt = now,
+            expiresAt = now + 45_000L,
+        )
+        val socialSnap = com.example.util.PublicationCountdownEngine.evaluateSocialPost(userSocialPost, now)
+        assertEquals("45s", socialSnap.formattedRemaining)
+        assertEquals(
+            com.example.util.ExpirationAction.DELETE_IMMEDIATELY,
+            socialSnap.onExpireAction,
+        )
+
+        val expiredSocialSnap = com.example.util.PublicationCountdownEngine.evaluateSocialPost(userSocialPost, now + 45_000L)
+        assertTrue(expiredSocialSnap.isExpired)
+        assertEquals("Expirado", expiredSocialSnap.formattedRemaining)
+
+        val wakeDelay = com.example.util.PublicationCountdownEngine.computeNextWakeDelayMs(
+            products = listOf(marketProduct),
+            socialPosts = listOf(userSocialPost),
+            now = now,
+        )
+        assertEquals(45_250L, wakeDelay)
     }
 }

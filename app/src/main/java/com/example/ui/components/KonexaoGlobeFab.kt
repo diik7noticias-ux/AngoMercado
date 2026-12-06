@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -123,77 +122,6 @@ fun KonexaoGlobeSpeedDial(
 
     val arcActions = if (!isLoggedIn) {
         emptyList()
-    } else if (isCommercial) {
-        listOf(
-            GlobeArcAction(
-                id = "menu",
-                label = "Menu",
-                icon = Icons.Outlined.Menu,
-                selected = currentRoute == AppRoutes.ROUTE_MENU,
-                testTag = "globe_menu_general",
-                onClick = {
-                    onExpandedChange(false)
-                    onOpenMenu()
-                },
-            ),
-            GlobeArcAction(
-                id = "admin",
-                label = "Vendas",
-                icon = Icons.Outlined.Storefront,
-                selected = currentRoute == AppRoutes.ROUTE_ADMIN,
-                testTag = "globe_menu_admin",
-                onClick = {
-                    onExpandedChange(false)
-                    onOpenAdmin()
-                },
-            ),
-            GlobeArcAction(
-                id = "wallet",
-                label = "Carteira",
-                icon = Icons.Outlined.AccountBalanceWallet,
-                selected = currentRoute == AppRoutes.ROUTE_PLAN,
-                testTag = "globe_menu_wallet",
-                onClick = {
-                    onExpandedChange(false)
-                    onOpenWallet()
-                },
-            ),
-            GlobeArcAction(
-                id = "my_posts",
-                label = "Publicações",
-                icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
-                selected = currentRoute == AppRoutes.ROUTE_MY_POSTS,
-                testTag = "globe_menu_my_posts",
-                onClick = {
-                    onExpandedChange(false)
-                    onOpenMyPosts()
-                },
-            ),
-            GlobeArcAction(
-                id = "publish",
-                label = "Publicar",
-                icon = Icons.Filled.Add,
-                selected = currentRoute == AppRoutes.ROUTE_PUBLISH,
-                isPrimaryAction = true,
-                testTag = "globe_menu_publish",
-                onClick = {
-                    onExpandedChange(false)
-                    onOpenPublish()
-                },
-            ),
-            GlobeArcAction(
-                id = "logout",
-                label = "Sair",
-                icon = Icons.AutoMirrored.Outlined.Logout,
-                selected = false,
-                isDestructiveAction = true,
-                testTag = "globe_menu_logout",
-                onClick = {
-                    onExpandedChange(false)
-                    onLogout()
-                },
-            ),
-        )
     } else {
         listOf(
             GlobeArcAction(

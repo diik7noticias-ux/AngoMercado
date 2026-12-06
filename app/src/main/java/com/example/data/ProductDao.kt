@@ -82,6 +82,12 @@ interface ProductDao {
     @Query("SELECT COUNT(*) FROM products WHERE createdAt >= :sinceTimestamp")
     suspend fun countCreatedSince(sinceTimestamp: Long): Int
 
+    @Query("UPDATE products SET isFeatured = 0, sponsorScope = 'LOCAL' WHERE isFeatured = 1 AND sponsoredUntil > 0 AND sponsoredUntil <= :now")
+    suspend fun deactivateExpiredSponsors(now: Long): Int
+
+    @Query("DELETE FROM products WHERE expiresAt > 0 AND expiresAt <= :staleBeforeMs")
+    suspend fun deleteStaleExpiredProducts(staleBeforeMs: Long): Int
+
     @Query("DELETE FROM products WHERE id = :id")
     suspend fun deleteProductById(id: String)
 }

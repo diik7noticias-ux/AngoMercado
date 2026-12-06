@@ -98,36 +98,47 @@ Responde EXCLUSIVAMENTE com um objeto JSON válido (sem markdown) com estas chav
 }`;
 
     let modelText = "";
+    let lastError: Error | null = null;
 
     if (geminiKey) {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  { text: prompt },
-                  { inline_data: { mime_type: "image/jpeg", data: imageBase64 } },
-                ],
+      try {
+        const resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [
+                    { text: prompt },
+                    { inline_data: { mime_type: "image/jpeg", data: imageBase64 } },
+                  ],
+                },
+              ],
+              generationConfig: {
+                temperature: 0.1,
+                response_mime_type: "application/json",
               },
-            ],
-            generationConfig: {
-              temperature: 0.1,
-              response_mime_type: "application/json",
-            },
-          }),
-        },
-      );
-      if (!resp.ok) {
-        const errBody = await resp.text();
-        throw new Error(`Gemini HTTP ${resp.status}: ${errBody.slice(0, 140)}`);
+            }),
+          },
+        );
+        if (!resp.ok) {
+          const errBody = await resp.text();
+          throw new Error(`Gemini HTTP ${resp.status}: ${errBody.slice(0, 140)}`);
+        }
+        const data = await resp.json();
+        modelText = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+        if (!modelText.trim()) {
+          throw new Error("Gemini devolveu resposta vazia.");
+        }
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        modelText = "";
       }
-      const data = await resp.json();
-      modelText = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-    } else {
+    }
+
+    if (!modelText.trim() && openRouterKey) {
       const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: {
@@ -156,6 +167,10 @@ Responde EXCLUSIVAMENTE com um objeto JSON válido (sem markdown) com estas chav
       }
       const data = await resp.json();
       modelText = data?.choices?.[0]?.message?.content ?? "";
+    }
+
+    if (!modelText.trim() && lastError) {
+      throw lastError;
     }
 
     const cleaned = stripCodeFences(modelText);

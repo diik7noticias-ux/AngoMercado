@@ -96,6 +96,18 @@ data class SocialFeedPostEntity(
     fun isExpired(now: Long = System.currentTimeMillis()): Boolean =
         expiresAt > 0L && now >= expiresAt
 
+    fun remainingMillis(now: Long = System.currentTimeMillis()): Long =
+        if (expiresAt <= 0L) Long.MAX_VALUE else (expiresAt - now).coerceAtLeast(0L)
+
+    fun remainingHours(now: Long = System.currentTimeMillis()): Int {
+        if (expiresAt <= 0L) return 0
+        val diff = expiresAt - now
+        return if (diff <= 0L) 0 else ((diff + 3_599_999L) / 3_600_000L).toInt().coerceAtLeast(1)
+    }
+
+    fun remainingFormatted(now: Long = System.currentTimeMillis()): String =
+        if (expiresAt <= 0L) "Ativo" else com.example.util.PublicationCountdownEngine.formatDuration(remainingMillis(now))
+
     fun isSponsorActive(now: Long = System.currentTimeMillis()): Boolean =
         isFeatured && (sponsoredUntil <= 0L || now < sponsoredUntil)
 
@@ -103,6 +115,11 @@ data class SocialFeedPostEntity(
         if (!isFeatured || sponsoredUntil <= 0L) return 0
         val diff = sponsoredUntil - now
         return if (diff <= 0L) 0 else ((diff + 3_599_999L) / 3_600_000L).toInt().coerceAtLeast(1)
+    }
+
+    fun remainingSponsorFormatted(now: Long = System.currentTimeMillis()): String {
+        if (!isFeatured || sponsoredUntil <= 0L) return "Inativo"
+        return com.example.util.PublicationCountdownEngine.formatDuration((sponsoredUntil - now).coerceAtLeast(0L))
     }
 
     fun effectiveReactionCounts(): Map<String, Int> {
@@ -274,6 +291,12 @@ interface SocialFeedPostDao {
         sponsorScope: String,
         expiresAt: Long,
     )
+
+    @Query("UPDATE social_feed_posts SET isFeatured = 0, sponsorScope = 'LOCAL' WHERE isFeatured = 1 AND sponsoredUntil > 0 AND sponsoredUntil <= :now")
+    suspend fun deactivateExpiredSponsors(now: Long): Int
+
+    @Query("DELETE FROM social_feed_posts WHERE expiresAt > 0 AND expiresAt <= :now")
+    suspend fun deleteExpiredSocialPosts(now: Long): Int
 
     @Query("UPDATE social_feed_posts SET commentsCount = 0 WHERE isSeed = 1")
     suspend fun resetSeedCommentsCount()

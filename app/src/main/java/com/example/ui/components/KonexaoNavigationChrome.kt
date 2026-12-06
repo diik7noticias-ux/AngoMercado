@@ -42,7 +42,6 @@ import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Bolt
@@ -120,7 +119,7 @@ import com.example.util.FormatUtils
 
 /**
  * TopAppBar da tela inicial (Feed) da Konexão:
- * - Esquerda: Logotipo + "Konexão" (Easter Egg: 10 cliques abre Admin)
+ * - Esquerda: Logotipo + "Konexão" (Acesso secreto exclusivo: 17 cliques abre Admin)
  * - Centro: Avatar do utilizador (abre Perfil) ou botão "Entrar" (abre Login/Cadastro)
  * - Direita: Conversas (apenas logado), Notificações (badge vermelho) e Lupa (pesquisa)
  */
@@ -160,7 +159,7 @@ fun KonexaoTopBar(
                     .fillMaxWidth()
                     .padding(horizontal = 6.dp, vertical = 4.dp),
             ) {
-                // Esquerda: Logotipo + "Konexão" com Easter Egg (10 toques -> Admin)
+                // Esquerda: Logotipo + "Konexão" com acesso secreto (17 toques -> Admin)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -172,14 +171,14 @@ fun KonexaoTopBar(
                             tapCount = if (now - lastTapMs <= 2500L) tapCount + 1 else 1
                             lastTapMs = now
                             when {
-                                tapCount >= 10 -> {
+                                tapCount >= 17 -> {
                                     tapCount = 0
                                     onAdminEasterEggTriggered()
                                 }
-                                tapCount >= 7 -> {
+                                tapCount >= 14 -> {
                                     Toast.makeText(
                                         context,
-                                        "Faltam ${10 - tapCount} toque(s) para o Admin",
+                                        "Faltam ${17 - tapCount} toque(s) para o Admin",
                                         Toast.LENGTH_SHORT,
                                     ).show()
                                 }
@@ -1831,16 +1830,6 @@ fun KonexaoDrawerContent(
             )
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp, horizontal = 14.dp))
-
-            DrawerNavItem(
-                icon = Icons.Outlined.AdminPanelSettings,
-                label = "Painel Admin",
-                testTag = "drawer_admin",
-                onClick = {
-                    onCloseDrawer()
-                    onOpenAdmin()
-                },
-            )
 
             if (sellerProfile != null) {
                 DrawerNavItem(
