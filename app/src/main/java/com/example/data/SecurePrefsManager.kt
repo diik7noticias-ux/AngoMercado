@@ -5,9 +5,10 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import java.security.GeneralSecurityException
+import java.security.KeyStore
 import java.util.UUID
 
 /**
@@ -21,22 +22,35 @@ class SecurePrefsManager(context: Context) {
     private val prefs: SharedPreferences = createEncryptedPrefs(appContext)
 
     init {
-        migrateLegacyPrefsIfNeeded(appContext)
+        runCatching {
+            migrateLegacyPrefsIfNeeded(appContext)
+        }.onFailure { err ->
+            Log.w(TAG, "Falha ao migrar preferências antigas: ${err.message}")
+        }
     }
 
     private fun createEncryptedPrefs(context: Context): SharedPreferences {
         if ("robolectric".equals(Build.FINGERPRINT, ignoreCase = true)) {
             return context.getSharedPreferences(SECURE_PREFS_NAME, Context.MODE_PRIVATE)
         }
-        return try {
+        return runCatching {
             buildEncryptedPrefs(context)
-        } catch (_: GeneralSecurityException) {
-            // Keystore key invalidated (e.g. backup restore across devices): reset corrupt cipher file and recreate
+        }.getOrElse { firstErr ->
+            Log.w(TAG, "EncryptedSharedPreferences falhou na 1ª tentativa; limpando Keystore: ${firstErr.message}")
             runCatching { context.deleteSharedPreferences(SECURE_PREFS_NAME) }
-            buildEncryptedPrefs(context)
-        } catch (_: Exception) {
-            runCatching { context.deleteSharedPreferences(SECURE_PREFS_NAME) }
-            buildEncryptedPrefs(context)
+            runCatching {
+                val ks = KeyStore.getInstance("AndroidKeyStore")
+                ks.load(null)
+                if (ks.containsAlias(MasterKey.DEFAULT_MASTER_KEY_ALIAS)) {
+                    ks.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+                }
+            }
+            runCatching {
+                buildEncryptedPrefs(context)
+            }.getOrElse { secondErr ->
+                Log.w(TAG, "Fallback para SharedPreferences padrão após falha do Keystore: ${secondErr.message}")
+                context.getSharedPreferences(FALLBACK_PREFS_NAME, Context.MODE_PRIVATE)
+            }
         }
     }
 
@@ -164,7 +178,9 @@ class SecurePrefsManager(context: Context) {
     }
 
     companion object {
+        private const val TAG = "SecurePrefsManager"
         private const val SECURE_PREFS_NAME = "angomercado_secure_prefs"
+        private const val FALLBACK_PREFS_NAME = "angomercado_fallback_prefs"
         private const val LEGACY_GUEST_PREFS_NAME = "angomercado_guest_prefs"
 
         const val KEY_LEGACY_MIGRATED = "_migrated_legacy_guest_prefs_v1"

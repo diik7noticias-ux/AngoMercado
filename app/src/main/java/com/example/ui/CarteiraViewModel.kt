@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppContainer
@@ -14,6 +15,7 @@ import com.example.data.WalletTransactionEntity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -23,17 +25,21 @@ class CarteiraViewModel(application: Application) : AndroidViewModel(application
     private val container = AppContainer.getInstance(application)
     private val repository = container.productRepository
 
-    val walletTransactionsState: StateFlow<List<WalletTransactionEntity>> = repository.walletTransactions.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val walletTransactionsState: StateFlow<List<WalletTransactionEntity>> = repository.walletTransactions
+        .catch { emit(emptyList()) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
-    val allReceiptsState: StateFlow<List<PaymentReceiptEntity>> = repository.allReceipts.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val allReceiptsState: StateFlow<List<PaymentReceiptEntity>> = repository.allReceipts
+        .catch { emit(emptyList()) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
     val biometricTxRequiredState: StateFlow<Boolean> = container.biometricTxRequired
 
@@ -41,8 +47,14 @@ class CarteiraViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             while (isActive) {
                 delay(12_000L)
-                if (repository.isCloudConfigured && repository.getSellerProfile() != null) {
-                    repository.syncSellerReceiptsAndWalletFromCloud()
+                if (repository.isCloudConfigured) {
+                    runCatching {
+                        if (repository.getSellerProfile() != null) {
+                            repository.syncSellerReceiptsAndWalletFromCloud()
+                        }
+                    }.onFailure { err ->
+                        Log.w("CarteiraVM", "Falha ao sincronizar carteira: ${err.message}")
+                    }
                 }
             }
         }
@@ -51,7 +63,11 @@ class CarteiraViewModel(application: Application) : AndroidViewModel(application
     fun syncSellerReceiptsNow() {
         if (!repository.isCloudConfigured) return
         viewModelScope.launch {
-            repository.syncSellerReceiptsAndWalletFromCloud()
+            runCatching {
+                repository.syncSellerReceiptsAndWalletFromCloud()
+            }.onFailure { err ->
+                Log.w("CarteiraVM", "Falha no sync manual de comprovativos: ${err.message}")
+            }
         }
     }
 

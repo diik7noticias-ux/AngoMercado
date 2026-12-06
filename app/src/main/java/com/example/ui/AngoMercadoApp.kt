@@ -83,6 +83,7 @@ import com.example.ui.screens.SellerPlanScreen
 import com.example.ui.screens.SocialPostDetailScreen
 import com.example.ui.screens.VitrineScreen
 import com.example.util.DeviceLocationResolver
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 sealed class NotificationRouteTarget {
@@ -157,16 +158,16 @@ fun AngoMercadoApp(
     var isAppInitializing by remember { mutableStateOf(true) }
     var startupNetworkWarning by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
-        val quality = com.example.util.NetworkUtils.checkNetworkQuality(splashContext)
-        when (quality) {
-            com.example.util.NetworkQuality.OFFLINE -> {
-                startupNetworkWarning = "Sem ligação à internet. A carregar em modo offline."
-            }
-            com.example.util.NetworkQuality.SLOW -> {
-                startupNetworkWarning = "Ligação à internet lenta. O carregamento pode demorar."
-            }
-            com.example.util.NetworkQuality.ONLINE -> {
-                startupNetworkWarning = null
+        runCatching {
+            val quality = com.example.util.NetworkUtils.checkNetworkQuality(splashContext)
+            startupNetworkWarning = when {
+                viewModel.isOfflineMode ->
+                    "Modo Offline: ligação à nuvem não configurada neste dispositivo."
+                quality == com.example.util.NetworkQuality.OFFLINE ->
+                    "Sem ligação à internet. A carregar em modo offline."
+                quality == com.example.util.NetworkQuality.SLOW ->
+                    "Ligação à internet lenta. O carregamento pode demorar."
+                else -> null
             }
         }
         kotlinx.coroutines.delay(if (startupNetworkWarning != null) 1800L else 1200L)
@@ -176,7 +177,10 @@ fun AngoMercadoApp(
 
 
     val vitrineState by mercadoViewModel.vitrineState.collectAsStateWithLifecycle()
-    val allProducts by viewModel.repository.allProducts.collectAsStateWithLifecycle(initialValue = emptyList())
+    val safeAllProductsFlow = remember(viewModel) {
+        viewModel.repository.allProducts.catch { emit(emptyList()) }
+    }
+    val allProducts by safeAllProductsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val recentSearches by mercadoViewModel.recentSearchesState.collectAsStateWithLifecycle()
     val searchDraft by mercadoViewModel.searchDraft.collectAsStateWithLifecycle()
     val isSearchBarOpen by viewModel.isSearchBarOpen.collectAsStateWithLifecycle()
@@ -249,10 +253,12 @@ fun AngoMercadoApp(
         }
     }
     LaunchedEffect(Unit) {
-        if (DeviceLocationResolver.hasLocationPermission(appContext)) {
-            val resolved = DeviceLocationResolver.resolveAngolaProvince(appContext)
-            if (resolved != null) {
-                comunidadeViewModel.setDetectedDeviceProvince(resolved)
+        runCatching {
+            if (DeviceLocationResolver.hasLocationPermission(appContext)) {
+                val resolved = DeviceLocationResolver.resolveAngolaProvince(appContext)
+                if (resolved != null) {
+                    comunidadeViewModel.setDetectedDeviceProvince(resolved)
+                }
             }
         }
     }

@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AccountType
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -63,106 +65,134 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
     val communityMunicipalityState: StateFlow<String> = container.communityMunicipality.asStateFlow()
     val detectedDeviceProvinceState: StateFlow<String?> = container.detectedDeviceProvince.asStateFlow()
 
-    val comunidadePostsState: StateFlow<List<SocialFeedPostEntity>> = socialChatRepository.comunidadePosts.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val comunidadePostsState: StateFlow<List<SocialFeedPostEntity>> = socialChatRepository.comunidadePosts
+        .catch { emit(emptyList()) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
-    val mundoPostsState: StateFlow<List<SocialFeedPostEntity>> = socialChatRepository.mundoPosts.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val mundoPostsState: StateFlow<List<SocialFeedPostEntity>> = socialChatRepository.mundoPosts
+        .catch { emit(emptyList()) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
-    val conversationsState: StateFlow<List<ChatConversationEntity>> = socialChatRepository.conversations.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val conversationsState: StateFlow<List<ChatConversationEntity>> = socialChatRepository.conversations
+        .catch { emit(emptyList()) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
-    val seedAgentsState: StateFlow<List<SeedAgentConfigEntity>> = socialChatRepository.seedAgents.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val seedAgentsState: StateFlow<List<SeedAgentConfigEntity>> = socialChatRepository.seedAgents
+        .catch { emit(emptyList()) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
-    val connectionsState: StateFlow<List<UserConnectionEntity>> = socialChatRepository.connections.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val connectionsState: StateFlow<List<UserConnectionEntity>> = socialChatRepository.connections
+        .catch { emit(emptyList()) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
-    val savedPostsState: StateFlow<List<SavedPostEntity>> = socialChatRepository.savedPosts.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val savedPostsState: StateFlow<List<SavedPostEntity>> = socialChatRepository.savedPosts
+        .catch { emit(emptyList()) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
-    val feedbackReportsState: StateFlow<List<FeedbackReportEntity>> = socialChatRepository.feedbackReports.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val feedbackReportsState: StateFlow<List<FeedbackReportEntity>> = socialChatRepository.feedbackReports
+        .catch { emit(emptyList()) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
     init {
         viewModelScope.launch {
-            socialChatRepository.ensureSeedDataInitialized()
-            isInitialFeedsLoading.value = false
-            if (repository.isCloudConfigured) {
-                try {
-                    socialChatRepository.syncFeedsFromCloud()
-                    socialChatRepository.syncConversationsAndMessagesFromCloud(container.activeChatConversationId.value)
-                } finally {
-                    isInitialFeedsLoading.value = false
+            try {
+                runCatching { socialChatRepository.ensureSeedDataInitialized() }
+                    .onFailure { err ->
+                        Log.w("ComunidadeVM", "Falha ao inicializar agentes locais: ${err.message}")
+                    }
+                isInitialFeedsLoading.value = false
+                if (repository.isCloudConfigured) {
+                    try {
+                        socialChatRepository.syncFeedsFromCloud()
+                        socialChatRepository.syncConversationsAndMessagesFromCloud(container.activeChatConversationId.value)
+                    } catch (err: Throwable) {
+                        Log.w("ComunidadeVM", "Falha ao sincronizar feeds da nuvem (modo offline): ${err.message}")
+                    } finally {
+                        isInitialFeedsLoading.value = false
+                    }
                 }
+                runCatching { socialChatRepository.notifyForNewConnectedPublications() }
+            } catch (t: Throwable) {
+                Log.w("ComunidadeVM", "Erro na inicialização da comunidade: ${t.message}")
+                isInitialFeedsLoading.value = false
             }
-            socialChatRepository.notifyForNewConnectedPublications()
         }
         viewModelScope.launch {
-            var lastFeedSyncAt = 0L
-            var lastConnSyncAt = 0L
-            var lastChatSyncAt = 0L
-            container.realtimeManager.events.collect { event ->
-                if (!repository.isCloudConfigured) return@collect
-                val now = System.currentTimeMillis()
-                when (event.table) {
-                    RealtimeTable.FEED_POSTS -> {
-                        if (now - lastFeedSyncAt >= 1_200L) {
-                            lastFeedSyncAt = now
-                            runCatching { socialChatRepository.syncFeedsFromCloud() }
-                        }
-                    }
-                    RealtimeTable.FEED_COMMENTS -> {
-                        if (event.postId.isNotBlank()) {
-                            runCatching { socialChatRepository.syncSocialCommentsFromCloud(event.postId) }
-                        }
-                        if (now - lastFeedSyncAt >= 2_000L) {
-                            lastFeedSyncAt = now
-                            runCatching { socialChatRepository.syncFeedsFromCloud() }
-                        }
-                    }
-                    RealtimeTable.USER_CONNECTIONS -> {
-                        if (now - lastConnSyncAt >= 1_000L) {
-                            lastConnSyncAt = now
-                            runCatching {
-                                socialChatRepository.syncConnectionsFromCloud()
-                                socialChatRepository.notifyForNewConnectedPublications()
+            try {
+                var lastFeedSyncAt = 0L
+                var lastConnSyncAt = 0L
+                var lastChatSyncAt = 0L
+                container.realtimeManager.events.collect { event ->
+                    if (!repository.isCloudConfigured) return@collect
+                    val now = System.currentTimeMillis()
+                    when (event.table) {
+                        RealtimeTable.FEED_POSTS -> {
+                            if (now - lastFeedSyncAt >= 1_200L) {
+                                lastFeedSyncAt = now
+                                runCatching { socialChatRepository.syncFeedsFromCloud() }
                             }
                         }
-                    }
-                    RealtimeTable.CONVERSATIONS, RealtimeTable.MESSAGES -> {
-                        if (now - lastChatSyncAt >= 800L) {
-                            lastChatSyncAt = now
-                            runCatching {
-                                socialChatRepository.syncConversationsAndMessagesFromCloud(
-                                    container.activeChatConversationId.value,
-                                )
+                        RealtimeTable.FEED_COMMENTS -> {
+                            if (event.postId.isNotBlank()) {
+                                runCatching { socialChatRepository.syncSocialCommentsFromCloud(event.postId) }
+                            }
+                            if (now - lastFeedSyncAt >= 2_000L) {
+                                lastFeedSyncAt = now
+                                runCatching { socialChatRepository.syncFeedsFromCloud() }
                             }
                         }
+                        RealtimeTable.USER_CONNECTIONS -> {
+                            if (now - lastConnSyncAt >= 1_000L) {
+                                lastConnSyncAt = now
+                                runCatching {
+                                    socialChatRepository.syncConnectionsFromCloud()
+                                    socialChatRepository.notifyForNewConnectedPublications()
+                                }
+                            }
+                        }
+                        RealtimeTable.CONVERSATIONS, RealtimeTable.MESSAGES -> {
+                            if (now - lastChatSyncAt >= 800L) {
+                                lastChatSyncAt = now
+                                runCatching {
+                                    socialChatRepository.syncConversationsAndMessagesFromCloud(
+                                        container.activeChatConversationId.value,
+                                    )
+                                }
+                            }
+                        }
+                        else -> Unit
                     }
-                    else -> Unit
                 }
+            } catch (t: Throwable) {
+                Log.w("ComunidadeVM", "Erro no listener Realtime social: ${t.message}")
             }
         }
         viewModelScope.launch {

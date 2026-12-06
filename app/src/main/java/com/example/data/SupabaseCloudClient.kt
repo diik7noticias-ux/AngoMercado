@@ -1,8 +1,10 @@
 package com.example.data
 
+import android.util.Log
 import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -88,51 +90,108 @@ data class ReferralStatsOutcome(
 class SupabaseCloudClient(
     private val mediaStorage: LocalMediaStorage,
 ) {
-    private val rawBaseUrl: String = BuildConfig.SUPABASE_URL.trim().trim('"', '\'').trimEnd('/')
+    private val rawBaseUrl: String = readBuildConfigSafely { BuildConfig.SUPABASE_URL }
+        .trim()
+        .trim('"', '\'')
+        .replace("\r", "")
+        .replace("\n", "")
+        .trimEnd('/')
+
     private val baseUrl: String = rawBaseUrl
         .removeSuffix("/rest/v1")
         .removeSuffix("/storage/v1")
         .removeSuffix("/functions/v1")
         .trimEnd('/')
-    private val anonKey: String = BuildConfig.SUPABASE_ANON_KEY.trim().trim('"', '\'')
+
+    private val anonKey: String = readBuildConfigSafely { BuildConfig.SUPABASE_ANON_KEY }
+        .trim()
+        .trim('"', '\'')
+        .replace("\r", "")
+        .replace("\n", "")
+
+    private val validHttpBaseUrl: Boolean = runCatching {
+        baseUrl.startsWith("https://") &&
+            !baseUrl.contains("DEFAULT_VALUE", ignoreCase = true) &&
+            baseUrl.toHttpUrlOrNull() != null
+    }.getOrDefault(false)
+
+    private val validAnonKey: Boolean = anonKey.isNotBlank() &&
+        !anonKey.contains("DEFAULT_VALUE", ignoreCase = true) &&
+        anonKey.all { ch -> ch.code in 0x21..0x7E }
 
     val isConfigured: Boolean
-        get() = baseUrl.startsWith("https://") &&
-            !baseUrl.contains("DEFAULT_VALUE") &&
-            anonKey.isNotBlank() &&
-            !anonKey.contains("DEFAULT_VALUE")
+        get() = validHttpBaseUrl && validAnonKey
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
-        .build()
+    val isOfflineMode: Boolean
+        get() = !isConfigured
+
+    val configurationWarning: String? = when {
+        !validHttpBaseUrl -> "SUPABASE_URL ausente ou inválida — Modo Offline ativado."
+        !validAnonKey -> "SUPABASE_ANON_KEY ausente ou inválida — Modo Offline ativado."
+        else -> null
+    }
+
+    init {
+        configurationWarning?.let { warning ->
+            Log.w(TAG, warning)
+        }
+    }
+
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     private fun Request.Builder.withSupabaseHeaders(prefer: String? = null): Request.Builder {
-        header("apikey", anonKey)
-        header("Authorization", "Bearer $anonKey")
-        if (prefer != null) {
-            header("Prefer", prefer)
+        if (validAnonKey) {
+            runCatching {
+                header("apikey", anonKey)
+                header("Authorization", "Bearer $anonKey")
+            }.onFailure { err ->
+                Log.w(TAG, "Cabeçalho Supabase inválido: ${err.message}")
+            }
+        }
+        if (!prefer.isNullOrBlank()) {
+            runCatching { header("Prefer", prefer) }
         }
         return this
     }
 
-    fun anonKeyForRealtime(): String = anonKey
+    fun anonKeyForRealtime(): String = if (validAnonKey) anonKey else ""
 
     fun openRealtimeWebSocket(listener: WebSocketListener): WebSocket? {
         if (!isConfigured) return null
-        val wsBase = when {
-            baseUrl.startsWith("https://") -> "wss://" + baseUrl.removePrefix("https://")
-            baseUrl.startsWith("http://") -> "ws://" + baseUrl.removePrefix("http://")
-            else -> return null
-        }
-        val encodedKey = java.net.URLEncoder.encode(anonKey, "UTF-8")
-        val req = Request.Builder()
-            .url("$wsBase/realtime/v1/websocket?apikey=$encodedKey&vsn=1.0.0")
-            .build()
-        return client.newWebSocket(req, listener)
+        return runCatching {
+            val wsBase = when {
+                baseUrl.startsWith("https://") -> "wss://" + baseUrl.removePrefix("https://")
+                baseUrl.startsWith("http://") -> "ws://" + baseUrl.removePrefix("http://")
+                else -> return null
+            }
+            val encodedKey = java.net.URLEncoder.encode(anonKey, "UTF-8")
+            val req = Request.Builder()
+                .url("$wsBase/realtime/v1/websocket?apikey=$encodedKey&vsn=1.0.0")
+                .build()
+            client.newWebSocket(req, listener)
+        }.onFailure { err ->
+            Log.w(TAG, "Falha ao abrir WebSocket Realtime (continuando em modo offline): ${err.message}")
+        }.getOrNull()
+    }
+
+    companion object {
+        private const val TAG = "SupabaseCloudClient"
+
+        private inline fun readBuildConfigSafely(block: () -> String?): String =
+            try {
+                block().orEmpty()
+            } catch (t: Throwable) {
+                Log.w(TAG, "Falha ao ler BuildConfig do Secrets: ${t.message}")
+                ""
+            }
     }
 
     // --- STORAGE ---
@@ -2828,6 +2887,8 @@ class SupabaseCloudClient(
                         add(parseAndHydrateSocialPost(arr.getJSONObject(i)))
                     }
                 }
+            }.onFailure { err ->
+                Log.w(TAG, "Edge Function seed-agents-ai (publish_due_slots) indisponível: ${err.message}")
             }
         }
 
@@ -2864,6 +2925,8 @@ class SupabaseCloudClient(
                 val postObj = root.optJSONObject("post")
                     ?: throw IllegalStateException("Resposta sem post gerado.")
                 parseAndHydrateSocialPost(postObj)
+            }.onFailure { err ->
+                Log.w(TAG, "Edge Function seed-agents-ai (generate_post) indisponível: ${err.message}")
             }
         }
 
@@ -2903,6 +2966,8 @@ class SupabaseCloudClient(
                         )
                     }
                 }
+            }.onFailure { err ->
+                Log.w(TAG, "Edge Function seed-agents-ai (test_models) indisponível: ${err.message}")
             }
         }
 
@@ -2966,6 +3031,8 @@ class SupabaseCloudClient(
                     )
                 }
                 ReceiptAiParser.parseGeminiReceiptJson(resultObj.toString())
+            }.onFailure { err ->
+                Log.w(TAG, "Edge Function analyze-receipt-ai indisponível: ${err.message}")
             }
         }
 }

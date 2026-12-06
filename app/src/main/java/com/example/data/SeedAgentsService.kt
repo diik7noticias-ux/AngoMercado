@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.util.Log
 import com.example.util.CopyWritingPsychologyHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -961,7 +962,11 @@ class SeedAgentsService(
     suspend fun testAllAiModels(): List<AiModelTestResult> = withContext(Dispatchers.IO) {
         val cloud = cloudClient?.takeIf { it.isConfigured }
         if (cloud != null) {
-            val edgeAttempt = cloud.invokeTestAiModelsCloud()
+            val edgeAttempt = runCatching {
+                cloud.invokeTestAiModelsCloud().getOrThrow()
+            }.onFailure { err ->
+                Log.w("SeedAgentsService", "Falha ao testar modelos na Edge Function: ${err.message}")
+            }
             edgeAttempt.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
             val errReason = edgeAttempt.exceptionOrNull()?.message?.take(80) ?: "sem resposta"
             return@withContext listOf(
@@ -1001,11 +1006,15 @@ class SeedAgentsService(
         // Toda chamada de IA passa exclusivamente pela Supabase Edge Function (zero chaves no app Android)
         val cloud = cloudClient?.takeIf { it.isConfigured }
         if (cloud != null) {
-            val edgePost = cloud.invokeSeedAgentGenerateCloud(
-                agentId = agent.id,
-                topic = cleanTopic,
-                category = effectiveCategory,
-            ).getOrNull()
+            val edgePost = runCatching {
+                cloud.invokeSeedAgentGenerateCloud(
+                    agentId = agent.id,
+                    topic = cleanTopic,
+                    category = effectiveCategory,
+                ).getOrNull()
+            }.onFailure { err ->
+                Log.w("SeedAgentsService", "Edge Function seed-agents-ai indisponível; usando fallback local: ${err.message}")
+            }.getOrNull()
             if (edgePost != null) {
                 return@withContext GeneratedAgentPost(
                     title = clampTitle30(edgePost.title),

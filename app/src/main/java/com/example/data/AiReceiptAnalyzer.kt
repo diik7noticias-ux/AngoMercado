@@ -3,6 +3,7 @@ package com.example.data
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -115,6 +116,7 @@ class SupabaseReceiptAnalyzer(
                 expectedBeneficiary = expectedBeneficiary,
             ).getOrThrow()
         }.getOrElse { err ->
+            Log.w("AiReceiptAnalyzer", "Falha na Edge Function analyze-receipt-ai (fallback manual): ${err.message}")
             ReceiptAiResult(
                 duplicate = false,
                 isValidReceipt = true,

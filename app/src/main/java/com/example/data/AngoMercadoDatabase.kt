@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import android.util.Log
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -28,7 +29,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SavedPostEntity::class,
         FeedbackReportEntity::class,
     ],
-    version = 28,
+    version = 29,
     exportSchema = false,
 )
 abstract class AngoMercadoDatabase : RoomDatabase() {
@@ -54,72 +55,91 @@ abstract class AngoMercadoDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AngoMercadoDatabase? = null
 
+        private fun execSqlSafely(db: SupportSQLiteDatabase, sql: String) {
+            try {
+                db.execSQL(sql)
+            } catch (e: Exception) {
+                Log.w("AngoMercadoDatabase", "Ignorando SQL de migração redundante ($sql): ${e.message}")
+            }
+        }
+
         private val MIGRATION_22_23 = object : Migration(22, 23) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE social_feed_comments ADD COLUMN parentCommentId TEXT")
+                execSqlSafely(db, "ALTER TABLE social_feed_comments ADD COLUMN parentCommentId TEXT")
             }
         }
 
         private val MIGRATION_23_24 = object : Migration(23, 24) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE social_feed_posts ADD COLUMN syncStatus TEXT NOT NULL DEFAULT 'SYNCED'")
-                db.execSQL("ALTER TABLE wallet_transactions ADD COLUMN syncStatus TEXT NOT NULL DEFAULT 'SYNCED'")
+                execSqlSafely(db, "ALTER TABLE social_feed_posts ADD COLUMN syncStatus TEXT NOT NULL DEFAULT 'SYNCED'")
+                execSqlSafely(db, "ALTER TABLE wallet_transactions ADD COLUMN syncStatus TEXT NOT NULL DEFAULT 'SYNCED'")
             }
         }
 
         private val MIGRATION_24_25 = object : Migration(24, 25) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE seller_profile ADD COLUMN accountType TEXT NOT NULL DEFAULT 'PERSON'")
-                db.execSQL("ALTER TABLE products ADD COLUMN accountType TEXT NOT NULL DEFAULT 'STORE'")
-                db.execSQL("ALTER TABLE products ADD COLUMN sponsorScope TEXT NOT NULL DEFAULT 'LOCAL'")
-                db.execSQL("ALTER TABLE social_feed_posts ADD COLUMN accountType TEXT NOT NULL DEFAULT 'PERSON'")
-                db.execSQL("ALTER TABLE social_feed_posts ADD COLUMN sponsorScope TEXT NOT NULL DEFAULT 'LOCAL'")
-                db.execSQL("ALTER TABLE social_feed_posts ADD COLUMN expiresAt INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE search_demands ADD COLUMN municipality TEXT NOT NULL DEFAULT 'Todos'")
+                execSqlSafely(db, "ALTER TABLE seller_profile ADD COLUMN accountType TEXT NOT NULL DEFAULT 'PERSON'")
+                execSqlSafely(db, "ALTER TABLE products ADD COLUMN accountType TEXT NOT NULL DEFAULT 'STORE'")
+                execSqlSafely(db, "ALTER TABLE products ADD COLUMN sponsorScope TEXT NOT NULL DEFAULT 'LOCAL'")
+                execSqlSafely(db, "ALTER TABLE social_feed_posts ADD COLUMN accountType TEXT NOT NULL DEFAULT 'PERSON'")
+                execSqlSafely(db, "ALTER TABLE social_feed_posts ADD COLUMN sponsorScope TEXT NOT NULL DEFAULT 'LOCAL'")
+                execSqlSafely(db, "ALTER TABLE social_feed_posts ADD COLUMN expiresAt INTEGER NOT NULL DEFAULT 0")
+                execSqlSafely(db, "ALTER TABLE search_demands ADD COLUMN municipality TEXT NOT NULL DEFAULT 'Todos'")
             }
         }
 
         private val MIGRATION_25_26 = object : Migration(25, 26) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE products ADD COLUMN reactionsJson TEXT NOT NULL DEFAULT '{}'")
-                db.execSQL("ALTER TABLE products ADD COLUMN userReactionEmoji TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE social_feed_posts ADD COLUMN reactionsJson TEXT NOT NULL DEFAULT '{}'")
-                db.execSQL("ALTER TABLE social_feed_posts ADD COLUMN userReactionEmoji TEXT NOT NULL DEFAULT ''")
+                execSqlSafely(db, "ALTER TABLE products ADD COLUMN reactionsJson TEXT NOT NULL DEFAULT '{}'")
+                execSqlSafely(db, "ALTER TABLE products ADD COLUMN userReactionEmoji TEXT NOT NULL DEFAULT ''")
+                execSqlSafely(db, "ALTER TABLE social_feed_posts ADD COLUMN reactionsJson TEXT NOT NULL DEFAULT '{}'")
+                execSqlSafely(db, "ALTER TABLE social_feed_posts ADD COLUMN userReactionEmoji TEXT NOT NULL DEFAULT ''")
             }
         }
 
         private val MIGRATION_26_27 = object : Migration(26, 27) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE app_notifications ADD COLUMN productId TEXT")
-                db.execSQL("ALTER TABLE app_notifications ADD COLUMN feedPostId TEXT")
+                execSqlSafely(db, "ALTER TABLE app_notifications ADD COLUMN productId TEXT")
+                execSqlSafely(db, "ALTER TABLE app_notifications ADD COLUMN feedPostId TEXT")
             }
         }
 
         private val MIGRATION_27_28 = object : Migration(27, 28) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE chat_conversations ADD COLUMN peerAccountType TEXT NOT NULL DEFAULT 'PERSON'")
-                db.execSQL("ALTER TABLE chat_conversations ADD COLUMN peerBadge TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE chat_conversations ADD COLUMN initiatorId TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE chat_conversations ADD COLUMN initiatorName TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE chat_conversations ADD COLUMN initiatorPhone TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE chat_conversations ADD COLUMN initiatorAccountType TEXT NOT NULL DEFAULT 'PERSON'")
-                db.execSQL("ALTER TABLE chat_conversations ADD COLUMN initiatorBadge TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE chat_messages ADD COLUMN deliveryStatus TEXT NOT NULL DEFAULT 'SENT'")
+                execSqlSafely(db, "ALTER TABLE chat_conversations ADD COLUMN peerAccountType TEXT NOT NULL DEFAULT 'PERSON'")
+                execSqlSafely(db, "ALTER TABLE chat_conversations ADD COLUMN peerBadge TEXT NOT NULL DEFAULT ''")
+                execSqlSafely(db, "ALTER TABLE chat_conversations ADD COLUMN initiatorId TEXT NOT NULL DEFAULT ''")
+                execSqlSafely(db, "ALTER TABLE chat_conversations ADD COLUMN initiatorName TEXT NOT NULL DEFAULT ''")
+                execSqlSafely(db, "ALTER TABLE chat_conversations ADD COLUMN initiatorPhone TEXT NOT NULL DEFAULT ''")
+                execSqlSafely(db, "ALTER TABLE chat_conversations ADD COLUMN initiatorAccountType TEXT NOT NULL DEFAULT 'PERSON'")
+                execSqlSafely(db, "ALTER TABLE chat_conversations ADD COLUMN initiatorBadge TEXT NOT NULL DEFAULT ''")
+                execSqlSafely(db, "ALTER TABLE chat_messages ADD COLUMN deliveryStatus TEXT NOT NULL DEFAULT 'SENT'")
             }
         }
 
         fun getInstance(context: Context): AngoMercadoDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    AngoMercadoDatabase::class.java,
-                    "angomercado.db",
-                )
-                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28)
-                    .fallbackToDestructiveMigration()
-                    .build()
-                    .also { INSTANCE = it }
+                INSTANCE ?: buildDatabase(context.applicationContext).also { INSTANCE = it }
             }
+        }
+
+        private fun buildDatabase(appContext: Context): AngoMercadoDatabase {
+            return Room.databaseBuilder(
+                appContext,
+                AngoMercadoDatabase::class.java,
+                "angomercado.db",
+            )
+                .addMigrations(
+                    MIGRATION_22_23,
+                    MIGRATION_23_24,
+                    MIGRATION_24_25,
+                    MIGRATION_25_26,
+                    MIGRATION_26_27,
+                    MIGRATION_27_28,
+                )
+                .fallbackToDestructiveMigration()
+                .fallbackToDestructiveMigrationOnDowngrade()
+                .build()
         }
     }
 }

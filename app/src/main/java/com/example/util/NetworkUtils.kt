@@ -17,18 +17,21 @@ object NetworkUtils {
 
     fun checkNetworkQuality(context: Context?): NetworkQuality {
         if (context == null) return NetworkQuality.OFFLINE
-        val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return NetworkQuality.OFFLINE
-        val activeNetwork = connectivityManager.activeNetwork ?: return NetworkQuality.OFFLINE
-        val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return NetworkQuality.OFFLINE
-        if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-            return NetworkQuality.OFFLINE
-        }
-        val downstreamKbps = capabilities.linkDownstreamBandwidthKbps
-        // If speed is reported and under 800 kbps, or transport is weak, consider slow
-        if (downstreamKbps in 1..800) {
-            return NetworkQuality.SLOW
-        }
-        return NetworkQuality.ONLINE
+        return runCatching {
+            val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return@runCatching NetworkQuality.OFFLINE
+            val activeNetwork = connectivityManager.activeNetwork ?: return@runCatching NetworkQuality.OFFLINE
+            val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
+                ?: return@runCatching NetworkQuality.OFFLINE
+            if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                return@runCatching NetworkQuality.OFFLINE
+            }
+            val downstreamKbps = capabilities.linkDownstreamBandwidthKbps
+            if (downstreamKbps in 1..800) {
+                NetworkQuality.SLOW
+            } else {
+                NetworkQuality.ONLINE
+            }
+        }.getOrDefault(NetworkQuality.OFFLINE)
     }
 }

@@ -2,13 +2,39 @@ package com.example
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.ThemeModePreference
 import com.example.ui.AngoMercadoApp
@@ -18,24 +44,47 @@ import com.example.util.LocalNotificationHelper
 
 class MainActivity : FragmentActivity() {
 
-    private val appViewModel: AngoMercadoViewModel by viewModels()
+    private var appViewModel: AngoMercadoViewModel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        dispatchNotificationIntent(intent)
+
+        val initResult = runCatching {
+            ViewModelProvider(this)[AngoMercadoViewModel::class.java]
+        }
+        val resolvedViewModel = initResult.getOrNull()
+        val initError = initResult.exceptionOrNull()
+        if (initError != null) {
+            Log.e("MainActivity", "Falha ao inicializar ViewModel principal", initError)
+        }
+        appViewModel = resolvedViewModel
+
+        if (resolvedViewModel != null) {
+            dispatchNotificationIntent(intent)
+        }
+
         setContent {
-            val themeMode by appViewModel.themeModeState.collectAsStateWithLifecycle()
-            val darkTheme = when (themeMode) {
-                ThemeModePreference.LIGHT -> false
-                ThemeModePreference.DARK -> true
-                else -> isSystemInDarkTheme()
-            }
-            LaunchedEffect(Unit) {
-                dispatchNotificationIntent(intent)
-            }
-            AngoMercadoTheme(darkTheme = darkTheme) {
-                AngoMercadoApp(viewModel = appViewModel)
+            if (resolvedViewModel == null) {
+                AngoMercadoTheme {
+                    StartupErrorFallbackScreen(
+                        errorDetails = initError?.message ?: "Não foi possível preparar os dados locais.",
+                        onRetry = { recreate() },
+                    )
+                }
+            } else {
+                val themeMode by resolvedViewModel.themeModeState.collectAsStateWithLifecycle()
+                val darkTheme = when (themeMode) {
+                    ThemeModePreference.LIGHT -> false
+                    ThemeModePreference.DARK -> true
+                    else -> isSystemInDarkTheme()
+                }
+                LaunchedEffect(Unit) {
+                    dispatchNotificationIntent(intent)
+                }
+                AngoMercadoTheme(darkTheme = darkTheme) {
+                    AngoMercadoApp(viewModel = resolvedViewModel)
+                }
             }
         }
     }
@@ -47,19 +96,78 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun dispatchNotificationIntent(intent: Intent?) {
+        val vm = appViewModel ?: return
         if (intent == null) return
-        val targetId = intent.getStringExtra(LocalNotificationHelper.EXTRA_TARGET_PRODUCT_ID)
-        val openComments = intent.getBooleanExtra(LocalNotificationHelper.EXTRA_OPEN_COMMENTS, false)
-        val notifId = intent.getStringExtra(LocalNotificationHelper.EXTRA_NOTIFICATION_ID)
-        if (!targetId.isNullOrBlank() || !notifId.isNullOrBlank()) {
-            appViewModel.handleDeepLinkIntent(
-                targetProductId = targetId,
-                openComments = openComments,
-                notificationId = notifId,
+        runCatching {
+            val targetId = intent.getStringExtra(LocalNotificationHelper.EXTRA_TARGET_PRODUCT_ID)
+            val openComments = intent.getBooleanExtra(LocalNotificationHelper.EXTRA_OPEN_COMMENTS, false)
+            val notifId = intent.getStringExtra(LocalNotificationHelper.EXTRA_NOTIFICATION_ID)
+            if (!targetId.isNullOrBlank() || !notifId.isNullOrBlank()) {
+                vm.handleDeepLinkIntent(
+                    targetProductId = targetId,
+                    openComments = openComments,
+                    notificationId = notifId,
+                )
+                intent.removeExtra(LocalNotificationHelper.EXTRA_TARGET_PRODUCT_ID)
+                intent.removeExtra(LocalNotificationHelper.EXTRA_OPEN_COMMENTS)
+                intent.removeExtra(LocalNotificationHelper.EXTRA_NOTIFICATION_ID)
+            }
+        }.onFailure { err ->
+            Log.w("MainActivity", "Falha ao processar deep link de notificação: ${err.message}")
+        }
+    }
+}
+
+@Composable
+private fun StartupErrorFallbackScreen(
+    errorDetails: String,
+    onRetry: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.widthIn(max = 360.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.size(64.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.WarningAmber,
+                        contentDescription = "Aviso de inicialização",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+            }
+            Text(
+                text = "A preparar o Konexão",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
             )
-            intent.removeExtra(LocalNotificationHelper.EXTRA_TARGET_PRODUCT_ID)
-            intent.removeExtra(LocalNotificationHelper.EXTRA_OPEN_COMMENTS)
-            intent.removeExtra(LocalNotificationHelper.EXTRA_NOTIFICATION_ID)
+            Text(
+                text = "Ocorreu um contratempo ao iniciar o aplicativo neste dispositivo.\n\nDetalhe: $errorDetails",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(
+                onClick = onRetry,
+                modifier = Modifier.minimumInteractiveComponentSize(),
+            ) {
+                Text("Tentar Novamente")
+            }
         }
     }
 }

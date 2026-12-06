@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AccountType
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -51,6 +53,12 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     val isCloudConfigured: Boolean
         get() = repository.isCloudConfigured
 
+    val isOfflineMode: Boolean
+        get() = container.isOfflineMode
+
+    val cloudConfigurationWarning: String?
+        get() = container.cloudConfigurationWarning
+
     val reactionFeedback: SharedFlow<String> = container.reactionFeedback
 
     private val _isSearchBarOpen = MutableStateFlow(false)
@@ -72,35 +80,51 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         ),
     )
 
-    val sellerProfileState: StateFlow<SellerProfileEntity?> = repository.sellerProfile.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = null,
-    )
+    val sellerProfileState: StateFlow<SellerProfileEntity?> = repository.sellerProfile
+        .catch { err ->
+            Log.w("AngoMercadoVM", "Erro ao observar perfil local: ${err.message}")
+            emit(null)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = null,
+        )
 
-    val notificationsState: StateFlow<List<AppNotificationEntity>> = repository.notifications.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = emptyList(),
-    )
+    val notificationsState: StateFlow<List<AppNotificationEntity>> = repository.notifications
+        .catch { err ->
+            Log.w("AngoMercadoVM", "Erro ao observar notificações: ${err.message}")
+            emit(emptyList())
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList(),
+        )
 
-    val unreadNotificationsCount: StateFlow<Int> = repository.unreadNotificationsCount.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = 0,
-    )
+    val unreadNotificationsCount: StateFlow<Int> = repository.unreadNotificationsCount
+        .catch { emit(0) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = 0,
+        )
 
-    val adminConfigState: StateFlow<AdminConfigEntity?> = repository.adminConfig.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = null,
-    )
+    val adminConfigState: StateFlow<AdminConfigEntity?> = repository.adminConfig
+        .catch { emit(null) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = null,
+        )
 
-    val adminMembersState: StateFlow<List<AdminMemberEntity>> = repository.adminMembers.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val adminMembersState: StateFlow<List<AdminMemberEntity>> = repository.adminMembers
+        .catch { emit(emptyList()) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
     private val _isAdminAuthenticated = MutableStateFlow(false)
     val isAdminAuthenticated: StateFlow<Boolean> = _isAdminAuthenticated.asStateFlow()
@@ -132,42 +156,57 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     val isRealtimeConnected: StateFlow<Boolean> = container.realtimeManager.isConnected
 
     init {
-        LocalNotificationHelper.ensureChannel(application)
+        runCatching { LocalNotificationHelper.ensureChannel(application) }
         viewModelScope.launch {
-            container.refreshStorageBytes()
-            repository.pruneExpiredNotifications()
-            repository.ensurePrimaryAdminSeeded()
-            repository.sellerProfile.collect { profile ->
-                container.realtimeManager.setUserDeviceId(profile?.deviceId)
-                if (profile != null) {
-                    securePrefs.saveSellerSession(
-                        deviceId = profile.deviceId,
-                        accountNumber = profile.accountNumber,
-                        walletBalanceDt = profile.walletBalanceKz,
-                    )
-                    launch {
-                        runCatching { repository.syncNotificationsFromCloud() }
+            try {
+                container.refreshStorageBytes()
+                runCatching { repository.pruneExpiredNotifications() }
+                runCatching { repository.ensurePrimaryAdminSeeded() }
+                repository.sellerProfile
+                    .catch { err ->
+                        Log.w("AngoMercadoVM", "Falha no stream de perfil: ${err.message}")
+                        emit(null)
                     }
-                }
+                    .collect { profile ->
+                        runCatching { container.realtimeManager.setUserDeviceId(profile?.deviceId) }
+                        if (profile != null) {
+                            runCatching {
+                                securePrefs.saveSellerSession(
+                                    deviceId = profile.deviceId,
+                                    accountNumber = profile.accountNumber,
+                                    walletBalanceDt = profile.walletBalanceKz,
+                                )
+                            }
+                            launch {
+                                runCatching { repository.syncNotificationsFromCloud() }
+                            }
+                        }
+                    }
+            } catch (t: Throwable) {
+                Log.w("AngoMercadoVM", "Erro não fatal na inicialização global: ${t.message}")
             }
         }
         viewModelScope.launch {
-            var lastNotifSyncAt = 0L
-            container.realtimeManager.events.collect { event ->
-                if (!repository.isCloudConfigured) return@collect
-                if (event.table == RealtimeTable.APP_NOTIFICATIONS) {
-                    val record = event.notificationRecord
-                    if (record != null) {
-                        runCatching {
-                            repository.upsertRealtimeNotification(record, event.deviceId)
+            try {
+                var lastNotifSyncAt = 0L
+                container.realtimeManager.events.collect { event ->
+                    if (!repository.isCloudConfigured) return@collect
+                    if (event.table == RealtimeTable.APP_NOTIFICATIONS) {
+                        val record = event.notificationRecord
+                        if (record != null) {
+                            runCatching {
+                                repository.upsertRealtimeNotification(record, event.deviceId)
+                            }
+                        }
+                        val now = System.currentTimeMillis()
+                        if (now - lastNotifSyncAt >= 600L) {
+                            lastNotifSyncAt = now
+                            runCatching { repository.syncNotificationsFromCloud() }
                         }
                     }
-                    val now = System.currentTimeMillis()
-                    if (now - lastNotifSyncAt >= 600L) {
-                        lastNotifSyncAt = now
-                        runCatching { repository.syncNotificationsFromCloud() }
-                    }
                 }
+            } catch (t: Throwable) {
+                Log.w("AngoMercadoVM", "Erro no listener Realtime de notificações: ${t.message}")
             }
         }
     }

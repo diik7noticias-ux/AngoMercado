@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AngolaGeography
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -98,7 +100,9 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
     private val isInitialVitrineLoading = MutableStateFlow(true)
 
     private val _recentSearches = MutableStateFlow(
-        ProductEntity.decodeStringListJson(securePrefs.getString(SecurePrefsManager.KEY_RECENT_SEARCHES_JSON, "[]")),
+        runCatching {
+            ProductEntity.decodeStringListJson(securePrefs.getString(SecurePrefsManager.KEY_RECENT_SEARCHES_JSON, "[]"))
+        }.getOrDefault(emptyList()),
     )
     val recentSearchesState: StateFlow<List<String>> = _recentSearches.asStateFlow()
 
@@ -224,6 +228,9 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
             isRefreshing = refreshing,
             isInitialLoading = initialLoading,
         )
+    }.catch { err ->
+        Log.w("MercadoVM", "Erro no vitrineState flow: ${err.message}")
+        emit(VitrineUiState(isInitialLoading = false))
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -233,54 +240,65 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
     init {
         observeSellerProfile()
         viewModelScope.launch {
-            if (repository.getAllProductsSnapshot().isNotEmpty()) {
-                isInitialVitrineLoading.value = false
-            }
-            if (repository.isCloudConfigured) {
-                try {
-                    repository.syncVitrineFromCloud(container.currentActorIds())
-                    socialChatRepository.notifyForNewConnectedPublications()
-                } finally {
+            try {
+                if (runCatching { repository.getAllProductsSnapshot() }.getOrDefault(emptyList()).isNotEmpty()) {
                     isInitialVitrineLoading.value = false
                 }
-                container.refreshStorageBytes()
-            } else {
+                if (repository.isCloudConfigured) {
+                    try {
+                        repository.syncVitrineFromCloud(container.currentActorIds())
+                        socialChatRepository.notifyForNewConnectedPublications()
+                    } catch (err: Throwable) {
+                        Log.w("MercadoVM", "Falha ao sincronizar vitrine da nuvem (modo offline): ${err.message}")
+                    } finally {
+                        isInitialVitrineLoading.value = false
+                    }
+                    container.refreshStorageBytes()
+                } else {
+                    isInitialVitrineLoading.value = false
+                }
+            } catch (t: Throwable) {
+                Log.w("MercadoVM", "Erro na inicialização da vitrine: ${t.message}")
                 isInitialVitrineLoading.value = false
             }
         }
         viewModelScope.launch {
-            var lastProductSyncAt = 0L
-            var lastNotifSyncAt = 0L
-            container.realtimeManager.events.collect { event ->
-                if (!repository.isCloudConfigured) return@collect
-                val now = System.currentTimeMillis()
-                when (event.table) {
-                    RealtimeTable.PRODUCTS -> {
-                        if (now - lastProductSyncAt >= 1_200L) {
-                            lastProductSyncAt = now
-                            runCatching {
-                                repository.syncVitrineFromCloud(container.currentActorIds())
-                                socialChatRepository.notifyForNewConnectedPublications()
+            try {
+                var lastProductSyncAt = 0L
+                var lastNotifSyncAt = 0L
+                container.realtimeManager.events.collect { event ->
+                    if (!repository.isCloudConfigured) return@collect
+                    val now = System.currentTimeMillis()
+                    when (event.table) {
+                        RealtimeTable.PRODUCTS -> {
+                            if (now - lastProductSyncAt >= 1_200L) {
+                                lastProductSyncAt = now
+                                runCatching {
+                                    repository.syncVitrineFromCloud(container.currentActorIds())
+                                    socialChatRepository.notifyForNewConnectedPublications()
+                                }
                             }
                         }
-                    }
-                    RealtimeTable.PRODUCT_COMMENTS -> {
-                        if (event.productId.isNotBlank()) {
-                            runCatching { repository.syncCommentsFromCloud(event.productId, container.currentActorIds()) }
+                        RealtimeTable.PRODUCT_COMMENTS -> {
+                            if (event.productId.isNotBlank()) {
+                                runCatching { repository.syncCommentsFromCloud(event.productId, container.currentActorIds()) }
+                            }
+                            if (now - lastProductSyncAt >= 2_000L) {
+                                lastProductSyncAt = now
+                                runCatching { repository.syncVitrineFromCloud(container.currentActorIds()) }
+                            }
                         }
-                        if (now - lastProductSyncAt >= 2_000L) {
-                            lastProductSyncAt = now
-                            runCatching { repository.syncVitrineFromCloud(container.currentActorIds()) }
+                        RealtimeTable.APP_NOTIFICATIONS -> {
+                            if (now - lastNotifSyncAt >= 800L) {
+                                lastNotifSyncAt = now
+                                runCatching { repository.syncSellerReceiptsAndWalletFromCloud() }
+                            }
                         }
+                        else -> Unit
                     }
-                    RealtimeTable.APP_NOTIFICATIONS -> {
-                        if (now - lastNotifSyncAt >= 800L) {
-                            lastNotifSyncAt = now
-                            runCatching { repository.syncSellerReceiptsAndWalletFromCloud() }
-                        }
-                    }
-                    else -> Unit
                 }
+            } catch (t: Throwable) {
+                Log.w("MercadoVM", "Erro no listener Realtime da vitrine: ${t.message}")
             }
         }
         viewModelScope.launch {
@@ -309,7 +327,12 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
 
     private fun observeSellerProfile() {
         viewModelScope.launch {
-            repository.sellerProfile.collect { profile ->
+            repository.sellerProfile
+                .catch { err ->
+                    Log.w("MercadoVM", "Erro ao observar perfil no formulário: ${err.message}")
+                    emit(null)
+                }
+                .collect { profile ->
                 if (profile != null) {
                     val summary = "${profile.name} • ${profile.originMunicipality}, ${profile.originProvince}"
                     _publishForm.update { current ->

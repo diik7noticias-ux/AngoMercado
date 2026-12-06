@@ -1,12 +1,15 @@
 package com.example.data
 
 import android.app.Application
+import android.util.Log
 import androidx.work.WorkManager
 import com.example.util.LocalNotificationHelper
 import com.example.util.PublicationCountdownEngine
 import com.example.worker.SyncQueueManager
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +33,18 @@ class AppContainer private constructor(application: Application) {
     val cloudClient: SupabaseCloudClient = SupabaseCloudClient(mediaStorage)
     val realtimeManager: SupabaseRealtimeManager = SupabaseRealtimeManager(cloudClient)
     val syncQueueManager: SyncQueueManager = SyncQueueManager(application)
-    val workManager: WorkManager = syncQueueManager.workManager
+    val workManager: WorkManager? = syncQueueManager.workManager
+
+    val isOfflineMode: Boolean
+        get() = cloudClient.isOfflineMode
+
+    val cloudConfigurationWarning: String?
+        get() = cloudClient.configurationWarning
+
+    private val backgroundHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.w("AppContainer", "Exceção capturada em tarefa de fundo: ${throwable.message}")
+    }
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + backgroundHandler)
 
     val productRepository: ProductRepository = ProductRepository(
         database.productDao(),
@@ -122,9 +136,17 @@ class AppContainer private constructor(application: Application) {
     val countdownClockMs: StateFlow<Long> = _countdownClockMs.asStateFlow()
 
     init {
-        realtimeManager.start()
-        syncQueueManager.schedulePublicationLifecycleSweep()
-        CoroutineScope(Dispatchers.IO).launch {
+        runCatching {
+            realtimeManager.start()
+        }.onFailure { err ->
+            Log.w("AppContainer", "Realtime indisponível no arranque (modo offline): ${err.message}")
+        }
+        runCatching {
+            syncQueueManager.schedulePublicationLifecycleSweep()
+        }.onFailure { err ->
+            Log.w("AppContainer", "Sweep periódico indisponível no arranque: ${err.message}")
+        }
+        backgroundScope.launch {
             try {
                 sweepExpiredPublications()
                 val pendingPosts = database.socialFeedPostDao().getPendingUploadPosts()
@@ -146,22 +168,29 @@ class AppContainer private constructor(application: Application) {
                         note = tx.description.substringAfter(" • ", ""),
                     )
                 }
-            } catch (e: Exception) {}
+            } catch (t: Throwable) {
+                Log.w("AppContainer", "Erro ao sincronizar pendências no arranque: ${t.message}")
+            }
         }
         // Relógio inteligente de contagem regressiva para todos os tipos de publicação
-        CoroutineScope(Dispatchers.IO).launch {
+        backgroundScope.launch {
             while (isActive) {
-                val now = System.currentTimeMillis()
-                _countdownClockMs.value = now
-                val products = runCatching { database.productDao().getAllProductsSnapshot() }.getOrDefault(emptyList())
-                val posts = runCatching { database.socialFeedPostDao().getAllPostsSnapshot() }.getOrDefault(emptyList())
-                val hasExpiredNow = products.any { (it.isFeatured && it.sponsoredUntil in 1..now) } ||
-                    posts.any { it.isExpired(now) || (it.isFeatured && it.sponsoredUntil in 1..now) }
-                if (hasExpiredNow) {
-                    runCatching { sweepExpiredPublications(now) }
+                try {
+                    val now = System.currentTimeMillis()
+                    _countdownClockMs.value = now
+                    val products = runCatching { database.productDao().getAllProductsSnapshot() }.getOrDefault(emptyList())
+                    val posts = runCatching { database.socialFeedPostDao().getAllPostsSnapshot() }.getOrDefault(emptyList())
+                    val hasExpiredNow = products.any { (it.isFeatured && it.sponsoredUntil in 1..now) } ||
+                        posts.any { it.isExpired(now) || (it.isFeatured && it.sponsoredUntil in 1..now) }
+                    if (hasExpiredNow) {
+                        runCatching { sweepExpiredPublications(now) }
+                    }
+                    val nextDelay = PublicationCountdownEngine.computeNextWakeDelayMs(products, posts, now)
+                    delay(nextDelay)
+                } catch (t: Throwable) {
+                    Log.w("AppContainer", "Erro no ciclo de contagem regressiva: ${t.message}")
+                    delay(60_000L)
                 }
-                val nextDelay = PublicationCountdownEngine.computeNextWakeDelayMs(products, posts, now)
-                delay(nextDelay)
             }
         }
     }
@@ -183,7 +212,7 @@ class AppContainer private constructor(application: Application) {
         ).distinct()
 
     suspend fun refreshStorageBytes() {
-        _storageBytes.value = productRepository.getTotalStorageBytes()
+        _storageBytes.value = runCatching { productRepository.getTotalStorageBytes() }.getOrDefault(0L)
     }
 
     fun emitFeedback(message: String) {
