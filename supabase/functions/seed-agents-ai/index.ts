@@ -278,6 +278,143 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
+    const body = await req.json().catch(() => ({}));
+    const action = String(body?.action ?? "publish_due_slots").trim();
+
+    if (action === "test_models") {
+      const providers: Array<{ key: ProviderKey; name: string; secretName: string }> = [
+        { key: "gemini", name: "Gemini (Supabase Edge)", secretName: "GEMINI_API_KEY" },
+        { key: "mistral", name: "Mistral (Supabase Edge)", secretName: "MISTRAL_API_KEY" },
+        { key: "groq", name: "Groq Llama 3.3 (Supabase Edge)", secretName: "GROQ_API_KEY" },
+        { key: "openrouter", name: "OpenRouter Gateway (Supabase Edge)", secretName: "OPENROUTER_API_KEY" },
+      ];
+
+      const results = await Promise.all(
+        providers.map(async (p) => {
+          const key = getSecret(p.secretName);
+          if (!key) {
+            return {
+              modelKey: p.key,
+              displayName: p.name,
+              isOnline: false,
+              latencyMs: 0,
+              message: `Secret ${p.secretName} não configurada no Supabase. Fallback editorial ativo.`,
+            };
+          }
+          const start = Date.now();
+          try {
+            await callProviderPrompt(p.key, "Responde apenas OK");
+            const latency = Date.now() - start;
+            return {
+              modelKey: p.key,
+              displayName: p.name,
+              isOnline: true,
+              latencyMs: latency,
+              message: `Online via Supabase Edge Function (${latency}ms).`,
+            };
+          } catch (err) {
+            const latency = Date.now() - start;
+            return {
+              modelKey: p.key,
+              displayName: p.name,
+              isOnline: false,
+              latencyMs: latency,
+              message: `Falha no provedor (${err instanceof Error ? err.message.slice(0, 60) : "erro"}). Fallback ativo.`,
+            };
+          }
+        }),
+      );
+
+      return new Response(JSON.stringify({ ok: true, results }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    if (action === "generate_post") {
+      const agentId = String(body?.agentId ?? "seed_carlos").trim();
+      const topic = String(body?.topic ?? "").trim();
+      const requestedCategory = String(body?.category ?? "").trim();
+      const agent = DEFAULT_AGENTS.find((a) => a.id === agentId) ?? DEFAULT_AGENTS[0];
+      const targetFeed = agent.targetFeedType;
+      const effectiveCategory = targetFeed === "MUNDO" ? "" : (requestedCategory || agent.defaultCategory || "debate");
+      const nowMs = Date.now();
+
+      const prompt = `És ${agent.fullName} (${agent.badge}) na Konexão em Angola.
+Biografia: ${agent.biography}.
+Feed destino: ${targetFeed}${effectiveCategory ? ` (categoria: ${effectiveCategory})` : ""}.
+Tema: ${topic || "Tema atual relevante para Angola"}.
+Escreve em Português de Angola natural, inteligente, curto e envolvente, sem markdown.
+Responde APENAS com JSON válido: {"title": "título curto até 30 caracteres", "description": "texto até 280 caracteres"}`;
+
+      let title = clampTitle30(topic || `Destaque de ${agent.fullName}`);
+      let description = applyPsychologicalCopywriting(
+        `Análise de ${agent.fullName} sobre ${title}. Partilha a tua visão nos comentários!`,
+        title,
+      );
+
+      try {
+        const aiResp = await callProviderPrompt(agent.preferredProvider, prompt);
+        const sIdx = aiResp.text.indexOf("{");
+        const eIdx = aiResp.text.lastIndexOf("}");
+        if (sIdx >= 0 && eIdx > sIdx) {
+          const parsed = JSON.parse(aiResp.text.slice(sIdx, eIdx + 1));
+          if (parsed?.title && parsed?.description) {
+            title = clampTitle30(String(parsed.title));
+            description = String(parsed.description).trim();
+          }
+        }
+      } catch {
+        // fallback editorial preservado
+      }
+
+      const postRow = {
+        id: `seed_edge_${agent.shortKey}_${nowMs}`,
+        feed_type: targetFeed,
+        emotional_category: effectiveCategory,
+        title,
+        description,
+        media_paths_json: JSON.stringify(agent.images),
+        author_id: agent.id,
+        author_name: agent.fullName,
+        author_avatar: "",
+        author_location: agent.locations[0],
+        author_badge: agent.badge,
+        is_seed: true,
+        is_featured: false,
+        sponsored_until: 0,
+        sponsor_scope: "LOCAL",
+        account_type: "PERSON",
+        likes_count: 18,
+        dislikes_count: 0,
+        comments_count: 0,
+        views_count: 74,
+        author_connections_count: 320,
+        created_at: nowMs,
+        expires_at: nowMs + DAY_MS,
+      };
+
+      const { url, key } = {
+        url: getSecret("SUPABASE_URL").replace(/\/+$/, ""),
+        key: getSecret("SUPABASE_SERVICE_ROLE_KEY") || getSecret("SUPABASE_ANON_KEY"),
+      };
+      if (url && key) {
+        await fetch(`${url}/rest/v1/feed_posts?on_conflict=id`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: key,
+            Authorization: `Bearer ${key}`,
+            Prefer: "resolution=merge-duplicates",
+          },
+          body: JSON.stringify([postRow]),
+        });
+      }
+
+      return new Response(JSON.stringify({ ok: true, post: postRow }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const nowMs = Date.now();
     const realNews = await fetchRealInternetNews();
     const rows: Record<string, unknown>[] = [];

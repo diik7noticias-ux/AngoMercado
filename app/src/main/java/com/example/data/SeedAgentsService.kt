@@ -1,18 +1,10 @@
 package com.example.data
 
-import com.example.BuildConfig
 import com.example.util.CopyWritingPsychologyHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
 import java.util.Calendar
 import java.util.TimeZone
-import java.util.concurrent.TimeUnit
 
 data class GeneratedAgentPost(
     val title: String,
@@ -32,23 +24,11 @@ data class AiModelTestResult(
 )
 
 class SeedAgentsService(
-    private val geminiKeyProvider: () -> String = {
-        try { BuildConfig.GEMINI_API_KEY } catch (_: Throwable) { "" }
-    },
-    private val openRouterKeyProvider: () -> String = {
-        try { BuildConfig.OPENROUTER_API_KEY } catch (_: Throwable) { "" }
-    },
     private val cloudClient: SupabaseCloudClient? = null,
 ) {
     companion object {
         const val AGENT_POST_DURATION_MS: Long = 24L * 3_600_000L
     }
-
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build()
-    private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
     fun defaultAgents(): List<SeedAgentConfigEntity> = listOf(
         // 1. Carlos Mendes (Comunidade - Humor, debates urbanos e alertas cotidianos)
@@ -969,189 +949,32 @@ class SeedAgentsService(
             "O dinheiro desaparece antes do fim do mês e não sabes para onde foi? Experimenta este método testado:\n\n1. Anota todas as despesas diárias durante 7 dias seguidos sem exceção.\n2. Separa 50% para necessidades, 30% para desejos e 20% para poupança.\n3. Reveja os gastos supérfluos todos os domingos à noite com a família.\n\nQual é o maior desafio no teu orçamento mensal? Partilha connosco!",
     )
 
-    // --- MOTOR DE IA MULTI-MODELO (Gemini, Mistral, Grok, OpenRouter) ---
+    // --- MOTOR DE IA MULTI-MODELO VIA SUPABASE EDGE FUNCTION ---
 
     /**
-     * Executa diagnóstico e teste real de todos os 4 modelos de IA:
-     * - Gemini (Google Gemini API / OpenRouter)
-     * - Mistral (Mistral AI via OpenRouter)
-     * - Grok (xAI Grok via OpenRouter)
-     * - OpenRouter (Gateway Router)
+     * Executa diagnóstico dos 4 provedores de IA exclusivamente no servidor via Supabase Edge Function:
+     * - Gemini, Mistral, Groq e OpenRouter (nenhuma chave reside no cliente Android).
      */
     suspend fun testAllAiModels(): List<AiModelTestResult> = withContext(Dispatchers.IO) {
-        // Prioriza chamada direta à Edge Function do Supabase onde estão configurados Mistral, Groq, Gemini e OpenRouter
         val cloud = cloudClient?.takeIf { it.isConfigured }
         if (cloud != null) {
-            val edgeResults = cloud.invokeTestAiModelsCloud().getOrNull()
-            if (!edgeResults.isNullOrEmpty()) {
-                return@withContext edgeResults
-            }
+            val edgeAttempt = cloud.invokeTestAiModelsCloud()
+            edgeAttempt.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
+            val errReason = edgeAttempt.exceptionOrNull()?.message?.take(80) ?: "sem resposta"
+            return@withContext listOf(
+                AiModelTestResult("gemini", "Gemini (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason). Fallback editorial ativo."),
+                AiModelTestResult("mistral", "Mistral (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason). Fallback editorial ativo."),
+                AiModelTestResult("groq", "Groq Llama 3.3 (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason). Fallback editorial ativo."),
+                AiModelTestResult("openrouter", "OpenRouter Gateway (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason). Fallback editorial ativo."),
+            )
         }
 
-        val results = mutableListOf<AiModelTestResult>()
-
-        val geminiKey = geminiKeyProvider().trim().trim('"', '\'')
-        val hasGemini = geminiKey.isNotBlank() &&
-            !geminiKey.equals("GEMINI_API_KEY_DEFAULT_VALUE", ignoreCase = true) &&
-            !geminiKey.equals("MY_GEMINI_API_KEY", ignoreCase = true)
-
-        val openRouterKey = openRouterKeyProvider().trim().trim('"', '\'')
-        val hasOpenRouter = openRouterKey.isNotBlank() &&
-            !openRouterKey.equals("OPENROUTER_API_KEY_DEFAULT_VALUE", ignoreCase = true)
-
-        // 1. Teste Gemini
-        results.add(testGeminiModel(geminiKey, hasGemini, openRouterKey, hasOpenRouter))
-
-        // 2. Teste Mistral
-        results.add(
-            testOpenRouterModel(
-                modelId = "mistralai/mistral-large-2411",
-                displayName = "Mistral (Supabase / OpenRouter)",
-                modelKey = "mistral",
-                openRouterKey = openRouterKey,
-                hasKey = hasOpenRouter,
-            ),
+        listOf(
+            AiModelTestResult("gemini", "Gemini (Supabase Edge)", false, 0L, "Supabase não configurado. Fallback editorial local ativo."),
+            AiModelTestResult("mistral", "Mistral (Supabase Edge)", false, 0L, "Supabase não configurado. Fallback editorial local ativo."),
+            AiModelTestResult("groq", "Groq Llama 3.3 (Supabase Edge)", false, 0L, "Supabase não configurado. Fallback editorial local ativo."),
+            AiModelTestResult("openrouter", "OpenRouter Gateway (Supabase Edge)", false, 0L, "Supabase não configurado. Fallback editorial local ativo."),
         )
-
-        // 3. Teste Groq
-        results.add(
-            testOpenRouterModel(
-                modelId = "meta-llama/llama-3.3-70b-instruct",
-                displayName = "Groq Llama 3.3 (Supabase / OpenRouter)",
-                modelKey = "groq",
-                openRouterKey = openRouterKey,
-                hasKey = hasOpenRouter,
-            ),
-        )
-
-        // 4. Teste OpenRouter Gateway
-        results.add(testOpenRouterGateway(openRouterKey, hasOpenRouter))
-
-        results
-    }
-
-    private fun testGeminiModel(
-        geminiKey: String,
-        hasGemini: Boolean,
-        openRouterKey: String,
-        hasOpenRouter: Boolean,
-    ): AiModelTestResult {
-        if (!hasGemini && !hasOpenRouter) {
-            return AiModelTestResult(
-                modelKey = "gemini",
-                displayName = "Gemini (Google Gemini 2.5 Flash)",
-                isOnline = false,
-                latencyMs = 0L,
-                message = "Modo Offline ativo. Fallback editorial inteligente 100% funcional. (Configure GEMINI_API_KEY para ativação direta).",
-            )
-        }
-
-        val start = System.currentTimeMillis()
-        if (hasGemini) {
-            try {
-                val pingJson = JSONObject().apply {
-                    put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Responde apenas OK")))))
-                }
-                val req = Request.Builder()
-                    .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$geminiKey")
-                    .post(pingJson.toString().toRequestBody(jsonMedia))
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    val latency = System.currentTimeMillis() - start
-                    return if (resp.isSuccessful) {
-                        AiModelTestResult("gemini", "Gemini (Google Gemini 2.5 Flash)", true, latency, "Online e a responder com sucesso (${latency}ms).")
-                    } else {
-                        AiModelTestResult("gemini", "Gemini (Google Gemini 2.5 Flash)", false, latency, "Código HTTP ${resp.code}. Fallback editorial ativo.")
-                    }
-                }
-            } catch (e: Exception) {
-                val latency = System.currentTimeMillis() - start
-                return AiModelTestResult("gemini", "Gemini (Google Gemini 2.5 Flash)", false, latency, "Erro de rede: ${e.message?.take(50)}. Fallback editorial ativo.")
-            }
-        }
-
-        // Se tem OpenRouter, tenta Gemini via OpenRouter
-        return testOpenRouterModel("google/gemini-2.0-flash-001", "Gemini (via OpenRouter)", "gemini", openRouterKey, hasOpenRouter)
-    }
-
-    private fun testOpenRouterModel(
-        modelId: String,
-        displayName: String,
-        modelKey: String,
-        openRouterKey: String,
-        hasKey: Boolean,
-    ): AiModelTestResult {
-        if (!hasKey) {
-            return AiModelTestResult(
-                modelKey = modelKey,
-                displayName = displayName,
-                isOnline = false,
-                latencyMs = 0L,
-                message = "Modo Offline ativo. Fallback editorial de alta qualidade operacional. (Configure OPENROUTER_API_KEY para chamadas dinâmicas).",
-            )
-        }
-
-        val start = System.currentTimeMillis()
-        try {
-            val body = JSONObject().apply {
-                put("model", modelId)
-                put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "ping")))
-                put("max_tokens", 10)
-            }
-            val req = Request.Builder()
-                .url("https://openrouter.ai/api/v1/chat/completions")
-                .header("Authorization", "Bearer $openRouterKey")
-                .header("HTTP-Referer", "https://konexao.ao")
-                .header("X-Title", "Konexao Angola")
-                .post(body.toString().toRequestBody(jsonMedia))
-                .build()
-
-            client.newCall(req).execute().use { resp ->
-                val latency = System.currentTimeMillis() - start
-                return if (resp.isSuccessful) {
-                    AiModelTestResult(modelKey, displayName, true, latency, "Online e conectado via OpenRouter (${latency}ms).")
-                } else {
-                    AiModelTestResult(modelKey, displayName, false, latency, "Resposta HTTP ${resp.code}. Fallback editorial ativo.")
-                }
-            }
-        } catch (e: Exception) {
-            val latency = System.currentTimeMillis() - start
-            return AiModelTestResult(modelKey, displayName, false, latency, "Erro de conexão: ${e.message?.take(50)}. Fallback ativo.")
-        }
-    }
-
-    private fun testOpenRouterGateway(
-        openRouterKey: String,
-        hasKey: Boolean,
-    ): AiModelTestResult {
-        if (!hasKey) {
-            return AiModelTestResult(
-                modelKey = "openrouter",
-                displayName = "OpenRouter Gateway",
-                isOnline = false,
-                latencyMs = 0L,
-                message = "Gateway pronto. Fallback determinístico ativo sem custos.",
-            )
-        }
-        val start = System.currentTimeMillis()
-        try {
-            val req = Request.Builder()
-                .url("https://openrouter.ai/api/v1/auth/key")
-                .header("Authorization", "Bearer $openRouterKey")
-                .get()
-                .build()
-            client.newCall(req).execute().use { resp ->
-                val latency = System.currentTimeMillis() - start
-                return if (resp.isSuccessful) {
-                    AiModelTestResult("openrouter", "OpenRouter Gateway", true, latency, "Chave autenticada e gateway operacional (${latency}ms).")
-                } else {
-                    AiModelTestResult("openrouter", "OpenRouter Gateway", false, latency, "Chave inválida ou expirada (HTTP ${resp.code}).")
-                }
-            }
-        } catch (e: Exception) {
-            val latency = System.currentTimeMillis() - start
-            return AiModelTestResult("openrouter", "OpenRouter Gateway", false, latency, "Erro ao contactar OpenRouter: ${e.message?.take(50)}.")
-        }
     }
 
     suspend fun generatePostForAgent(
@@ -1172,7 +995,7 @@ class SeedAgentsService(
         }
         val cleanTopic = topic.trim()
 
-        // 1. Prioriza chamada server-side via Supabase Edge Function (usa MISTRAL_API_KEY, GROQ_API_KEY, GEMINI_API_KEY e OPENROUTER_API_KEY)
+        // Toda chamada de IA passa exclusivamente pela Supabase Edge Function (zero chaves no app Android)
         val cloud = cloudClient?.takeIf { it.isConfigured }
         if (cloud != null) {
             val edgePost = cloud.invokeSeedAgentGenerateCloud(
@@ -1190,35 +1013,6 @@ class SeedAgentsService(
                     persistedPost = edgePost,
                 )
             }
-        }
-
-        val geminiKey = geminiKeyProvider().trim().trim('"', '\'')
-        val hasGeminiKey = geminiKey.isNotBlank() &&
-            !geminiKey.equals("GEMINI_API_KEY_DEFAULT_VALUE", ignoreCase = true) &&
-            !geminiKey.equals("MY_GEMINI_API_KEY", ignoreCase = true)
-
-        val openRouterKey = openRouterKeyProvider().trim().trim('"', '\'')
-        val hasOpenRouterKey = openRouterKey.isNotBlank() &&
-            !openRouterKey.equals("OPENROUTER_API_KEY_DEFAULT_VALUE", ignoreCase = true)
-
-        // Tentativa direta se houver chave local configurada
-        if (hasOpenRouterKey) {
-            val modelId = when (agent.id) {
-                "seed_mateus", "seed_nzinga" -> "meta-llama/llama-3.3-70b-instruct"
-                "seed_afonso", "seed_teresa" -> "mistralai/mistral-large-2411"
-                else -> "google/gemini-2.0-flash-001"
-            }
-            val openRouterAttempt = runCatching {
-                callOpenRouterForAgent(openRouterKey, modelId, agent, targetFeed, effectiveCategory, cleanTopic)
-            }.getOrNull()
-            if (openRouterAttempt != null) return@withContext openRouterAttempt
-        }
-
-        if (hasGeminiKey) {
-            val aiAttempt = runCatching {
-                callGeminiForAgent(geminiKey, agent, targetFeed, effectiveCategory, cleanTopic)
-            }.getOrNull()
-            if (aiAttempt != null) return@withContext aiAttempt
         }
 
         // Fallback estruturado fiel à persona de cada agente quando offline ou sem chave
@@ -1266,148 +1060,6 @@ class SeedAgentsService(
         GeneratedAgentPost(
             title = clampTitle30(title),
             description = CopyWritingPsychologyHelper.applyPsychologicalCopywriting(body, agent.badge, title),
-            feedType = targetFeed,
-            emotionalCategory = effectiveCategory,
-            agent = agent,
-        )
-    }
-
-    private fun callOpenRouterForAgent(
-        apiKey: String,
-        modelId: String,
-        agent: SeedAgentConfigEntity,
-        targetFeed: String,
-        effectiveCategory: String,
-        topic: String,
-    ): GeneratedAgentPost? {
-        val martaExtra = if (agent.id == "seed_marta") {
-            " Foca em conselhos inteligentes, maduros e práticos de psicologia, casamento ou decisões."
-        } else {
-            ""
-        }
-        val prompt = """
-            És ${agent.fullName} (${agent.badge}) em Angola.
-            Biografia: ${agent.biography}.$martaExtra
-            Feed destino: $targetFeed ${if (effectiveCategory.isNotBlank()) "(categoria: $effectiveCategory)" else ""}.
-            Tema: ${topic.ifBlank { "Tema atual e relevante para Angola" }}.
-            Escreve em Português de Angola natural, inteligente, curto e envolvente, sem markdown.
-            Responde APENAS com JSON no formato:
-            {"title": "título curto até 30 carateres", "description": "texto até 280 carateres"}
-        """.trimIndent()
-
-        val body = JSONObject().apply {
-            put("model", modelId)
-            put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
-            put("temperature", 0.7)
-            put("max_tokens", 250)
-        }
-
-        val req = Request.Builder()
-            .url("https://openrouter.ai/api/v1/chat/completions")
-            .header("Authorization", "Bearer $apiKey")
-            .header("HTTP-Referer", "https://konexao.ao")
-            .header("X-Title", "Konexao Angola")
-            .post(body.toString().toRequestBody(jsonMedia))
-            .build()
-
-        val raw = client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            resp.body?.string().orEmpty()
-        }
-        val root = JSONObject(raw)
-        val text = root.optJSONArray("choices")
-            ?.optJSONObject(0)
-            ?.optJSONObject("message")
-            ?.optString("content")
-            .orEmpty()
-            .trim()
-
-        val sIdx = text.indexOf('{')
-        val eIdx = text.lastIndexOf('}')
-        if (sIdx < 0 || eIdx <= sIdx) return null
-        val parsed = JSONObject(text.substring(sIdx, eIdx + 1))
-        val title = parsed.optString("title").trim()
-        val description = parsed.optString("description").trim()
-        if (title.isBlank() || description.isBlank()) return null
-
-        return GeneratedAgentPost(
-            title = clampTitle30(title),
-            description = CopyWritingPsychologyHelper.applyPsychologicalCopywriting(description, agent.badge, title),
-            feedType = targetFeed,
-            emotionalCategory = effectiveCategory,
-            agent = agent,
-        )
-    }
-
-    private fun callGeminiForAgent(
-        apiKey: String,
-        agent: SeedAgentConfigEntity,
-        targetFeed: String,
-        effectiveCategory: String,
-        topic: String,
-    ): GeneratedAgentPost? {
-        val martaExtra = if (agent.id == "seed_marta") {
-            " Traz conselhos inteligentes e profundos sobre psicologia, casamento ou escolhas de vida."
-        } else {
-            ""
-        }
-        val personaInstruction = """
-            És ${agent.fullName} (${agent.badge}) na Konexão em Angola.
-            Biografia: ${agent.biography}.$martaExtra
-            Feed destino: $targetFeed ${if (effectiveCategory.isNotBlank()) "(categoria: $effectiveCategory)" else ""}.
-            Tema sugerido: ${topic.ifBlank { "Tema atual útil e envolvente para o público angolano" }}.
-            Escreve em Português de Angola natural, inteligente, curto e envolvente, sem markdown.
-            Responde APENAS com JSON válido:
-            {"title": "título curto até 30 caracteres", "description": "texto até 280 caracteres"}
-        """.trimIndent()
-
-        val requestJson = JSONObject().apply {
-            put(
-                "contents",
-                JSONArray().put(
-                    JSONObject().put(
-                        "parts",
-                        JSONArray().put(JSONObject().put("text", personaInstruction)),
-                    ),
-                ),
-            )
-            put(
-                "generationConfig",
-                JSONObject()
-                    .put("temperature", 0.7)
-                    .put("response_mime_type", "application/json"),
-            )
-        }
-
-        val req = Request.Builder()
-            .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
-            .post(requestJson.toString().toRequestBody(jsonMedia))
-            .build()
-
-        val raw = client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            resp.body?.string().orEmpty()
-        }
-        val root = JSONObject(raw)
-        val text = root.optJSONArray("candidates")
-            ?.optJSONObject(0)
-            ?.optJSONObject("content")
-            ?.optJSONArray("parts")
-            ?.optJSONObject(0)
-            ?.optString("text")
-            .orEmpty()
-            .trim()
-        val sIdx = text.indexOf('{')
-        val eIdx = text.lastIndexOf('}')
-        if (sIdx < 0 || eIdx <= sIdx) return null
-        val parsed = JSONObject(text.substring(sIdx, eIdx + 1))
-        val title = parsed.optString("title").trim()
-        val description = parsed.optString("description").trim()
-        if (title.isBlank() || description.isBlank()) return null
-
-        return GeneratedAgentPost(
-            title = clampTitle30(title),
-            description = CopyWritingPsychologyHelper.applyPsychologicalCopywriting(description, agent.badge, title),
             feedType = targetFeed,
             emotionalCategory = effectiveCategory,
             agent = agent,

@@ -31,6 +31,11 @@ object InputSanitizer {
 
     private val CONTROL_AND_BIDI_REGEX = Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F\\u202A-\\u202E\\u2066-\\u2069]")
     private val HTML_TAG_REGEX = Regex("<\\s*/?\\s*[a-zA-Z!/?][^>]{0,120}>")
+    private val SPAM_AD_DOMAINS = listOf(
+        "bit.ly/ad", "adf.ly", "ouo.io", "sh.st", "exe.io", "cllk.me", "linkshrink.net",
+        "adfly", "clicknupload", "turbobit", "uploaded.net", "mega-ads", "free-cash-prize",
+        "win-iphone", "claim-reward-now", "crypto-giveaway-airdrop", "free-money-bonus"
+    )
     private val DANGEROUS_PATTERNS = listOf(
         Regex("<\\s*script", RegexOption.IGNORE_CASE),
         Regex("</\\s*script", RegexOption.IGNORE_CASE),
@@ -48,6 +53,12 @@ object InputSanitizer {
     fun containsDangerousMarkup(input: String): Boolean {
         if (input.isBlank()) return false
         return DANGEROUS_PATTERNS.any { it.containsMatchIn(input) }
+    }
+
+    fun containsSpamOrAdLinks(input: String): Boolean {
+        if (input.isBlank()) return false
+        val lower = input.lowercase()
+        return SPAM_AD_DOMAINS.any { lower.contains(it) }
     }
 
     /**

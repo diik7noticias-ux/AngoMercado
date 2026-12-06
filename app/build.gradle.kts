@@ -71,6 +71,21 @@ android {
 secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
+  ignoreList.add("GEMINI_API_KEY")
+  ignoreList.add("OPENROUTER_API_KEY")
+  ignoreList.add("GROQ_API_KEY")
+  ignoreList.add("MISTRAL_API_KEY")
+}
+
+kotlin {
+  compilerOptions {
+    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    freeCompilerArgs.addAll(
+      "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
+      "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi",
+      "-opt-in=androidx.compose.foundation.layout.ExperimentalLayoutApi"
+    )
+  }
 }
 
 dependencies {

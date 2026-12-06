@@ -2905,4 +2905,67 @@ class SupabaseCloudClient(
                 }
             }
         }
+
+    // --- SUPABASE EDGE FUNCTION: ANALYZE RECEIPT AI ---
+
+    suspend fun invokeAnalyzeReceiptAiCloud(
+        imageBase64: String,
+        fileSha256: String,
+        planType: String,
+        expectedExpress: String,
+        expectedIban: String,
+        expectedBeneficiary: String,
+    ): Result<ReceiptAiResult> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("imageBase64", imageBase64)
+                    put("fileSha256", fileSha256)
+                    put("planType", planType)
+                    put("expectedExpress", expectedExpress)
+                    put("expectedIban", expectedIban)
+                    put("expectedBeneficiary", expectedBeneficiary)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/functions/v1/analyze-receipt-ai")
+                    .withSupabaseHeaders()
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                val raw = edgeFunctionHttpClient().newCall(req).execute().use { resp ->
+                    val text = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("Edge Function analyze-receipt-ai HTTP ${resp.code}: ${text.take(120)}")
+                    }
+                    text
+                }
+                val root = JSONObject(raw)
+                if (!root.optBoolean("ok", false)) {
+                    throw IllegalStateException(root.optString("error", "Falha na análise de comprovativo via Supabase."))
+                }
+                val resultObj = root.optJSONObject("result")
+                    ?: return@runCatching PlaceholderAiReceiptAnalyzer().analyzeReceipt(
+                        imageFile = File(""),
+                        fileSha256 = fileSha256,
+                        planType = planType,
+                        expectedExpress = expectedExpress,
+                        expectedIban = expectedIban,
+                        expectedBeneficiary = expectedBeneficiary,
+                    )
+                val aiAvailable = root.optBoolean("aiAvailable", true)
+                if (!aiAvailable) {
+                    return@runCatching ReceiptAiResult(
+                        duplicate = false,
+                        isValidReceipt = true,
+                        aiAvailable = false,
+                        tamperRisk = ReceiptAiRisk.PENDING,
+                        dossierSummary = resultObj.optString(
+                            "dossier_summary",
+                            "Leitura automática de IA inativa no servidor — aguarda conferência manual do Administrador.",
+                        ),
+                    )
+                }
+                ReceiptAiParser.parseGeminiReceiptJson(resultObj.toString())
+            }
+        }
 }

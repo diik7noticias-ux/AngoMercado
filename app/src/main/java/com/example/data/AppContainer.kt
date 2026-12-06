@@ -42,7 +42,7 @@ class AppContainer private constructor(application: Application) {
         database.userInteractionDao(),
         mediaStorage,
         cloudClient,
-        aiReceiptAnalyzer = GeminiReceiptAnalyzer(),
+        aiReceiptAnalyzer = SupabaseReceiptAnalyzer(cloudClient),
         onReceiptStatusChanged = { updatedReceipt ->
             LocalNotificationHelper.notifyReceiptStatusChanged(application, updatedReceipt)
         },

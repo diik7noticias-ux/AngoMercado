@@ -3,18 +3,10 @@ package com.example.data
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
-import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 data class ReceiptAiResult(
     val duplicate: Boolean = false,
@@ -45,7 +37,7 @@ interface AiReceiptAnalyzer {
 }
 
 /**
- * Fallback analyzer used when no cloud AI key is active or reachable.
+ * Fallback analyzer used when no cloud AI endpoint is active or reachable.
  * Never fabricates OCR data or low-risk stamps; forwards the receipt cleanly
  * through Supabase SQL anti-reuse checks into the Admin verification queue.
  */
@@ -69,20 +61,13 @@ class PlaceholderAiReceiptAnalyzer(
 }
 
 /**
- * Automatic receipt OCR + authenticity analyzer powered by Gemini 2.5 Flash
- * using BuildConfig.GEMINI_API_KEY configured via the AI Studio Secrets panel.
+ * Automatic receipt OCR + authenticity analyzer routed exclusively through the
+ * Supabase Edge Function (`functions/v1/analyze-receipt-ai`) so zero AI API keys
+ * ever exist on the Android client.
  */
-class GeminiReceiptAnalyzer(
-    private val apiKeyProvider: () -> String = { BuildConfig.GEMINI_API_KEY },
+class SupabaseReceiptAnalyzer(
+    private val cloudClient: SupabaseCloudClient?,
 ) : AiReceiptAnalyzer {
-
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(35, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
-        .build()
-
-    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     override suspend fun analyzeReceipt(
         imageFile: File,
@@ -92,13 +77,10 @@ class GeminiReceiptAnalyzer(
         expectedIban: String,
         expectedBeneficiary: String,
     ): ReceiptAiResult = withContext(Dispatchers.IO) {
-        val apiKey = apiKeyProvider().trim().trim('"', '\'')
-        if (apiKey.isBlank() ||
-            apiKey.equals("MY_GEMINI_API_KEY", ignoreCase = true) ||
-            apiKey.contains("DEFAULT_VALUE", ignoreCase = true)
-        ) {
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud == null) {
             return@withContext PlaceholderAiReceiptAnalyzer(
-                customSummary = "Chave GEMINI_API_KEY não configurada nos Secrets — aguarda conferência manual do Administrador.",
+                customSummary = "Ligação Supabase indisponível — aguarda conferência manual do Administrador.",
             ).analyzeReceipt(
                 imageFile = imageFile,
                 fileSha256 = fileSha256,
@@ -124,87 +106,21 @@ class GeminiReceiptAnalyzer(
 
         runCatching {
             val base64Jpeg = encodeReceiptImageBase64(imageFile)
-            val expectedGoal = when (planType) {
-                SellerPlanType.MONTHLY -> "Plano Mensal (450 DT / 450 Kz)"
-                SellerPlanType.WEEKLY -> "Plano Semanal (150 DT / 150 Kz)"
-                SellerPlanType.DAILY -> "Plano Diário (50 DT / 50 Kz)"
-                else -> "Carregamento de Carteira (mínimo 100 DT / 100 Kz, 1 DT = 1 Kwanza)"
-            }
-
-            val prompt = """
-                És um auditor financeiro especializado em comprovativos bancários e carteiras digitais de Angola
-                (Multicaixa Express, BAI Directo, BFA Net, Banco Atlântico, BIC, Millennium Atlântico, Sol, Unitel Money, Afrimoney).
-
-                Analisa a imagem submetida para: $expectedGoal.
-                Dados esperados do destinatário Konexão:
-                - Express / Carteira: ${expectedExpress.ifBlank { "Não informado" }}
-                - IBAN: ${expectedIban.ifBlank { "Não informado" }}
-                - Titular: ${expectedBeneficiary.ifBlank { "Não informado" }}
-
-                Responde EXCLUSIVAMENTE com um objeto JSON válido (sem markdown) com estas chaves exatas:
-                {
-                  "is_valid_receipt": true/false,
-                  "amount_dt": número inteiro em Kwanzas/DT (ex: 1000, ou 0 se não legível),
-                  "payer_name": "nome completo do pagador/ordenante ou vazio",
-                  "tx_date_time": "data e hora da operação (ex: 24/11/2026 14:20) ou vazio",
-                  "extracted_op_ref": "código/referência/Nº transação da operação ou vazio",
-                  "bank_channel": "banco ou canal (ex: Multicaixa Express, BAI Directo, Unitel Money)",
-                  "destination_matches": true/false (true se o IBAN, Express ou Titular do destinatário na imagem corresponder aos dados esperados),
-                  "tamper_risk": "LOW" | "MEDIUM" | "HIGH",
-                  "tamper_reason": "motivo de alerta caso haja risco de edição, corte suspeito, baixa nitidez ou divergência (vazio se tudo normal)",
-                  "dossier_summary": "resumo objetivo em português (2 a 3 frases) para o Administrador com valor lido, ordenante, canal, validação de destino e parecer de autenticidade."
-                }
-            """.trimIndent()
-
-            val requestJson = JSONObject().apply {
-                put(
-                    "contents",
-                    JSONArray().put(
-                        JSONObject().put(
-                            "parts",
-                            JSONArray()
-                                .put(JSONObject().put("text", prompt))
-                                .put(
-                                    JSONObject().put(
-                                        "inline_data",
-                                        JSONObject()
-                                            .put("mime_type", "image/jpeg")
-                                            .put("data", base64Jpeg),
-                                    ),
-                                ),
-                        ),
-                    ),
-                )
-                put(
-                    "generationConfig",
-                    JSONObject()
-                        .put("temperature", 0.1)
-                        .put("response_mime_type", "application/json"),
-                )
-            }
-
-            val req = Request.Builder()
-                .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
-                .post(requestJson.toString().toRequestBody(jsonMediaType))
-                .build()
-
-            val rawResponse = client.newCall(req).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    throw IllegalStateException("Gemini API HTTP ${resp.code}: ${body.take(180)}")
-                }
-                body
-            }
-
-            val modelText = extractCandidateTextFromGeminiResponse(rawResponse)
-            ReceiptAiParser.parseGeminiReceiptJson(modelText)
+            cloud.invokeAnalyzeReceiptAiCloud(
+                imageBase64 = base64Jpeg,
+                fileSha256 = fileSha256,
+                planType = planType,
+                expectedExpress = expectedExpress,
+                expectedIban = expectedIban,
+                expectedBeneficiary = expectedBeneficiary,
+            ).getOrThrow()
         }.getOrElse { err ->
             ReceiptAiResult(
                 duplicate = false,
                 isValidReceipt = true,
                 aiAvailable = false,
                 tamperRisk = ReceiptAiRisk.PENDING,
-                dossierSummary = "Leitura automática de IA indisponível (${err.message?.take(70) ?: "sem ligação"}) — encaminhado para conferência do Administrador.",
+                dossierSummary = "Leitura automática de IA via servidor indisponível (${err.message?.take(70) ?: "sem ligação"}) — encaminhado para conferência do Administrador.",
             )
         }
     }
@@ -230,19 +146,6 @@ class GeminiReceiptAnalyzer(
         scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
         scaled.recycle()
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-    }
-
-    private fun extractCandidateTextFromGeminiResponse(rawBody: String): String {
-        val root = JSONObject(rawBody)
-        val candidates = root.optJSONArray("candidates") ?: return ""
-        if (candidates.length() == 0) return ""
-        val content = candidates.optJSONObject(0)?.optJSONObject("content") ?: return ""
-        val parts = content.optJSONArray("parts") ?: return ""
-        for (i in 0 until parts.length()) {
-            val partText = parts.optJSONObject(i)?.optString("text").orEmpty()
-            if (partText.isNotBlank()) return partText
-        }
-        return ""
     }
 }
 
