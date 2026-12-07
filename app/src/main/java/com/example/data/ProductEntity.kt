@@ -19,7 +19,11 @@ object ReactionEmojis {
 
 enum class ProductMediaType(val raw: String) {
     PHOTOS("PHOTOS"),
-    VIDEO("VIDEO");
+    VIDEO("VIDEO"),
+    AUDIO("AUDIO"),
+    MUSIC("MUSIC"),
+    DOCUMENT("DOCUMENT"),
+    FILE("FILE");
 
     companion object {
         fun fromRaw(value: String): ProductMediaType =

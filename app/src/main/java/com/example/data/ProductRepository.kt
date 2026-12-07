@@ -2675,30 +2675,18 @@ class ProductRepository(
         }
 
         val isWanted = request.postMode == ProductPostMode.WANTED
-        when (request.mediaType) {
-            ProductMediaType.PHOTOS -> {
-                if (!isWanted) {
-                    require(request.mediaUris.isNotEmpty()) {
-                        "Adicione pelo menos 1 foto do produto."
-                    }
-                }
-                require(request.mediaUris.size <= 4) {
-                    "Pode adicionar no máximo 4 fotos por publicação."
-                }
+        if (!isWanted && request.mediaUris.isEmpty() && request.mediaType == ProductMediaType.PHOTOS) {
+            require(request.mediaUris.isNotEmpty()) {
+                "Adicione pelo menos 1 ficheiro ou foto à publicação."
             }
-            ProductMediaType.VIDEO -> {
-                require(profileSnapshot?.isVerifiedSeller() == true) {
-                    "Vídeos (até 30 segundos) estão disponíveis apenas para contas verificadas ✓."
-                }
-                require(request.mediaUris.size == 1) {
-                    "Selecione ou grave 1 vídeo para publicar."
-                }
-            }
+        }
+        require(request.mediaUris.size <= 4) {
+            "Pode adicionar no máximo 4 ficheiros por publicação."
         }
 
         val productId = UUID.randomUUID().toString().take(12)
         val mediaBundle = when {
-            request.mediaType == ProductMediaType.PHOTOS && request.mediaUris.isEmpty() -> {
+            request.mediaUris.isEmpty() -> {
                 SavedMediaBundle(
                     filenames = emptyList(),
                     thumbnailFilename = "",
@@ -2706,8 +2694,10 @@ class ProductRepository(
                     totalBytes = 0L,
                 )
             }
-            request.mediaType == ProductMediaType.PHOTOS -> mediaStorage.savePhotos(productId, request.mediaUris)
-            else -> mediaStorage.saveVideo(productId, request.mediaUris.first())
+            request.mediaType == ProductMediaType.VIDEO && request.mediaUris.size == 1 -> {
+                mediaStorage.saveVideo(productId, request.mediaUris.first())
+            }
+            else -> mediaStorage.savePhotos(productId, request.mediaUris)
         }
 
         val now = System.currentTimeMillis()

@@ -127,7 +127,7 @@ data class SellerProfileEntity(
         SellerTier.COMPANY -> 20
         SellerTier.STORE -> 10
         SellerTier.VERIFIED -> 5
-        else -> 3
+        else -> 5
     }
 
     fun maxHumanConnectionsLimit(): Int = when (resolvedUserType()) {

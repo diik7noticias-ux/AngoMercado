@@ -949,42 +949,38 @@ fun PublishScreen(
                         }
                     }
 
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
                             selected = form.mediaType == ProductMediaType.PHOTOS,
                             onClick = { onMediaTypeChanged(ProductMediaType.PHOTOS) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.PhotoLibrary,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            },
-                            modifier = Modifier.testTag("media_mode_photos_button"),
-                        ) {
-                            Text(stringResource(R.string.media_mode_photos))
-                        }
-
-                        SegmentedButton(
+                            label = { Text("Fotos") },
+                            leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilterChip(
                             selected = form.mediaType == ProductMediaType.VIDEO,
                             onClick = { onMediaTypeChanged(ProductMediaType.VIDEO) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                            icon = {
-                                Icon(
-                                    imageVector = if (isVerifiedSeller) {
-                                        Icons.Outlined.VideoLibrary
-                                    } else {
-                                        Icons.Outlined.Lock
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            },
-                            modifier = Modifier.testTag("media_mode_video_button"),
-                        ) {
-                            Text("Vídeo (30s)")
-                        }
+                            label = { Text("Vídeo") },
+                            leadingIcon = { Icon(Icons.Outlined.VideoLibrary, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilterChip(
+                            selected = form.mediaType == ProductMediaType.AUDIO || form.mediaType == ProductMediaType.MUSIC,
+                            onClick = { onMediaTypeChanged(ProductMediaType.AUDIO) },
+                            label = { Text("Áudio/Música") },
+                            leadingIcon = { Icon(Icons.Outlined.Videocam, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilterChip(
+                            selected = form.mediaType == ProductMediaType.DOCUMENT || form.mediaType == ProductMediaType.FILE,
+                            onClick = { onMediaTypeChanged(ProductMediaType.DOCUMENT) },
+                            label = { Text("Documento") },
+                            leadingIcon = { Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
 
                     if (form.mediaType == ProductMediaType.PHOTOS) {

@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/konexao_app_icon_1796322553480"
+        android:drawable="@drawable/konexao_logo_1796584253779"
         android:gravity="center" />
 </layer-list>

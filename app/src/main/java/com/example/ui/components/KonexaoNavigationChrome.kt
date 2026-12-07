@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -96,6 +97,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -107,6 +109,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.R
 import com.example.data.AccountType
 import com.example.data.AngolaGeography
 import com.example.data.EmotionalCategory
@@ -189,34 +192,21 @@ fun KonexaoTopBar(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = Color.Transparent,
-                        modifier = Modifier.size(32.dp),
+                        color = Color(0xFF1C2574),
+                        modifier = Modifier.size(36.dp),
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.primary,
-                                            MaterialTheme.colorScheme.secondary,
-                                        ),
-                                    ),
-                                ),
-                        ) {
-                            Text(
-                                text = "K",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
-                        }
+                        Image(
+                            painter = painterResource(id = R.drawable.konexao_logo_1796584253779),
+                            contentDescription = "Logotipo konexão",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
                     Text(
-                        text = "Konexão",
+                        text = "konexão",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-0.3).sp,
+                            letterSpacing = (-0.4).sp,
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,

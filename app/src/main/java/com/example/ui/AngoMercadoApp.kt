@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,8 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,6 +63,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import android.Manifest
+import com.example.R
 import com.example.data.AngolaGeography
 import com.example.data.ConnectionStatus
 import com.example.data.FeedType
@@ -1663,27 +1667,24 @@ fun AngoMercadoApp(
                     modifier = Modifier.padding(24.dp),
                 ) {
                     androidx.compose.material3.Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(80.dp),
-                        shadowElevation = 8.dp,
+                        shape = RoundedCornerShape(28.dp),
+                        color = Color(0xFF1C2574),
+                        modifier = Modifier.size(116.dp),
+                        shadowElevation = 10.dp,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "K",
-                                style = MaterialTheme.typography.headlineLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                ),
-                            )
-                        }
+                        Image(
+                            painter = painterResource(id = R.drawable.konexao_logo_1796584253779),
+                            contentDescription = "Logotipo konexão",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
                     Text(
-                        text = "Konexão",
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
+                        text = "Mercado, Comunidade & Mundo",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Medium,
                         ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     androidx.compose.material3.CircularProgressIndicator(
                         modifier = Modifier.size(36.dp),
