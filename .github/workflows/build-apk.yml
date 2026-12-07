@@ -5,6 +5,9 @@ on:
   push:
     branches: [ main ]
 
+permissions:
+  contents: write # PERMISSÃO ESSENCIAL PARA CRIAR RELEASES
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -35,7 +38,7 @@ jobs:
         run: ./gradlew :app:assembleRelease --no-daemon
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           files: app/build/outputs/apk/release/app-release.apk
           tag_name: v1.0.${{ github.run_number }}
@@ -45,5 +48,6 @@ jobs:
             - Melhorias de performance e correções de bugs.
           draft: false
           prerelease: false
+          overwrite_files: true # Evita conflitos se o ficheiro já existir
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
