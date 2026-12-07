@@ -43,3 +43,14 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+
+# --- REGRAS KONEXAO (R8 & TINK) ---
+# Ignorar classes em falta da biblioteca de criptografia
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn com.google.crypto.tink.**
+-dontwarn javax.annotation.**
+-dontwarn javax.inject.**
+
+# Manter as classes do Tink (criptografia)
+-keep class com.google.crypto.tink.** { *; }
+-keep class androidx.security.crypto.** { *; }
