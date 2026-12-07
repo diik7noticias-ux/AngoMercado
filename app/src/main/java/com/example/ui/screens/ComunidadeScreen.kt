@@ -380,7 +380,7 @@ fun ComunidadeScreen(
                 isVerified = isVerifiedBadge,
                 companyNif = if (isSelf) sellerProfile?.companyNif.orEmpty() else "",
                 bio = if (isSelf) sellerProfile?.bio.orEmpty() else "",
-                sourceArea = "Comunidade",
+                sourceArea = "Konexão",
                 lookupDeviceId = post.authorId,
                 postsCount = authorPosts.size.coerceAtLeast(1),
                 totalViews = totalViews,

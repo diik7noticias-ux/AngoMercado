@@ -748,7 +748,7 @@ fun HomeScreen(
                 isVerified = isVerifiedBadge,
                 companyNif = if (isSelf) sellerProfile?.companyNif.orEmpty() else "",
                 bio = if (isSelf) sellerProfile?.bio.orEmpty() else "",
-                sourceArea = if (post.feedType == FeedType.MUNDO) "Notícias" else "Comunidade",
+                sourceArea = "Konexão",
                 lookupDeviceId = post.authorId,
                 postsCount = authorPosts.size.coerceAtLeast(1),
                 totalViews = totalViews,

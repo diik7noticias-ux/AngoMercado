@@ -933,11 +933,7 @@ fun PublishScreen(
                             },
                         ) {
                             Text(
-                                text = if (form.mediaType == ProductMediaType.PHOTOS) {
-                                    "${form.selectedUris.size} / 4 fotos"
-                                } else {
-                                    "${form.selectedUris.size} / 1 vídeo (máx. 30s)"
-                                },
+                                text = "${form.selectedUris.size} / 4 ficheiros",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (form.selectedUris.isNotEmpty()) {
                                     MaterialTheme.colorScheme.onTertiaryContainer

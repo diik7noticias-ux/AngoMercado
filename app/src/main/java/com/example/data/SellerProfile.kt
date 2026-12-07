@@ -69,7 +69,16 @@ data class SellerProfileEntity(
     val updatedAt: Long = System.currentTimeMillis(),
     val referredBy: String = "",
     val connectionsCount: Int = 0,
+    val documentExpiresAt: Long = System.currentTimeMillis() + (5L * 365L * 24L * 60L * 60L * 1000L),
 ) {
+    fun isDocumentValid(now: Long = System.currentTimeMillis()): Boolean = now < documentExpiresAt
+
+    fun documentRemainingDays(now: Long = System.currentTimeMillis()): Int {
+        val diff = documentExpiresAt - now
+        if (diff <= 0L) return 0
+        val dayMs = 24L * 60 * 60 * 1000L
+        return ((diff + dayMs - 1) / dayMs).toInt().coerceAtLeast(1)
+    }
     fun isPlanActive(now: Long = System.currentTimeMillis()): Boolean = now < planExpiresAt
 
     fun remainingDays(now: Long = System.currentTimeMillis()): Int {

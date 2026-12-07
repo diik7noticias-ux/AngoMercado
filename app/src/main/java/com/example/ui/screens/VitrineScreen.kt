@@ -320,7 +320,7 @@ fun VitrineScreen(
                 isVerified = product.sellerVerified,
                 companyNif = if (isSelf) sellerProfile?.companyNif.orEmpty() else "",
                 bio = if (isSelf) sellerProfile?.bio.orEmpty() else "",
-                sourceArea = "Mercado",
+                sourceArea = "Konexão",
                 lookupContact = product.sellerContact,
                 postsCount = authorPosts.size.coerceAtLeast(1),
                 totalViews = totalViews,

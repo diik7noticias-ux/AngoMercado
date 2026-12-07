@@ -127,7 +127,7 @@ fun SocialPostDetailScreen(
                 title = {
                     Text(
                         text = post?.title?.ifBlank {
-                            if (post.feedType == FeedType.MUNDO) "Mundo" else "Comunidade"
+                            "Konexão"
                         } ?: "Publicação",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -421,7 +421,7 @@ fun SocialPostDetailScreen(
                             isVerified = isVerifiedBadge,
                             companyNif = if (isOwner) sellerProfile?.companyNif.orEmpty() else "",
                             bio = if (isOwner) sellerProfile?.bio.orEmpty() else "",
-                            sourceArea = if (post.feedType == FeedType.MUNDO) "Notícias" else "Comunidade",
+                            sourceArea = "Konexão",
                             lookupDeviceId = post.authorId,
                             postsCount = 1,
                             totalViews = post.viewsCount,
