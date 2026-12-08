@@ -61,6 +61,7 @@ import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -74,6 +75,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -126,6 +130,7 @@ import com.example.util.FormatUtils
  * - Centro: Avatar do utilizador (abre Perfil) ou botão "Entrar" (abre Login/Cadastro)
  * - Direita: Conversas (apenas logado), Notificações (badge vermelho) e Lupa (pesquisa)
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KonexaoTopBar(
     sellerProfile: SellerProfileEntity?,
@@ -134,6 +139,7 @@ fun KonexaoTopBar(
     hasActiveFilter: Boolean,
     unreadChatsCount: Int = 0,
     unreadNotificationsCount: Int = 0,
+    scrollBehavior: TopAppBarScrollBehavior? = null,
     onAdminEasterEggTriggered: () -> Unit,
     onProfileClick: () -> Unit,
     onLoginClick: () -> Unit,
@@ -150,17 +156,19 @@ fun KonexaoTopBar(
         sellerProfile?.avatarPath?.let { repository.resolveMediaFile(it) }?.takeIf { it.exists() }
     }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+    TopAppBar(
+        modifier = modifier,
+        expandedHeight = 56.dp,
+        windowInsets = TopAppBarDefaults.windowInsets,
+        scrollBehavior = scrollBehavior,
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            scrolledContainerColor = MaterialTheme.colorScheme.surface,
+        ),
+        title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 // Esquerda: Logotipo + "Konexão" com acesso secreto (17 toques -> Admin)
                 Row(
@@ -295,127 +303,121 @@ fun KonexaoTopBar(
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
-
-                // Direita: Conversas (apenas logado) + Notificações (Badge vermelho) + Lupa
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy((-2).dp),
+            }
+        },
+        actions = {
+            if (sellerProfile != null) {
+                IconButton(
+                    onClick = onConversasClick,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .minimumInteractiveComponentSize()
+                        .testTag("topbar_conversas_button"),
                 ) {
-                    if (sellerProfile != null) {
-                        IconButton(
-                            onClick = onConversasClick,
-                            modifier = Modifier
-                                .size(42.dp)
-                                .minimumInteractiveComponentSize()
-                                .testTag("topbar_conversas_button"),
-                        ) {
-                            BadgedBox(
-                                badge = {
-                                    if (unreadChatsCount > 0) {
-                                        Badge(
-                                            containerColor = Color(0xFFEF4444),
-                                            contentColor = Color.White,
-                                            modifier = Modifier.testTag("topbar_conversas_badge"),
-                                        ) {
-                                            Text(
-                                                text = if (unreadChatsCount > 99) "99+" else "$unreadChatsCount",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            )
-                                        }
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = if (unreadChatsCount > 0) {
-                                        Icons.Filled.ChatBubble
-                                    } else {
-                                        Icons.Outlined.ChatBubbleOutline
-                                    },
-                                    contentDescription = "Conversas",
-                                    tint = if (unreadChatsCount > 0) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = onNotificationsClick,
-                            modifier = Modifier
-                                .size(42.dp)
-                                .minimumInteractiveComponentSize()
-                                .testTag("topbar_notifications_button"),
-                        ) {
-                            BadgedBox(
-                                badge = {
-                                    if (unreadNotificationsCount > 0) {
-                                        Badge(
-                                            containerColor = Color(0xFFEF4444),
-                                            contentColor = Color.White,
-                                            modifier = Modifier.testTag("topbar_notifications_badge"),
-                                        ) {
-                                            Text(
-                                                text = if (unreadNotificationsCount > 99) "99+" else "$unreadNotificationsCount",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            )
-                                        }
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = if (unreadNotificationsCount > 0) {
-                                        Icons.Filled.Notifications
-                                    } else {
-                                        Icons.Outlined.Notifications
-                                    },
-                                    contentDescription = "Notificações",
-                                    tint = if (unreadNotificationsCount > 0) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    IconButton(
-                        onClick = onToggleSearchOpen,
-                        modifier = Modifier
-                            .size(42.dp)
-                            .minimumInteractiveComponentSize()
-                            .testTag("topbar_search_toggle"),
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                if (hasActiveFilter && !isSearchOpen) {
-                                    Badge(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(8.dp),
+                    BadgedBox(
+                        badge = {
+                            if (unreadChatsCount > 0) {
+                                Badge(
+                                    containerColor = Color(0xFFEF4444),
+                                    contentColor = Color.White,
+                                    modifier = Modifier.testTag("topbar_conversas_badge"),
+                                ) {
+                                    Text(
+                                        text = if (unreadChatsCount > 99) "99+" else "$unreadChatsCount",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     )
                                 }
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (unreadChatsCount > 0) {
+                                Icons.Filled.ChatBubble
+                            } else {
+                                Icons.Outlined.ChatBubbleOutline
                             },
-                        ) {
-                            Icon(
-                                imageVector = when {
-                                    isSearchOpen -> Icons.Outlined.Close
-                                    hasActiveFilter -> Icons.Filled.Search
-                                    else -> Icons.Outlined.Search
-                                },
-                                contentDescription = if (isSearchOpen) "Fechar pesquisa" else "Pesquisar",
-                                tint = if (isSearchOpen || hasActiveFilter) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
+                            contentDescription = "Conversas",
+                            tint = if (unreadChatsCount > 0) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onNotificationsClick,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .minimumInteractiveComponentSize()
+                        .testTag("topbar_notifications_button"),
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (unreadNotificationsCount > 0) {
+                                Badge(
+                                    containerColor = Color(0xFFEF4444),
+                                    contentColor = Color.White,
+                                    modifier = Modifier.testTag("topbar_notifications_badge"),
+                                ) {
+                                    Text(
+                                        text = if (unreadNotificationsCount > 99) "99+" else "$unreadNotificationsCount",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                }
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (unreadNotificationsCount > 0) {
+                                Icons.Filled.Notifications
+                            } else {
+                                Icons.Outlined.Notifications
+                            },
+                            contentDescription = "Notificações",
+                            tint = if (unreadNotificationsCount > 0) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
                     }
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-        }
-    }
+            IconButton(
+                onClick = onToggleSearchOpen,
+                modifier = Modifier
+                    .size(42.dp)
+                    .minimumInteractiveComponentSize()
+                    .testTag("topbar_search_toggle"),
+            ) {
+                BadgedBox(
+                    badge = {
+                        if (hasActiveFilter && !isSearchOpen) {
+                            Badge(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(8.dp),
+                            )
+                        }
+                    },
+                ) {
+                    Icon(
+                        imageVector = when {
+                            isSearchOpen -> Icons.Outlined.Close
+                            hasActiveFilter -> Icons.Filled.Search
+                            else -> Icons.Outlined.Search
+                        },
+                        contentDescription = if (isSearchOpen) "Fechar pesquisa" else "Pesquisar",
+                        tint = if (isSearchOpen || hasActiveFilter) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+        },
+    )
 }
 
 private data class SearchPersonItem(

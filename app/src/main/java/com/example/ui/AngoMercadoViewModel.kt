@@ -10,6 +10,7 @@ import com.example.data.AdminConfigEntity
 import com.example.data.AdminMemberEntity
 import com.example.data.AppContainer
 import com.example.data.AppNotificationEntity
+import com.example.data.AppVersionInfo
 import com.example.data.ProductRepository
 import com.example.data.RealtimeTable
 import com.example.data.SecurePrefsManager
@@ -21,6 +22,7 @@ import com.example.data.SellerTier
 import com.example.data.ThemeModePreference
 import com.example.util.InputSanitizer
 import com.example.util.LocalNotificationHelper
+import com.example.util.NetworkUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -155,8 +158,31 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     val pendingDeepLinkTarget: StateFlow<Pair<String, Boolean>?> = container.pendingDeepLinkTarget.asStateFlow()
     val isRealtimeConnected: StateFlow<Boolean> = container.realtimeManager.isConnected
 
+    val isOnlineState: StateFlow<Boolean> = container.networkMonitor.isOnline
+    val isBluetoothP2pActiveState: StateFlow<Boolean> = container.networkMonitor.isBluetoothP2pActive
+
+    val onboardingCompletedState: StateFlow<Boolean?> = container.onboardingPreferences.onboardingCompleted
+        .map<Boolean, Boolean?> { it }
+        .catch { emit(true) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = null,
+        )
+
+    private val _latestAppVersion = MutableStateFlow<AppVersionInfo?>(null)
+    val latestAppVersion: StateFlow<AppVersionInfo?> = _latestAppVersion.asStateFlow()
+
     init {
         runCatching { LocalNotificationHelper.ensureChannel(application) }
+        refreshAppVersionCheck()
+        viewModelScope.launch {
+            isOnlineState.collect { online ->
+                if (online) {
+                    refreshAppVersionCheck()
+                }
+            }
+        }
         viewModelScope.launch {
             try {
                 container.refreshStorageBytes()
@@ -217,6 +243,34 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
 
     fun collapseSearchBarKeepText() {
         _isSearchBarOpen.value = false
+    }
+
+    fun completeOnboarding() {
+        viewModelScope.launch {
+            runCatching {
+                container.onboardingPreferences.setOnboardingCompleted(true)
+            }.onFailure { err ->
+                Log.w("AngoMercadoVM", "Falha ao guardar onboarding_completed no DataStore: ${err.message}")
+            }
+            container.networkMonitor.refreshState()
+        }
+    }
+
+    fun refreshNetworkMonitor() {
+        container.networkMonitor.refreshState()
+    }
+
+    fun refreshAppVersionCheck() {
+        viewModelScope.launch {
+            runCatching {
+                val info = repository.fetchLatestAppVersion()
+                if (info != null) {
+                    _latestAppVersion.value = info
+                }
+            }.onFailure { err ->
+                Log.w("AngoMercadoVM", "Falha ao consultar versão mais recente: ${err.message}")
+            }
+        }
     }
 
     fun handleDeepLinkIntent(
@@ -516,6 +570,18 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     fun clearReadNotifications() {
         viewModelScope.launch {
             repository.clearReadNotifications()
+        }
+    }
+
+    fun deleteNotification(id: String) {
+        viewModelScope.launch {
+            repository.deleteNotification(id)
+        }
+    }
+
+    fun clearAllNotifications() {
+        viewModelScope.launch {
+            repository.clearAllNotifications()
         }
     }
 

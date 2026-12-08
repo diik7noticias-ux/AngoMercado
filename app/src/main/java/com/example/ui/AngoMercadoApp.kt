@@ -36,7 +36,9 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -81,6 +84,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MenuScreen
 import com.example.ui.screens.MundoScreen
 import com.example.ui.screens.NotificationsScreen
+import com.example.ui.screens.PermissionsOnboardingScreen
 import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.PublishScreen
 import com.example.ui.screens.SellerPlanScreen
@@ -223,6 +227,10 @@ fun AngoMercadoApp(
     val detectedDeviceProvince by comunidadeViewModel.detectedDeviceProvinceState.collectAsStateWithLifecycle()
     val isInitialFeedsLoading by comunidadeViewModel.isInitialFeedsLoadingState.collectAsStateWithLifecycle()
     val isRefreshingFeeds by comunidadeViewModel.isRefreshingFeedsState.collectAsStateWithLifecycle()
+    val isOnline by viewModel.isOnlineState.collectAsStateWithLifecycle()
+    val isBluetoothP2pActive by viewModel.isBluetoothP2pActiveState.collectAsStateWithLifecycle()
+    val onboardingCompleted by viewModel.onboardingCompletedState.collectAsStateWithLifecycle()
+    val latestAppVersion by viewModel.latestAppVersion.collectAsStateWithLifecycle()
     val communityProvince = remember(sellerProfile, detectedDeviceProvince, guestCommenter.province) {
         sellerProfile?.originProvince?.takeIf { it.isNotBlank() }
             ?: detectedDeviceProvince
@@ -307,8 +315,11 @@ fun AngoMercadoApp(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
     val currentRoute = currentDestination?.route
-    LaunchedEffect(currentRoute, sellerProfile == null) {
-        if ((currentRoute == AppRoutes.ROUTE_HOME || currentRoute == AppRoutes.ROUTE_COMUNIDADE) && sellerProfile == null) {
+    LaunchedEffect(currentRoute, sellerProfile == null, onboardingCompleted) {
+        if (onboardingCompleted == true &&
+            (currentRoute == AppRoutes.ROUTE_HOME || currentRoute == AppRoutes.ROUTE_COMUNIDADE) &&
+            sellerProfile == null
+        ) {
             requestDeviceProvincePermission()
         }
     }
@@ -338,8 +349,12 @@ fun AngoMercadoApp(
         AppRoutes.ROUTE_NOTIFICATIONS,
         AppRoutes.ROUTE_MY_POSTS,
     ) || isActiveChatThread
+    val isOnboardingActive = onboardingCompleted != true
     val isModalPopupOpen = showAuthDialog || isSearchBarOpen || pendingReportTarget != null
-    val showGlobeFab = !isAppInitializing && !isModalPopupOpen
+    val showGlobeFab = !isAppInitializing &&
+        !isOnboardingActive &&
+        !isModalPopupOpen &&
+        currentRoute != AppRoutes.ROUTE_CONVERSAS
 
     LaunchedEffect(viewModel) {
         viewModel.reactionFeedback.collect { message ->
@@ -425,10 +440,15 @@ fun AngoMercadoApp(
     }
 
     val isLoggedIn = sellerProfile != null
+    val topBarScrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+
+    LaunchedEffect(currentRoute, isSearchBarOpen) {
+        topBarScrollBehavior.state.heightOffset = 0f
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = !hideNavChrome && !isSearchBarOpen && isLoggedIn,
+        gesturesEnabled = !hideNavChrome && !isOnboardingActive && !isSearchBarOpen && isLoggedIn,
         drawerContent = {
             KonexaoDrawerContent(
                 sellerProfile = sellerProfile,
@@ -446,18 +466,12 @@ fun AngoMercadoApp(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            ) { innerPadding ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .then(
-                            if (showTopKonexaoChrome) Modifier.windowInsetsPadding(WindowInsets.statusBars)
-                            else Modifier,
-                        ),
-                ) {
+                modifier = if (showTopKonexaoChrome && !isSearchBarOpen) {
+                    Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection)
+                } else {
+                    Modifier
+                },
+                topBar = {
                     if (showTopKonexaoChrome) {
                         val hasActiveFilter = vitrineState.searchQuery.isNotBlank() ||
                             selectedProvince != "Todas" ||
@@ -469,6 +483,7 @@ fun AngoMercadoApp(
                             hasActiveFilter = hasActiveFilter,
                             unreadChatsCount = unreadChatsCount,
                             unreadNotificationsCount = unreadNotificationsCount,
+                            scrollBehavior = topBarScrollBehavior,
                             onAdminEasterEggTriggered = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
                             onProfileClick = {
                                 requestedMenuSection = "PROFILE"
@@ -480,12 +495,15 @@ fun AngoMercadoApp(
                             onToggleSearchOpen = { viewModel.setSearchBarOpen(!isSearchBarOpen) },
                         )
                     }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    ) {
+                },
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
                         NavHost(
                             navController = navController,
                             startDestination = AppRoutes.ROUTE_HOME,
@@ -521,6 +539,7 @@ fun AngoMercadoApp(
                                     isInitialLoading = isInitialFeedsLoading || vitrineState.isInitialLoading,
                                     isRefreshing = isRefreshingFeeds || vitrineState.isRefreshing,
                                     onRefresh = {
+                                        viewModel.refreshAppVersionCheck()
                                         comunidadeViewModel.refreshFeeds()
                                         mercadoViewModel.refreshVitrine { count ->
                                             scope.launch {
@@ -631,6 +650,10 @@ fun AngoMercadoApp(
                                     savedTargetIds = savedTargetIds,
                                     connectedPeerNames = connectedPeerNames,
                                     connectionStatusByPeer = connectionStatusByPeer,
+                                    isOnline = isOnline,
+                                    isBluetoothP2pActive = isBluetoothP2pActive,
+                                    latestAppVersion = latestAppVersion,
+                                    onEnsureTopBarVisible = { topBarScrollBehavior.state.heightOffset = 0f },
                                 )
                             }
 
@@ -964,6 +987,7 @@ fun AngoMercadoApp(
                                         selectedConversationId = conv.id
                                     }
                                 },
+                                onResolveMediaFile = viewModel.repository::resolveMediaFile,
                                 onBack = { navController.popBackStack() },
                                 searchQuery = chatSearchQuery,
                             )
@@ -975,6 +999,8 @@ fun AngoMercadoApp(
                                 onMarkRead = viewModel::markNotificationRead,
                                 onMarkAllRead = viewModel::markAllNotificationsRead,
                                 onClearRead = viewModel::clearReadNotifications,
+                                onDeleteNotification = viewModel::deleteNotification,
+                                onClearAll = viewModel::clearAllNotifications,
                                 onNotificationClick = { notif ->
                                     navigateFromNotification(
                                         targetProductId = notif.targetProductId,
@@ -1477,7 +1503,6 @@ fun AngoMercadoApp(
                         )
                     }
                 }
-            }
 
         if (showGlobeFab) {
             KonexaoGlobeSpeedDial(
@@ -1497,15 +1522,6 @@ fun AngoMercadoApp(
                 },
                 onOpenWallet = { navController.navigate(AppRoutes.ROUTE_PLAN) },
                 onOpenMyPosts = { navController.navigate(AppRoutes.ROUTE_MY_POSTS) },
-                onOpenPublish = {
-                    val dest = if (sellerProfile?.isPersonAccount() == true) {
-                        FeedType.COMUNIDADE
-                    } else {
-                        "MERCADO"
-                    }
-                    mercadoViewModel.onPublishDestinationChanged(dest)
-                    navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
-                },
                 onOpenMenu = {
                     requestedMenuSection = null
                     navController.navigate(AppRoutes.ROUTE_MENU)
@@ -1654,7 +1670,17 @@ fun AngoMercadoApp(
             }
         }
 
-        if (isAppInitializing) {
+        if (!isAppInitializing && onboardingCompleted == false) {
+            PermissionsOnboardingScreen(
+                onProximityPermissionsUpdated = viewModel::refreshNetworkMonitor,
+                onCompleteOnboarding = viewModel::completeOnboarding,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("permissions_onboarding_screen"),
+            )
+        }
+
+        if (isAppInitializing || onboardingCompleted == null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1680,7 +1706,7 @@ fun AngoMercadoApp(
                         )
                     }
                     Text(
-                        text = "Mercado, Comunidade & Mundo",
+                        text = "Conectando Angola num só lugar",
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.Medium,
                         ),

@@ -226,6 +226,7 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         if (!conversationId.isNullOrBlank() && repository.isCloudConfigured) {
             viewModelScope.launch {
                 runCatching { socialChatRepository.syncConversationsAndMessagesFromCloud(conversationId) }
+                runCatching { socialChatRepository.enrichConversationPeer(conversationId) }
             }
         }
     }
@@ -365,6 +366,7 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                     peerId = "",
                     peerName = product.sellerName.ifBlank { "Anunciante" },
                     peerPhone = product.sellerContact,
+                    peerAvatar = product.sellerAvatarPath,
                     peerAccountType = if (isCommercial) AccountType.STORE else AccountType.PERSON,
                     peerBadge = badge,
                     initialSystemHint = if (product.isWantedRequest()) {
@@ -427,6 +429,7 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                     contextTitle = post.title.ifBlank { "" },
                     peerId = post.authorId,
                     peerName = post.authorName,
+                    peerAvatar = post.authorAvatar,
                     peerAccountType = if (isCommercial) AccountType.STORE else AccountType.PERSON,
                     peerBadge = post.authorBadge,
                     initialSystemHint = if (post.title.isNotBlank()) "Tema: ${post.title}" else "Conversa iniciada",

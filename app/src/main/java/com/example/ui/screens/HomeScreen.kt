@@ -3,9 +3,19 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,10 +33,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BluetoothConnected
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Phone
@@ -34,6 +49,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,22 +61,35 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
+import kotlin.math.roundToInt
 import com.example.data.AngolaGeography
+import com.example.data.AppVersionInfo
 import com.example.data.ConnectionStatus
 import com.example.data.EmotionalCategory
 import com.example.data.FeedType
@@ -97,13 +126,97 @@ sealed interface UnifiedFeedItem {
 }
 
 private object HomeCategoryFilter {
-    const val ALL = "Todas"
+    const val ALL = "Visão Geral"
     const val BUSINESS = "Negócios"
+    const val ELECTRONICS = "Eletrónica"
+    const val FASHION = "Moda"
+    const val HOME = "Casa"
+    const val VEHICLES = "Veículos"
+    const val SERVICES = "Serviços"
     const val NEWS = "Notícias"
     const val MOTIVATIONS = "Motivações"
     const val RELATIONSHIPS = "Relacionamentos"
 
-    val options = listOf(ALL, BUSINESS, NEWS, MOTIVATIONS, RELATIONSHIPS)
+    // Nível 1 sem botão "Todos" explícito: o app abre na visão geral por padrão.
+    val level1Options = listOf(
+        BUSINESS,
+        ELECTRONICS,
+        FASHION,
+        HOME,
+        VEHICLES,
+        SERVICES,
+        NEWS,
+        MOTIVATIONS,
+        RELATIONSHIPS,
+    )
+
+    val subcategoriesByCategory: Map<String, List<String>> = mapOf(
+        BUSINESS to listOf("Eletrónica", "Moda", "Casa", "Alimentação", "Serviços", "Veículos", "Outros"),
+        ELECTRONICS to listOf("Telemóveis", "Computadores", "TV & Áudio", "Acessórios"),
+        FASHION to listOf("Roupa", "Calçado", "Bolsas & Relógios", "Beleza"),
+        HOME to listOf("Móveis", "Eletrodomésticos", "Decoração"),
+        VEHICLES to listOf("Carros", "Motas", "Peças & Acessórios"),
+        SERVICES to listOf("Tecnologia", "Construção", "Transporte", "Aulas & Cursos"),
+    )
+
+    private val subcategoryKeywords: Map<String, List<String>> = mapOf(
+        "Telemóveis" to listOf(
+            "telemovel", "telemóvel", "telemoveis", "telemóveis", "celular",
+            "smartphone", "iphone", "samsung", "xiaomi", "redmi", "tecno", "infinix", "huawei", "telefone",
+        ),
+        "Computadores" to listOf(
+            "computador", "computadores", "laptop", "portatil", "portátil",
+            "notebook", "macbook", "desktop", "pc", "hp", "dell", "lenovo", "asus", "acer", "tablet", "ipad",
+        ),
+        "TV & Áudio" to listOf(
+            "tv", "televisao", "televisão", "smart tv", "som", "audio", "áudio",
+            "coluna", "colunas", "auscultador", "auscultadores", "fone", "fones", "bluetooth", "microfone",
+        ),
+        "Acessórios" to listOf(
+            "acessorio", "acessório", "acessorios", "acessórios", "carregador",
+            "cabo", "capa", "pelicula", "película", "powerbank", "power bank", "teclado", "rato", "mouse", "ssd",
+        ),
+        "Roupa" to listOf(
+            "roupa", "camisa", "camisola", "calca", "calça", "calças",
+            "vestido", "fato", "casaco", "blusa", "t-shirt", "tshirt", "saia", "shorts", "jeans",
+        ),
+        "Calçado" to listOf(
+            "calcado", "calçado", "sapato", "sapatos", "tenis", "ténis",
+            "sandalia", "sandália", "chinelo", "chinelos", "bota", "botas", "sapatilha",
+        ),
+        "Bolsas & Relógios" to listOf("bolsa", "bolsas", "mochila", "carteira", "relogio", "relógio", "oculos", "óculos", "mala"),
+        "Beleza" to listOf("perfume", "creme", "maquiagem", "maquilhagem", "cabelo", "peruca", "cosmetico", "cosmético"),
+        "Móveis" to listOf("movel", "móvel", "moveis", "móveis", "sofa", "sofá", "cama", "mesa", "cadeira", "armario", "armário", "colchao", "colchão"),
+        "Eletrodomésticos" to listOf("geleira", "frigorifico", "frigorífico", "arca", "fogao", "fogão", "microondas", "maquina", "máquina", "ar condicionado", "ventoinha"),
+        "Decoração" to listOf("decoracao", "decoração", "tapete", "cortina", "cortinas", "quadro", "candeeiro", "espelho"),
+        "Carros" to listOf("carro", "carros", "viatura", "toyota", "hyundai", "kia", "suzuki", "mercedes", "bmw", "hilux", "rav4", "corolla", "elantra", "suv"),
+        "Motas" to listOf("mota", "motas", "moto", "motos", "motorizada", "scooter", "yamaha", "honda", "triciclo"),
+        "Peças & Acessórios" to listOf("peca", "peça", "pecas", "peças", "pneu", "pneus", "bateria", "oleo", "óleo", "jante", "farol"),
+        "Tecnologia" to listOf("tecnologia", "manutencao", "manutenção", "formatacao", "formatação", "reparacao", "reparação", "design", "site", "software", "cctv"),
+        "Construção" to listOf("construcao", "construção", "pedreiro", "pintor", "canalizacao", "canalização", "eletricista", "obra", "obras", "reforma"),
+        "Transporte" to listOf("transporte", "mudanca", "mudança", "entrega", "entregas", "taxi", "táxi", "frete", "aluguer"),
+        "Aulas & Cursos" to listOf("aula", "aulas", "curso", "cursos", "formacao", "formação", "explicacao", "explicação", "ingles", "inglês", "professor"),
+    )
+
+    fun isProductCategoryFilter(category: String): Boolean = category in setOf(
+        ELECTRONICS, FASHION, HOME, VEHICLES, SERVICES,
+    )
+
+    fun matchesSubcategory(
+        subcategory: String,
+        title: String,
+        description: String,
+        categoryField: String,
+    ): Boolean {
+        val normSub = subcategory.trim().lowercase()
+        val haystack = "${title.lowercase()} ${description.lowercase()} ${categoryField.lowercase()}"
+        if (categoryField.trim().equals(normSub, ignoreCase = true)) return true
+        val keywords = subcategoryKeywords[subcategory]
+        if (!keywords.isNullOrEmpty()) {
+            return keywords.any { kw -> haystack.contains(kw) }
+        }
+        return haystack.contains(normSub)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -173,10 +286,22 @@ fun HomeScreen(
     savedTargetIds: Set<String>,
     connectedPeerNames: Set<String>,
     connectionStatusByPeer: Map<String, String>,
+    isOnline: Boolean = true,
+    isBluetoothP2pActive: Boolean = false,
+    latestAppVersion: AppVersionInfo? = null,
+    onEnsureTopBarVisible: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
+    val listState = rememberLazyListState()
+    var bottomBarMaxHeightPx by remember { mutableIntStateOf(0) }
+    var bottomBarHiddenPx by remember { mutableFloatStateOf(0f) }
+
     var selectedCategory by remember { mutableStateOf(HomeCategoryFilter.ALL) }
+    var selectedSubcategory by remember { mutableStateOf<String?>(null) }
+    val activeSubcategories = remember(selectedCategory) {
+        HomeCategoryFilter.subcategoriesByCategory[selectedCategory].orEmpty()
+    }
 
     var activeCommentProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var activeContactProduct by remember { mutableStateOf<ProductEntity?>(null) }
@@ -201,6 +326,7 @@ fun HomeScreen(
         selectedProvince,
         selectedMunicipality,
         selectedCategory,
+        selectedSubcategory,
         searchQuery,
         effectiveViewerProvince,
         viewerMunicipality,
@@ -240,13 +366,13 @@ fun HomeScreen(
             }
         }
 
-        fun matchesSocialCategory(post: SocialFeedPostEntity, category: String): Boolean {
+        fun matchesSocialCategory(post: SocialFeedPostEntity, category: String, subcategory: String?): Boolean {
             val titleLower = post.title.lowercase()
             val descLower = post.description.lowercase()
             val badgeLower = post.authorBadge.lowercase()
             val emotionalLower = post.emotionalCategory.lowercase()
 
-            return when (category) {
+            val baseMatches = when (category) {
                 HomeCategoryFilter.ALL -> true
                 HomeCategoryFilter.BUSINESS -> {
                     post.isStoreAuthor() ||
@@ -255,6 +381,15 @@ fun HomeScreen(
                         badgeLower.contains("empreend") ||
                         titleLower.contains("negócio") ||
                         titleLower.contains("venda")
+                }
+                HomeCategoryFilter.ELECTRONICS,
+                HomeCategoryFilter.FASHION,
+                HomeCategoryFilter.HOME,
+                HomeCategoryFilter.VEHICLES,
+                HomeCategoryFilter.SERVICES,
+                -> {
+                    val textMatches = HomeCategoryFilter.matchesSubcategory(category, post.title, post.description, post.authorBadge)
+                    (post.isStoreAuthor() || post.feedType == FeedType.COMUNIDADE) && textMatches
                 }
                 HomeCategoryFilter.NEWS -> {
                     post.feedType == FeedType.MUNDO ||
@@ -288,15 +423,28 @@ fun HomeScreen(
                 }
                 else -> true
             }
+            if (!baseMatches) return false
+            if (subcategory.isNullOrBlank()) return true
+            return HomeCategoryFilter.matchesSubcategory(subcategory, post.title, post.description, post.authorBadge)
         }
 
         val marketItems = products
             .asSequence()
             .filter { !it.isExpired(now) }
             .filter { product ->
-                when (selectedCategory) {
-                    HomeCategoryFilter.ALL, HomeCategoryFilter.BUSINESS -> true
+                val catMatches = when {
+                    selectedCategory == HomeCategoryFilter.ALL -> true
+                    selectedCategory == HomeCategoryFilter.BUSINESS -> true
+                    HomeCategoryFilter.isProductCategoryFilter(selectedCategory) ->
+                        product.category.trim().equals(selectedCategory, ignoreCase = true)
                     else -> false
+                }
+                if (!catMatches) return@filter false
+                val sub = selectedSubcategory
+                if (sub.isNullOrBlank()) {
+                    true
+                } else {
+                    HomeCategoryFilter.matchesSubcategory(sub, product.title, product.description, product.category)
                 }
             }
             .filter { product ->
@@ -326,7 +474,7 @@ fun HomeScreen(
         val socialItems = allSocialPosts
             .asSequence()
             .filter { !it.isExpired(now) }
-            .filter { matchesSocialCategory(it, selectedCategory) }
+            .filter { matchesSocialCategory(it, selectedCategory, selectedSubcategory) }
             .filter { post ->
                 val isNationalSponsor = post.isSponsorActive(now) && post.sponsorScope == SponsorScope.NATIONAL
                 val matchesProv = selectedProvince == "Todas" ||
@@ -386,34 +534,136 @@ fun HomeScreen(
         }
     }
 
+    val bottomBarNestedScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (bottomBarMaxHeightPx <= 0) return Offset.Zero
+                val maxH = bottomBarMaxHeightPx.toFloat()
+                if (consumed.y != 0f) {
+                    // Ao subir a tela (consumed.y < 0): barra inferior aparece (offset -> 0f).
+                    // Ao descer a tela (consumed.y > 0): barra inferior esconde para baixo (offset -> maxH).
+                    bottomBarHiddenPx = (bottomBarHiddenPx + consumed.y).coerceIn(0f, maxH)
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (!listState.isScrollInProgress && bottomBarMaxHeightPx > 0) {
+            val maxH = bottomBarMaxHeightPx.toFloat()
+            val current = bottomBarHiddenPx.coerceIn(0f, maxH)
+            if (current > 0f && current < maxH) {
+                val target = if (current >= maxH * 0.5f) maxH else 0f
+                animate(
+                    initialValue = current,
+                    targetValue = target,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                ) { value, _ ->
+                    bottomBarHiddenPx = value
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(unifiedItems.isEmpty()) {
+        if (unifiedItems.isEmpty()) {
+            onEnsureTopBarVisible()
+            bottomBarHiddenPx = 0f
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Por padrão abaixo da TopBar ficam somente os filtros de categoria (Negócios, Notícias, Motivações, Relacionamentos)
-        LazyRow(
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Barra fixa de filtros hierárquicos (Nível 1 sempre visível abaixo da TopAppBar; Nível 2 animado quando há subcategorias)
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("home_fixed_filters_header"),
         ) {
-            items(HomeCategoryFilter.options) { category ->
-                val selected = selectedCategory == category
-                FilterChip(
-                    selected = selected,
-                    onClick = { selectedCategory = category },
-                    label = {
-                        Text(
-                            text = category,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            Column(modifier = Modifier.fillMaxWidth()) {
+                LazyRow(
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("home_category_level1_row"),
+                ) {
+                    items(HomeCategoryFilter.level1Options, key = { it }) { category ->
+                        val selected = selectedCategory == category
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                if (selected) {
+                                    selectedCategory = HomeCategoryFilter.ALL
+                                    selectedSubcategory = null
+                                } else {
+                                    selectedCategory = category
+                                    selectedSubcategory = null
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = category,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
                             ),
+                            modifier = Modifier.testTag("home_category_chip_$category"),
                         )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ),
-                    modifier = Modifier.testTag("home_category_chip_$category"),
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = activeSubcategories.isNotEmpty(),
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    LazyRow(
+                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.testTag("home_category_level2_row"),
+                    ) {
+                        items(activeSubcategories, key = { "${selectedCategory}_$it" }) { sub ->
+                            val subSelected = selectedSubcategory == sub
+                            FilterChip(
+                                selected = subSelected,
+                                onClick = {
+                                    selectedSubcategory = if (subSelected) null else sub
+                                },
+                                label = {
+                                    Text(
+                                        text = sub,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (subSelected) FontWeight.Bold else FontWeight.Medium,
+                                        ),
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ),
+                                modifier = Modifier.testTag("home_subcategory_chip_$sub"),
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
             }
         }
@@ -424,6 +674,7 @@ fun HomeScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .nestedScroll(bottomBarNestedScroll)
                 .pointerInput(isSearchBarOpen) {
                     if (isSearchBarOpen) {
                         awaitEachGesture {
@@ -483,10 +734,15 @@ fun HomeScreen(
                             textAlign = TextAlign.Center,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (selectedProvince != "Todas" || selectedCategory != HomeCategoryFilter.ALL || searchQuery.isNotBlank()) {
+                            if (selectedProvince != "Todas" ||
+                                selectedCategory != HomeCategoryFilter.ALL ||
+                                selectedSubcategory != null ||
+                                searchQuery.isNotBlank()
+                            ) {
                                 OutlinedButton(
                                     onClick = {
                                         selectedCategory = HomeCategoryFilter.ALL
+                                        selectedSubcategory = null
                                         onClearAllFilters()
                                     },
                                     modifier = Modifier.minimumInteractiveComponentSize(),
@@ -507,6 +763,7 @@ fun HomeScreen(
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
@@ -584,6 +841,20 @@ fun HomeScreen(
                 }
             }
         }
+
+        KonexaoStatusBar(
+            isOnline = isOnline,
+            isBluetoothP2pActive = isBluetoothP2pActive,
+            latestAppVersion = latestAppVersion,
+            onPublishClick = onGoToPublish,
+            hiddenOffsetPx = bottomBarHiddenPx,
+            onHeightMeasured = { measuredPx ->
+                if (measuredPx > 0 && bottomBarMaxHeightPx != measuredPx) {
+                    bottomBarMaxHeightPx = measuredPx
+                    bottomBarHiddenPx = bottomBarHiddenPx.coerceIn(0f, measuredPx.toFloat())
+                }
+            },
+        )
     }
 
     // Modal de comentários de Produto
@@ -909,4 +1180,169 @@ private fun HomeContactOwnerDialog(
             }
         },
     )
+}
+
+@Composable
+private fun KonexaoStatusBar(
+    isOnline: Boolean,
+    isBluetoothP2pActive: Boolean = false,
+    latestAppVersion: AppVersionInfo?,
+    onPublishClick: () -> Unit,
+    hiddenOffsetPx: Float = 0f,
+    onHeightMeasured: (Int) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val isDark = isSystemInDarkTheme()
+    val hasUpdate = latestAppVersion != null && latestAppVersion.versionCode > BuildConfig.VERSION_CODE
+    val okGreen = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+    val offlineRed = Color(0xFFEF4444)
+
+    Surface(
+        tonalElevation = 2.dp,
+        shadowElevation = 4.dp,
+        color = MaterialTheme.colorScheme.surface,
+        modifier = modifier
+            .fillMaxWidth()
+            .clipToBounds()
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                onHeightMeasured(placeable.height)
+                val clampedOffset = hiddenOffsetPx.coerceIn(0f, placeable.height.toFloat())
+                val visibleHeight = (placeable.height - clampedOffset).roundToInt().coerceAtLeast(0)
+                layout(placeable.width, visibleHeight) {
+                    placeable.placeRelative(0, 0)
+                }
+            }
+            .testTag("konexao_status_bar"),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // Esquerda: Ponto verde + "Com Internet" ou Ponto vermelho + "Sem Internet" (+ P2P Bluetooth quando offline)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("status_bar_internet"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (isOnline) okGreen else offlineRed),
+                    )
+                    Text(
+                        text = if (isOnline) "Com Internet" else "Sem Internet",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!isOnline && isBluetoothP2pActive) {
+                        Icon(
+                            imageVector = Icons.Outlined.BluetoothConnected,
+                            contentDescription = "Bluetooth P2P ativo",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .testTag("status_bar_p2p_icon"),
+                        )
+                    }
+                }
+
+                // Centro: Botão compacto de destaque "Publicar" com ícone "+"
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onPublishClick)
+                        .testTag("status_bar_publish_button"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "Publicar",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Publicar",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                // Direita: Botão "Atualizar versão" (se Supabase detetar versão nova) ou "Versão atualizada"
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    if (hasUpdate) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    val targetUrl = latestAppVersion?.downloadUrl
+                                        ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                                        ?: "https://bit.ly/KonexaoOficial"
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                                    }.onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            "Não foi possível abrir o link de atualização.",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+                                .testTag("status_bar_update_button"),
+                        ) {
+                            Text(
+                                text = "Atualizar versão",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Versão atualizada",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = okGreen,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("status_bar_up_to_date"),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

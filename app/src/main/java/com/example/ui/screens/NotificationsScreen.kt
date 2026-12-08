@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,6 +60,8 @@ fun NotificationsScreen(
     onMarkRead: (String) -> Unit,
     onMarkAllRead: () -> Unit,
     onClearRead: () -> Unit,
+    onDeleteNotification: (String) -> Unit = {},
+    onClearAll: () -> Unit = {},
     onNotificationClick: (AppNotificationEntity) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -97,18 +101,31 @@ fun NotificationsScreen(
                     if (notifications.any { it.isRead }) {
                         IconButton(
                             onClick = onClearRead,
-                            modifier = Modifier.testTag("notifications_clear_read"),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("notifications_clear_read"),
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.DeleteSweep,
                                 contentDescription = "Limpar lidas",
                             )
                         }
+                    } else if (notifications.isNotEmpty()) {
+                        TextButton(
+                            onClick = onClearAll,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("notifications_clear_all"),
+                        ) {
+                            Text("Limpar tudo")
+                        }
                     }
                     if (notifications.any { !it.isRead }) {
                         TextButton(
                             onClick = onMarkAllRead,
-                            modifier = Modifier.testTag("notifications_mark_all_read"),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("notifications_mark_all_read"),
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.DoneAll,
@@ -251,8 +268,23 @@ fun NotificationsScreen(
                                     if (!item.isRead) {
                                         Box(
                                             modifier = Modifier
+                                                .padding(end = 4.dp)
                                                 .size(8.dp)
                                                 .background(MaterialTheme.colorScheme.primary, CircleShape),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onDeleteNotification(item.id) },
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("notification_delete_${item.id}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Close,
+                                            contentDescription = "Eliminar notificação",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
                                         )
                                     }
                                 }

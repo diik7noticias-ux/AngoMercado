@@ -87,6 +87,11 @@ data class ReferralStatsOutcome(
     val referredBy: String = "",
 )
 
+data class AppVersionInfo(
+    val versionCode: Int,
+    val downloadUrl: String,
+)
+
 class SupabaseCloudClient(
     private val mediaStorage: LocalMediaStorage,
 ) {
@@ -739,6 +744,14 @@ class SupabaseCloudClient(
     suspend fun upsertSeller(profile: SellerProfileEntity): Result<Unit> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.success(Unit)
         runCatching {
+            if (profile.avatarPath.isNotBlank() && !profile.avatarPath.startsWith("http")) {
+                val af = mediaStorage.getMediaFile(profile.avatarPath)
+                if (af != null && af.exists()) {
+                    runCatching {
+                        uploadMediaFile("product-media", "avatars/${profile.avatarPath}", af, "image/jpeg")
+                    }
+                }
+            }
             fun buildPayload(includeExtended: Boolean) = JSONObject().apply {
                 put("device_id", profile.deviceId)
                 put("account_number", profile.accountNumber)
@@ -1602,7 +1615,7 @@ class SupabaseCloudClient(
             val arr = JSONArray(body)
             if (arr.length() == 0) return@runCatching null
             val o = arr.getJSONObject(0)
-            parseSellerJson(o)
+            parseSellerJson(o).also { ensureAvatarCached(it.avatarPath) }
         }
     }
 
@@ -1649,7 +1662,7 @@ class SupabaseCloudClient(
                     biStatus = o.optString("bi_status", BiVerificationStatus.NONE),
                     updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
                     connectionsCount = o.optInt("connections_count", 0),
-                )
+                ).also { ensureAvatarCached(it.avatarPath) }
             }
         }
 
@@ -1674,8 +1687,14 @@ class SupabaseCloudClient(
             val arr = JSONArray(body)
             if (arr.length() == 0) return@runCatching null
             val o = arr.getJSONObject(0)
-            parseSellerJson(o)
+            parseSellerJson(o).also { ensureAvatarCached(it.avatarPath) }
         }
+    }
+
+    suspend fun ensureAvatarCached(avatarPath: String) {
+        val clean = avatarPath.trim()
+        if (clean.isBlank() || clean.startsWith("http://") || clean.startsWith("https://")) return
+        downloadMediaIfMissing("product-media", "avatars/$clean", clean)
     }
 
     private fun parseSellerJson(o: JSONObject): SellerProfileEntity {
@@ -1765,6 +1784,51 @@ class SupabaseCloudClient(
                                 feedPostId = rawFeedPostId,
                             ),
                         )
+                    }
+                }
+            }
+        }
+
+    suspend fun markNotificationsReadCloud(deviceId: String, ids: List<String>? = null): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || deviceId.isBlank()) return@withContext Result.success(Unit)
+            runCatching {
+                val encodedDev = java.net.URLEncoder.encode(deviceId.trim(), "UTF-8")
+                val idFilter = ids?.map { it.trim() }?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }?.let { list ->
+                    val joined = list.joinToString(",") { java.net.URLEncoder.encode(it, "UTF-8") }
+                    "&id=in.($joined)"
+                }.orEmpty()
+                val payload = JSONObject().apply { put("is_read", true) }
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/app_notifications?device_id=eq.$encodedDev$idFilter")
+                    .withSupabaseHeaders()
+                    .patch(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful && resp.code != 404) {
+                        throw IllegalStateException("Erro ao marcar notificações como lidas (${resp.code})")
+                    }
+                }
+            }
+        }
+
+    suspend fun deleteNotificationsCloud(deviceId: String, ids: List<String>? = null): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || deviceId.isBlank()) return@withContext Result.success(Unit)
+            runCatching {
+                val encodedDev = java.net.URLEncoder.encode(deviceId.trim(), "UTF-8")
+                val idFilter = ids?.map { it.trim() }?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }?.let { list ->
+                    val joined = list.joinToString(",") { java.net.URLEncoder.encode(it, "UTF-8") }
+                    "&id=in.($joined)"
+                }.orEmpty()
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/app_notifications?device_id=eq.$encodedDev$idFilter")
+                    .withSupabaseHeaders()
+                    .delete()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful && resp.code != 404) {
+                        throw IllegalStateException("Erro ao eliminar notificações na nuvem (${resp.code})")
                     }
                 }
             }
@@ -3035,4 +3099,34 @@ class SupabaseCloudClient(
                 Log.w(TAG, "Edge Function analyze-receipt-ai indisponível: ${err.message}")
             }
         }
+
+    // --- APP VERSION CHECK (SUPABASE TABLE: app_versions) ---
+
+    suspend fun fetchLatestAppVersion(): Result<AppVersionInfo?> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.success(null)
+        runCatching {
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/app_versions?select=version_code,download_url&order=version_code.desc&limit=1")
+                .withSupabaseHeaders()
+                .get()
+                .build()
+            val raw = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("HTTP ${resp.code} ao consultar app_versions")
+                }
+                resp.body?.string().orEmpty()
+            }
+            val arr = JSONArray(raw.ifBlank { "[]" })
+            if (arr.length() == 0) return@runCatching null
+            val o = arr.getJSONObject(0)
+            val code = o.optInt("version_code", 0)
+            val url = o.optString("download_url")
+                .trim()
+                .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                ?: "https://bit.ly/KonexaoOficial"
+            AppVersionInfo(versionCode = code, downloadUrl = url)
+        }.onFailure { err ->
+            Log.w(TAG, "Falha ao verificar versão em app_versions: ${err.message}")
+        }
+    }
 }

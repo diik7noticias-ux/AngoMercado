@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.AppNotificationEntity
 import com.example.data.ConnectedPublicationMatcher
 import com.example.data.ConnectionStatus
 import com.example.data.RealtimeTable
@@ -7,6 +8,8 @@ import com.example.data.SupabaseRealtimeManager
 import com.example.data.UserConnectionEntity
 import com.example.ui.NotificationNavigationHelper
 import com.example.ui.NotificationRouteTarget
+import com.example.util.NotificationStateStore
+import com.example.util.SearchDemandFilter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -14,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -178,5 +182,51 @@ class RealtimeAndNotificationRoutingTest {
         assertEquals("soc_555", parsedNotif?.notificationRecord?.feedPostId)
         assertEquals("soc_555", parsedNotif?.notificationRecord?.resolveFeedPostId())
         assertTrue(parsedNotif?.notificationRecord?.openComments == true)
+    }
+
+    @Test
+    fun `search demand filter blocks emotional words and allows real commercial queries`() {
+        assertFalse(SearchDemandFilter.isEligibleCommercialQuery("amor"))
+        assertFalse(SearchDemandFilter.isEligibleCommercialQuery("meu amor"))
+        assertFalse(SearchDemandFilter.isEligibleCommercialQuery("bom dia"))
+        assertFalse(SearchDemandFilter.isEligibleCommercialQuery("kkkkkk"))
+        assertFalse(SearchDemandFilter.isEligibleCommercialQuery("deus"))
+        assertFalse(SearchDemandFilter.isEligibleCommercialQuery("12345"))
+
+        assertTrue(SearchDemandFilter.isEligibleCommercialQuery("iPhone 15"))
+        assertTrue(SearchDemandFilter.isEligibleCommercialQuery("tv"))
+        assertTrue(SearchDemandFilter.isEligibleCommercialQuery("ps5"))
+        assertTrue(SearchDemandFilter.isEligibleCommercialQuery("perfume amor"))
+        assertTrue(SearchDemandFilter.isEligibleCommercialQuery("sapato social"))
+    }
+
+    @Test
+    fun `notification state store permanently blocks dismissed and preserves read state`() {
+        val store = NotificationStateStore(RuntimeEnvironment.getApplication())
+        val connNotif = AppNotificationEntity(
+            id = "conn_post_soc_99_AGO-123",
+            title = "Nova publicação",
+            message = "Teste",
+            category = "CONNECTION_POST",
+            targetProductId = "SOCIAL:COMUNIDADE:soc_99",
+            feedPostId = "soc_99",
+            createdAt = 1_000_000L,
+        )
+
+        assertFalse(store.isDismissed(connNotif))
+        assertFalse(store.isRead(connNotif.id))
+
+        store.markRead(listOf(connNotif.id))
+        assertTrue(store.isRead(connNotif.id))
+
+        store.markDismissed(listOf(connNotif))
+        assertTrue(store.isDismissed(connNotif))
+        assertTrue(
+            store.isConnectionTargetDismissed(
+                itemId = "soc_99",
+                targetProductId = "SOCIAL:COMUNIDADE:soc_99",
+                prefix = "conn_post_",
+            ),
+        )
     }
 }

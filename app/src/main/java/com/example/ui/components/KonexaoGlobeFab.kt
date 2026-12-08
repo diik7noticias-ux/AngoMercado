@@ -30,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
@@ -98,7 +97,7 @@ fun KonexaoGlobeSpeedDial(
     onRefreshHome: () -> Unit,
     onOpenWallet: () -> Unit,
     onOpenMyPosts: () -> Unit,
-    onOpenPublish: () -> Unit,
+    onOpenPublish: () -> Unit = {},
     onOpenMenu: () -> Unit,
     onOpenLogin: () -> Unit,
     onOpenAdmin: () -> Unit = {},
@@ -155,18 +154,6 @@ fun KonexaoGlobeSpeedDial(
                 onClick = {
                     onExpandedChange(false)
                     onOpenMyPosts()
-                },
-            ),
-            GlobeArcAction(
-                id = "publish",
-                label = "Publicar",
-                icon = Icons.Filled.Add,
-                selected = currentRoute == AppRoutes.ROUTE_PUBLISH,
-                isPrimaryAction = true,
-                testTag = "globe_menu_publish",
-                onClick = {
-                    onExpandedChange(false)
-                    onOpenPublish()
                 },
             ),
             GlobeArcAction(
@@ -227,7 +214,10 @@ fun KonexaoGlobeSpeedDial(
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = 16.dp),
+                .padding(
+                    end = 16.dp,
+                    bottom = if (currentRoute == AppRoutes.ROUTE_HOME) 58.dp else 16.dp,
+                ),
             content = {
                 arcActions.forEachIndexed { index, action ->
                     val progress = itemProgressValues[index]

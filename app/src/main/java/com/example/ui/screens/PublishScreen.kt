@@ -39,9 +39,12 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Lock
@@ -64,6 +67,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
@@ -96,6 +100,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
@@ -110,6 +115,9 @@ import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.ui.PublishFormState
 import com.example.ui.components.SellerRegistrationGate
+import com.example.util.ChatAttachmentCodec
+import com.example.util.ChatFileHelper
+import com.example.util.FilebinUploadHelper
 import com.example.util.FormatUtils
 import com.example.util.InputSanitizer
 import java.io.File
@@ -331,6 +339,102 @@ fun PublishScreen(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         onVideoPicked(uri)
+    }
+
+    // Anexos multimédia / documentos via Filebin.net (Vídeo, Áudio e Documentos)
+    var filebinAttachments by remember { mutableStateOf<List<PublishFilebinAttachment>>(emptyList()) }
+    var isUploadingFilebin by remember { mutableStateOf(false) }
+    var filebinUploadProgress by remember { mutableStateOf(0f) }
+    var filebinUploadLabel by remember { mutableStateOf("") }
+    var pendingFilebinKind by remember { mutableStateOf("DOCUMENT") }
+
+    val filebinPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val (displayName, mimeType) = ChatFileHelper.resolvePickedFileDetails(context, uri)
+        if (FilebinUploadHelper.isDangerousFile(displayName, mimeType)) {
+            Toast.makeText(
+                context,
+                "Por segurança, ficheiros .exe, .apk e .bat são bloqueados.",
+                Toast.LENGTH_LONG,
+            ).show()
+            return@rememberLauncherForActivityResult
+        }
+
+        val picked = ChatFileHelper.copyUriToTempFile(context, uri, displayName, mimeType)
+        if (picked == null) {
+            Toast.makeText(context, "Não foi possível ler o ficheiro selecionado.", Toast.LENGTH_SHORT).show()
+            return@rememberLauncherForActivityResult
+        }
+        if (FilebinUploadHelper.containsDangerousZipContent(picked.file, picked.displayName)) {
+            runCatching { picked.file.delete() }
+            Toast.makeText(
+                context,
+                "O arquivo .zip contém ficheiros executáveis bloqueados (.exe, .apk, .bat).",
+                Toast.LENGTH_LONG,
+            ).show()
+            return@rememberLauncherForActivityResult
+        }
+
+        val kind = pendingFilebinKind
+        val fileSize = picked.file.length()
+        isUploadingFilebin = true
+        filebinUploadProgress = 0f
+        filebinUploadLabel = "A enviar ${picked.displayName}..."
+        FilebinUploadHelper.uploadToFilebin(
+            file = picked.file,
+            mimeType = picked.mimeType,
+            onProgress = { progress -> filebinUploadProgress = progress },
+            onSuccess = { finalUrl ->
+                runCatching { picked.file.delete() }
+                isUploadingFilebin = false
+                filebinUploadProgress = 0f
+                filebinUploadLabel = ""
+
+                val prefix = when (kind) {
+                    "VIDEO" -> "🎬 Vídeo"
+                    "AUDIO" -> "🎵 Áudio"
+                    else -> "📄 Documento"
+                }
+                val line = "$prefix: ${picked.displayName} (${ChatAttachmentCodec.formatFileSize(fileSize)}) — $finalUrl"
+                val existing = form.description.trimEnd()
+                val updatedDescription = if (existing.isBlank()) line else "$existing\n$line"
+                onDescriptionChanged(updatedDescription)
+
+                filebinAttachments = filebinAttachments + PublishFilebinAttachment(
+                    kind = kind,
+                    fileName = picked.displayName,
+                    sizeBytes = fileSize,
+                    url = finalUrl,
+                    descriptionLine = line,
+                )
+                Toast.makeText(context, "${picked.displayName} anexado via Filebin!", Toast.LENGTH_SHORT).show()
+            },
+            onError = { errMsg ->
+                runCatching { picked.file.delete() }
+                isUploadingFilebin = false
+                filebinUploadProgress = 0f
+                filebinUploadLabel = ""
+                Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+            },
+        )
+    }
+
+    fun launchFilebinPicker(kind: String, mimeTypes: Array<String>) {
+        if (isUploadingFilebin || form.isPublishing) return
+        pendingFilebinKind = kind
+        filebinPickerLauncher.launch(mimeTypes)
+    }
+
+    fun removeFilebinAttachment(item: PublishFilebinAttachment) {
+        filebinAttachments = filebinAttachments.filterNot { it == item }
+        val cleaned = form.description
+            .lines()
+            .filterNot { it.trim() == item.descriptionLine.trim() }
+            .joinToString("\n")
+            .trimEnd()
+        onDescriptionChanged(cleaned)
     }
 
     fun handleToggleSponsor(wantEnabled: Boolean) {
@@ -621,6 +725,29 @@ fun PublishScreen(
                             }
                         }
 
+                        PublishFilebinAttachmentsSection(
+                            attachments = filebinAttachments,
+                            isUploading = isUploadingFilebin,
+                            uploadProgress = filebinUploadProgress,
+                            uploadingLabel = filebinUploadLabel,
+                            enabled = !form.isPublishing && !isUploadingFilebin,
+                            onAttachVideo = { launchFilebinPicker("VIDEO", arrayOf("video/*")) },
+                            onAttachAudio = { launchFilebinPicker("AUDIO", arrayOf("audio/*")) },
+                            onAttachDocument = {
+                                launchFilebinPicker(
+                                    "DOCUMENT",
+                                    arrayOf(
+                                        "application/pdf",
+                                        "application/msword",
+                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                        "text/plain",
+                                        "*/*",
+                                    ),
+                                )
+                            },
+                            onRemoveAttachment = ::removeFilebinAttachment,
+                        )
+
                         if (form.errorMessage != null) {
                             Text(
                                 text = form.errorMessage,
@@ -637,7 +764,7 @@ fun PublishScreen(
                                 }
                                 onPublishSocialClick()
                             },
-                            enabled = !form.isPublishing,
+                            enabled = !form.isPublishing && !isUploadingFilebin,
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1098,6 +1225,59 @@ fun PublishScreen(
                                 Text("Da Galeria")
                             }
                         }
+                    } else if (
+                        form.mediaType == ProductMediaType.AUDIO ||
+                        form.mediaType == ProductMediaType.MUSIC
+                    ) {
+                        Text(
+                            text = "Anexe um ficheiro de áudio ou música via Filebin para partilhar na sua publicação.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = { launchFilebinPicker("AUDIO", arrayOf("audio/*")) },
+                            enabled = !form.isPublishing && !isUploadingFilebin,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("publish_audio_filebin_button"),
+                        ) {
+                            Icon(Icons.Outlined.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Selecionar Áudio / Música (Filebin)")
+                        }
+                    } else if (
+                        form.mediaType == ProductMediaType.DOCUMENT ||
+                        form.mediaType == ProductMediaType.FILE
+                    ) {
+                        Text(
+                            text = "Anexe um documento PDF, Word ou catálogo via Filebin.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                launchFilebinPicker(
+                                    "DOCUMENT",
+                                    arrayOf(
+                                        "application/pdf",
+                                        "application/msword",
+                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                        "text/plain",
+                                        "*/*",
+                                    ),
+                                )
+                            },
+                            enabled = !form.isPublishing && !isUploadingFilebin,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("publish_document_filebin_button"),
+                        ) {
+                            Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Selecionar Documento (Filebin)")
+                        }
                     } else if (!isVerifiedSeller) {
                         // Video exclusive for verified accounts
                         Surface(
@@ -1242,6 +1422,31 @@ fun PublishScreen(
                             }
                         }
                     }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+
+                    PublishFilebinAttachmentsSection(
+                        attachments = filebinAttachments,
+                        isUploading = isUploadingFilebin,
+                        uploadProgress = filebinUploadProgress,
+                        uploadingLabel = filebinUploadLabel,
+                        enabled = !form.isPublishing && !isUploadingFilebin,
+                        onAttachVideo = { launchFilebinPicker("VIDEO", arrayOf("video/*")) },
+                        onAttachAudio = { launchFilebinPicker("AUDIO", arrayOf("audio/*")) },
+                        onAttachDocument = {
+                            launchFilebinPicker(
+                                "DOCUMENT",
+                                arrayOf(
+                                    "application/pdf",
+                                    "application/msword",
+                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                    "text/plain",
+                                    "*/*",
+                                ),
+                            )
+                        },
+                        onRemoveAttachment = ::removeFilebinAttachment,
+                    )
                 }
             }
 
@@ -1588,7 +1793,7 @@ fun PublishScreen(
             val sponsorBalanceOk = !form.isFeatured || walletBalance >= selectedSponsorCost
             Button(
                 onClick = onPublishClick,
-                enabled = !form.isPublishing && sponsorBalanceOk,
+                enabled = !form.isPublishing && !isUploadingFilebin && sponsorBalanceOk,
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1710,5 +1915,184 @@ fun PublishScreen(
                 }
             },
         )
+    }
+}
+
+private data class PublishFilebinAttachment(
+    val kind: String,
+    val fileName: String,
+    val sizeBytes: Long,
+    val url: String,
+    val descriptionLine: String,
+)
+
+@Composable
+private fun PublishFilebinAttachmentsSection(
+    attachments: List<PublishFilebinAttachment>,
+    isUploading: Boolean,
+    uploadProgress: Float,
+    uploadingLabel: String,
+    enabled: Boolean,
+    onAttachVideo: () -> Unit,
+    onAttachAudio: () -> Unit,
+    onAttachDocument: () -> Unit,
+    onRemoveAttachment: (PublishFilebinAttachment) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Anexar Vídeo, Áudio ou Documentos (Filebin)",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = onAttachVideo,
+                enabled = enabled,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .testTag("publish_attach_video_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.VideoLibrary,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Vídeo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
+            OutlinedButton(
+                onClick = onAttachAudio,
+                enabled = enabled,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .testTag("publish_attach_audio_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AudioFile,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Áudio", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
+            OutlinedButton(
+                onClick = onAttachDocument,
+                enabled = enabled,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .testTag("publish_attach_document_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Description,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Docs", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+
+        if (isUploading) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("publish_filebin_upload_progress"),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = uploadingLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${(uploadProgress * 100).toInt().coerceIn(0, 100)}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { uploadProgress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                )
+            }
+        }
+
+        attachments.forEach { item ->
+            val icon = when (item.kind) {
+                "VIDEO" -> Icons.Outlined.VideoLibrary
+                "AUDIO" -> Icons.Outlined.AudioFile
+                else -> Icons.Outlined.AttachFile
+            }
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.fileName,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${ChatAttachmentCodec.formatFileSize(item.sizeBytes)} • Enviado via Filebin",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(
+                        onClick = { onRemoveAttachment(item) },
+                        enabled = enabled,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Remover anexo",
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
     }
 }

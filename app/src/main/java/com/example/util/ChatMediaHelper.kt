@@ -1,22 +1,24 @@
 package com.example.util
 
-import android.app.DownloadManager
 import android.content.ActivityNotFoundException
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 sealed interface ChatAttachment {
     val url: String
@@ -240,9 +242,29 @@ class ChatAudioRecorder(private val context: Context) {
 
 /**
  * Utilitário para resolver metadados/cópia segura de URI (SAF) e descarregar/abrir
- * ficheiros do chat usando DownloadManager + FileProvider.
+ * ficheiros do chat usando OkHttpClient + FileProvider.
  */
 object ChatFileHelper {
+
+    private val downloadExecutor = Executors.newCachedThreadPool()
+
+    private val downloadHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    private fun postToMain(block: () -> Unit) {
+        val mainLooper = runCatching { Looper.getMainLooper() }.getOrNull()
+        if (mainLooper != null && Looper.myLooper() != mainLooper) {
+            Handler(mainLooper).post(block)
+        } else {
+            block()
+        }
+    }
 
     data class PickedFileInfo(
         val file: File,
@@ -301,7 +323,8 @@ object ChatFileHelper {
     }
 
     /**
-     * Faz download via DownloadManager e abre o ficheiro via FileProvider assim que concluir.
+     * Faz download direto via OkHttpClient (com cabeçalhos User-Agent e Referer exigidos pelo Filebin/Cloudflare),
+     * guarda os bytes do InputStream em disco e abre o ficheiro via FileProvider assim que concluir.
      */
     fun downloadAndOpenFile(
         context: Context,
@@ -311,14 +334,16 @@ object ChatFileHelper {
         onStateChange: (downloading: Boolean, message: String?) -> Unit,
     ) {
         if (FilebinUploadHelper.isDangerousFile(filename, mimeType)) {
-            onStateChange(false, "Download bloqueado por segurança (.exe, .apk, .bat não permitidos).")
+            postToMain {
+                onStateChange(false, "Download bloqueado por segurança (.exe, .apk, .bat não permitidos).")
+            }
             return
         }
 
         val appContext = context.applicationContext
         val downloadDir = appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
         if (downloadDir == null) {
-            onStateChange(false, "Pasta de transferências indisponível.")
+            postToMain { onStateChange(false, "Pasta de transferências indisponível.") }
             return
         }
         if (!downloadDir.exists()) downloadDir.mkdirs()
@@ -331,70 +356,80 @@ object ChatFileHelper {
             if (FilebinUploadHelper.isHtmlInterstitialFile(localFile, safeName)) {
                 runCatching { localFile.delete() }
             } else {
-                openFileWithFileProvider(appContext, localFile, mimeType, onStateChange)
+                postToMain { openFileWithFileProvider(appContext, localFile, mimeType, onStateChange) }
                 return
             }
         }
 
-        val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-        if (dm == null) {
-            onStateChange(false, "Gestor de transferências indisponível.")
-            return
-        }
+        postToMain { onStateChange(true, "A transferir $safeName...") }
 
-        onStateChange(true, "A transferir $safeName...")
-        val request = DownloadManager.Request(Uri.parse(url))
-            .setTitle(safeName)
-            .setDescription("Transferência Konexão")
-            .addRequestHeader("Cookie", "verified=true")
-            .addRequestHeader("User-Agent", "Mozilla/5.0")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalFilesDir(appContext, Environment.DIRECTORY_DOWNLOADS, safeName)
-            .setAllowedOverMetered(true)
-            .setAllowedOverRoaming(true)
+        downloadExecutor.execute {
+            val tempFile = File(downloadDir, "$safeName.${System.currentTimeMillis()}.part")
+            try {
+                val request = Request.Builder()
+                    .url(url)
+                    .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+                    .addHeader("Referer", "https://filebin.net/")
+                    .addHeader("Cookie", "verified=true")
+                    .get()
+                    .build()
 
-        val downloadId = try {
-            dm.enqueue(request)
-        } catch (e: Exception) {
-            onStateChange(false, "Erro ao iniciar download: ${e.message ?: "falha"}")
-            return
-        }
-
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                val completedId = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
-                if (completedId != downloadId) return
-                runCatching { appContext.unregisterReceiver(this) }
-
-                val query = DownloadManager.Query().setFilterById(downloadId)
-                dm.query(query)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val statusIdx = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
-                        val status = if (statusIdx >= 0) cursor.getInt(statusIdx) else DownloadManager.STATUS_FAILED
-                        if (status == DownloadManager.STATUS_SUCCESSFUL && localFile.exists() && localFile.length() > 0L) {
-                            if (FilebinUploadHelper.isHtmlInterstitialFile(localFile, safeName)) {
-                                runCatching { localFile.delete() }
-                                onStateChange(false, "Link expirado ou bloqueado pelo servidor.")
-                            } else {
-                                openFileWithFileProvider(appContext, localFile, mimeType, onStateChange)
-                            }
-                        } else {
-                            runCatching { localFile.delete() }
-                            onStateChange(false, "Falha ao transferir o ficheiro.")
+                downloadHttpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        runCatching { tempFile.delete() }
+                        postToMain {
+                            onStateChange(false, "Link expirado ou bloqueado pelo servidor (HTTP ${response.code}).")
                         }
-                    } else {
-                        onStateChange(false, "Transferência cancelada.")
+                        return@execute
                     }
-                } ?: onStateChange(false, "Não foi possível verificar o estado da transferência.")
+
+                    val bodyStream = response.body?.byteStream()
+                    if (bodyStream == null) {
+                        runCatching { tempFile.delete() }
+                        postToMain {
+                            onStateChange(false, "Resposta vazia do servidor ao transferir ficheiro.")
+                        }
+                        return@execute
+                    }
+
+                    bodyStream.use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buffer = ByteArray(8 * 1024)
+                            var bytesRead: Int
+                            while (input.read(buffer).also { bytesRead = it } != -1) {
+                                output.write(buffer, 0, bytesRead)
+                            }
+                            output.flush()
+                        }
+                    }
+                }
+
+                if (!tempFile.exists() || tempFile.length() <= 0L) {
+                    runCatching { tempFile.delete() }
+                    postToMain { onStateChange(false, "Falha ao transferir o ficheiro (0 bytes).") }
+                    return@execute
+                }
+
+                if (FilebinUploadHelper.isHtmlInterstitialFile(tempFile, safeName)) {
+                    runCatching { tempFile.delete() }
+                    postToMain { onStateChange(false, "Link expirado ou bloqueado pelo servidor.") }
+                    return@execute
+                }
+
+                if (localFile.exists()) {
+                    runCatching { localFile.delete() }
+                }
+                val savedFile = if (tempFile.renameTo(localFile)) localFile else tempFile
+                postToMain {
+                    openFileWithFileProvider(appContext, savedFile, mimeType, onStateChange)
+                }
+            } catch (e: Exception) {
+                runCatching { tempFile.delete() }
+                postToMain {
+                    onStateChange(false, "Falha ao transferir o ficheiro: ${e.message ?: "erro de rede"}")
+                }
             }
         }
-
-        ContextCompat.registerReceiver(
-            appContext,
-            receiver,
-            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-            ContextCompat.RECEIVER_EXPORTED,
-        )
     }
 
     fun openFileWithFileProvider(

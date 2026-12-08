@@ -225,6 +225,15 @@ interface AppNotificationDao {
     @Query("UPDATE app_notifications SET isRead = 1")
     suspend fun markAllAsRead()
 
+    @Query("SELECT * FROM app_notifications ORDER BY createdAt DESC")
+    suspend fun getAllSnapshot(): List<AppNotificationEntity>
+
+    @Query("SELECT * FROM app_notifications WHERE isRead = 1")
+    suspend fun getReadSnapshot(): List<AppNotificationEntity>
+
+    @Query("DELETE FROM app_notifications WHERE id = :id")
+    suspend fun deleteById(id: String)
+
     @Query("DELETE FROM app_notifications WHERE isRead = 1")
     suspend fun deleteReadNotifications()
 

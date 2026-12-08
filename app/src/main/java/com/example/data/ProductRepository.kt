@@ -81,7 +81,8 @@ class ProductRepository(
         const val SPONSOR_AD_PRICE_KZ = 100L
         const val MIN_TRANSFER_DT = 10L
         const val REFERRAL_BONUS_DT = 100L
-        const val DEMAND_NOTIFY_COOLDOWN_MS = 12L * 60L * 60L * 1000L
+        const val DEMAND_NOTIFY_COOLDOWN_MS = 24L * 60L * 60L * 1000L
+        const val DEMAND_MIN_SEARCH_COUNT_TO_NOTIFY = 3
         const val NOTIFICATION_TTL_MS = 48L * 60L * 60L * 1000L
         private val SECURE_RANDOM = java.security.SecureRandom()
 
@@ -137,6 +138,9 @@ class ProductRepository(
 
     @Volatile
     private var activeAdminPasswordHash: String = ""
+
+    private val notifStateStore: com.example.util.NotificationStateStore? =
+        context?.let { com.example.util.NotificationStateStore(it) }
 
     fun clearAdminSession() {
         activeAdminEmail = ""
@@ -479,44 +483,47 @@ class ProductRepository(
         municipality: String = "Todos",
     ) {
         val cleanDisplay = query.trim().replace(Regex("\\s+"), " ").take(50)
+        if (!com.example.util.SearchDemandFilter.isEligibleCommercialQuery(cleanDisplay)) return
         val cleanTerm = cleanDisplay.lowercase()
-        if (cleanTerm.length < 3) return
         val cleanProv = province.trim().ifBlank { "Todas" }
         val cleanMun = municipality.trim().ifBlank { "Todos" }
-        val termKey = "${cleanTerm}__${cleanProv.lowercase()}"
+        val termKey = "${com.example.util.SearchDemandFilter.normalize(cleanTerm)}__${cleanProv.lowercase()}"
 
         val now = System.currentTimeMillis()
         val localExisting = searchDemandDao.getByTermKey(termKey)
         val cloudExisting = cloudClient?.takeIf { it.isConfigured }?.fetchCloudSearchDemandByKey(termKey)
 
         val latestCount = maxOf(localExisting?.searchesCount ?: 0, cloudExisting?.searchesCount ?: 0)
+        val newCount = latestCount + 1
         val lastNotified = maxOf(localExisting?.lastNotifiedAt ?: 0L, cloudExisting?.lastNotifiedAt ?: 0L)
-        val shouldNotify = (now - lastNotified) >= DEMAND_NOTIFY_COOLDOWN_MS
+        val shouldNotify = newCount >= DEMAND_MIN_SEARCH_COUNT_TO_NOTIFY &&
+            (now - lastNotified) >= DEMAND_NOTIFY_COOLDOWN_MS
 
         val demand = SearchDemandEntity(
             termKey = termKey,
             displayTerm = cleanDisplay,
             province = cleanProv,
             municipality = cleanMun,
-            searchesCount = latestCount + 1,
+            searchesCount = newCount,
             lastSearchedAt = now,
             lastNotifiedAt = if (shouldNotify) now else lastNotified,
         )
         searchDemandDao.upsertDemand(demand)
         cloudClient?.takeIf { it.isConfigured }?.upsertSearchDemand(demand)
+        notifStateStore?.markSelfDemand(cleanDisplay)
 
         if (shouldNotify) {
             val provHint = if (demand.province != "Todas") " em ${demand.province}" else ""
             val notif = AppNotificationEntity(
                 id = "demand_" + UUID.randomUUID().toString().take(8),
                 title = "🔎 Clientes procuram \"$cleanDisplay\"",
-                message = "Ainda não há anúncios para \"$cleanDisplay\"$provHint. Tem este item para publicar?",
+                message = "$newCount utilizadores procuraram \"$cleanDisplay\"$provHint sem resultados. Tem este item para publicar?",
                 category = "DEMAND",
                 suggestedTitle = cleanDisplay,
                 isRead = false,
                 createdAt = now,
             )
-            notificationDao.insertNotification(notif)
+            // Não inserir localmente para quem pesquisou; apenas enviar para lojas na nuvem.
             cloudClient?.takeIf { it.isConfigured }?.pushNotificationCloud("ALL_SELLERS", notif)
         }
     }
@@ -1914,19 +1921,75 @@ class ProductRepository(
 
     suspend fun markNotificationRead(id: String) {
         notificationDao.markAsRead(id)
+        notifStateStore?.markRead(listOf(id))
+        val deviceId = sellerProfileDao.getProfileSnapshot()?.deviceId.orEmpty()
+        if (deviceId.isNotBlank()) {
+            runCatching { cloudClient?.takeIf { it.isConfigured }?.markNotificationsReadCloud(deviceId, listOf(id)) }
+        }
     }
 
     suspend fun markAllNotificationsRead() {
+        val currentIds = notificationDao.getAllSnapshot().map { it.id }
         notificationDao.markAllAsRead()
+        notifStateStore?.markRead(currentIds)
+        val deviceId = sellerProfileDao.getProfileSnapshot()?.deviceId.orEmpty()
+        if (deviceId.isNotBlank()) {
+            runCatching { cloudClient?.takeIf { it.isConfigured }?.markNotificationsReadCloud(deviceId, null) }
+        }
     }
 
     suspend fun clearReadNotifications() {
+        val readItems = notificationDao.getReadSnapshot()
+        if (readItems.isEmpty()) return
+        notifStateStore?.markDismissed(readItems)
         notificationDao.deleteReadNotifications()
+        val deviceId = sellerProfileDao.getProfileSnapshot()?.deviceId.orEmpty()
+        if (deviceId.isNotBlank()) {
+            runCatching {
+                cloudClient?.takeIf { it.isConfigured }?.deleteNotificationsCloud(deviceId, readItems.map { it.id })
+            }
+        }
+    }
+
+    suspend fun deleteNotification(id: String) {
+        val target = notificationDao.getNotificationById(id)
+        if (target != null) {
+            notifStateStore?.markDismissed(listOf(target))
+        }
+        notificationDao.deleteById(id)
+        val deviceId = sellerProfileDao.getProfileSnapshot()?.deviceId.orEmpty()
+        if (deviceId.isNotBlank()) {
+            runCatching { cloudClient?.takeIf { it.isConfigured }?.deleteNotificationsCloud(deviceId, listOf(id)) }
+        }
+    }
+
+    suspend fun clearAllNotifications() {
+        val allItems = notificationDao.getAllSnapshot()
+        if (allItems.isEmpty()) return
+        notifStateStore?.markDismissed(allItems)
+        notificationDao.clearAll()
+        val deviceId = sellerProfileDao.getProfileSnapshot()?.deviceId.orEmpty()
+        if (deviceId.isNotBlank()) {
+            runCatching { cloudClient?.takeIf { it.isConfigured }?.deleteNotificationsCloud(deviceId, null) }
+        }
     }
 
     suspend fun pruneExpiredNotifications(maxAgeMs: Long = NOTIFICATION_TTL_MS) {
         val cutoff = System.currentTimeMillis() - maxAgeMs
         notificationDao.deleteOlderThan(cutoff)
+        val profile = sellerProfileDao.getProfileSnapshot()
+        val isStore = profile?.isStoreAccount() == true
+        val staleDemands = notificationDao.getAllSnapshot().filter { n ->
+            n.category == "DEMAND" && (
+                !isStore ||
+                    !com.example.util.SearchDemandFilter.isEligibleCommercialQuery(n.suggestedTitle ?: "") ||
+                    notifStateStore?.isSelfDemand(n.suggestedTitle) == true
+                )
+        }
+        if (staleDemands.isNotEmpty()) {
+            notifStateStore?.markDismissed(staleDemands)
+            staleDemands.forEach { notificationDao.deleteById(it.id) }
+        }
     }
 
     /**
@@ -1947,15 +2010,17 @@ class ProductRepository(
         val cloud = cloudClient ?: return
         if (!cloud.isConfigured) return
         val localProfile = sellerProfileDao.getProfileSnapshot() ?: return
+        pruneExpiredNotifications()
         cloud.fetchNotificationsCloud(localProfile.deviceId).onSuccess { remoteNotifs ->
             remoteNotifs.forEach { n ->
-                upsertNotificationIfNew(n)
+                upsertNotificationIfNew(n, localProfile)
             }
         }
     }
 
     suspend fun upsertRealtimeNotification(notif: AppNotificationEntity, recipientDeviceId: String = ""): Boolean {
-        val localDeviceId = sellerProfileDao.getProfileSnapshot()?.deviceId?.trim().orEmpty()
+        val localProfile = sellerProfileDao.getProfileSnapshot()
+        val localDeviceId = localProfile?.deviceId?.trim().orEmpty()
         val cleanRecipient = recipientDeviceId.trim()
         if (cleanRecipient.isNotBlank() &&
             cleanRecipient != "ALL_SELLERS" &&
@@ -1964,25 +2029,37 @@ class ProductRepository(
         ) {
             return false
         }
-        return upsertNotificationIfNew(notif)
+        return upsertNotificationIfNew(notif, localProfile)
     }
 
-    private suspend fun upsertNotificationIfNew(n: AppNotificationEntity): Boolean {
+    private suspend fun upsertNotificationIfNew(
+        n: AppNotificationEntity,
+        cachedProfile: SellerProfileEntity? = null,
+    ): Boolean {
+        if (notifStateStore?.isDismissed(n) == true) return false
+        if (n.category == "DEMAND") {
+            val profile = cachedProfile ?: sellerProfileDao.getProfileSnapshot()
+            if (profile == null || !profile.isStoreAccount()) return false
+            if (!com.example.util.SearchDemandFilter.isEligibleCommercialQuery(n.suggestedTitle ?: "")) return false
+            if (notifStateStore?.isSelfDemand(n.suggestedTitle) == true) return false
+        }
         val existing = notificationDao.getNotificationById(n.id)
+        if (existing != null) return false
         val lookupTarget = n.targetProductId ?: n.resolveFeedPostId() ?: n.resolveProductId()
-        val targetDup = if (existing == null && n.category == "CONNECTION_POST" && !lookupTarget.isNullOrBlank()) {
+        val targetDup = if (n.category == "CONNECTION_POST" && !lookupTarget.isNullOrBlank()) {
             notificationDao.getLatestByTargetProductId(lookupTarget)
         } else {
             null
         }
-        if (existing == null && targetDup == null) {
-            notificationDao.insertNotification(n)
-            if (!n.isRead && n.category != "SYSTEM") {
-                onNewNotification?.invoke(n)
-            }
-            return true
+        if (targetDup != null) return false
+
+        val effectiveRead = n.isRead || (notifStateStore?.isRead(n.id) == true)
+        val normalized = n.copy(isRead = effectiveRead)
+        notificationDao.insertNotification(normalized)
+        if (!effectiveRead && normalized.category != "SYSTEM") {
+            onNewNotification?.invoke(normalized)
         }
-        return false
+        return true
     }
 
     suspend fun addNotification(
@@ -2939,6 +3016,11 @@ class ProductRepository(
                 cloud.deleteStorageObjects("product-media", cloudPaths)
             }
         }
+    }
+
+    suspend fun fetchLatestAppVersion(): AppVersionInfo? {
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return null
+        return cloud.fetchLatestAppVersion().getOrNull()
     }
 
     private fun generateDeviceId(): String =

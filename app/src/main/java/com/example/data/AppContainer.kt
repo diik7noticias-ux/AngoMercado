@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.work.WorkManager
 import com.example.util.LocalNotificationHelper
+import com.example.util.NetworkMonitor
 import com.example.util.PublicationCountdownEngine
 import com.example.worker.SyncQueueManager
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -28,6 +29,8 @@ import kotlinx.coroutines.launch
 class AppContainer private constructor(application: Application) {
 
     val securePrefs: SecurePrefsManager = SecurePrefsManager(application)
+    val onboardingPreferences: OnboardingPreferences = OnboardingPreferences(application)
+    val networkMonitor: NetworkMonitor = NetworkMonitor(application)
     val database: AngoMercadoDatabase = AngoMercadoDatabase.getInstance(application)
     val mediaStorage: LocalMediaStorage = LocalMediaStorage(application)
     val cloudClient: SupabaseCloudClient = SupabaseCloudClient(mediaStorage)
@@ -136,6 +139,11 @@ class AppContainer private constructor(application: Application) {
     val countdownClockMs: StateFlow<Long> = _countdownClockMs.asStateFlow()
 
     init {
+        runCatching {
+            networkMonitor.start()
+        }.onFailure { err ->
+            Log.w("AppContainer", "NetworkMonitor indisponível no arranque: ${err.message}")
+        }
         runCatching {
             realtimeManager.start()
         }.onFailure { err ->
