@@ -440,6 +440,11 @@ fun AngoMercadoApp(
     }
 
     val isLoggedIn = sellerProfile != null
+    LaunchedEffect(isLoggedIn) {
+        if (!isLoggedIn && selectedConversationId != null) {
+            selectedConversationId = null
+        }
+    }
     val topBarScrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
 
     LaunchedEffect(currentRoute, isSearchBarOpen) {
@@ -970,6 +975,7 @@ fun AngoMercadoApp(
                                 onMarkRead = comunidadeViewModel::markConversationRead,
                                 onToggleFavorite = comunidadeViewModel::toggleChatFavorite,
                                 onSendMessage = comunidadeViewModel::sendChatTextMessage,
+                                onSendMessagesBatch = comunidadeViewModel::sendChatMessagesBatch,
                                 onEditMessage = comunidadeViewModel::editChatTextMessage,
                                 onDeleteMessage = comunidadeViewModel::deleteChatTextMessage,
                                 onDeleteConversation = { convId ->

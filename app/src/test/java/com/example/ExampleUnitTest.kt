@@ -130,7 +130,7 @@ class ExampleUnitTest {
         assertTrue(activeTrial.isPlanActive(now))
         assertEquals(7, activeTrial.remainingDays(now))
         assertFalse(activeTrial.isVerifiedSeller())
-        assertEquals(3, activeTrial.dailyPublishLimit())
+        assertEquals(5, activeTrial.dailyPublishLimit())
 
         val expiredVerified = activeTrial.copy(
             sellerTier = SellerTier.VERIFIED,

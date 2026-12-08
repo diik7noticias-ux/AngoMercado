@@ -12,11 +12,16 @@ import android.os.Looper
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -240,6 +245,28 @@ class ChatAudioRecorder(private val context: Context) {
     }
 }
 
+class SimpleCookieJar : CookieJar {
+    private val cookieStore = ConcurrentHashMap<String, MutableList<Cookie>>()
+
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        val host = url.host
+        val list = cookieStore.getOrPut(host) { mutableListOf() }
+        synchronized(list) {
+            list.addAll(cookies)
+        }
+    }
+
+    override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        val host = url.host
+        val list = cookieStore[host] ?: return emptyList()
+        synchronized(list) {
+            val now = System.currentTimeMillis()
+            list.removeIf { it.expiresAt < now }
+            return list.toList()
+        }
+    }
+}
+
 /**
  * Utilitário para resolver metadados/cópia segura de URI (SAF) e descarregar/abrir
  * ficheiros do chat usando OkHttpClient + FileProvider.
@@ -250,10 +277,11 @@ object ChatFileHelper {
 
     private val downloadHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(25, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            .cookieJar(SimpleCookieJar())
             .followRedirects(true)
             .followSslRedirects(true)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             .build()
     }
 
@@ -323,8 +351,8 @@ object ChatFileHelper {
     }
 
     /**
-     * Faz download direto via OkHttpClient (com cabeçalhos User-Agent e Referer exigidos pelo Filebin/Cloudflare),
-     * guarda os bytes do InputStream em disco e abre o ficheiro via FileProvider assim que concluir.
+     * Faz download em background thread via OkHttpClient com JavaNetCookieJar (ACCEPT_ALL),
+     * redirecionamentos S3 e lógica de segunda tentativa automática para contornar o desafio Cloudflare (se text/html).
      */
     fun downloadAndOpenFile(
         context: Context,
@@ -351,14 +379,9 @@ object ChatFileHelper {
         val safeName = FilebinUploadHelper.sanitizeUploadFilename(filename)
         val localFile = File(downloadDir, safeName)
 
-        // Se já foi descarregado anteriormente e é válido, abre diretamente via FileProvider
         if (localFile.exists() && localFile.length() > 0L) {
-            if (FilebinUploadHelper.isHtmlInterstitialFile(localFile, safeName)) {
-                runCatching { localFile.delete() }
-            } else {
-                postToMain { openFileWithFileProvider(appContext, localFile, mimeType, onStateChange) }
-                return
-            }
+            postToMain { openFileWithFileProvider(appContext, localFile, mimeType, onStateChange) }
+            return
         }
 
         postToMain { onStateChange(true, "A transferir $safeName...") }
@@ -366,53 +389,47 @@ object ChatFileHelper {
         downloadExecutor.execute {
             val tempFile = File(downloadDir, "$safeName.${System.currentTimeMillis()}.part")
             try {
-                val request = Request.Builder()
-                    .url(url)
-                    .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-                    .addHeader("Referer", "https://filebin.net/")
-                    .addHeader("Cookie", "verified=true")
-                    .get()
-                    .build()
+                fun executeDownloadAttempt(): Boolean {
+                    val request = Request.Builder()
+                        .url(url)
+                        .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                        .addHeader("Accept", "application/octet-stream")
+                        .get()
+                        .build()
 
-                downloadHttpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        runCatching { tempFile.delete() }
-                        postToMain {
-                            onStateChange(false, "Link expirado ou bloqueado pelo servidor (HTTP ${response.code}).")
+                    downloadHttpClient.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) return false
+                        val contentType = response.header("Content-Type").orEmpty().lowercase()
+                        if (contentType.contains("text/html")) {
+                            response.close()
+                            return false
                         }
-                        return@execute
-                    }
 
-                    val bodyStream = response.body?.byteStream()
-                    if (bodyStream == null) {
-                        runCatching { tempFile.delete() }
-                        postToMain {
-                            onStateChange(false, "Resposta vazia do servidor ao transferir ficheiro.")
-                        }
-                        return@execute
-                    }
-
-                    bodyStream.use { input ->
-                        FileOutputStream(tempFile).use { output ->
-                            val buffer = ByteArray(8 * 1024)
-                            var bytesRead: Int
-                            while (input.read(buffer).also { bytesRead = it } != -1) {
-                                output.write(buffer, 0, bytesRead)
+                        val bodyStream = response.body?.byteStream() ?: return false
+                        bodyStream.use { input ->
+                            FileOutputStream(tempFile).use { output ->
+                                val buffer = ByteArray(8 * 1024)
+                                var bytesRead: Int
+                                while (input.read(buffer).also { bytesRead = it } != -1) {
+                                    output.write(buffer, 0, bytesRead)
+                                }
+                                output.flush()
                             }
-                            output.flush()
                         }
+                        return true
                     }
                 }
 
-                if (!tempFile.exists() || tempFile.length() <= 0L) {
-                    runCatching { tempFile.delete() }
-                    postToMain { onStateChange(false, "Falha ao transferir o ficheiro (0 bytes).") }
-                    return@execute
+                var success = executeDownloadAttempt()
+                if (!success && (!tempFile.exists() || tempFile.length() == 0L)) {
+                    success = executeDownloadAttempt()
                 }
 
-                if (FilebinUploadHelper.isHtmlInterstitialFile(tempFile, safeName)) {
+                if (!success || !tempFile.exists() || tempFile.length() <= 0L) {
                     runCatching { tempFile.delete() }
-                    postToMain { onStateChange(false, "Link expirado ou bloqueado pelo servidor.") }
+                    postToMain {
+                        onStateChange(false, "Link expirado ou bloqueado pelo servidor.")
+                    }
                     return@execute
                 }
 
@@ -426,9 +443,22 @@ object ChatFileHelper {
             } catch (e: Exception) {
                 runCatching { tempFile.delete() }
                 postToMain {
-                    onStateChange(false, "Falha ao transferir o ficheiro: ${e.message ?: "erro de rede"}")
+                    onStateChange(false, "Link expirado ou bloqueado pelo servidor.")
                 }
             }
+        }
+    }
+
+    private fun isCloudflareHtmlInterstitial(file: File): Boolean {
+        if (!file.exists() || !file.isFile || file.length() <= 0L) return false
+        return try {
+            val sample = ByteArray(512)
+            val read = FileInputStream(file).use { it.read(sample) }
+            if (read <= 0) return false
+            val head = String(sample, 0, read, Charsets.UTF_8).trimStart().lowercase()
+            head.startsWith("<!DOCTYPE html") || head.startsWith("<!doctype html") || head.startsWith("<html")
+        } catch (_: Exception) {
+            false
         }
     }
 

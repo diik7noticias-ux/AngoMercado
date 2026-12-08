@@ -102,6 +102,7 @@ import coil.request.ImageRequest
 import com.example.data.ChatConversationEntity
 import com.example.data.ChatIdentityHelper
 import com.example.data.ChatMessageEntity
+import com.example.data.ConnectedPublicationMatcher
 import com.example.data.ConnectionStatus
 import com.example.data.MessageDeliveryStatus
 import com.example.data.SellerProfileEntity
@@ -119,6 +120,147 @@ import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 
+private data class PendingChatAttachment(
+    val displayName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val uploadedUrl: String? = null,
+    val localTempFile: File? = null,
+)
+
+private data class ResolvedPeerDisplay(
+    val name: String,
+    val phone: String,
+    val avatar: String,
+    val accountType: String,
+    val badge: String,
+)
+
+private fun resolveSafePeerDisplay(
+    conversation: ChatConversationEntity,
+    sellerProfile: SellerProfileEntity?,
+    messages: List<ChatMessageEntity> = emptyList(),
+    connections: List<UserConnectionEntity> = emptyList(),
+): ResolvedPeerDisplay {
+    val myDeviceId = sellerProfile?.deviceId?.trim().orEmpty()
+    val myPhone = sellerProfile?.contact?.trim().orEmpty()
+    val myName = sellerProfile?.name?.trim().orEmpty()
+
+    val peerLooksLikeMe = myName.isNotBlank() && ChatIdentityHelper.isParticipantMe(
+        myId = myDeviceId,
+        myPhone = myPhone,
+        myName = myName,
+        otherId = conversation.peerId,
+        otherPhone = conversation.peerPhone,
+        otherName = conversation.peerName,
+    )
+
+    if (peerLooksLikeMe || conversation.peerName.isBlank() || (myName.isNotBlank() && conversation.peerName.equals(myName, ignoreCase = true))) {
+        val otherConn = connections.firstOrNull { conn ->
+            myName.isBlank() || !conn.peerName.equals(myName, ignoreCase = true)
+        }
+        if (otherConn != null && otherConn.peerName.isNotBlank()) {
+            return ResolvedPeerDisplay(
+                name = otherConn.peerName,
+                phone = otherConn.peerPhone,
+                avatar = "",
+                accountType = if (ChatIdentityHelper.isCommercialAccount("", otherConn.peerBadge)) {
+                    com.example.data.AccountType.STORE
+                } else {
+                    conversation.peerAccountType
+                },
+                badge = otherConn.peerBadge,
+            )
+        }
+    }
+
+    if (!peerLooksLikeMe && conversation.peerName.isNotBlank() && conversation.peerName != "Contacto Konexão" && !conversation.peerName.equals(myName, ignoreCase = true)) {
+        return ResolvedPeerDisplay(
+            name = conversation.peerName,
+            phone = conversation.peerPhone,
+            avatar = conversation.peerAvatar,
+            accountType = conversation.peerAccountType,
+            badge = conversation.peerBadge,
+        )
+    }
+
+    val initLooksLikeMe = myName.isNotBlank() && ChatIdentityHelper.isParticipantMe(
+        myId = myDeviceId,
+        myPhone = myPhone,
+        myName = myName,
+        otherId = conversation.initiatorId,
+        otherPhone = conversation.initiatorPhone,
+        otherName = conversation.initiatorName,
+    )
+    if (conversation.initiatorName.isNotBlank() && !initLooksLikeMe) {
+        return ResolvedPeerDisplay(
+            name = conversation.initiatorName,
+            phone = conversation.initiatorPhone,
+            avatar = "",
+            accountType = conversation.initiatorAccountType,
+            badge = conversation.initiatorBadge,
+        )
+    }
+
+    val otherMsg = messages.firstOrNull { msg ->
+        !ChatIdentityHelper.isParticipantMe(myDeviceId, myPhone, myName, msg.senderId, "", msg.senderName) &&
+            msg.senderName.isNotBlank() && msg.senderName != "Eu"
+    }
+    if (otherMsg != null) {
+        return ResolvedPeerDisplay(
+            name = otherMsg.senderName,
+            phone = "",
+            avatar = "",
+            accountType = conversation.peerAccountType,
+            badge = conversation.peerBadge,
+        )
+    }
+
+    val hint = ChatIdentityHelper.extractOtherParticipantHint(
+        conversationId = conversation.id,
+        myDeviceId = myDeviceId,
+        myPhone = myPhone,
+        myName = myName,
+    )
+    if (hint != null) {
+        val matchedConn = connections.firstOrNull { conn ->
+            val connPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, myDeviceId).orEmpty()
+            hint.matchesConnection(conn, connPeerId)
+        }
+        if (matchedConn != null && matchedConn.peerName.isNotBlank()) {
+            return ResolvedPeerDisplay(
+                name = matchedConn.peerName,
+                phone = matchedConn.peerPhone,
+                avatar = "",
+                accountType = if (ChatIdentityHelper.isCommercialAccount("", matchedConn.peerBadge)) {
+                    com.example.data.AccountType.STORE
+                } else {
+                    conversation.peerAccountType
+                },
+                badge = matchedConn.peerBadge,
+            )
+        }
+    }
+
+    return if (peerLooksLikeMe) {
+        ResolvedPeerDisplay(
+            name = "Contacto Konexão",
+            phone = "",
+            avatar = "",
+            accountType = conversation.peerAccountType,
+            badge = conversation.peerBadge,
+        )
+    } else {
+        ResolvedPeerDisplay(
+            name = conversation.peerName.ifBlank { "Contacto Konexão" },
+            phone = conversation.peerPhone,
+            avatar = conversation.peerAvatar,
+            accountType = conversation.peerAccountType,
+            badge = conversation.peerBadge,
+        )
+    }
+}
+
 /**
  * Conversas: Chat Konexão com texto, mensagens de voz AAC e envio universal de ficheiros via Filebin.net.
  */
@@ -133,6 +275,11 @@ fun ConversasScreen(
     onMarkRead: (String) -> Unit,
     onToggleFavorite: (ChatConversationEntity) -> Unit,
     onSendMessage: (ChatConversationEntity, String, ChatMessageEntity?, (Result<Unit>) -> Unit) -> Unit,
+    onSendMessagesBatch: (ChatConversationEntity, List<String>, ChatMessageEntity?, (Result<Unit>) -> Unit) -> Unit = { conv, texts, reply, cb ->
+        texts.forEachIndexed { idx, txt ->
+            onSendMessage(conv, txt, if (idx == 0) reply else null, if (idx == texts.lastIndex) cb else { _ -> })
+        }
+    },
     onEditMessage: (ChatMessageEntity, String, (Result<Unit>) -> Unit) -> Unit,
     onDeleteMessage: (ChatMessageEntity) -> Unit,
     onDeleteConversation: (String) -> Unit,
@@ -159,9 +306,11 @@ fun ConversasScreen(
             conversation = activeConversation,
             messages = messages,
             sellerProfile = sellerProfile,
+            connections = connections,
             onResolveMediaFile = onResolveMediaFile,
             onBack = { onSelectConversation(null) },
             onSendMessage = { text, replyTo, cb -> onSendMessage(activeConversation, text, replyTo, cb) },
+            onSendMessagesBatch = { texts, replyTo, cb -> onSendMessagesBatch(activeConversation, texts, replyTo, cb) },
             onEditMessage = onEditMessage,
             onDeleteMessage = onDeleteMessage,
             modifier = modifier,
@@ -322,8 +471,16 @@ fun ConversasScreen(
                     .fillMaxWidth(),
             ) {
                 items(filteredConversations, key = { it.id }) { conv ->
+                    val safePeer = remember(conv, sellerProfile, connections) {
+                        resolveSafePeerDisplay(
+                            conversation = conv,
+                            sellerProfile = sellerProfile,
+                            connections = connections,
+                        )
+                    }
                     ConversationCard(
                         conversation = conv,
+                        safePeer = safePeer,
                         onResolveMediaFile = onResolveMediaFile,
                         onClick = { onSelectConversation(conv.id) },
                         onToggleFavorite = { onToggleFavorite(conv) },
@@ -545,15 +702,17 @@ private fun ChatPeerAvatar(
 @Composable
 private fun ConversationCard(
     conversation: ChatConversationEntity,
+    safePeer: ResolvedPeerDisplay,
     onResolveMediaFile: (String) -> File?,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val isCommercial = conversation.isCommercialPeer()
+    val isCommercial = conversation.isCommercialPeer() ||
+        ChatIdentityHelper.isCommercialAccount(safePeer.accountType, safePeer.badge)
     val roleBadge = ChatIdentityHelper.resolveBadgeLabel(
-        rawBadge = conversation.peerBadge,
-        accountType = conversation.peerAccountType,
+        rawBadge = safePeer.badge,
+        accountType = safePeer.accountType,
     ).ifBlank {
         if (isCommercial) "Comercial" else ""
     }
@@ -578,8 +737,8 @@ private fun ConversationCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ChatPeerAvatar(
-                peerName = conversation.peerName,
-                peerAvatar = conversation.peerAvatar,
+                peerName = safePeer.name,
+                peerAvatar = safePeer.avatar,
                 resolveMediaFile = onResolveMediaFile,
                 size = 46.dp,
             )
@@ -590,7 +749,7 @@ private fun ConversationCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = conversation.peerName,
+                        text = safePeer.name,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -701,9 +860,11 @@ private fun TextChatThreadPane(
     conversation: ChatConversationEntity,
     messages: List<ChatMessageEntity>,
     sellerProfile: SellerProfileEntity?,
+    connections: List<UserConnectionEntity>,
     onResolveMediaFile: (String) -> File?,
     onBack: () -> Unit,
     onSendMessage: (String, ChatMessageEntity?, (Result<Unit>) -> Unit) -> Unit,
+    onSendMessagesBatch: (List<String>, ChatMessageEntity?, (Result<Unit>) -> Unit) -> Unit,
     onEditMessage: (ChatMessageEntity, String, (Result<Unit>) -> Unit) -> Unit,
     onDeleteMessage: (ChatMessageEntity) -> Unit,
     modifier: Modifier = Modifier,
@@ -714,6 +875,14 @@ private fun TextChatThreadPane(
     var editingMessage by remember { mutableStateOf<ChatMessageEntity?>(null) }
     val myName = sellerProfile?.name?.ifBlank { "Eu" } ?: "Eu"
     val myDeviceId = sellerProfile?.deviceId.orEmpty()
+    val safePeer = remember(conversation, sellerProfile, messages, connections) {
+        resolveSafePeerDisplay(
+            conversation = conversation,
+            sellerProfile = sellerProfile,
+            messages = messages,
+            connections = connections,
+        )
+    }
 
     // Gravação de áudio AAC
     val audioRecorder = remember { ChatAudioRecorder(context) }
@@ -731,14 +900,15 @@ private fun TextChatThreadPane(
         }
     }
 
-    // Estado de anexo pendente (pré-visualização antes de enviar) e upload Filebin (chunks 8KB)
-    var pendingAttachment by remember { mutableStateOf<ChatFileHelper.PickedFileInfo?>(null) }
+    // Estado de anexo (upload imediato ao selecionar + link pronto para envio instantâneo com texto)
+    var pendingAttachment by remember { mutableStateOf<PendingChatAttachment?>(null) }
+    var uploadAttemptId by remember { mutableStateOf(0) }
     var isUploading by remember { mutableStateOf(false) }
     var uploadProgress by remember { mutableStateOf(0f) }
     var uploadingLabel by remember { mutableStateOf("") }
 
     DisposableEffect(Unit) {
-        onDispose { runCatching { pendingAttachment?.file?.delete() } }
+        onDispose { runCatching { pendingAttachment?.localTempFile?.delete() } }
     }
 
     // Estado de download via OkHttpClient
@@ -894,8 +1064,53 @@ private fun TextChatThreadPane(
             return@rememberLauncherForActivityResult
         }
 
-        runCatching { pendingAttachment?.file?.delete() }
-        pendingAttachment = picked
+        runCatching { pendingAttachment?.localTempFile?.delete() }
+        val fileSize = picked.file.length()
+        uploadAttemptId += 1
+        val currentAttempt = uploadAttemptId
+        pendingAttachment = PendingChatAttachment(
+            displayName = picked.displayName,
+            mimeType = picked.mimeType,
+            sizeBytes = fileSize,
+            uploadedUrl = null,
+            localTempFile = picked.file,
+        )
+        isUploading = true
+        uploadProgress = 0f
+        uploadingLabel = "A carregar ${picked.displayName}..."
+
+        FilebinUploadHelper.uploadToFilebin(
+            file = picked.file,
+            mimeType = picked.mimeType,
+            onProgress = { progress ->
+                if (uploadAttemptId == currentAttempt) {
+                    uploadProgress = progress
+                }
+            },
+            onSuccess = { finalUrl ->
+                runCatching { picked.file.delete() }
+                if (uploadAttemptId != currentAttempt) return@uploadToFilebin
+                isUploading = false
+                uploadProgress = 0f
+                uploadingLabel = ""
+                pendingAttachment = PendingChatAttachment(
+                    displayName = picked.displayName,
+                    mimeType = picked.mimeType,
+                    sizeBytes = fileSize,
+                    uploadedUrl = finalUrl,
+                    localTempFile = null,
+                )
+            },
+            onError = { errMsg ->
+                runCatching { picked.file.delete() }
+                if (uploadAttemptId != currentAttempt) return@uploadToFilebin
+                isUploading = false
+                uploadProgress = 0f
+                uploadingLabel = ""
+                pendingAttachment = null
+                Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+            },
+        )
     }
 
     Scaffold(
@@ -903,12 +1118,18 @@ private fun TextChatThreadPane(
             TopAppBar(
                 title = {
                     val peerRoleLabel = ChatIdentityHelper.resolveBadgeLabel(
-                        rawBadge = conversation.peerBadge,
-                        accountType = conversation.peerAccountType,
+                        rawBadge = safePeer.badge,
+                        accountType = safePeer.accountType,
                     ).ifBlank {
-                        if (conversation.isCommercialPeer()) "Comercial" else "Conta Pessoal"
+                        if (conversation.isCommercialPeer() ||
+                            ChatIdentityHelper.isCommercialAccount(safePeer.accountType, safePeer.badge)
+                        ) {
+                            "Comercial"
+                        } else {
+                            "Conta Pessoal"
+                        }
                     }
-                    val phonePart = conversation.peerPhone.trim()
+                    val phonePart = safePeer.phone.trim()
                     val topicPart = conversation.contextTitle
                         .takeIf { it.isNotBlank() && !it.equals("Konexão Direta", ignoreCase = true) }
                     val subtitleText = buildList {
@@ -922,15 +1143,15 @@ private fun TextChatThreadPane(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         ChatPeerAvatar(
-                            peerName = conversation.peerName,
-                            peerAvatar = conversation.peerAvatar,
+                            peerName = safePeer.name,
+                            peerAvatar = safePeer.avatar,
                             resolveMediaFile = onResolveMediaFile,
                             size = 38.dp,
                             modifier = Modifier.testTag("chat_thread_peer_avatar"),
                         )
                         Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
-                                text = conversation.peerName,
+                                text = safePeer.name,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1219,19 +1440,19 @@ private fun TextChatThreadPane(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
                         .testTag("chat_upload_progress_banner"),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = uploadingLabel,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -1240,6 +1461,27 @@ private fun TextChatThreadPane(
                             text = "${(uploadProgress * 100).toInt().coerceIn(0, 100)}%",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         )
+                        if (pendingAttachment != null) {
+                            IconButton(
+                                onClick = {
+                                    uploadAttemptId += 1
+                                    runCatching { pendingAttachment?.localTempFile?.delete() }
+                                    pendingAttachment = null
+                                    isUploading = false
+                                    uploadProgress = 0f
+                                    uploadingLabel = ""
+                                },
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .testTag("chat_cancel_upload_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Cancelar carregamento",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
                     }
                     LinearProgressIndicator(
                         progress = { uploadProgress.coerceIn(0f, 1f) },
@@ -1341,33 +1583,42 @@ private fun TextChatThreadPane(
                     },
                 )
             } else {
-                pendingAttachment?.let { attachment ->
+                val uploadedAttachment = pendingAttachment?.takeIf { !it.uploadedUrl.isNullOrBlank() }
+                if (uploadedAttachment != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
                             .padding(horizontal = 14.dp, vertical = 6.dp)
                             .testTag("chat_pending_attachment_preview"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.AttachFile,
-                            contentDescription = null,
+                            imageVector = Icons.Outlined.Check,
+                            contentDescription = "Anexo carregado",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp),
                         )
-                        Text(
-                            text = "${attachment.displayName} (${ChatAttachmentCodec.formatFileSize(attachment.file.length())})",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${uploadedAttachment.displayName} (${ChatAttachmentCodec.formatFileSize(uploadedAttachment.sizeBytes)})",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "Anexo carregado e pronto para envio simultâneo",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                            )
+                        }
                         IconButton(
                             onClick = {
-                                runCatching { attachment.file.delete() }
+                                uploadAttemptId += 1
+                                runCatching { uploadedAttachment.localTempFile?.delete() }
                                 pendingAttachment = null
                             },
                             enabled = !isUploading,
@@ -1377,7 +1628,7 @@ private fun TextChatThreadPane(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
-                                contentDescription = "Cancelar anexo",
+                                contentDescription = "Remover anexo",
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -1408,7 +1659,11 @@ private fun TextChatThreadPane(
                     OutlinedTextField(
                         value = draftText,
                         onValueChange = { draftText = it },
-                        placeholder = { Text("Escreva uma mensagem...") },
+                        placeholder = {
+                            Text(
+                                if (isUploading) "A carregar ficheiro..." else "Escreva uma mensagem...",
+                            )
+                        },
                         enabled = !isUploading,
                         maxLines = 4,
                         shape = RoundedCornerShape(22.dp),
@@ -1417,61 +1672,42 @@ private fun TextChatThreadPane(
                             .testTag("chat_text_input"),
                     )
 
-                    if (draftText.isNotBlank() || pendingAttachment != null) {
+                    val hasReadyAttachment = uploadedAttachment != null
+                    if (draftText.isNotBlank() || hasReadyAttachment) {
                         FilledIconButton(
                             onClick = {
-                                val attachmentToUpload = pendingAttachment
+                                val attachmentToSend = pendingAttachment?.takeIf { !it.uploadedUrl.isNullOrBlank() }
                                 val trimmed = draftText.trim()
-                                if (attachmentToUpload == null && trimmed.isBlank()) return@FilledIconButton
+                                if (attachmentToSend == null && trimmed.isBlank()) return@FilledIconButton
 
-                                val currentReply = replyTarget
-                                if (trimmed.isNotBlank()) {
-                                    draftText = ""
-                                    replyTarget = null
-                                    onSendMessage(trimmed, currentReply) { res ->
-                                        res.onFailure { err ->
-                                            Toast.makeText(context, err.message ?: "Erro ao enviar mensagem.", Toast.LENGTH_SHORT).show()
-                                        }
+                                val payloads = buildList {
+                                    if (attachmentToSend != null) {
+                                        add(
+                                            ChatAttachmentCodec.encodeFile(
+                                                url = attachmentToSend.uploadedUrl!!,
+                                                fileName = attachmentToSend.displayName,
+                                                mimeType = attachmentToSend.mimeType,
+                                                sizeBytes = attachmentToSend.sizeBytes,
+                                            ),
+                                        )
+                                    }
+                                    if (trimmed.isNotBlank()) {
+                                        add(trimmed)
                                     }
                                 }
+                                val currentReply = replyTarget
+                                draftText = ""
+                                pendingAttachment = null
+                                replyTarget = null
 
-                                if (attachmentToUpload != null) {
-                                    val replyForFile = if (trimmed.isBlank()) currentReply else null
-                                    if (trimmed.isBlank()) replyTarget = null
-                                    pendingAttachment = null
-                                    val fileSize = attachmentToUpload.file.length()
-                                    isUploading = true
-                                    uploadProgress = 0f
-                                    uploadingLabel = "A enviar ${attachmentToUpload.displayName}..."
-                                    FilebinUploadHelper.uploadToFilebin(
-                                        file = attachmentToUpload.file,
-                                        mimeType = attachmentToUpload.mimeType,
-                                        onProgress = { progress -> uploadProgress = progress },
-                                        onSuccess = { finalUrl ->
-                                            runCatching { attachmentToUpload.file.delete() }
-                                            isUploading = false
-                                            uploadProgress = 0f
-                                            uploadingLabel = ""
-                                            val encoded = ChatAttachmentCodec.encodeFile(
-                                                url = finalUrl,
-                                                fileName = attachmentToUpload.displayName,
-                                                mimeType = attachmentToUpload.mimeType,
-                                                sizeBytes = fileSize,
-                                            )
-                                            onSendMessage(encoded, replyForFile) { res ->
-                                                res.onFailure { err ->
-                                                    Toast.makeText(context, err.message ?: "Erro ao enviar ficheiro.", Toast.LENGTH_SHORT).show()
-                                                }
-                                            }
-                                        },
-                                        onError = { errMsg ->
-                                            isUploading = false
-                                            uploadProgress = 0f
-                                            uploadingLabel = ""
-                                            pendingAttachment = attachmentToUpload
-                                            Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
-                                        },
-                                    )
+                                onSendMessagesBatch(payloads, currentReply) { res ->
+                                    res.onFailure { err ->
+                                        Toast.makeText(
+                                            context,
+                                            err.message ?: "Erro ao enviar mensagem.",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
                                 }
                             },
                             enabled = !isUploading,

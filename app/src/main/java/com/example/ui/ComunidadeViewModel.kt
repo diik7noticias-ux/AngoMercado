@@ -223,10 +223,13 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setActiveChatConversationId(conversationId: String?) {
         container.activeChatConversationId.value = conversationId
-        if (!conversationId.isNullOrBlank() && repository.isCloudConfigured) {
+        if (!conversationId.isNullOrBlank()) {
             viewModelScope.launch {
-                runCatching { socialChatRepository.syncConversationsAndMessagesFromCloud(conversationId) }
                 runCatching { socialChatRepository.enrichConversationPeer(conversationId) }
+                if (repository.isCloudConfigured) {
+                    runCatching { socialChatRepository.syncConversationsAndMessagesFromCloud(conversationId) }
+                    runCatching { socialChatRepository.enrichConversationPeer(conversationId) }
+                }
             }
         }
     }
@@ -404,24 +407,22 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                 onAuthRequired()
                 return@launch
             }
+            val myDeviceId = profile.deviceId.trim()
+            val matchedConn = connectionsState.value.firstOrNull { conn ->
+                conn.status == ConnectionStatus.ACCEPTED &&
+                    ChatIdentityHelper.isSameParticipant(
+                        aId = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, myDeviceId).orEmpty(),
+                        aPhone = conn.peerPhone,
+                        aName = conn.peerName,
+                        bId = post.authorId,
+                        bPhone = "",
+                        bName = post.authorName,
+                    )
+            }
             val isCommercial = ChatIdentityHelper.isCommercialAccount(post.accountType, post.authorBadge)
-            if (!isCommercial) {
-                val myDeviceId = profile.deviceId.trim()
-                val isConnected = connectionsState.value.any { conn ->
-                    conn.status == ConnectionStatus.ACCEPTED &&
-                        ChatIdentityHelper.isSameParticipant(
-                            aId = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, myDeviceId).orEmpty(),
-                            aPhone = conn.peerPhone,
-                            aName = conn.peerName,
-                            bId = post.authorId,
-                            bPhone = "",
-                            bName = post.authorName,
-                        )
-                }
-                if (!isConnected) {
-                    container.emitFeedbackSuspend("Conecte-se com ${post.authorName} para iniciar uma conversa privada.")
-                    return@launch
-                }
+            if (!isCommercial && matchedConn == null) {
+                container.emitFeedbackSuspend("Conecte-se com ${post.authorName} para iniciar uma conversa privada.")
+                return@launch
             }
             runCatching {
                 socialChatRepository.openOrCreateTextConversation(
@@ -429,6 +430,7 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                     contextTitle = post.title.ifBlank { "" },
                     peerId = post.authorId,
                     peerName = post.authorName,
+                    peerPhone = matchedConn?.peerPhone.orEmpty(),
                     peerAvatar = post.authorAvatar,
                     peerAccountType = if (isCommercial) AccountType.STORE else AccountType.PERSON,
                     peerBadge = post.authorBadge,
@@ -508,14 +510,28 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         replyTo: ChatMessageEntity? = null,
         onResult: (Result<Unit>) -> Unit = {},
     ) {
+        sendChatMessagesBatch(
+            conversation = conversation,
+            rawTexts = listOf(rawText),
+            replyTo = replyTo,
+            onResult = onResult,
+        )
+    }
+
+    fun sendChatMessagesBatch(
+        conversation: ChatConversationEntity,
+        rawTexts: List<String>,
+        replyTo: ChatMessageEntity? = null,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
         viewModelScope.launch {
             val res = runCatching {
                 val profile = repository.getSellerProfile()
                 val senderId = container.currentActorId()
                 val senderName = profile?.name?.ifBlank { "Eu" } ?: "Eu"
-                socialChatRepository.sendTextMessage(
+                socialChatRepository.sendMessagesBatch(
                     conversation = conversation,
-                    rawText = rawText,
+                    rawTexts = rawTexts,
                     senderId = senderId,
                     senderName = senderName,
                     replyTo = replyTo,

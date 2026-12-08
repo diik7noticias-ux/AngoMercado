@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.AppNotificationEntity
+import com.example.data.ChatIdentityHelper
 import com.example.data.ConnectedPublicationMatcher
 import com.example.data.ConnectionStatus
 import com.example.data.RealtimeTable
@@ -228,5 +229,46 @@ class RealtimeAndNotificationRoutingTest {
                 prefix = "conn_post_",
             ),
         )
+    }
+
+    @Test
+    fun `chat identity helper detects own profile even across sessions and extracts peer hint`() {
+        assertTrue(
+            ChatIdentityHelper.isParticipantMe(
+                myId = "dev_daniel_new",
+                myPhone = "+244 924 111 222",
+                myName = "Daniel",
+                otherId = "dev_daniel_old",
+                otherPhone = "",
+                otherName = "daniel",
+            ),
+        )
+        assertFalse(
+            ChatIdentityHelper.isParticipantMe(
+                myId = "dev_daniel_new",
+                myPhone = "+244 924 111 222",
+                myName = "Daniel",
+                otherId = "dev_other",
+                otherPhone = "+244 923 888 999",
+                otherName = "Daniel",
+            ),
+        )
+
+        val convId = ChatIdentityHelper.buildSymmetricConversationId(
+            myDeviceId = "dev_daniel",
+            myPhone = "924111222",
+            myName = "Daniel",
+            peerId = "dev_adriana",
+            peerPhone = "923555444",
+            peerName = "Adriana",
+        )
+        val hint = ChatIdentityHelper.extractOtherParticipantHint(
+            conversationId = convId,
+            myDeviceId = "dev_daniel",
+            myPhone = "924111222",
+            myName = "Daniel",
+        )
+        assertNotNull(hint)
+        assertEquals("dev_adriana", hint?.deviceIdHint)
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -35,6 +36,8 @@ import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -260,11 +263,67 @@ fun MenuConnectionsSection(
                             OutlinedButton(onClick = { onUpdateStatus(conn, ConnectionStatus.ACCEPTED) }) { Text("Desbloquear") }
                         }
                         conn.status == ConnectionStatus.ACCEPTED -> {
-                            IconButton(onClick = { onStartChat(conn) }) {
-                                Icon(Icons.Outlined.Sms, contentDescription = "Enviar mensagem", tint = MaterialTheme.colorScheme.primary)
-                            }
-                            IconButton(onClick = { onUpdateStatus(conn, ConnectionStatus.BLOCKED) }) {
-                                Icon(Icons.Outlined.Block, contentDescription = "Bloquear", tint = MaterialTheme.colorScheme.error)
+                            Box {
+                                var menuExpanded by remember { mutableStateOf(false) }
+                                IconButton(
+                                    onClick = { menuExpanded = true },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("connection_menu_${conn.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "Opções da conexão",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Conversar") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Sms,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onStartChat(conn)
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Bloquear") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Block,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error,
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onUpdateStatus(conn, ConnectionStatus.BLOCKED)
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Desconectar") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Outlined.DeleteOutline,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error,
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onRemoveConnection(conn.id)
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
