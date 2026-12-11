@@ -42,6 +42,7 @@ import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -91,6 +92,7 @@ import com.example.ui.screens.SellerPlanScreen
 import com.example.ui.screens.SocialPostDetailScreen
 import com.example.ui.screens.VitrineScreen
 import com.example.util.DeviceLocationResolver
+import com.example.util.PublishAttachmentCodec
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
@@ -446,9 +448,13 @@ fun AngoMercadoApp(
         }
     }
     val topBarScrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+    var homeBottomBarVisibleFraction by remember { mutableFloatStateOf(1f) }
 
     LaunchedEffect(currentRoute, isSearchBarOpen) {
         topBarScrollBehavior.state.heightOffset = 0f
+        if (currentRoute == AppRoutes.ROUTE_HOME) {
+            homeBottomBarVisibleFraction = 1f
+        }
     }
 
     ModalNavigationDrawer(
@@ -488,6 +494,8 @@ fun AngoMercadoApp(
                             hasActiveFilter = hasActiveFilter,
                             unreadChatsCount = unreadChatsCount,
                             unreadNotificationsCount = unreadNotificationsCount,
+                            isOnline = isOnline,
+                            isBluetoothP2pActive = isBluetoothP2pActive,
                             scrollBehavior = topBarScrollBehavior,
                             onAdminEasterEggTriggered = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
                             onProfileClick = {
@@ -556,6 +564,9 @@ fun AngoMercadoApp(
                                     },
                                     onProductClick = { productId ->
                                         navController.navigate("${AppRoutes.ROUTE_DETAIL}/$productId?openComments=false")
+                                    },
+                                    onSocialPostClick = { post ->
+                                        navController.navigate("${AppRoutes.ROUTE_SOCIAL_DETAIL}/${post.id}?openComments=false")
                                     },
                                     onRecordProductView = mercadoViewModel::recordProductView,
                                     onToggleProductLike = mercadoViewModel::toggleLike,
@@ -630,7 +641,7 @@ fun AngoMercadoApp(
                                             targetId = post.id,
                                             targetType = if (post.feedType == FeedType.MUNDO) SavedTargetType.MUNDO else SavedTargetType.COMUNIDADE,
                                             title = post.title,
-                                            subtitle = post.description.take(90),
+                                            subtitle = PublishAttachmentCodec.friendlyPreviewText(post.description).take(90),
                                             authorName = post.authorName,
                                         )
                                     },
@@ -659,6 +670,9 @@ fun AngoMercadoApp(
                                     isBluetoothP2pActive = isBluetoothP2pActive,
                                     latestAppVersion = latestAppVersion,
                                     onEnsureTopBarVisible = { topBarScrollBehavior.state.heightOffset = 0f },
+                                    onBottomBarVisibilityFractionChanged = { frac ->
+                                        homeBottomBarVisibleFraction = frac
+                                    },
                                 )
                             }
 
@@ -785,7 +799,7 @@ fun AngoMercadoApp(
                                         targetId = post.id,
                                         targetType = SavedTargetType.COMUNIDADE,
                                         title = post.title,
-                                        subtitle = post.description.take(90),
+                                        subtitle = PublishAttachmentCodec.friendlyPreviewText(post.description).take(90),
                                         authorName = post.authorName,
                                     )
                                 },
@@ -832,6 +846,8 @@ fun AngoMercadoApp(
                                 onCreateTempCameraImageUri = mercadoViewModel::createTempCameraImageUri,
                                 onCreateTempCameraVideoUri = mercadoViewModel::createTempCameraVideoUri,
                                 onRemoveMediaAt = mercadoViewModel::removeSelectedMediaAt,
+                                onAddFilebinAttachment = mercadoViewModel::onAddPublishFilebinAttachment,
+                                onRemoveFilebinAttachment = mercadoViewModel::onRemovePublishFilebinAttachment,
                                 onPublishDestinationChanged = mercadoViewModel::onPublishDestinationChanged,
                                 onMarketPostModeChanged = mercadoViewModel::onMarketPostModeChanged,
                                 onSocialCategoryChanged = mercadoViewModel::onSocialCategoryChanged,
@@ -842,6 +858,7 @@ fun AngoMercadoApp(
                                         rawTitle = publishForm.title,
                                         rawDescription = publishForm.description,
                                         selectedUris = publishForm.selectedUris,
+                                        filebinAttachments = publishForm.filebinAttachments,
                                         onStateChange = mercadoViewModel::setPublishProgress,
                                         onSuccess = { created ->
                                             mercadoViewModel.resetAfterSocialPublish()
@@ -921,7 +938,7 @@ fun AngoMercadoApp(
                                     }
                                 },
                                 onGoToPublishMundo = {
-                                    mercadoViewModel.onPublishDestinationChanged(FeedType.MUNDO)
+                                    mercadoViewModel.onPublishDestinationChanged(FeedType.COMUNIDADE)
                                     navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
                                 },
                                 searchQuery = socialSearchQuery,
@@ -940,7 +957,7 @@ fun AngoMercadoApp(
                                         targetId = post.id,
                                         targetType = SavedTargetType.MUNDO,
                                         title = post.title,
-                                        subtitle = post.description.take(90),
+                                        subtitle = PublishAttachmentCodec.friendlyPreviewText(post.description).take(90),
                                         authorName = post.authorName,
                                     )
                                 },
@@ -1136,6 +1153,8 @@ fun AngoMercadoApp(
                                 initialFeedContext = lastFeedContext,
                                 initialSectionKey = "MY_ADS",
                                 onUpdateBasicAvatar = viewModel::updateBasicAvatar,
+                                onUpdateSellerBio = viewModel::updateSellerBio,
+                                onSubmitBi = carteiraViewModel::submitBiVerification,
                             )
                         }
 
@@ -1254,6 +1273,8 @@ fun AngoMercadoApp(
                                 onOpenAdmin = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
                                 initialFeedContext = lastFeedContext,
                                 onUpdateBasicAvatar = viewModel::updateBasicAvatar,
+                                onUpdateSellerBio = viewModel::updateSellerBio,
+                                onSubmitBi = carteiraViewModel::submitBiVerification,
                             )
                         }
 
@@ -1410,7 +1431,7 @@ fun AngoMercadoApp(
                                         targetId = targetPost.id,
                                         targetType = if (targetPost.feedType == FeedType.MUNDO) SavedTargetType.MUNDO else SavedTargetType.COMUNIDADE,
                                         title = targetPost.title,
-                                        subtitle = targetPost.description.take(90),
+                                        subtitle = PublishAttachmentCodec.friendlyPreviewText(targetPost.description).take(90),
                                         authorName = targetPost.authorName,
                                     )
                                 },
@@ -1499,9 +1520,14 @@ fun AngoMercadoApp(
                             socialPosts = (comunidadePosts + mundoPosts).distinctBy { it.id },
                             repository = viewModel.repository,
                             onProductClick = { pid ->
+                                mercadoViewModel.clearSearch()
+                                mercadoViewModel.onProvinceSelected("Todas")
+                                viewModel.setSearchBarOpen(false)
                                 navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=false")
                             },
                             onSocialPostClick = { post ->
+                                mercadoViewModel.clearSearch()
+                                mercadoViewModel.onProvinceSelected("Todas")
                                 viewModel.setSearchBarOpen(false)
                                 navController.navigate("${AppRoutes.ROUTE_SOCIAL_DETAIL}/${post.id}?openComments=false")
                             },
@@ -1544,6 +1570,7 @@ fun AngoMercadoApp(
                         }
                     }
                 },
+                homeBottomBarVisibleFraction = homeBottomBarVisibleFraction,
             )
         }
 

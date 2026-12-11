@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
@@ -54,13 +55,17 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.AddReaction
+import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
@@ -70,6 +75,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
@@ -77,6 +83,7 @@ import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AlertDialog
@@ -84,6 +91,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -115,11 +123,18 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -139,7 +154,10 @@ import com.example.data.ProductRepository
 import com.example.data.ReactionEmojis
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedPostEntity
+import com.example.util.ChatFileHelper
 import com.example.util.FormatUtils
+import com.example.util.PublishAttachmentCodec
+import com.example.util.PublishFileAttachment
 import java.util.Locale
 
 enum class AuthorAccountTier {
@@ -524,6 +542,7 @@ fun ProductSocialCard(
                 shape = RoundedCornerShape(14.dp),
             )
             .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
             .testTag("product_card_${product.id}"),
     ) {
         Column {
@@ -1147,6 +1166,7 @@ fun UnifiedSocialCard(
     onOpenComments: () -> Unit,
     onToggleSave: () -> Unit,
     onReportPost: () -> Unit,
+    onOpenDetails: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val filenames = post.mediaFilenames()
@@ -1178,6 +1198,13 @@ fun UnifiedSocialCard(
                 shape = RoundedCornerShape(14.dp),
             )
             .clip(RoundedCornerShape(14.dp))
+            .then(
+                if (onOpenDetails != null) {
+                    Modifier.clickable(onClick = onOpenDetails)
+                } else {
+                    Modifier
+                },
+            )
             .testTag("social_post_card_${post.id}"),
     ) {
         Column {
@@ -1534,6 +1561,7 @@ fun UnifiedSocialCard(
                             fontSize = 17.sp,
                         ),
                         linkColor = MaterialTheme.colorScheme.primary,
+                        onOpenDetails = onOpenDetails,
                     )
                 }
             }
@@ -1663,6 +1691,24 @@ fun UnifiedSocialCard(
                                 dismissOnClickOutside = true,
                             ),
                         ) {
+                            if (onOpenDetails != null) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text("Ver publicação completa")
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Visibility,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onOpenDetails()
+                                    },
+                                    modifier = Modifier.testTag("social_details_${post.id}"),
+                                )
+                            }
                             DropdownMenuItem(
                                 text = {
                                     Text(if (isSaved) "Remover dos guardados" else "Guardar nos favoritos")
@@ -2904,6 +2950,206 @@ private fun PublicationOptionsDialog(
     )
 }
 
+private val CLICKABLE_URL_REGEX = Regex("https?://[\\w\\-._~:/?#\\[\\]@!$&'()*+,;=%]+", RegexOption.IGNORE_CASE)
+
+@Composable
+fun LinkifiedText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    linkColor: Color = MaterialTheme.colorScheme.primary,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val annotated = remember(text, linkColor) {
+        buildAnnotatedString {
+            append(text)
+            CLICKABLE_URL_REGEX.findAll(text).forEach { match ->
+                var end = match.range.last + 1
+                while (end > match.range.first && text[end - 1] in setOf('.', ',', ';', ':', '!', '?', ')', ']')) {
+                    end--
+                }
+                if (end > match.range.first) {
+                    val cleanUrl = text.substring(match.range.first, end)
+                    addLink(
+                        url = LinkAnnotation.Url(
+                            url = cleanUrl,
+                            styles = TextLinkStyles(
+                                style = SpanStyle(
+                                    color = linkColor,
+                                    textDecoration = TextDecoration.Underline,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                            ),
+                            linkInteractionListener = LinkInteractionListener { link ->
+                                val target = (link as? LinkAnnotation.Url)?.url ?: cleanUrl
+                                runCatching { uriHandler.openUri(target) }.onFailure {
+                                    Toast.makeText(context, "Não foi possível abrir o link.", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        ),
+                        start = match.range.first,
+                        end = end,
+                    )
+                }
+            }
+        }
+    }
+    Text(
+        text = annotated,
+        style = style,
+        color = color,
+        maxLines = maxLines,
+        overflow = overflow,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun PublishAttachmentFeedCard(
+    attachment: PublishFileAttachment,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    var isDownloading by remember(attachment.url) { mutableStateOf(false) }
+
+    val kindUpper = attachment.kind.uppercase()
+    val isPdf = attachment.fileName.endsWith(".pdf", ignoreCase = true) ||
+        attachment.mimeType.contains("pdf", ignoreCase = true)
+    val iconVector = when {
+        kindUpper == "VIDEO" -> Icons.Outlined.VideoLibrary
+        kindUpper == "AUDIO" -> Icons.Outlined.AudioFile
+        isPdf -> Icons.Outlined.PictureAsPdf
+        kindUpper == "DOCUMENT" -> Icons.Outlined.Description
+        else -> Icons.AutoMirrored.Outlined.InsertDriveFile
+    }
+    val kindLabel = if (isPdf) "PDF" else PublishAttachmentCodec.kindDisplayLabel(kindUpper)
+
+    fun triggerDownload() {
+        if (isDownloading) return
+        ChatFileHelper.downloadAndOpenFile(
+            context = context,
+            url = attachment.url,
+            filename = attachment.fileName,
+            mimeType = attachment.mimeType,
+        ) { downloading, feedback ->
+            isDownloading = downloading
+            if (!feedback.isNullOrBlank()) {
+                Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { triggerDownload() }
+            .testTag("publish_attachment_card"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accentColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = iconVector,
+                    contentDescription = kindLabel,
+                    tint = accentColor,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = attachment.fileName,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "$kindLabel • ${attachment.sizeLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            runCatching { uriHandler.openUri(attachment.url) }.onFailure {
+                                Toast.makeText(context, "Não foi possível abrir o link.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        .padding(vertical = 2.dp)
+                        .testTag("publish_attachment_link"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Link,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = attachment.url,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            textDecoration = TextDecoration.Underline,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = accentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(
+                onClick = { triggerDownload() },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("publish_attachment_download"),
+            ) {
+                if (isDownloading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = accentColor,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Download,
+                        contentDescription = "Baixar ${attachment.fileName}",
+                        tint = accentColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun ExpandableTextWithCopyTranslate(
     text: String,
@@ -2916,10 +3162,21 @@ fun ExpandableTextWithCopyTranslate(
     var isExpanded by remember { mutableStateOf(false) }
     var showDialog by remember { mutableStateOf(false) }
 
+    val parsed = remember(text) { PublishAttachmentCodec.extract(text) }
+    val displayTitle = remember(title, parsed) {
+        PublishAttachmentCodec.cleanTitleIfAutoAttachment(title, parsed)
+    }
+    val cleanText = parsed.cleanText
+    val dialogBody = remember(parsed) {
+        cleanText.ifBlank {
+            parsed.attachments.joinToString("\n\n") { "${it.fileName} (${it.sizeLabel})\n${it.url}" }
+        }
+    }
+
     if (showDialog) {
         PublicationOptionsDialog(
-            title = title,
-            text = text,
+            title = displayTitle,
+            text = dialogBody,
             onDismiss = { showDialog = false },
         )
     }
@@ -2927,50 +3184,72 @@ fun ExpandableTextWithCopyTranslate(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
-            .pointerInput(title, text) {
-                detectTapGestures(
-                    onTap = {
-                        if (text.isNotBlank()) {
-                            isExpanded = !isExpanded
-                        } else {
-                            onOpenDetails?.invoke()
-                        }
-                    },
-                    onLongPress = { showDialog = true },
-                )
-            }
-            .padding(vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (title.isNotBlank()) {
-            Text(
-                text = title,
-                style = titleStyle,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        if (text.isNotBlank()) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (isExpanded) Int.MAX_VALUE else 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (text.length > 70 || text.lines().size > 2) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+        if (displayTitle.isNotBlank() || cleanText.isNotBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(displayTitle, cleanText) {
+                        detectTapGestures(
+                            onTap = {
+                                if (cleanText.isNotBlank()) {
+                                    isExpanded = !isExpanded
+                                } else {
+                                    onOpenDetails?.invoke()
+                                }
+                            },
+                            onLongPress = { showDialog = true },
+                        )
+                    }
+                    .padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (displayTitle.isNotBlank()) {
                     Text(
-                        text = if (isExpanded) "Ver menos ▲" else "Ver mais ▼",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = linkColor,
-                        modifier = Modifier.padding(top = 2.dp),
+                        text = displayTitle,
+                        style = titleStyle,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
-                    if (isExpanded && onOpenDetails != null) {
+                }
+                if (cleanText.isNotBlank()) {
+                    LinkifiedText(
+                        text = cleanText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        linkColor = linkColor,
+                        maxLines = if (isExpanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (cleanText.length > 70 || cleanText.lines().size > 2) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (isExpanded) "Ver menos ▲" else "Ver mais ▼",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = linkColor,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { isExpanded = !isExpanded }
+                                    .padding(top = 2.dp, end = 6.dp),
+                            )
+                            if (isExpanded && onOpenDetails != null) {
+                                Text(
+                                    text = "Ver detalhes →",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onOpenDetails)
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    } else if (isExpanded && onOpenDetails != null) {
                         Text(
                             text = "Ver detalhes →",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -2982,16 +3261,20 @@ fun ExpandableTextWithCopyTranslate(
                         )
                     }
                 }
-            } else if (isExpanded && onOpenDetails != null) {
-                Text(
-                    text = "Ver detalhes →",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onOpenDetails)
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                )
+            }
+        }
+
+        if (parsed.attachments.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                parsed.attachments.forEach { attachment ->
+                    PublishAttachmentFeedCard(
+                        attachment = attachment,
+                        accentColor = linkColor,
+                    )
+                }
             }
         }
     }

@@ -1,6 +1,7 @@
 // Supabase Edge Function: seed-agents-ai
 // Automação editorial multi-IA (Gemini, Groq, Mistral e OpenRouter) com fallback automático
-// entre as 4 chaves, técnicas reais de psicologia social e expiração exata de 24 horas.
+// entre as 4 chaves, 5 fórmulas rotativas de retenção, regra de zero-alucinação para
+// empresas de notícias (RSS real + fonte obrigatória) e expiração exata de 24 horas.
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -23,11 +24,25 @@ interface AgentSpec {
   defaultCategory: string;
   badge: "Verificado" | "Empresa" | "Loja Oficial";
   accountType: "PERSON" | "STORE";
+  isNewsAgent: boolean;
   biography: string;
   voiceStyle: string;
   preferredProvider: ProviderKey;
   locations: [string, string, string];
   images: string[];
+}
+
+interface RealNewsItem {
+  title: string;
+  summary: string;
+  source: string;
+}
+
+interface RetentionFormulaSpec {
+  id: number;
+  label: string;
+  instruction: string;
+  newsCompatible: boolean;
 }
 
 const DEFAULT_AGENTS: AgentSpec[] = [
@@ -40,8 +55,9 @@ const DEFAULT_AGENTS: AgentSpec[] = [
     defaultCategory: "debate",
     badge: "Verificado",
     accountType: "PERSON",
+    isNewsAgent: false,
     biography: "Observador do dia-a-dia em Luanda, humor urbano angolano, trânsito, vizinhança e dilemas cotidianos.",
-    voiceStyle: "Irónico leve, próximo da rua em Luanda, frases curtas com identificação imediata e escolha A/B no fim.",
+    voiceStyle: "Irónico leve, próximo da rua em Luanda, frases curtas com identificação imediata e escolha clara no fim.",
     preferredProvider: "groq",
     locations: ["Maianga, Luanda", "Talatona, Luanda", "Kilamba, Luanda"],
     images: [
@@ -52,16 +68,17 @@ const DEFAULT_AGENTS: AgentSpec[] = [
   {
     id: "seed_teresa",
     shortKey: "teresa",
-    fullName: "Teresa Kipupa",
+    fullName: "Radar Angola Notícias",
     feedScope: "COMUNIDADE",
     targetFeedType: "COMUNIDADE",
     defaultCategory: "alerta",
     badge: "Empresa",
     accountType: "STORE",
-    biography: "Acompanha acontecimentos reais nos municípios de Luanda e províncias: energia, água, estradas, serviços e segurança.",
-    voiceStyle: "Direta, alerta útil para evitar prejuízos ou atrasos, foco no impacto prático para quem vive no bairro.",
+    isNewsAgent: true,
+    biography: "Agência de notícias locais e nacionais em Angola: províncias, energia, água, estradas e serviços públicos com fonte verificada.",
+    voiceStyle: "Redação jornalística direta, rigorosa nos factos e focada no impacto prático para quem vive em Angola.",
     preferredProvider: "mistral",
-    locations: ["Viana, Luanda", "Cazenga, Luanda", "Kilamba, Luanda"],
+    locations: ["Luanda, Angola", "Viana, Luanda", "Lobito, Benguela"],
     images: [
       "https://images.unsplash.com/photo-1577495508048-b635879837f1?w=800&auto=format&fit=crop&q=80",
       "https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?w=800&auto=format&fit=crop&q=80",
@@ -76,6 +93,7 @@ const DEFAULT_AGENTS: AgentSpec[] = [
     defaultCategory: "debate",
     badge: "Loja Oficial",
     accountType: "STORE",
+    isNewsAgent: false,
     biography: "Comerciante experiente focado em negociação inteligente, proteção contra burlas e confiança entre comprador e vendedor.",
     voiceStyle: "Pragmático, mostra erros que fazem perder dinheiro numa venda/compra e dá uma viragem prática.",
     preferredProvider: "gemini",
@@ -88,14 +106,15 @@ const DEFAULT_AGENTS: AgentSpec[] = [
   {
     id: "seed_mateus",
     shortKey: "mateus",
-    fullName: "Dr. Mateus Gaspar",
+    fullName: "Kwanza Economia News",
     feedScope: "MERCADO",
     targetFeedType: "COMUNIDADE",
     defaultCategory: "debate",
     badge: "Empresa",
     accountType: "STORE",
-    biography: "Analista financeiro focado em Kwanza, câmbio, preços da cesta básica, poder de compra e decisões de bolso.",
-    voiceStyle: "Lúcido, traduz números macro para o impacto real no orçamento de casa e pequenas empresas em Angola.",
+    isNewsAgent: true,
+    biography: "Portal de notícias económicas e financeiras em Angola: Kwanza, BNA, inflação, cesta básica e mercados com fontes reais verificadas.",
+    voiceStyle: "Redação económica clara, traduz números reais da notícia para o impacto no bolso de famílias e comerciantes.",
     preferredProvider: "openrouter",
     locations: ["Mutamba, Luanda", "Talatona, Luanda", "Ingombota, Luanda"],
     images: [
@@ -112,6 +131,7 @@ const DEFAULT_AGENTS: AgentSpec[] = [
     defaultCategory: "",
     badge: "Verificado",
     accountType: "PERSON",
+    isNewsAgent: false,
     biography: "Escreve sobre psicologia prática, limites emocionais, foco, relações e hábitos silenciosos que moldam resultados.",
     voiceStyle: "Empática mas incisiva; expõe verdades desconfortáveis sobre comportamento humano que fazem o leitor pausar.",
     preferredProvider: "gemini",
@@ -124,16 +144,17 @@ const DEFAULT_AGENTS: AgentSpec[] = [
   {
     id: "seed_afonso",
     shortKey: "afonso",
-    fullName: "Afonso Viana",
+    fullName: "Giro Global Press",
     feedScope: "MUNDO",
     targetFeedType: "MUNDO",
     defaultCategory: "",
     badge: "Empresa",
     accountType: "STORE",
-    biography: "Acompanha Angola, África e o Mundo: tecnologia, energia, rotas comerciais e mudanças globais que chegam ao nosso mercado.",
-    voiceStyle: "Visão ampla sem jargão; liga o facto internacional a uma oportunidade ou alerta concreto para quem vive em África.",
+    isNewsAgent: true,
+    biography: "Agência noticiosa de atualidade internacional e tecnológica: Angola, África e Mundo com rigor jornalístico e fonte real.",
+    voiceStyle: "Redação internacional objetiva; contextualiza o facto real com clareza sem jargão nem especulação.",
     preferredProvider: "mistral",
-    locations: ["Luanda, Angola", "Joanesburgo / Luanda", "Genebra / Luanda"],
+    locations: ["Luanda, Angola", "África • Redação", "Mundo • Redação"],
     images: [
       "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&auto=format&fit=crop&q=80",
       "https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=800&auto=format&fit=crop&q=80",
@@ -148,6 +169,7 @@ const DEFAULT_AGENTS: AgentSpec[] = [
     defaultCategory: "debate",
     badge: "Verificado",
     accountType: "PERSON",
+    isNewsAgent: false,
     biography: "Especialista em finanças pessoais simples, produtividade, pequenos negócios e decisões práticas do dia a dia.",
     voiceStyle: "Clara e provocadora: desconstrói um mito popular em 2 linhas e entrega um critério simples aplicável hoje.",
     preferredProvider: "groq",
@@ -159,19 +181,72 @@ const DEFAULT_AGENTS: AgentSpec[] = [
   },
 ];
 
-const PSYCHOLOGY_ANGLES = [
-  "Quebra de Padrão + Curiosidade: abre com uma afirmação contraintuitiva ou erro invisível sem entregar logo a resposta.",
-  "Aversão à Perda: mostra o que a pessoa perde silenciosamente (tempo, dinheiro ou confiança) ao continuar no piloto automático.",
-  "Identificação Social: retrata uma cena muito específica e reconhecível em Angola que faz o leitor pensar 'aconteceu comigo ontem'.",
-  "Efeito Zeigarnik (Loop Aberto): levanta um dilema real com duas saídas possíveis e convida o leitor a escolher um lado.",
-  "Contraste Antes vs. Agora: compara um hábito antigo com uma mudança prática que traz alívio ou lucro imediato.",
-  "Autoridade de Rua / Experiência Direta: parte de uma observação concreta do quotidiano sem soar a manual académico.",
+const RETENTION_FORMULAS: RetentionFormulaSpec[] = [
+  {
+    id: 1,
+    label: "Crença Comum -> Contradição -> Porquê",
+    instruction:
+      "Começa falando sobre algo em que quase toda a gente acredita, mostra logo a contradição real desse pensamento e explica o porquê para prender a leitura até ao fim.",
+    newsCompatible: true,
+  },
+  {
+    id: 2,
+    label: "Problema -> Consequência -> Solução",
+    instruction:
+      "Começa mostrando o problema concreto, apresenta logo depois a consequência direta de o ignorar e entrega a solução prática no final.",
+    newsCompatible: true,
+  },
+  {
+    id: 3,
+    label: "Duas Opções -> Público Escolhe -> Melhor Alternativa",
+    instruction:
+      "Dá duas opções claras, convida o público a escolher uma mentalmente e explica no fim qual é a melhor alternativa para confirmar se acertou.",
+    newsCompatible: true,
+  },
+  {
+    id: 4,
+    label: "Primeiro Passo -> Evolução -> Resultado Final",
+    instruction:
+      "Mostra o primeiro passo simples, apresenta a evolução prática ao longo do caminho e revela o resultado final concreto.",
+    newsCompatible: false,
+  },
+  {
+    id: 5,
+    label: "Objetivo -> Obstáculo -> Superação",
+    instruction:
+      "Define um objetivo claro, apresenta o obstáculo que apareceu no caminho e conta como foi a superação até ao desfecho.",
+    newsCompatible: false,
+  },
 ];
 
-async function fetchRealInternetNews(): Promise<Array<{ title: string; summary: string; source: string }>> {
-  const articles: Array<{ title: string; summary: string; source: string }> = [];
+function selectFormula(agent: AgentSpec, rotationSeed: number): RetentionFormulaSpec {
+  const pool = agent.isNewsAgent
+    ? RETENTION_FORMULAS.filter((f) => f.newsCompatible)
+    : RETENTION_FORMULAS;
+  const idx = Math.abs(rotationSeed) % pool.length;
+  return pool[idx];
+}
+
+function decodeHtmlEntities(raw: string): string {
+  return raw
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, "\"")
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function fetchRssFeed(feedUrl: string): Promise<RealNewsItem[]> {
+  const articles: RealNewsItem[] = [];
   try {
-    const resp = await fetch("https://news.google.com/rss/search?q=Angola&hl=pt-PT&gl=AO&ceid=AO:pt");
+    const resp = await fetch(feedUrl, {
+      headers: { "User-Agent": "KonexaoAngola/1.0 (Supabase News Reader)" },
+    });
     if (!resp.ok) return articles;
     const xml = await resp.text();
     const itemMatches = xml.matchAll(/<item>([\s\S]*?)<\/item>/g);
@@ -179,28 +254,82 @@ async function fetchRealInternetNews(): Promise<Array<{ title: string; summary: 
       const itemXml = match[1];
       const titleMatch = itemXml.match(/<title>([\s\S]*?)<\/title>/);
       const descMatch = itemXml.match(/<description>([\s\S]*?)<\/description>/);
-      if (titleMatch) {
-        let rawTitle = titleMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").trim();
-        let sourceName = "Google News Angola";
-        if (rawTitle.includes(" - ")) {
-          sourceName = rawTitle.split(" - ").pop()?.trim() || sourceName;
-          rawTitle = rawTitle.substring(0, rawTitle.lastIndexOf(" - ")).trim();
-        }
-        const rawDesc = descMatch
-          ? descMatch[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]*>/g, "").trim()
-          : rawTitle;
-        articles.push({
-          title: rawTitle,
-          summary: rawDesc.slice(0, 240),
-          source: sourceName,
-        });
-      }
-      if (articles.length >= 14) break;
+      const sourceMatch = itemXml.match(/<source[^>]*>([\s\S]*?)<\/source>/);
+      if (!titleMatch) continue;
+
+      const rawTitle = decodeHtmlEntities(titleMatch[1]);
+      if (!rawTitle) continue;
+
+      const xmlSource = sourceMatch ? decodeHtmlEntities(sourceMatch[1]) : "";
+      const inferredSource = rawTitle.includes(" - ")
+        ? rawTitle.split(" - ").pop()?.trim() || ""
+        : "";
+      const sourceName = xmlSource || inferredSource;
+      if (!sourceName) continue;
+
+      const cleanTitle = rawTitle.includes(" - ")
+        ? rawTitle.substring(0, rawTitle.lastIndexOf(" - ")).trim()
+        : rawTitle;
+      if (!cleanTitle) continue;
+
+      const cleanDesc = descMatch
+        ? decodeHtmlEntities(descMatch[1].replace(/<[^>]*>/g, " "))
+          .replace(new RegExp(`${sourceName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), "")
+          .trim()
+        : cleanTitle;
+
+      articles.push({
+        title: cleanTitle,
+        summary: (cleanDesc || cleanTitle).slice(0, 240),
+        source: sourceName,
+      });
+
+      if (articles.length >= 10) break;
     }
   } catch {
-    // fallback silencioso se RSS indisponível
+    // Zero-hallucination: falha silenciosa devolve vazio sem inventar notícia
   }
   return articles;
+}
+
+async function fetchRealNewsForAgent(agentId: string, topicFilter = ""): Promise<RealNewsItem[]> {
+  const feedsByAgent: Record<string, string[]> = {
+    seed_teresa: [
+      "https://news.google.com/rss/search?q=Angola+OR+Luanda+infraestrutura+servi%C3%A7os&hl=pt-PT&gl=AO&ceid=AO:pt",
+      "https://news.google.com/rss/search?q=Angola+sociedade+prov%C3%ADncias&hl=pt-PT&gl=AO&ceid=AO:pt",
+    ],
+    seed_mateus: [
+      "https://news.google.com/rss/search?q=Angola+economia+BNA+kwanza+infla%C3%A7%C3%A3o&hl=pt-PT&gl=AO&ceid=AO:pt",
+      "https://news.google.com/rss/search?q=Angola+mercados+neg%C3%B3cios+petr%C3%B3leo&hl=pt-PT&gl=AO&ceid=AO:pt",
+    ],
+    seed_afonso: [
+      "https://news.google.com/rss/search?q=Angola+%C3%81frica+com%C3%A9rcio+tecnologia&hl=pt-PT&gl=AO&ceid=AO:pt",
+      "https://news.google.com/rss/search?q=economia+mundial+tecnologia+%C3%81frica&hl=pt-PT&gl=AO&ceid=AO:pt",
+    ],
+  };
+
+  const baseFeeds = feedsByAgent[agentId] ?? feedsByAgent.seed_teresa;
+  const feeds = topicFilter.trim()
+    ? [
+        `https://news.google.com/rss/search?q=${encodeURIComponent(`${topicFilter.trim()} Angola`)}&hl=pt-PT&gl=AO&ceid=AO:pt`,
+        ...baseFeeds,
+      ]
+    : baseFeeds;
+
+  const collected: RealNewsItem[] = [];
+  const seenTitles = new Set<string>();
+  for (const url of feeds) {
+    const items = await fetchRssFeed(url);
+    for (const item of items) {
+      const key = item.title.toLowerCase();
+      if (!seenTitles.has(key)) {
+        seenTitles.add(key);
+        collected.push(item);
+      }
+    }
+    if (collected.length >= 12) break;
+  }
+  return collected;
 }
 
 function clampTitle30(raw: string): string {
@@ -249,8 +378,8 @@ async function callProviderPrompt(
       body: JSON.stringify({
         model: "mistral-small-latest",
         messages: [{ role: "user", content: prompt }],
-        temperature: 0.78,
-        max_tokens: 420,
+        temperature: 0.65,
+        max_tokens: 460,
       }),
     });
     if (!resp.ok) {
@@ -272,8 +401,8 @@ async function callProviderPrompt(
       body: JSON.stringify({
         model: "llama-3.3-70b-versatile",
         messages: [{ role: "user", content: prompt }],
-        temperature: 0.78,
-        max_tokens: 420,
+        temperature: 0.65,
+        max_tokens: 460,
       }),
     });
     if (!resp.ok) {
@@ -296,7 +425,7 @@ async function callProviderPrompt(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.78 },
+          generationConfig: { temperature: 0.65 },
         }),
       },
     );
@@ -323,8 +452,8 @@ async function callProviderPrompt(
     body: JSON.stringify({
       model: "google/gemini-2.0-flash-001",
       messages: [{ role: "user", content: prompt }],
-      temperature: 0.78,
-      max_tokens: 420,
+      temperature: 0.65,
+      max_tokens: 460,
     }),
   });
   if (!resp.ok) {
@@ -357,88 +486,132 @@ async function callWithFallback(
   throw lastErr ?? new Error("Nenhum provedor de IA disponível.");
 }
 
-function buildSocialPsychologyPrompt(params: {
+function buildNewsAgencyPrompt(params: {
+  agent: AgentSpec;
+  targetFeed: "COMUNIDADE" | "MUNDO";
+  effectiveCategory: string;
+  newsItem: RealNewsItem;
+  slotLabel: string;
+  formula: RetentionFormulaSpec;
+}): string {
+  const { agent, targetFeed, effectiveCategory, newsItem, slotLabel, formula } = params;
+
+  return `És a redação oficial de "${agent.fullName}", uma empresa de notícias verificadas na plataforma Konexão Angola.
+Perfil editorial: ${agent.biography}. Tom: ${agent.voiceStyle}
+Feed: ${targetFeed}${effectiveCategory ? ` | Categoria: ${effectiveCategory}` : ""} | Turno: ${slotLabel}.
+
+NOTÍCIA REAL OBTIDA VIA RSS (FACTOS VERIFICADOS):
+- Título: ${newsItem.title}
+- Resumo factual: ${newsItem.summary}
+- Fonte jornalística real: ${newsItem.source}
+
+Fórmula de Retenção Jornalística para ESTE post (${formula.label}):
+${formula.instruction}
+
+REGRAS ZERO ALUCINAÇÃO (INVIOLÁVEIS):
+1. Usa EXCLUSIVAMENTE os factos presentes no título e resumo da notícia fornecida acima.
+2. É ESTRITAMENTE PROIBIDO inventar números, datas, nomes, locais, declarações ou factos que não estejam na notícia fornecida.
+3. É ESTRITAMENTE PROIBIDO inventar ou alterar a fonte jornalística. Termina a descrição obrigatoriamente com uma linha separada contendo exatamente:
+📰 Fonte: ${newsItem.source}
+4. Português de Angola claro e objetivo, sem markdown (sem ** ou #) e no máximo 320 caracteres na descrição (incluindo a linha da fonte).
+5. Título curto e fiel aos factos, até 30 caracteres.
+
+Responde EXCLUSIVAMENTE com JSON válido:
+{"title": "até 30 caracteres", "description": "texto factual até 320 caracteres terminando com 📰 Fonte: ${newsItem.source}"}`;
+}
+
+function buildOpinionFormulaPrompt(params: {
   agent: AgentSpec;
   targetFeed: "COMUNIDADE" | "MUNDO";
   effectiveCategory: string;
   topicHint: string;
   slotLabel: string;
-  angleIndex: number;
+  formula: RetentionFormulaSpec;
 }): string {
-  const { agent, targetFeed, effectiveCategory, topicHint, slotLabel, angleIndex } = params;
-  const angle = PSYCHOLOGY_ANGLES[angleIndex % PSYCHOLOGY_ANGLES.length];
+  const { agent, targetFeed, effectiveCategory, topicHint, slotLabel, formula } = params;
 
-  return `És ${agent.fullName}, um utilizador real e influente em Angola dentro da plataforma Konexão.
+  return `És ${agent.fullName}, criador de opinião e conteúdo prático em Angola na plataforma Konexão.
 Personalidade e voz: ${agent.biography}. Tom: ${agent.voiceStyle}
 Feed: ${targetFeed}${effectiveCategory ? ` | Categoria: ${effectiveCategory}` : ""} | Turno: ${slotLabel}.
-Tema / Contexto real: ${topicHint}
+Tema / Contexto: ${topicHint}
 
-Técnica obrigatória de Psicologia Social para ESTE post:
-${angle}
+Fórmula Narrativa Obrigatória para ESTE post (${formula.label}):
+${formula.instruction}
 
 REGRAS CRÍTICAS DE ESCRITA (NÃO QUEBRAR):
-1. NÃO uses frases de robô nem moldes batidos como "Existe um detalhe crucial...", "Notícia real e verificada...", "Partilha nos comentários abaixo!" ou listas genéricas "1. ... 2. ... 3. ...".
-2. A 1ª linha da descrição tem de prender a atenção em 2 segundos (curiosidade, tensão, contraste ou identificação imediata).
+1. Segue fielmente a estrutura da fórmula acima para prender a atenção do início ao fim.
+2. NÃO uses frases de robô nem moldes batidos ("Notícia real e verificada...", "Partilha nos comentários abaixo!" ou listas numeradas genéricas).
 3. Mostra impacto concreto no dia a dia, no bolso, na segurança ou nas relações de quem vive em Angola.
-4. Termina com uma pergunta curta de baixo atrito (ex: escolha A ou B, "Já te aconteceu?", "Qual pesa mais?") para estimular respostas reais.
-5. Português de Angola natural, humano, direto, sem markdown (sem ** ou #) e no máximo 280 caracteres na descrição.
+4. Termina com uma pergunta curta de baixo atrito que ligue diretamente com a fórmula usada.
+5. Português de Angola natural, humano, direto, sem markdown (sem ** ou #) e no máximo 300 caracteres na descrição.
 6. Título curto, magnético, até 30 caracteres.
 
 Responde EXCLUSIVAMENTE com JSON válido:
-{"title": "até 30 caracteres", "description": "texto humano até 280 caracteres"}`;
+{"title": "até 30 caracteres", "description": "texto humano até 300 caracteres"}`;
 }
 
-function buildVariedFallbackPost(
+function buildNewsFallbackFromRss(
+  newsItem: RealNewsItem,
+  formula: RetentionFormulaSpec,
+): { title: string; description: string } {
+  const headline = newsItem.title.trim();
+  const summary = (newsItem.summary || headline).trim();
+  const sourceLine = `📰 Fonte: ${newsItem.source}`;
+
+  let body: string;
+  if (formula.id === 1) {
+    body = `Muita gente acha que isto não mexe com a rotina, mas os factos mostram o contrário: ${headline}. ${summary}\n\n${sourceLine}`;
+  } else if (formula.id === 2) {
+    body = `Atenção ao impacto direto de "${headline}": ${summary} Acompanhar os dados oficiais permite planear melhor antes de sentir o efeito.\n\n${sourceLine}`;
+  } else {
+    body = `Perante "${headline}", há duas posturas: reagir de última hora ou acompanhar os factos desde já. ${summary}\n\n${sourceLine}`;
+  }
+  return { title: clampTitle30(headline), description: body };
+}
+
+function buildVariedOpinionFallbackPost(
   agent: AgentSpec,
   topic: string,
-  slot: number,
+  formula: RetentionFormulaSpec,
 ): { title: string; description: string } {
   const cleanTopic = clampTitle30(topic || agent.fullName);
-  const ctas = [
-    "Já passaste por algo parecido esta semana?",
-    "Na tua zona, isso acontece com frequência ou já melhorou?",
-    "Preferes arriscar rápido ou garantir segurança primeiro?",
-    "Concordas ou achas exagero?",
-  ];
-  const cta = ctas[(slot + agent.shortKey.length) % ctas.length];
 
-  switch (agent.id) {
-    case "seed_carlos":
+  switch (formula.id) {
+    case 1:
       return {
         title: cleanTopic,
-        description: `Quem apanha trânsito em Luanda antes das 8h sabe: metade do stress vem de quem decide em cima da hora. ${cta}`,
+        description: `Quase toda a gente acredita que em "${cleanTopic}" basta seguir no automático. A contradição? Quem faz igual à maioria repete os mesmos bloqueios — observar os detalhes muda o jogo. Já notaste isso?`,
       };
-    case "seed_teresa":
+    case 2:
       return {
         title: cleanTopic,
-        description: `Antes de saíres de casa hoje sem confirmar a rota, vale checar o movimento no teu município para não perderes a manhã toda. ${cta}`,
+        description: `Ignorar pequenos sinais em "${cleanTopic}" parece inofensivo hoje, mas a consequência aparece em dinheiro ou tempo perdido. A solução é aplicar um critério simples já esta semana. Concordas?`,
       };
-    case "seed_joao":
+    case 3:
       return {
         title: cleanTopic,
-        description: `Muitos vendedores perdem o negócio nos primeiros 30 segundos por responderem seco e sem preço claro. Transparência fecha mais rápido que desconto. ${cta}`,
+        description: `Em "${cleanTopic}", tens duas opções: resolver rápido no improviso ou parar 5 minutos para escolher com critério. Qual escolhes? Quem compara antes evita pagar duas vezes.`,
       };
-    case "seed_mateus":
+    case 4:
       return {
         title: cleanTopic,
-        description: `Quando os preços mexem rápido, quem compra por impulso paga a diferença duas vezes. Um ajuste simples no planeamento semanal já protege o bolso. ${cta}`,
-      };
-    case "seed_marta":
-      return {
-        title: cleanTopic,
-        description: `Às vezes chamamos de cansaço o que na verdade é excesso de gente a decidir por nós. Dizer "não" cedo poupa meses de desgaste silencioso. ${cta}`,
-      };
-    case "seed_afonso":
-      return {
-        title: cleanTopic,
-        description: `Mudanças lá fora demoram semanas a bater nos preços e serviços cá dentro — quem observa os sinais cedo adapta o plano antes da maioria. ${cta}`,
+        description: `O primeiro passo em "${cleanTopic}" começa pequeno: ajustar uma única escolha hoje. Com constância durante a semana, a rotina ganha clareza e o resultado final aparece. Por onde começarias?`,
       };
     default:
       return {
         title: cleanTopic,
-        description: `O erro mais caro nas finanças de casa não é o gasto grande: são os pequenos furos diários que ninguém anota. ${cta}`,
+        description: `O objetivo com "${cleanTopic}" é avançar com segurança, mas o maior obstáculo costuma ser a pressa. A superação vem quando cortas o excesso e executas um passo por dia. O que mais trava por aí?`,
       };
   }
+}
+
+function enforceExactNewsSource(description: string, realSource: string): string {
+  const cleaned = description
+    .split("\n")
+    .filter((line) => !/^\s*(?:📰|📌)?\s*fonte\s*:/i.test(line))
+    .join("\n")
+    .trim();
+  return `${cleaned}\n\n📰 Fonte: ${realSource}`;
 }
 
 async function generateEditorialContent(params: {
@@ -448,11 +621,55 @@ async function generateEditorialContent(params: {
   topicHint: string;
   slot: number;
   slotLabel: string;
-  angleIndex: number;
-}): Promise<{ title: string; description: string }> {
-  const prompt = buildSocialPsychologyPrompt(params);
+  rotationSeed: number;
+  newsItem: RealNewsItem | null;
+}): Promise<{ title: string; description: string } | null> {
+  const { agent, newsItem, rotationSeed } = params;
+  const formula = selectFormula(agent, rotationSeed);
+
+  if (agent.isNewsAgent) {
+    if (!newsItem) {
+      return null; // Regra zero-alucinação: nunca gerar notícia inventada
+    }
+    const prompt = buildNewsAgencyPrompt({
+      agent,
+      targetFeed: params.targetFeed,
+      effectiveCategory: params.effectiveCategory,
+      newsItem,
+      slotLabel: params.slotLabel,
+      formula,
+    });
+    try {
+      const aiResp = await callWithFallback(agent.preferredProvider, prompt);
+      const sIdx = aiResp.text.indexOf("{");
+      const eIdx = aiResp.text.lastIndexOf("}");
+      if (sIdx >= 0 && eIdx > sIdx) {
+        const parsed = JSON.parse(aiResp.text.slice(sIdx, eIdx + 1));
+        const title = clampTitle30(String(parsed?.title ?? "") || newsItem.title);
+        const rawDesc = String(parsed?.description ?? "").trim();
+        if (title.length >= 4 && rawDesc.length >= 20) {
+          return {
+            title,
+            description: enforceExactNewsSource(rawDesc, newsItem.source),
+          };
+        }
+      }
+    } catch {
+      // Fallback continua estritamente ancorado no RSS real
+    }
+    return buildNewsFallbackFromRss(newsItem, formula);
+  }
+
+  const prompt = buildOpinionFormulaPrompt({
+    agent,
+    targetFeed: params.targetFeed,
+    effectiveCategory: params.effectiveCategory,
+    topicHint: params.topicHint,
+    slotLabel: params.slotLabel,
+    formula,
+  });
   try {
-    const aiResp = await callWithFallback(params.agent.preferredProvider, prompt);
+    const aiResp = await callWithFallback(agent.preferredProvider, prompt);
     const sIdx = aiResp.text.indexOf("{");
     const eIdx = aiResp.text.lastIndexOf("}");
     if (sIdx >= 0 && eIdx > sIdx) {
@@ -464,9 +681,9 @@ async function generateEditorialContent(params: {
       }
     }
   } catch {
-    // segue para fallback humano variado
+    // Fallback humano variado seguindo a fórmula sorteada
   }
-  return buildVariedFallbackPost(params.agent, params.topicHint, params.slot);
+  return buildVariedOpinionFallbackPost(agent, params.topicHint, formula);
 }
 
 function getSupabaseCreds(): { url: string; key: string } {
@@ -562,6 +779,21 @@ Deno.serve(async (req: Request) => {
       const effectiveCategory =
         targetFeed === "MUNDO" ? "" : requestedCategory || agent.defaultCategory || "debate";
 
+      let newsItem: RealNewsItem | null = null;
+      if (agent.isNewsAgent) {
+        const realNews = await fetchRealNewsForAgent(agent.id, topic);
+        newsItem = realNews[0] ?? null;
+        if (!newsItem) {
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              error: `Sem notícias reais verificadas no RSS para ${agent.fullName} neste momento. Nenhuma publicação inventada foi criada.`,
+            }),
+            { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+          );
+        }
+      }
+
       const generated = await generateEditorialContent({
         agent,
         targetFeed,
@@ -569,8 +801,16 @@ Deno.serve(async (req: Request) => {
         topicHint: topic || "Tema atual relevante no quotidiano de Angola",
         slot: 1,
         slotLabel: "Publicação imediata",
-        angleIndex: Math.floor(nowMs / 60_000),
+        rotationSeed: Math.floor(nowMs / 60_000),
+        newsItem,
       });
+
+      if (!generated) {
+        return new Response(
+          JSON.stringify({ ok: false, error: "Não foi possível validar conteúdo factual real." }),
+          { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
 
       const postRow = {
         id: `seed_edge_${agent.shortKey}_${nowMs}`,
@@ -620,7 +860,6 @@ Deno.serve(async (req: Request) => {
     // --- FLUXO AUTOMÁTICO DE TURNOS (08h, 13h, 19h WAT • vida exata de 24h) ---
     await cleanupExpiredSeedPostsOnDb(url, key, nowMs);
 
-    // Verificar agentes ativos e auto_post_enabled na tabela seed_agents
     const agentConfigMap = new Map<string, { isActive: boolean; autoPost: boolean }>();
     if (url && key) {
       try {
@@ -662,7 +901,6 @@ Deno.serve(async (req: Request) => {
       }))
       .filter((s) => s.slotTimestampMs <= nowMs && s.slotTimestampMs + DAY_MS > nowMs);
 
-    // Consultar quais IDs determinísticos já existem hoje no Supabase para evitar duplicação e chamadas redundantes
     const existingIds = new Set<string>();
     if (url && key) {
       try {
@@ -683,7 +921,6 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    // Construir lista de tarefas em falta (dando prioridade ao turno mais recente para responder rápido)
     const missingTasks: Array<{
       postId: string;
       agent: AgentSpec;
@@ -716,58 +953,55 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const realNews = await fetchRealInternetNews();
+    // Buscar notícias reais separadas por agência de notícia (zero alucinação)
+    const [teresaNews, mateusNews, afonsoNews] = await Promise.all([
+      fetchRealNewsForAgent("seed_teresa"),
+      fetchRealNewsForAgent("seed_mateus"),
+      fetchRealNewsForAgent("seed_afonso"),
+    ]);
+    const newsBuckets: Record<string, RealNewsItem[]> = {
+      seed_teresa: teresaNews,
+      seed_mateus: mateusNews,
+      seed_afonso: afonsoNews,
+    };
 
-    const rows = await Promise.all(
+    const fallbackTopicsByAgent: Record<string, string[]> = {
+      seed_carlos: [
+        "Trânsito e enchentes na manhã de Luanda",
+        "O hábito mais curioso nos mercados de bairro",
+        "Compras seguras entre vizinhos e plataformas locais",
+      ],
+      seed_joao: [
+        "O erro número 1 ao negociar no marketplace",
+        "Como responder clientes para fechar venda no mesmo dia",
+        "Sinais de alerta para evitar burlas em entregas",
+      ],
+      seed_marta: [
+        "O custo invisível de dizer sim a tudo",
+        "Porque adiamos conversas difíceis com quem amamos",
+        "Como proteger o foco num dia cheio de ruído",
+      ],
+      seed_nzinga: [
+        "Separar o dinheiro da loja do dinheiro de casa hoje",
+        "Regra simples para saber se um negócio dá lucro real",
+        "Como negociar com fornecedores sem ficar sem stock",
+      ],
+    };
+
+    const maybeRows = await Promise.all(
       missingTasks.map(async (task, i) => {
-        const newsItem = realNews.length > 0
-          ? realNews[(task.agentIdx + task.slot + i) % realNews.length]
+        const bucket = task.agent.isNewsAgent ? (newsBuckets[task.agent.id] ?? []) : [];
+        const newsItem = task.agent.isNewsAgent && bucket.length > 0
+          ? bucket[(task.slot + i) % bucket.length]
           : null;
 
-        const fallbackTopicsByAgent: Record<string, string[]> = {
-          seed_carlos: [
-            "Trânsito e enchentes na manhã de Luanda",
-            "O hábito mais curioso nos mercados de bairro",
-            "Como poupar paciência nas filas e transportes",
-          ],
-          seed_teresa: [
-            newsItem?.title || "Abastecimento de água e energia nos municípios",
-            newsItem?.title || "Circulação nas vias principais de Luanda",
-            newsItem?.title || "Movimento nos serviços e mercados municipais",
-          ],
-          seed_joao: [
-            "O erro número 1 ao negociar no marketplace",
-            "Como responder clientes para fechar venda no mesmo dia",
-            "Sinais de alerta para evitar burlas em entregas",
-          ],
-          seed_mateus: [
-            newsItem?.title || "Custo real da cesta básica esta semana",
-            "Como o câmbio afeta o stock dos pequenos negócios",
-            "Erro silencioso que corrói o lucro mensal",
-          ],
-          seed_marta: [
-            "O custo invisível de dizer sim a tudo",
-            "Porque adiamos conversas difíceis com quem amamos",
-            "Como proteger o foco num dia cheio de ruído",
-          ],
-          seed_afonso: [
-            newsItem?.title || "Rotas logísticas e comércio em África",
-            "Impacto das novas ferramentas digitais nos negócios locais",
-            "Tendências globais que mudam preços cá dentro",
-          ],
-          seed_nzinga: [
-            "Separa o dinheiro da loja do dinheiro de casa hoje",
-            "Regra simples para saber se um negócio dá lucro real",
-            "Como negociar com fornecedores sem ficar sem stock",
-          ],
-        };
+        // Se for empresa de notícias e não houver notícia real no RSS, não publica notícia inventada
+        if (task.agent.isNewsAgent && !newsItem) {
+          return null;
+        }
 
         const agentTopics = fallbackTopicsByAgent[task.agent.id] ?? ["Actualidade em Angola"];
-        const defaultTopic = agentTopics[(task.slot - 1) % agentTopics.length];
-        const topicHint =
-          newsItem && (task.agent.id === "seed_teresa" || task.agent.id === "seed_afonso" || task.agent.id === "seed_mateus")
-            ? `${newsItem.title} — ${newsItem.summary}`
-            : defaultTopic;
+        const topicHint = agentTopics[(task.slot - 1) % agentTopics.length];
 
         const createdTs = task.slotTimestampMs + task.agentIdx * 10_000;
         const generated = await generateEditorialContent({
@@ -777,8 +1011,11 @@ Deno.serve(async (req: Request) => {
           topicHint,
           slot: task.slot,
           slotLabel: task.slotLabel,
-          angleIndex: wat.day + task.slot + task.agentIdx,
+          rotationSeed: wat.day * 3 + task.slot + task.agentIdx,
+          newsItem,
         });
+
+        if (!generated) return null;
 
         return {
           id: task.postId,
@@ -807,6 +1044,8 @@ Deno.serve(async (req: Request) => {
         };
       }),
     );
+
+    const rows = maybeRows.filter((r): r is NonNullable<typeof r> => r !== null);
 
     if (url && key && rows.length > 0) {
       await fetch(`${url}/rest/v1/feed_posts?on_conflict=id`, {

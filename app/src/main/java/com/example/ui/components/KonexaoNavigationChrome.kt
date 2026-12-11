@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.BluetoothConnected
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -123,6 +125,7 @@ import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedPostEntity
 import com.example.util.FormatUtils
+import com.example.util.PublishAttachmentCodec
 
 /**
  * TopAppBar da tela inicial (Feed) da Konexão:
@@ -139,6 +142,8 @@ fun KonexaoTopBar(
     hasActiveFilter: Boolean,
     unreadChatsCount: Int = 0,
     unreadNotificationsCount: Int = 0,
+    isOnline: Boolean = true,
+    isBluetoothP2pActive: Boolean = false,
     scrollBehavior: TopAppBarScrollBehavior? = null,
     onAdminEasterEggTriggered: () -> Unit,
     onProfileClick: () -> Unit,
@@ -149,11 +154,21 @@ fun KonexaoTopBar(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val isDark = isSystemInDarkTheme()
     var tapCount by remember { mutableIntStateOf(0) }
     var lastTapMs by remember { mutableLongStateOf(0L) }
 
     val avatarFile = remember(sellerProfile?.avatarPath) {
         sellerProfile?.avatarPath?.let { repository.resolveMediaFile(it) }?.takeIf { it.exists() }
+    }
+
+    val okGreen = if (isDark) Color(0xFF4ADE80) else Color(0xFF15803D)
+    val offlineRed = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+    val statusColor = if (isOnline) okGreen else offlineRed
+    val statusStripBg = if (isOnline) {
+        if (isDark) Color(0xFF14532D).copy(alpha = 0.65f) else Color(0xFFDCFCE7)
+    } else {
+        if (isDark) Color(0xFF7F1D1D).copy(alpha = 0.70f) else Color(0xFFFEE2E2)
     }
 
     TopAppBar(
@@ -170,10 +185,10 @@ fun KonexaoTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                // Esquerda: Logotipo + "Konexão" com acesso secreto (17 toques -> Admin)
+                // Esquerda: Logotipo + "konexão" (com faixa fina verde/vermelha abaixo) e acesso secreto (17 toques -> Admin)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(12.dp))
@@ -195,7 +210,7 @@ fun KonexaoTopBar(
                                 }
                             }
                         }
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
                         .testTag("topbar_brand_logo"),
                 ) {
                     Surface(
@@ -210,16 +225,61 @@ fun KonexaoTopBar(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    Text(
-                        text = "konexão",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-0.4).sp,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "konexão",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.4).sp,
+                                lineHeight = 18.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = statusStripBg,
+                            border = BorderStroke(0.5.dp, statusColor.copy(alpha = 0.5f)),
+                            modifier = Modifier.testTag("topbar_internet_status_subtitle"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(statusColor),
+                                )
+                                Text(
+                                    text = if (isOnline) "Com Internet" else "Sem Internet",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.5.sp,
+                                        lineHeight = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = statusColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (!isOnline && isBluetoothP2pActive) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.BluetoothConnected,
+                                        contentDescription = "Bluetooth P2P ativo",
+                                        tint = statusColor,
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .testTag("status_bar_p2p_icon"),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
@@ -501,10 +561,11 @@ private fun rememberHighlightedText(
 }
 
 private fun extractSearchSnippet(
-    text: String,
+    rawText: String,
     query: String,
     maxChars: Int = 85,
 ): String {
+    val text = PublishAttachmentCodec.friendlyPreviewText(rawText)
     if (text.length <= maxChars) return text
     val cleanQ = query.trim().lowercase()
     val tokens = if (cleanQ.length == 1) {
@@ -1367,6 +1428,11 @@ fun KonexaoFullscreenSearchOverlay(
                                             shape = RoundedCornerShape(12.dp),
                                         )
                                         .clickable {
+                                            executedQuery = ""
+                                            hasExecutedSearch = false
+                                            selectedCategoryTab = "TODOS"
+                                            onClearSearch()
+                                            onProvinceSelected("Todas")
                                             onClose()
                                             onProductClick(product.id)
                                         },
@@ -1517,7 +1583,15 @@ fun KonexaoFullscreenSearchOverlay(
                                             color = if (isSponsored) Color(0xFFF59E0B) else MaterialTheme.colorScheme.outlineVariant,
                                             shape = RoundedCornerShape(12.dp),
                                         )
-                                        .clickable { onSocialPostClick(post) },
+                                        .clickable {
+                                            executedQuery = ""
+                                            hasExecutedSearch = false
+                                            selectedCategoryTab = "TODOS"
+                                            onClearSearch()
+                                            onProvinceSelected("Todas")
+                                            onClose()
+                                            onSocialPostClick(post)
+                                        },
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(10.dp),
@@ -1528,7 +1602,10 @@ fun KonexaoFullscreenSearchOverlay(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
                                             Text(
-                                                text = rememberHighlightedText(post.title.ifBlank { post.description.take(60) }, executedQuery),
+                                                text = rememberHighlightedText(
+                                                    post.title.ifBlank { PublishAttachmentCodec.friendlyPreviewText(post.description).take(60) },
+                                                    executedQuery,
+                                                ),
                                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,

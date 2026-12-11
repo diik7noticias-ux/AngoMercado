@@ -1,14 +1,18 @@
 package com.example.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.TimeUnit
 import org.w3c.dom.Element
-import java.io.StringReader
-import javax.xml.parsers.DocumentBuilderFactory
 import org.xml.sax.InputSource
+import java.io.StringReader
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import javax.xml.parsers.DocumentBuilderFactory
 
 data class RealNewsArticle(
     val title: String,
@@ -24,16 +28,59 @@ object RealNewsFetcher {
         .readTimeout(12, TimeUnit.SECONDS)
         .build()
 
-    private val rssFeeds = listOf(
-        "https://news.google.com/rss/search?q=Angola&hl=pt-PT&gl=AO&ceid=AO:pt",
-        "https://news.google.com/rss/search?q=Luanda+economia+negócios&hl=pt-PT&gl=AO&ceid=AO:pt",
+    private val localAngolaFeeds = listOf(
+        "https://news.google.com/rss/search?q=Angola+OR+Luanda+infraestrutura+servi%C3%A7os&hl=pt-PT&gl=AO&ceid=AO:pt",
+        "https://news.google.com/rss/search?q=Angola+sociedade+prov%C3%ADncias&hl=pt-PT&gl=AO&ceid=AO:pt",
     )
 
-    suspend fun fetchLiveAngolaNews(): List<RealNewsArticle> = withContext(Dispatchers.IO) {
-        val articles = mutableListOf<RealNewsArticle>()
-        val now = System.currentTimeMillis()
+    private val economyAngolaFeeds = listOf(
+        "https://news.google.com/rss/search?q=Angola+economia+BNA+kwanza+infla%C3%A7%C3%A3o&hl=pt-PT&gl=AO&ceid=AO:pt",
+        "https://news.google.com/rss/search?q=Angola+mercados+neg%C3%B3cios+petr%C3%B3leo&hl=pt-PT&gl=AO&ceid=AO:pt",
+    )
 
-        for (feedUrl in rssFeeds) {
+    private val globalAfricaFeeds = listOf(
+        "https://news.google.com/rss/search?q=Angola+%C3%81frica+com%C3%A9rcio+tecnologia&hl=pt-PT&gl=AO&ceid=AO:pt",
+        "https://news.google.com/rss/search?q=economia+mundial+tecnologia+%C3%81frica&hl=pt-PT&gl=AO&ceid=AO:pt",
+    )
+
+    suspend fun fetchLiveAngolaNews(): List<RealNewsArticle> =
+        fetchFeeds(localAngolaFeeds)
+
+    suspend fun fetchNewsForAgent(
+        agentId: String,
+        topicFilter: String = "",
+    ): List<RealNewsArticle> = withContext(Dispatchers.IO) {
+        val baseFeeds = when (agentId) {
+            "seed_teresa" -> localAngolaFeeds
+            "seed_mateus" -> economyAngolaFeeds
+            "seed_afonso" -> globalAfricaFeeds
+            else -> localAngolaFeeds
+        }
+
+        val cleanFilter = topicFilter.trim()
+        val targetedFeeds = if (cleanFilter.isNotBlank()) {
+            val encoded = URLEncoder.encode("$cleanFilter Angola", "UTF-8")
+            listOf("https://news.google.com/rss/search?q=$encoded&hl=pt-PT&gl=AO&ceid=AO:pt") + baseFeeds
+        } else {
+            baseFeeds
+        }
+
+        fetchFeeds(targetedFeeds)
+    }
+
+    suspend fun fetchAllAgentNewsBuckets(): Map<String, List<RealNewsArticle>> = coroutineScope {
+        val teresaDeferred = async { "seed_teresa" to fetchFeeds(localAngolaFeeds) }
+        val mateusDeferred = async { "seed_mateus" to fetchFeeds(economyAngolaFeeds) }
+        val afonsoDeferred = async { "seed_afonso" to fetchFeeds(globalAfricaFeeds) }
+        listOf(teresaDeferred, mateusDeferred, afonsoDeferred)
+            .awaitAll()
+            .toMap()
+            .filterValues { it.isNotEmpty() }
+    }
+
+    private suspend fun fetchFeeds(feeds: List<String>): List<RealNewsArticle> = withContext(Dispatchers.IO) {
+        val articles = mutableListOf<RealNewsArticle>()
+        for (feedUrl in feeds) {
             try {
                 val req = Request.Builder()
                     .url(feedUrl)
@@ -45,37 +92,12 @@ object RealNewsFetcher {
                     if (!resp.isSuccessful) return@use
                     val xmlBody = resp.body?.string().orEmpty()
                     if (xmlBody.isBlank()) return@use
-
-                    val parsed = parseRssXml(xmlBody)
-                    articles.addAll(parsed)
+                    articles.addAll(parseRssXml(xmlBody))
                 }
             } catch (_: Exception) {
-                // Ignore network errors and continue to fallback / other feeds
+                // Zero-hallucination: nunca inventar notícias se o RSS falhar
             }
         }
-
-        if (articles.isEmpty()) {
-            // Fallback com notícias reais recentes de agências públicas padrão se a rede falhar temporariamente
-            articles.add(
-                RealNewsArticle(
-                    title = "Corredor do Lobito acelera escoamento de minérios e produtos agrícolas",
-                    summary = "A modernização da linha férrea e do porto do Lobito consolida Angola como o principal eixo logístico da região austral de África.",
-                    sourceName = "Google News • Angola",
-                    sourceUrl = "https://news.google.com/search?q=Angola",
-                    publishedAt = now - 3_600_000L,
-                ),
-            )
-            articles.add(
-                RealNewsArticle(
-                    title = "Expansão da fibra ótica e pagamentos digitais impulsiona províncias",
-                    summary = "A interoperabilidade financeira e o aumento da banda larga no interior de Angola facilitam o comércio e o empreendedorismo local.",
-                    sourceName = "Google News • Tecnologia",
-                    sourceUrl = "https://news.google.com/search?q=Angola+tecnologia",
-                    publishedAt = now - 7_200_000L,
-                ),
-            )
-        }
-
         articles.distinctBy { it.title.lowercase() }
     }
 
@@ -91,36 +113,67 @@ object RealNewsFetcher {
                 val node = items.item(i)
                 if (node.nodeType == org.w3c.dom.Node.ELEMENT_NODE) {
                     val element = node as Element
-                    val title = element.getElementsByTagName("title").item(0)?.textContent.orEmpty().trim()
+                    val rawTitle = decodeEntities(element.getElementsByTagName("title").item(0)?.textContent.orEmpty().trim())
                     val link = element.getElementsByTagName("link").item(0)?.textContent.orEmpty().trim()
                     val description = element.getElementsByTagName("description").item(0)?.textContent.orEmpty().trim()
                     val pubDateStr = element.getElementsByTagName("pubDate").item(0)?.textContent.orEmpty().trim()
+                    val xmlSource = decodeEntities(element.getElementsByTagName("source").item(0)?.textContent.orEmpty().trim())
 
-                    if (title.isNotBlank()) {
-                        val cleanTitle = title.substringBefore(" - ").trim()
-                        val sourceName = if (title.contains(" - ")) title.substringAfterLast(" - ").trim() else "Google News Angola"
-                        val cleanSummary = stripHtml(description).take(220)
+                    if (rawTitle.isBlank()) continue
 
-                        list.add(
-                            RealNewsArticle(
-                                title = cleanTitle,
-                                summary = cleanSummary.ifBlank { cleanTitle },
-                                sourceName = sourceName,
-                                sourceUrl = link.ifBlank { "https://news.google.com" },
-                                publishedAt = parseRssDate(pubDateStr),
-                            ),
-                        )
+                    val inferredSource = if (rawTitle.contains(" - ")) {
+                        rawTitle.substringAfterLast(" - ").trim()
+                    } else {
+                        ""
                     }
+                    val sourceName = xmlSource.ifBlank { inferredSource }
+                    if (sourceName.isBlank()) continue
+
+                    val cleanTitle = if (rawTitle.contains(" - ")) {
+                        rawTitle.substringBeforeLast(" - ").trim()
+                    } else {
+                        rawTitle
+                    }
+                    if (cleanTitle.isBlank()) continue
+
+                    val cleanSummary = stripHtml(description)
+                        .removeSuffix(sourceName)
+                        .trim()
+                        .take(220)
+
+                    list.add(
+                        RealNewsArticle(
+                            title = cleanTitle,
+                            summary = cleanSummary.ifBlank { cleanTitle },
+                            sourceName = sourceName,
+                            sourceUrl = link.ifBlank { "https://news.google.com" },
+                            publishedAt = parseRssDate(pubDateStr),
+                        ),
+                    )
                 }
             }
         } catch (_: Exception) {
-            // XML parse error fallback
+            // XML parse error -> return whatever valid items were parsed (zero fabrication)
         }
         return list
     }
 
+    private fun decodeEntities(raw: String): String {
+        return raw
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&nbsp;", " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
     private fun stripHtml(html: String): String {
-        return html.replace(Regex("<[^>]*>"), "").replace("&nbsp;", " ").trim()
+        val noTags = html.replace(Regex("<[^>]*>"), " ")
+        return decodeEntities(noTags)
     }
 
     private fun parseRssDate(dateStr: String): Long {

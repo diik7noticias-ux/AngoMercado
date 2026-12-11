@@ -305,6 +305,7 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         rawTitle: String,
         rawDescription: String,
         selectedUris: List<Uri>,
+        filebinAttachments: List<com.example.util.PublishFileAttachment> = emptyList(),
         onStateChange: (isPublishing: Boolean, errorMessage: String?) -> Unit,
         onSuccess: (SocialFeedPostEntity) -> Unit,
     ) {
@@ -312,14 +313,18 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         val cleanTitle = InputSanitizer.sanitizeText(rawTitle.trim(), InputSanitizer.MAX_PRODUCT_TITLE)
         val cleanDesc = rawDescription.trim()
 
-        if (cleanDesc.isEmpty()) {
-            onStateChange(false, "Escreva a sua mensagem ou reflexão antes de publicar.")
+        if (cleanDesc.isEmpty() && filebinAttachments.isEmpty()) {
+            onStateChange(false, "Escreva a sua mensagem ou anexe um ficheiro antes de publicar.")
             return
         }
         if (InputSanitizer.containsDangerousMarkup(cleanTitle) || InputSanitizer.containsDangerousMarkup(cleanDesc)) {
             onStateChange(false, "O texto contém caracteres ou código não permitido.")
             return
         }
+        val composedDescription = com.example.util.PublishAttachmentCodec.composeDescription(
+            userText = cleanDesc,
+            attachments = filebinAttachments,
+        )
 
         viewModelScope.launch {
             onStateChange(true, null)
@@ -336,7 +341,7 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                     feedType = targetFeed,
                     emotionalCategory = socialCategory,
                     title = cleanTitle,
-                    description = cleanDesc,
+                    description = composedDescription,
                     mediaFilenames = savedPhotos,
                 )
             }.onSuccess { post ->

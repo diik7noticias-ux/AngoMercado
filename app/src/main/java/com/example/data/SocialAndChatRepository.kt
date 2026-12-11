@@ -2,6 +2,7 @@ package com.example.data
 
 import com.example.util.ChatAttachmentCodec
 import com.example.util.InputSanitizer
+import com.example.util.PublishAttachmentCodec
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -145,7 +146,7 @@ class SocialAndChatRepository(
             }
         }
 
-        // Publicações de mercado dos agentes (João Baptista e Dr. Mateus Gaspar)
+        // Publicações de mercado dos agentes (João Baptista; Kwanza Economia News recebe notícias reais no sync)
         if (productDao != null) {
             val marketAgentProducts = seedAgentsService.generateDailyMarketAgentProducts(now)
             marketAgentProducts.forEach { prod ->
@@ -217,9 +218,24 @@ class SocialAndChatRepository(
             }
         }
 
-        // 2. Se houver slots diários (Manhã, Tarde, Noite) em falta no Supabase para os 7 agentes,
+        // 2. Buscar notícias reais via RSS para as 3 empresas de notícias (zero alucinação)
+        val realNewsByAgent = runCatching { RealNewsFetcher.fetchAllAgentNewsBuckets() }.getOrDefault(emptyMap())
+
+        if (productDao != null) {
+            val marketEconomyNews = realNewsByAgent[SeedAgentsService.NEWS_AGENT_ECONOMY_ID].orEmpty()
+            if (marketEconomyNews.isNotEmpty()) {
+                val marketProducts = seedAgentsService.generateDailyMarketAgentProducts(now, marketEconomyNews)
+                marketProducts.forEach { prod ->
+                    if (productDao.getProductById(prod.id) == null) {
+                        productDao.insertProduct(prod)
+                    }
+                }
+            }
+        }
+
+        // 3. Se houver slots diários (Manhã, Tarde, Noite) em falta no Supabase para os 7 agentes,
         // aciona a Edge Function (Mistral, Groq, Gemini e OpenRouter configurados no Supabase)
-        val dueSlotsNow = seedAgentsService.generateDailyAgentPosts(now)
+        val dueSlotsNow = seedAgentsService.generateDailyAgentPosts(now, realNewsByAgent)
         val hasMissingDueSlots = dueSlotsNow.any { it.id !in remoteIds }
         if (hasMissingDueSlots && (now - lastEdgeDueSlotsSyncAt) >= 300_000L) {
             lastEdgeDueSlotsSyncAt = now
@@ -231,9 +247,11 @@ class SocialAndChatRepository(
             }
         }
 
-        // 3. Fallback: garante no Supabase apenas os slots ainda ausentes caso a Edge Function não tenha respondido
+        // 4. Fallback: garante no Supabase apenas os slots ainda ausentes caso a Edge Function não tenha respondido
+        // (Empresas de notícias só entram se houver artigo RSS real verificado em realNewsByAgent)
         val missingDailySeeds = dueSlotsNow.filter { it.id !in remoteIds }
         if (missingDailySeeds.isNotEmpty()) {
+            feedPostDao.upsertAll(missingDailySeeds)
             coroutineScope {
                 missingDailySeeds.map { seedPost ->
                     async { runCatching { cloud.upsertSocialFeedPostCloud(seedPost) } }
@@ -252,9 +270,13 @@ class SocialAndChatRepository(
         mediaFilenames: List<String> = emptyList(),
         authorLocationOverride: String = "",
     ): SocialFeedPostEntity {
-        val cleanDesc = InputSanitizer.requireSafeText(description, "Conteúdo", 1500, required = true, allowNewlines = true)
+        val cleanDesc = InputSanitizer.requireSafeText(description, "Conteúdo", 2400, required = true, allowNewlines = true)
+        val parsedDesc = com.example.util.PublishAttachmentCodec.extract(cleanDesc)
         val rawOrFallbackTitle = title.trim().ifBlank {
-            cleanDesc.lineSequence().firstOrNull()?.take(InputSanitizer.MAX_PRODUCT_TITLE).orEmpty()
+            parsedDesc.cleanText.lineSequence().firstOrNull { it.isNotBlank() }?.take(InputSanitizer.MAX_PRODUCT_TITLE)
+                ?: parsedDesc.attachments.firstOrNull()?.let { att ->
+                    "${com.example.util.PublishAttachmentCodec.kindDisplayLabel(att.kind)} partilhado"
+                }.orEmpty()
         }
         val cleanTitle = InputSanitizer.requireSafeText(
             rawOrFallbackTitle,
@@ -358,7 +380,7 @@ class SocialAndChatRepository(
         if (peerDeviceIds.isEmpty()) return
         val now = System.currentTimeMillis()
         val areaLabel = if (post.feedType == FeedType.MUNDO) "Mundo" else "Comunidade"
-        val snippet = post.title.ifBlank { post.description.take(45) }
+        val snippet = post.title.ifBlank { PublishAttachmentCodec.friendlyPreviewText(post.description).take(45) }
         for (peerId in peerDeviceIds) {
             val notif = AppNotificationEntity(
                 id = "conn_post_${post.id}_$peerId",
@@ -483,7 +505,7 @@ class SocialAndChatRepository(
             val myDeviceId = profile?.deviceId?.trim().orEmpty()
             if (!post.isSeed && post.authorId.isNotBlank() && post.authorId != myDeviceId) {
                 val locSuffix = if (resolvedLoc.isNotBlank()) " ($resolvedLoc)" else ""
-                val titleSnippet = post.title.ifBlank { post.description.take(36) }
+                val titleSnippet = post.title.ifBlank { PublishAttachmentCodec.friendlyPreviewText(post.description).take(36) }
                 val notif = AppNotificationEntity(
                     id = "scom_${comment.id}_${post.authorId}",
                     title = if (parentCommentId.isNullOrBlank()) {
@@ -876,7 +898,7 @@ class SocialAndChatRepository(
             val notif = AppNotificationEntity(
                 id = notifId,
                 title = "Nova publicação de $displayAuthor",
-                message = "\"${post.title.ifBlank { post.description.take(45) }}\" em $areaLabel",
+                message = "\"${post.title.ifBlank { PublishAttachmentCodec.friendlyPreviewText(post.description).take(45) }}\" em $areaLabel",
                 category = "CONNECTION_POST",
                 targetProductId = targetId,
                 openComments = false,
@@ -1304,8 +1326,11 @@ class SocialAndChatRepository(
             val accepted = connectionDao.getAllSnapshot().filter { it.status == ConnectionStatus.ACCEPTED }
             val matchedConn = accepted.firstOrNull { conn ->
                 val connPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, myDeviceId).orEmpty()
-                (nextPeerId.isNotBlank() && connPeerId == nextPeerId) ||
-                    (hint != null && hint.matchesConnection(conn, connPeerId))
+                !ChatIdentityHelper.isParticipantMe(myDeviceId, myPhone, myName, connPeerId, conn.peerPhone, conn.peerName) && (
+                    (nextPeerId.isNotBlank() && connPeerId.equals(nextPeerId, ignoreCase = true)) ||
+                        (nextPeerName.isNotBlank() && nextPeerName != "Contacto Konexão" && conn.peerName.trim().equals(nextPeerName.trim(), ignoreCase = true)) ||
+                        (hint != null && hint.matchesConnection(conn, connPeerId))
+                    )
             }
             if (matchedConn != null) {
                 val connPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(matchedConn.id, myDeviceId).orEmpty()
@@ -1663,29 +1688,42 @@ class SocialAndChatRepository(
                     displayPeerBadge = rc.peerBadge.ifBlank { safeLocal?.peerBadge.orEmpty() }
                 }
 
+                if (myName.isNotBlank() && displayPeerName.trim().equals(myName, ignoreCase = true)) {
+                    displayPeerId = ""
+                    displayPeerName = "Contacto Konexão"
+                    displayPeerPhone = ""
+                    displayPeerAvatar = ""
+                    displayPeerBadge = ""
+                }
+
                 // Se ainda faltar identidade ou parecer ser o próprio utilizador, extrair pista de rc.id + conexões
                 if (displayPeerName == "Contacto Konexão" || displayPeerPhone.isBlank() || displayPeerId.isBlank()) {
                     val hint = ChatIdentityHelper.extractOtherParticipantHint(rc.id, myDeviceId, myPhoneKey, myName)
-                    if (hint != null) {
-                        val matchedConn = accepted.firstOrNull { conn ->
-                            val connPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, myDeviceId).orEmpty()
-                            hint.matchesConnection(conn, connPeerId)
+                    val matchedConn = accepted.firstOrNull { conn ->
+                        val connPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, myDeviceId).orEmpty()
+                        !ChatIdentityHelper.isParticipantMe(myDeviceId, myPhoneKey, myName, connPeerId, conn.peerPhone, conn.peerName) && (
+                            (hint != null && hint.matchesConnection(conn, connPeerId)) ||
+                                (displayPeerId.isNotBlank() && connPeerId.equals(displayPeerId, ignoreCase = true)) ||
+                                (displayPeerName != "Contacto Konexão" && conn.peerName.trim().equals(displayPeerName.trim(), ignoreCase = true))
+                            )
+                    }
+                    if (matchedConn != null) {
+                        val connPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(matchedConn.id, myDeviceId).orEmpty()
+                        displayPeerId = displayPeerId.ifBlank { connPeerId }
+                        if (displayPeerName == "Contacto Konexão" && matchedConn.peerName.isNotBlank()) {
+                            displayPeerName = matchedConn.peerName
                         }
-                        if (matchedConn != null) {
-                            val connPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(matchedConn.id, myDeviceId).orEmpty()
-                            displayPeerId = displayPeerId.ifBlank { connPeerId }
-                            if (displayPeerName == "Contacto Konexão" && matchedConn.peerName.isNotBlank()) {
-                                displayPeerName = matchedConn.peerName
-                            }
-                            displayPeerPhone = displayPeerPhone.ifBlank { matchedConn.peerPhone }
-                            displayPeerBadge = displayPeerBadge.ifBlank { matchedConn.peerBadge }
+                        displayPeerPhone = displayPeerPhone.ifBlank { matchedConn.peerPhone }
+                        displayPeerBadge = displayPeerBadge.ifBlank { matchedConn.peerBadge }
+                        if (ChatIdentityHelper.isCommercialAccount("", matchedConn.peerBadge)) {
+                            displayPeerAccountType = AccountType.STORE
                         }
-                        if (displayPeerId.isBlank() && hint.deviceIdHint.isNotBlank()) {
-                            displayPeerId = hint.deviceIdHint
-                        }
-                        if (displayPeerPhone.isBlank() && hint.phoneHint.isNotBlank()) {
-                            displayPeerPhone = hint.phoneHint
-                        }
+                    }
+                    if (displayPeerId.isBlank() && hint?.deviceIdHint?.isNotBlank() == true) {
+                        displayPeerId = hint.deviceIdHint
+                    }
+                    if (displayPeerPhone.isBlank() && hint?.phoneHint?.isNotBlank() == true) {
+                        displayPeerPhone = hint.phoneHint
                     }
                 }
 
@@ -1725,9 +1763,21 @@ class SocialAndChatRepository(
                         peerAvatar = displayPeerAvatar,
                         peerAccountType = displayPeerAccountType,
                         peerBadge = displayPeerBadge,
-                        initiatorId = myDeviceId.ifBlank { rc.initiatorId },
-                        initiatorName = myName.ifBlank { rc.initiatorName },
-                        initiatorPhone = myPhoneKey.ifBlank { rc.initiatorPhone },
+                        initiatorId = if (isPeerMe && !isInitiatorMe) {
+                            myDeviceId.ifBlank { rc.peerId }
+                        } else {
+                            myDeviceId.ifBlank { rc.initiatorId }
+                        },
+                        initiatorName = if (isPeerMe && !isInitiatorMe) {
+                            myName.ifBlank { rc.peerName }
+                        } else {
+                            myName.ifBlank { rc.initiatorName }
+                        },
+                        initiatorPhone = if (isPeerMe && !isInitiatorMe) {
+                            myPhoneKey.ifBlank { rc.peerPhone }
+                        } else {
+                            myPhoneKey.ifBlank { rc.initiatorPhone }
+                        },
                         initiatorAccountType = if (myName.isNotBlank()) myAccountType else rc.initiatorAccountType,
                         initiatorBadge = if (myName.isNotBlank()) myBadge else rc.initiatorBadge,
                         lastMessageText = ChatAttachmentCodec.friendlyPreviewText(rc.lastMessageText),
@@ -1767,20 +1817,29 @@ class SocialAndChatRepository(
                     }
                     chatDao.upsertMessages(merged)
 
-                    // Se a conversa tinha um peer provisório ou colapsado, corrigir com base no outro remetente e perfil
+                    // Se a conversa tinha um peer provisório ou colapsado, corrigir com base no outro remetente, conexões e perfil
                     val firstPeerMsg = merged.firstOrNull { msg ->
                         !ChatIdentityHelper.isParticipantMe(myDeviceId, myPhoneKey, myName, msg.senderId, "", msg.senderName) &&
                             msg.senderName.isNotBlank() && msg.senderName != "Eu"
                     }
                     if (firstPeerMsg != null) {
                         val conv = chatDao.getConversationById(convId)
-                        val convPeerIsMe = conv != null && ChatIdentityHelper.isParticipantMe(
-                            myDeviceId, myPhoneKey, myName, conv.peerId, conv.peerPhone, conv.peerName,
-                        )
+                        val convPeerIsMe = conv != null && (
+                            ChatIdentityHelper.isParticipantMe(
+                                myDeviceId, myPhoneKey, myName, conv.peerId, conv.peerPhone, conv.peerName,
+                            ) || (myName.isNotBlank() && conv.peerName.trim().equals(myName, ignoreCase = true))
+                            )
                         if (conv != null && (convPeerIsMe || conv.peerName == "Contacto Konexão" || conv.peerPhone.isBlank() || conv.peerAvatar.isBlank())) {
+                            val matchedConn = accepted.firstOrNull { conn ->
+                                val connPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, myDeviceId).orEmpty()
+                                !ChatIdentityHelper.isParticipantMe(myDeviceId, myPhoneKey, myName, connPeerId, conn.peerPhone, conn.peerName) && (
+                                    (firstPeerMsg.senderId.isNotBlank() && connPeerId.equals(firstPeerMsg.senderId, ignoreCase = true)) ||
+                                        conn.peerName.trim().equals(firstPeerMsg.senderName.trim(), ignoreCase = true)
+                                    )
+                            }
                             val seller = cachedSellerLookup(
                                 firstPeerMsg.senderId.ifBlank { if (convPeerIsMe) "" else conv.peerId },
-                                if (convPeerIsMe) "" else conv.peerPhone,
+                                matchedConn?.peerPhone?.ifBlank { "" } ?: if (convPeerIsMe) "" else conv.peerPhone,
                             )
                             val repaired = conv.copy(
                                 peerId = if (convPeerIsMe) {
@@ -1789,22 +1848,34 @@ class SocialAndChatRepository(
                                     conv.peerId.ifBlank { seller?.deviceId.orEmpty().ifBlank { firstPeerMsg.senderId } }
                                 },
                                 peerName = if (convPeerIsMe || conv.peerName == "Contacto Konexão") {
-                                    seller?.name?.ifBlank { firstPeerMsg.senderName } ?: firstPeerMsg.senderName
+                                    seller?.name?.ifBlank { matchedConn?.peerName }?.ifBlank { firstPeerMsg.senderName }
+                                        ?: matchedConn?.peerName?.ifBlank { firstPeerMsg.senderName }
+                                        ?: firstPeerMsg.senderName
                                 } else {
                                     conv.peerName
                                 },
                                 peerPhone = if (convPeerIsMe) {
-                                    seller?.contact.orEmpty()
+                                    seller?.contact?.ifBlank { matchedConn?.peerPhone.orEmpty() } ?: matchedConn?.peerPhone.orEmpty()
                                 } else {
-                                    conv.peerPhone.ifBlank { seller?.contact.orEmpty() }
+                                    conv.peerPhone.ifBlank { seller?.contact?.ifBlank { matchedConn?.peerPhone.orEmpty() } ?: matchedConn?.peerPhone.orEmpty() }
                                 },
                                 peerAvatar = if (convPeerIsMe) {
                                     seller?.avatarPath.orEmpty()
                                 } else {
                                     conv.peerAvatar.ifBlank { seller?.avatarPath.orEmpty() }
                                 },
-                                peerAccountType = if (seller?.isStoreAccount() == true) AccountType.STORE else conv.peerAccountType,
-                                peerBadge = conv.peerBadge.ifBlank { seller?.publicRoleBadge().orEmpty() },
+                                peerAccountType = if (seller?.isStoreAccount() == true ||
+                                    ChatIdentityHelper.isCommercialAccount("", matchedConn?.peerBadge.orEmpty())
+                                ) {
+                                    AccountType.STORE
+                                } else {
+                                    conv.peerAccountType
+                                },
+                                peerBadge = if (convPeerIsMe) {
+                                    seller?.publicRoleBadge()?.ifBlank { matchedConn?.peerBadge.orEmpty() } ?: matchedConn?.peerBadge.orEmpty()
+                                } else {
+                                    conv.peerBadge.ifBlank { seller?.publicRoleBadge()?.ifBlank { matchedConn?.peerBadge.orEmpty() } ?: matchedConn?.peerBadge.orEmpty() }
+                                },
                             )
                             if (repaired != conv) {
                                 chatDao.upsertConversation(repaired)
@@ -1855,6 +1926,18 @@ class SocialAndChatRepository(
 
         val generated = seedAgentsService.generatePostForAgent(agent, topic, category)
         val now = System.currentTimeMillis()
+        val resolvedImages = AgentRepresentativeImages.resolveForContent(
+            agentId = agent.id,
+            title = generated.title,
+            description = generated.description,
+            rawCategory = generated.emotionalCategory,
+        )
+        val isStoreAccount = agent.id in setOf(
+            SeedAgentsService.NEWS_AGENT_LOCAL_ID,
+            "seed_joao",
+            SeedAgentsService.NEWS_AGENT_ECONOMY_ID,
+            SeedAgentsService.NEWS_AGENT_GLOBAL_ID,
+        )
         val post = generated.persistedPost?.copy(
             title = generated.persistedPost.title.take(InputSanitizer.MAX_PRODUCT_TITLE),
             expiresAt = if (generated.persistedPost.expiresAt > 0L) {
@@ -1868,10 +1951,12 @@ class SocialAndChatRepository(
             emotionalCategory = generated.emotionalCategory,
             title = generated.title.take(InputSanitizer.MAX_PRODUCT_TITLE),
             description = generated.description,
+            mediaPathsJson = ProductEntity.encodeStringListJson(resolvedImages.images),
             authorId = agent.id,
             authorName = agent.fullName,
             authorLocation = if (generated.feedType == FeedType.MUNDO) "Luanda / Global" else "Luanda, AO",
             authorBadge = agent.badge,
+            accountType = if (isStoreAccount) AccountType.STORE else AccountType.PERSON,
             isSeed = true,
             likesCount = 0,
             userLiked = false,
@@ -2043,7 +2128,11 @@ object ChatIdentityHelper {
         val nameHint: String = "",
     ) {
         fun matchesConnection(conn: UserConnectionEntity, connPeerId: String): Boolean {
-            if (deviceIdHint.isNotBlank() && connPeerId.isNotBlank() && connPeerId.equals(deviceIdHint, ignoreCase = true)) {
+            val cleanPeerIdNorm = connPeerId.trim().lowercase().filter { it.isLetterOrDigit() || it == '_' }.take(24)
+            val cleanHintNorm = deviceIdHint.trim().lowercase().filter { it.isLetterOrDigit() || it == '_' }.take(24)
+            if (deviceIdHint.isNotBlank() && connPeerId.isNotBlank() &&
+                (connPeerId.equals(deviceIdHint, ignoreCase = true) || (cleanHintNorm.isNotBlank() && cleanPeerIdNorm == cleanHintNorm))
+            ) {
                 return true
             }
             val connPhone = normalizePhoneKey(conn.peerPhone)

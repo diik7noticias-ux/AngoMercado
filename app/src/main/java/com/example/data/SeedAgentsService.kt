@@ -2,6 +2,7 @@ package com.example.data
 
 import android.util.Log
 import com.example.util.CopyWritingPsychologyHelper
+import com.example.util.RetentionFormula
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Calendar
@@ -29,10 +30,18 @@ class SeedAgentsService(
 ) {
     companion object {
         const val AGENT_POST_DURATION_MS: Long = 24L * 3_600_000L
+
+        const val NEWS_AGENT_LOCAL_ID = "seed_teresa"
+        const val NEWS_AGENT_ECONOMY_ID = "seed_mateus"
+        const val NEWS_AGENT_GLOBAL_ID = "seed_afonso"
+
+        const val NEWS_AGENT_LOCAL_NAME = "Radar Angola Notícias"
+        const val NEWS_AGENT_ECONOMY_NAME = "Kwanza Economia News"
+        const val NEWS_AGENT_GLOBAL_NAME = "Giro Global Press"
     }
 
     fun defaultAgents(): List<SeedAgentConfigEntity> = listOf(
-        // 1. Carlos Mendes (Comunidade - Humor, debates urbanos e alertas cotidianos)
+        // 1. Carlos Mendes (Opinião/Humor/Debates - 5 fórmulas rotativas)
         SeedAgentConfigEntity(
             id = "seed_carlos",
             fullName = "Carlos Mendes",
@@ -47,13 +56,13 @@ class SeedAgentsService(
             postsCount = 18,
             repliesCount = 0,
         ),
-        // 2. Teresa Kipupa (Comunidade - Radar Comunitário: Notícias locais e municipais)
+        // 2. Radar Angola Notícias (Empresa - Notícias reais de Angola via RSS + fonte obrigatória)
         SeedAgentConfigEntity(
-            id = "seed_teresa",
-            fullName = "Teresa Kipupa",
+            id = NEWS_AGENT_LOCAL_ID,
+            fullName = NEWS_AGENT_LOCAL_NAME,
             feedScope = FeedType.COMUNIDADE,
             defaultCategory = EmotionalCategory.ALERTA,
-            biography = "Jornalista comunitária focada em notícias locais de Luanda e províncias: saneamento, água, energia, estradas e feiras municipais.",
+            biography = "Agência de notícias locais e nacionais em Angola: províncias, energia, água, estradas e serviços públicos com fonte verificada.",
             badge = "Empresa",
             isActive = true,
             autoPostEnabled = true,
@@ -62,7 +71,7 @@ class SeedAgentsService(
             postsCount = 18,
             repliesCount = 0,
         ),
-        // 3. João Baptista (Mercado - Mentor de Vendas e Negociação)
+        // 3. João Baptista (Educação/Negócios - 5 fórmulas rotativas)
         SeedAgentConfigEntity(
             id = "seed_joao",
             fullName = "João Baptista",
@@ -77,13 +86,13 @@ class SeedAgentsService(
             postsCount = 18,
             repliesCount = 0,
         ),
-        // 4. Dr. Mateus Gaspar (Mercado - Economia & Câmbio Konexão)
+        // 4. Kwanza Economia News (Empresa - Notícias reais de Economia/BNA/Câmbio via RSS + fonte obrigatória)
         SeedAgentConfigEntity(
-            id = "seed_mateus",
-            fullName = "Dr. Mateus Gaspar",
+            id = NEWS_AGENT_ECONOMY_ID,
+            fullName = NEWS_AGENT_ECONOMY_NAME,
             feedScope = FeedType.MERCADO,
             defaultCategory = EmotionalCategory.DEBATE,
-            biography = "Analista de economia e mercados em Angola: cotação do Kwanza, taxas de referência do BNA, preços da cesta básica e tesouraria.",
+            biography = "Portal de notícias económicas e financeiras em Angola: Kwanza, BNA, inflação, cesta básica e mercados com fontes reais verificadas.",
             badge = "Empresa",
             isActive = true,
             autoPostEnabled = true,
@@ -92,7 +101,7 @@ class SeedAgentsService(
             postsCount = 18,
             repliesCount = 0,
         ),
-        // 5. Marta Fernandes (Mundo - Psicologia e Relações)
+        // 5. Marta Fernandes (Psicologia & Relações - 5 fórmulas rotativas)
         SeedAgentConfigEntity(
             id = "seed_marta",
             fullName = "Marta Fernandes",
@@ -107,13 +116,13 @@ class SeedAgentsService(
             postsCount = 18,
             repliesCount = 0,
         ),
-        // 6. Afonso Viana (Mundo - Giro Global: Angola, África e Mundo em 3 turnos)
+        // 6. Giro Global Press (Empresa - Notícias reais África & Mundo via RSS + fonte obrigatória)
         SeedAgentConfigEntity(
-            id = "seed_afonso",
-            fullName = "Afonso Viana",
+            id = NEWS_AGENT_GLOBAL_ID,
+            fullName = NEWS_AGENT_GLOBAL_NAME,
             feedScope = FeedType.MUNDO,
             defaultCategory = "",
-            biography = "Correspondente de assuntos internacionais e tendências globais: Angola de manhã, África à tarde e Mundo à noite.",
+            biography = "Agência noticiosa de atualidade internacional e tecnológica: Angola, África e Mundo com rigor jornalístico e fonte real.",
             badge = "Empresa",
             isActive = true,
             autoPostEnabled = true,
@@ -122,7 +131,7 @@ class SeedAgentsService(
             postsCount = 18,
             repliesCount = 0,
         ),
-        // 7. Prof. Nzinga (Comunidade - Passo a Passo & Tutoriais Práticos)
+        // 7. Prof. Nzinga (Educação Financeira & Tutoriais - 5 fórmulas rotativas)
         SeedAgentConfigEntity(
             id = "seed_nzinga",
             fullName = "Prof. Nzinga",
@@ -146,10 +155,15 @@ class SeedAgentsService(
         emptyList()
 
     /**
-     * Gera publicações 3 vezes por dia (Manhã 08h, Tarde 13h, Noite 19h WAT) para todos os 7 agentes.
-     * Cada publicação tem duração exata de 24 horas (expiresAt = createdAt + 24h).
+     * Gera publicações 3 vezes por dia (Manhã 08h, Tarde 13h, Noite 19h WAT) válidas por 24 horas.
+     * - Os 4 agentes de opinião/educação (Carlos, João, Marta, Nzinga) aplicam as 5 fórmulas rotativas.
+     * - As 3 empresas de notícias (Radar Angola Notícias, Kwanza Economia News, Giro Global Press)
+     *   só publicam quando há notícias reais verificadas em [realNewsByAgent] (zero alucinação).
      */
-    fun generateDailyAgentPosts(now: Long = System.currentTimeMillis()): List<SocialFeedPostEntity> {
+    fun generateDailyAgentPosts(
+        now: Long = System.currentTimeMillis(),
+        realNewsByAgent: Map<String, List<RealNewsArticle>> = emptyMap(),
+    ): List<SocialFeedPostEntity> {
         val result = mutableListOf<SocialFeedPostEntity>()
         val timeZone = TimeZone.getTimeZone("GMT+1") // Fuso horário de Angola (WAT)
 
@@ -168,22 +182,19 @@ class SeedAgentsService(
             dayCal.set(Calendar.MILLISECOND, 0)
             val midnight = dayCal.timeInMillis
 
-            // Slot 1: Manhã (08:00 WAT)
             val slot1Time = midnight + 8 * 3_600_000L
             if (slot1Time <= now && (slot1Time + AGENT_POST_DURATION_MS) > now) {
-                result.addAll(buildSlotPosts(year, dayOfYear, ymd, slot = 1, timestamp = slot1Time))
+                result.addAll(buildSlotPosts(dayOfYear, ymd, slot = 1, timestamp = slot1Time, realNewsByAgent = realNewsByAgent))
             }
 
-            // Slot 2: Tarde (13:00 WAT)
             val slot2Time = midnight + 13 * 3_600_000L
             if (slot2Time <= now && (slot2Time + AGENT_POST_DURATION_MS) > now) {
-                result.addAll(buildSlotPosts(year, dayOfYear, ymd, slot = 2, timestamp = slot2Time))
+                result.addAll(buildSlotPosts(dayOfYear, ymd, slot = 2, timestamp = slot2Time, realNewsByAgent = realNewsByAgent))
             }
 
-            // Slot 3: Noite (19:00 WAT)
             val slot3Time = midnight + 19 * 3_600_000L
             if (slot3Time <= now && (slot3Time + AGENT_POST_DURATION_MS) > now) {
-                result.addAll(buildSlotPosts(year, dayOfYear, ymd, slot = 3, timestamp = slot3Time))
+                result.addAll(buildSlotPosts(dayOfYear, ymd, slot = 3, timestamp = slot3Time, realNewsByAgent = realNewsByAgent))
             }
         }
 
@@ -191,61 +202,69 @@ class SeedAgentsService(
     }
 
     /**
-     * Gera publicações de mercado (boletins e mentorias) para João Baptista e Dr. Mateus Gaspar
-     * para aparecerem organicamente no Mercado (Vitrine).
+     * Gera publicações de mercado para João Baptista (mentoria com fórmulas rotativas)
+     * e para Kwanza Economia News apenas quando houver notícia real verificada em [realEconomyNews].
      */
-    fun generateDailyMarketAgentProducts(now: Long = System.currentTimeMillis()): List<ProductEntity> {
+    fun generateDailyMarketAgentProducts(
+        now: Long = System.currentTimeMillis(),
+        realEconomyNews: List<RealNewsArticle> = emptyList(),
+    ): List<ProductEntity> {
         val result = mutableListOf<ProductEntity>()
         val timeZone = TimeZone.getTimeZone("GMT+1")
         val dayCal = Calendar.getInstance(timeZone).apply { timeInMillis = now }
         val year = dayCal.get(Calendar.YEAR)
         val dayOfYear = dayCal.get(Calendar.DAY_OF_YEAR)
 
-        // 1. Dr. Mateus Gaspar - Boletim Financeiro no Mercado
-        val mateusItem = mateusMorningExchange[(dayOfYear) % mateusMorningExchange.size]
-        val mateusTitle = clampTitle30(mateusItem.first)
-        val mateusResolved = AgentRepresentativeImages.resolveForContent(
-            agentId = "seed_mateus",
-            title = mateusTitle,
-            description = mateusItem.second,
-            seedIndex = dayOfYear * 2,
-        )
-        result.add(
-            ProductEntity(
-                id = "market_bulletin_mateus_${year}_d$dayOfYear",
+        // 1. Kwanza Economia News - Boletim real de economia (somente com RSS verificado)
+        if (realEconomyNews.isNotEmpty()) {
+            val article = realEconomyNews[dayOfYear % realEconomyNews.size]
+            val formula = CopyWritingPsychologyHelper.selectFormula(NEWS_AGENT_ECONOMY_ID, dayOfYear)
+            val (rawTitle, formattedBody) = CopyWritingPsychologyHelper.formatNewsWithFormulaAndSource(article, formula)
+            val mateusTitle = clampTitle30(rawTitle)
+            val mateusResolved = AgentRepresentativeImages.resolveForContent(
+                agentId = NEWS_AGENT_ECONOMY_ID,
                 title = mateusTitle,
-                description = "${mateusItem.second}\n\n📌 Fonte: ${mateusResolved.source}",
-                priceKwanza = 0L,
-                priceOnRequest = false,
-                isNegotiable = false,
-                postMode = ProductPostMode.SELL,
-                category = "Serviços",
-                location = "Mutamba, Luanda",
-                sellerName = "Dr. Mateus Gaspar",
-                sellerContact = "",
-                sellerAvatarPath = "",
-                sellerVerified = true,
-                accountType = AccountType.STORE,
-                originProvince = "Luanda",
-                originMunicipality = "Ingombota",
-                targetProvince = "Luanda",
-                targetMunicipality = "Ingombota",
-                isFeatured = true,
-                sponsoredUntil = now + (24 * 3600_000L),
-                sponsorScope = SponsorScope.NATIONAL,
-                mediaPathsJson = ProductEntity.encodeStringListJson(mateusResolved.images),
-                authorConnectionsCount = 340 + (dayOfYear % 50),
-                likesCount = 38 + (dayOfYear % 20),
-                firesCount = 29 + (dayOfYear % 15),
-                commentsCount = 0,
-                viewsCount = 145 + (dayOfYear % 90),
-                createdAt = now - (2 * 3600_000L),
-                expiresAt = (now - (2 * 3600_000L)) + AGENT_POST_DURATION_MS,
-            ),
-        )
+                description = formattedBody,
+                seedIndex = dayOfYear * 2,
+            )
+            result.add(
+                ProductEntity(
+                    id = "market_bulletin_mateus_${year}_d$dayOfYear",
+                    title = mateusTitle,
+                    description = formattedBody,
+                    priceKwanza = 0L,
+                    priceOnRequest = false,
+                    isNegotiable = false,
+                    postMode = ProductPostMode.SELL,
+                    category = "Serviços",
+                    location = "Mutamba, Luanda",
+                    sellerName = NEWS_AGENT_ECONOMY_NAME,
+                    sellerContact = "",
+                    sellerAvatarPath = "",
+                    sellerVerified = true,
+                    accountType = AccountType.STORE,
+                    originProvince = "Luanda",
+                    originMunicipality = "Ingombota",
+                    targetProvince = "Luanda",
+                    targetMunicipality = "Ingombota",
+                    isFeatured = true,
+                    sponsoredUntil = now + (24 * 3600_000L),
+                    sponsorScope = SponsorScope.NATIONAL,
+                    mediaPathsJson = ProductEntity.encodeStringListJson(mateusResolved.images),
+                    authorConnectionsCount = 340 + (dayOfYear % 50),
+                    likesCount = 38 + (dayOfYear % 20),
+                    firesCount = 29 + (dayOfYear % 15),
+                    commentsCount = 0,
+                    viewsCount = 145 + (dayOfYear % 90),
+                    createdAt = now - (2 * 3600_000L),
+                    expiresAt = (now - (2 * 3600_000L)) + AGENT_POST_DURATION_MS,
+                ),
+            )
+        }
 
-        // 2. João Baptista - Dica de Negócios e Mentoria no Mercado
-        val joaoItem = joaoMorningSales[(dayOfYear) % joaoMorningSales.size]
+        // 2. João Baptista - Dica comercial de vendas no Mercado (5 fórmulas rotativas)
+        val joaoFormula = CopyWritingPsychologyHelper.selectFormula("seed_joao", dayOfYear)
+        val joaoItem = pickFormulaEntry(joaoFormula, joaoEntriesByFormula, dayOfYear)
         val joaoTitle = clampTitle30(joaoItem.first)
         val joaoResolved = AgentRepresentativeImages.resolveForContent(
             agentId = "seed_joao",
@@ -257,7 +276,7 @@ class SeedAgentsService(
             ProductEntity(
                 id = "market_mentoria_joao_${year}_d$dayOfYear",
                 title = joaoTitle,
-                description = "${joaoItem.second}\n\n📌 Fonte: ${joaoResolved.source}",
+                description = joaoItem.second,
                 priceKwanza = 0L,
                 priceOnRequest = false,
                 isNegotiable = false,
@@ -291,32 +310,29 @@ class SeedAgentsService(
     }
 
     private fun buildSlotPosts(
-        year: Int,
         dayOfYear: Int,
         ymd: String,
         slot: Int,
         timestamp: Long,
+        realNewsByAgent: Map<String, List<RealNewsArticle>>,
     ): List<SocialFeedPostEntity> {
-        val posts = mutableListOf<SocialFeedPostEntity>()
-
         val rawPosts = mutableListOf<SocialFeedPostEntity>()
 
-        // 1. Carlos Mendes (Comunidade - Humor, debates urbanos e alertas)
-        val (carlosCat, carlosArticle) = when (slot) {
-            1 -> EmotionalCategory.HUMOR to carlosMorningHumor[(dayOfYear + slot) % carlosMorningHumor.size]
-            2 -> EmotionalCategory.DEBATE to carlosAfternoonDebate[(dayOfYear + slot) % carlosAfternoonDebate.size]
-            else -> EmotionalCategory.ALERTA to carlosEveningAlert[(dayOfYear + slot) % carlosEveningAlert.size]
+        // 1. Carlos Mendes (Opinião/Humor/Debates - 5 fórmulas rotativas)
+        val carlosFormula = CopyWritingPsychologyHelper.selectFormula("seed_carlos", dayOfYear * 3 + slot)
+        val carlosEntry = pickFormulaEntry(carlosFormula, carlosEntriesByFormula, dayOfYear + slot)
+        val carlosCat = when (slot) {
+            1 -> EmotionalCategory.HUMOR
+            2 -> EmotionalCategory.DEBATE
+            else -> EmotionalCategory.ALERTA
         }
-        val carlosLikes = 22 + ((dayOfYear * 7 + slot * 11) % 25)
-        val carlosViews = 75 + ((dayOfYear * 13 + slot * 17) % 120)
-        val carlosConnections = 240 + ((dayOfYear * 7 + slot * 13) % 180)
         rawPosts.add(
             SocialFeedPostEntity(
                 id = "seed_slot_carlos_${ymd}_s${slot}",
                 feedType = FeedType.COMUNIDADE,
                 emotionalCategory = carlosCat,
-                title = carlosArticle.first,
-                description = carlosArticle.second,
+                title = carlosEntry.first,
+                description = carlosEntry.second,
                 authorId = "seed_carlos",
                 authorName = "Carlos Mendes",
                 authorLocation = when (slot) {
@@ -327,53 +343,45 @@ class SeedAgentsService(
                 authorBadge = "Verificado",
                 accountType = AccountType.PERSON,
                 isSeed = true,
-                likesCount = carlosLikes,
+                likesCount = 22 + ((dayOfYear * 7 + slot * 11) % 25),
                 commentsCount = 0,
-                viewsCount = carlosViews,
-                authorConnectionsCount = carlosConnections,
+                viewsCount = 75 + ((dayOfYear * 13 + slot * 17) % 120),
+                authorConnectionsCount = 240 + ((dayOfYear * 7 + slot * 13) % 180),
                 createdAt = timestamp,
             ),
         )
 
-        // 2. Teresa Kipupa (Comunidade - Radar Comunitário: Notícias locais e municipais)
-        val (teresaCat, teresaNews) = when (slot) {
-            1 -> EmotionalCategory.ALERTA to teresaMorningLuandaNews[(dayOfYear + slot) % teresaMorningLuandaNews.size]
-            2 -> EmotionalCategory.DEBATE to teresaAfternoonProvinceNews[(dayOfYear + slot) % teresaAfternoonProvinceNews.size]
-            else -> EmotionalCategory.ALERTA to teresaEveningMunicipalWrap[(dayOfYear + slot) % teresaEveningMunicipalWrap.size]
+        // 2. Radar Angola Notícias (Empresa - Apenas notícias reais de Angola via RSS + fonte obrigatória)
+        val teresaArticles = realNewsByAgent[NEWS_AGENT_LOCAL_ID].orEmpty()
+        if (teresaArticles.isNotEmpty()) {
+            val article = teresaArticles[(dayOfYear + slot) % teresaArticles.size]
+            val formula = CopyWritingPsychologyHelper.selectFormula(NEWS_AGENT_LOCAL_ID, dayOfYear * 3 + slot)
+            val (newsTitle, newsBody) = CopyWritingPsychologyHelper.formatNewsWithFormulaAndSource(article, formula)
+            rawPosts.add(
+                SocialFeedPostEntity(
+                    id = "seed_slot_teresa_${ymd}_s${slot}",
+                    feedType = FeedType.COMUNIDADE,
+                    emotionalCategory = if (slot == 2) EmotionalCategory.DEBATE else EmotionalCategory.ALERTA,
+                    title = newsTitle,
+                    description = newsBody,
+                    authorId = NEWS_AGENT_LOCAL_ID,
+                    authorName = NEWS_AGENT_LOCAL_NAME,
+                    authorLocation = "Luanda, Angola",
+                    authorBadge = "Empresa",
+                    accountType = AccountType.STORE,
+                    isSeed = true,
+                    likesCount = 25 + ((dayOfYear * 5 + slot * 13) % 22),
+                    commentsCount = 0,
+                    viewsCount = 85 + ((dayOfYear * 11 + slot * 19) % 130),
+                    authorConnectionsCount = 310 + ((dayOfYear * 5 + slot * 11) % 170),
+                    createdAt = timestamp + 10_000L,
+                ),
+            )
         }
-        val teresaLikes = 25 + ((dayOfYear * 5 + slot * 13) % 22)
-        val teresaViews = 85 + ((dayOfYear * 11 + slot * 19) % 130)
-        val teresaConnections = 310 + ((dayOfYear * 5 + slot * 11) % 170)
-        rawPosts.add(
-            SocialFeedPostEntity(
-                id = "seed_slot_teresa_${ymd}_s${slot}",
-                feedType = FeedType.COMUNIDADE,
-                emotionalCategory = teresaCat,
-                title = teresaNews.first,
-                description = teresaNews.second,
-                authorId = "seed_teresa",
-                authorName = "Teresa Kipupa",
-                authorLocation = teresaNews.third,
-                authorBadge = "Empresa",
-                accountType = AccountType.STORE,
-                isSeed = true,
-                likesCount = teresaLikes,
-                commentsCount = 0,
-                viewsCount = teresaViews,
-                authorConnectionsCount = teresaConnections,
-                createdAt = timestamp + 10_000L,
-            ),
-        )
 
-        // 3. João Baptista (Mercado - Mentor de Vendas)
-        val joaoArticle = when (slot) {
-            1 -> joaoMorningSales[(dayOfYear + slot) % joaoMorningSales.size]
-            2 -> joaoAfternoonFinance[(dayOfYear + slot) % joaoAfternoonFinance.size]
-            else -> joaoEveningEthics[(dayOfYear + slot) % joaoEveningEthics.size]
-        }
-        val joaoLikes = 18 + ((dayOfYear * 5 + slot * 7) % 22)
-        val joaoViews = 65 + ((dayOfYear * 11 + slot * 15) % 110)
-        val joaoConnections = 280 + ((dayOfYear * 5 + slot * 11) % 190)
+        // 3. João Baptista (Educação Comercial - 5 fórmulas rotativas)
+        val joaoFormula = CopyWritingPsychologyHelper.selectFormula("seed_joao", dayOfYear * 3 + slot + 1)
+        val joaoArticle = pickFormulaEntry(joaoFormula, joaoEntriesByFormula, dayOfYear + slot)
         rawPosts.add(
             SocialFeedPostEntity(
                 id = "seed_slot_joao_${ymd}_s${slot}",
@@ -391,57 +399,45 @@ class SeedAgentsService(
                 authorBadge = "Loja Oficial",
                 accountType = AccountType.STORE,
                 isSeed = true,
-                likesCount = joaoLikes,
+                likesCount = 18 + ((dayOfYear * 5 + slot * 7) % 22),
                 commentsCount = 0,
-                viewsCount = joaoViews,
-                authorConnectionsCount = joaoConnections,
+                viewsCount = 65 + ((dayOfYear * 11 + slot * 15) % 110),
+                authorConnectionsCount = 280 + ((dayOfYear * 5 + slot * 11) % 190),
                 createdAt = timestamp + 20_000L,
             ),
         )
 
-        // 4. Dr. Mateus Gaspar (Mercado - Economia & Câmbio Konexão)
-        val mateusArticle = when (slot) {
-            1 -> mateusMorningExchange[(dayOfYear + slot) % mateusMorningExchange.size]
-            2 -> mateusAfternoonCommodities[(dayOfYear + slot) % mateusAfternoonCommodities.size]
-            else -> mateusEveningTreasury[(dayOfYear + slot) % mateusEveningTreasury.size]
+        // 4. Kwanza Economia News (Empresa - Apenas notícias reais económicas via RSS + fonte obrigatória)
+        val mateusArticles = realNewsByAgent[NEWS_AGENT_ECONOMY_ID].orEmpty()
+        if (mateusArticles.isNotEmpty()) {
+            val article = mateusArticles[(dayOfYear + slot) % mateusArticles.size]
+            val formula = CopyWritingPsychologyHelper.selectFormula(NEWS_AGENT_ECONOMY_ID, dayOfYear * 3 + slot + 1)
+            val (newsTitle, newsBody) = CopyWritingPsychologyHelper.formatNewsWithFormulaAndSource(article, formula)
+            rawPosts.add(
+                SocialFeedPostEntity(
+                    id = "seed_slot_mateus_${ymd}_s${slot}",
+                    feedType = FeedType.COMUNIDADE,
+                    emotionalCategory = EmotionalCategory.DEBATE,
+                    title = newsTitle,
+                    description = newsBody,
+                    authorId = NEWS_AGENT_ECONOMY_ID,
+                    authorName = NEWS_AGENT_ECONOMY_NAME,
+                    authorLocation = "Mutamba, Luanda",
+                    authorBadge = "Empresa",
+                    accountType = AccountType.STORE,
+                    isSeed = true,
+                    likesCount = 32 + ((dayOfYear * 9 + slot * 7) % 24),
+                    commentsCount = 0,
+                    viewsCount = 98 + ((dayOfYear * 17 + slot * 13) % 150),
+                    authorConnectionsCount = 350 + ((dayOfYear * 9 + slot * 15) % 180),
+                    createdAt = timestamp + 30_000L,
+                ),
+            )
         }
-        val mateusLikes = 32 + ((dayOfYear * 9 + slot * 7) % 24)
-        val mateusViews = 98 + ((dayOfYear * 17 + slot * 13) % 150)
-        val mateusConnections = 350 + ((dayOfYear * 9 + slot * 15) % 180)
-        rawPosts.add(
-            SocialFeedPostEntity(
-                id = "seed_slot_mateus_${ymd}_s${slot}",
-                feedType = FeedType.COMUNIDADE,
-                emotionalCategory = EmotionalCategory.DEBATE,
-                title = mateusArticle.first,
-                description = mateusArticle.second,
-                authorId = "seed_mateus",
-                authorName = "Dr. Mateus Gaspar",
-                authorLocation = when (slot) {
-                    1 -> "Mutamba, Luanda"
-                    2 -> "Talatona, Luanda"
-                    else -> "Luanda, AO"
-                },
-                authorBadge = "Empresa",
-                accountType = AccountType.STORE,
-                isSeed = true,
-                likesCount = mateusLikes,
-                commentsCount = 0,
-                viewsCount = mateusViews,
-                authorConnectionsCount = mateusConnections,
-                createdAt = timestamp + 30_000L,
-            ),
-        )
 
-        // 5. Marta Fernandes (Mundo - Reflexões e Psicologia Prática)
-        val martaArticle = when (slot) {
-            1 -> martaMorningPsychology[(dayOfYear + slot) % martaMorningPsychology.size]
-            2 -> martaAfternoonRelations[(dayOfYear + slot) % martaAfternoonRelations.size]
-            else -> martaEveningReflection[(dayOfYear + slot) % martaEveningReflection.size]
-        }
-        val martaLikes = 28 + ((dayOfYear * 9 + slot * 13) % 28)
-        val martaViews = 92 + ((dayOfYear * 17 + slot * 19) % 140)
-        val martaConnections = 310 + ((dayOfYear * 9 + slot * 17) % 200)
+        // 5. Marta Fernandes (Psicologia & Relações - 5 fórmulas rotativas)
+        val martaFormula = CopyWritingPsychologyHelper.selectFormula("seed_marta", dayOfYear * 3 + slot + 2)
+        val martaArticle = pickFormulaEntry(martaFormula, martaEntriesByFormula, dayOfYear + slot)
         rawPosts.add(
             SocialFeedPostEntity(
                 id = "seed_slot_marta_${ymd}_s${slot}",
@@ -459,53 +455,49 @@ class SeedAgentsService(
                 authorBadge = "Verificado",
                 accountType = AccountType.PERSON,
                 isSeed = true,
-                likesCount = martaLikes,
+                likesCount = 28 + ((dayOfYear * 9 + slot * 13) % 28),
                 commentsCount = 0,
-                viewsCount = martaViews,
-                authorConnectionsCount = martaConnections,
+                viewsCount = 92 + ((dayOfYear * 17 + slot * 19) % 140),
+                authorConnectionsCount = 310 + ((dayOfYear * 9 + slot * 17) % 200),
                 createdAt = timestamp + 40_000L,
             ),
         )
 
-        // 6. Afonso Viana (Mundo - Giro Global: Manhã Angola, Tarde África, Noite Mundo)
-        val afonsoArticle = when (slot) {
-            1 -> afonsoMorningAngola[(dayOfYear + slot) % afonsoMorningAngola.size]
-            2 -> afonsoAfternoonAfrica[(dayOfYear + slot) % afonsoAfternoonAfrica.size]
-            else -> afonsoEveningGlobal[(dayOfYear + slot) % afonsoEveningGlobal.size]
+        // 6. Giro Global Press (Empresa - Apenas notícias reais África/Mundo via RSS + fonte obrigatória)
+        val afonsoArticles = realNewsByAgent[NEWS_AGENT_GLOBAL_ID].orEmpty()
+        if (afonsoArticles.isNotEmpty()) {
+            val article = afonsoArticles[(dayOfYear + slot) % afonsoArticles.size]
+            val formula = CopyWritingPsychologyHelper.selectFormula(NEWS_AGENT_GLOBAL_ID, dayOfYear * 3 + slot + 2)
+            val (newsTitle, newsBody) = CopyWritingPsychologyHelper.formatNewsWithFormulaAndSource(article, formula)
+            rawPosts.add(
+                SocialFeedPostEntity(
+                    id = "seed_slot_afonso_${ymd}_s${slot}",
+                    feedType = FeedType.MUNDO,
+                    emotionalCategory = "",
+                    title = newsTitle,
+                    description = newsBody,
+                    authorId = NEWS_AGENT_GLOBAL_ID,
+                    authorName = NEWS_AGENT_GLOBAL_NAME,
+                    authorLocation = when (slot) {
+                        1 -> "Luanda, Angola"
+                        2 -> "África • Redação"
+                        else -> "Mundo • Redação"
+                    },
+                    authorBadge = "Empresa",
+                    accountType = AccountType.STORE,
+                    isSeed = true,
+                    likesCount = 30 + ((dayOfYear * 7 + slot * 15) % 30),
+                    commentsCount = 0,
+                    viewsCount = 105 + ((dayOfYear * 19 + slot * 23) % 160),
+                    authorConnectionsCount = 330 + ((dayOfYear * 7 + slot * 19) % 190),
+                    createdAt = timestamp + 50_000L,
+                ),
+            )
         }
-        val afonsoLikes = 30 + ((dayOfYear * 7 + slot * 15) % 30)
-        val afonsoViews = 105 + ((dayOfYear * 19 + slot * 23) % 160)
-        val afonsoConnections = 330 + ((dayOfYear * 7 + slot * 19) % 190)
-        rawPosts.add(
-            SocialFeedPostEntity(
-                id = "seed_slot_afonso_${ymd}_s${slot}",
-                feedType = FeedType.MUNDO,
-                emotionalCategory = "",
-                title = afonsoArticle.first,
-                description = afonsoArticle.second,
-                authorId = "seed_afonso",
-                authorName = "Afonso Viana",
-                authorLocation = when (slot) {
-                    1 -> "Luanda, Angola"
-                    2 -> "Joanesburgo / Luanda"
-                    else -> "Genebra / Luanda"
-                },
-                authorBadge = "Empresa",
-                accountType = AccountType.STORE,
-                isSeed = true,
-                likesCount = afonsoLikes,
-                commentsCount = 0,
-                viewsCount = afonsoViews,
-                authorConnectionsCount = afonsoConnections,
-                createdAt = timestamp + 50_000L,
-            ),
-        )
 
-        // 7. Prof. Nzinga (Comunidade - Passo a Passo & Tutoriais Práticos)
-        val nzingaArticle = nzingaTutorials[(dayOfYear + slot) % nzingaTutorials.size]
-        val nzingaLikes = 24 + ((dayOfYear * 11 + slot * 9) % 24)
-        val nzingaViews = 88 + ((dayOfYear * 13 + slot * 21) % 135)
-        val nzingaConnections = 295 + ((dayOfYear * 7 + slot * 17) % 160)
+        // 7. Prof. Nzinga (Educação Financeira & Tutoriais - 5 fórmulas rotativas)
+        val nzingaFormula = CopyWritingPsychologyHelper.selectFormula("seed_nzinga", dayOfYear * 3 + slot + 3)
+        val nzingaArticle = pickFormulaEntry(nzingaFormula, nzingaEntriesByFormula, dayOfYear + slot)
         rawPosts.add(
             SocialFeedPostEntity(
                 id = "seed_slot_nzinga_${ymd}_s${slot}",
@@ -523,10 +515,10 @@ class SeedAgentsService(
                 authorBadge = "Verificado",
                 accountType = AccountType.PERSON,
                 isSeed = true,
-                likesCount = nzingaLikes,
+                likesCount = 24 + ((dayOfYear * 11 + slot * 9) % 24),
                 commentsCount = 0,
-                viewsCount = nzingaViews,
-                authorConnectionsCount = nzingaConnections,
+                viewsCount = 88 + ((dayOfYear * 13 + slot * 21) % 135),
+                authorConnectionsCount = 295 + ((dayOfYear * 7 + slot * 17) % 160),
                 createdAt = timestamp + 60_000L,
                 expiresAt = (timestamp + 60_000L) + AGENT_POST_DURATION_MS,
             ),
@@ -556,6 +548,16 @@ class SeedAgentsService(
         }
     }
 
+    private fun pickFormulaEntry(
+        formula: RetentionFormula,
+        map: Map<RetentionFormula, List<Pair<String, String>>>,
+        seed: Int,
+    ): Pair<String, String> {
+        val list = map[formula].orEmpty().ifEmpty { map.values.flatten() }
+        val positiveSeed = if (seed < 0) -seed else seed
+        return list[positiveSeed % list.size]
+    }
+
     private fun clampTitle30(raw: String): String {
         val clean = raw.trim().replace(Regex("\\s+"), " ")
         if (clean.length <= 30) return clean
@@ -564,401 +566,146 @@ class SeedAgentsService(
         return if (lastSpace >= 12) cut.substring(0, lastSpace).trimEnd(',', '.', ':', ';', '-') else cut
     }
 
-    // --- REPOSITÓRIO EDITORIAL RICO DE ARTIGOS ANGOLANOS (TÍTULOS ATÉ 30 CARACTERES) ---
+    // --- REPOSITÓRIO EDITORIAL DOS 4 AGENTES DE OPINIÃO E EDUCAÇÃO COM AS 5 FÓRMULAS ---
 
-    // 1. CARLOS MENDES (Comunidade - Humor, debates e alertas cotidianos)
-    private val carlosMorningHumor = listOf(
-        "O enigma do candongueiro" to
-            "Quem nunca ouviu o cobrador gritar 'só falta um' e quando entra repara que o carro ainda está vazio? O luandense tem uma paciência invejável no trânsito matinal! Deixem a vossa reação de quem já viveu isso.",
-        "Desconto no São Paulo" to
-            "Dizer 'tia faz só um preço de parente' já salvou o orçamento de muita gente. O comércio informal em Luanda é uma verdadeira escola de diplomacia, carisma e amizade espontânea.",
-        "O famoso 'já estou a sair'" to
-            "Em Angola devíamos patentear o 'tempo do amigo'. Quando dizem que já estão a dobrar a esquina, é sinal de que o ferro de engomar ainda está a aquecer!",
-        "Gerador que acorda o bairro" to
-            "Comprado com a promessa de não fazer barulho, mas quando arranca parece que aterrou um Boeing na varanda. Quem tem vizinho com esse gerador deixe aqui um coração de apoio!",
-        "Condomínio às 6 da manhã" to
-            "Mensagens de 'Bom dia com Deus' em letras brilhantes e, logo a seguir, um debate acalorado sobre quem deixou o tanque sem água. A convivência urbana em Luanda não para!",
-        "Pão quente pelo caminho" to
-            "Comprar dez pães na esquina e chegar a casa com sete porque três foram comidos pelo caminho ainda quentes. Tradição inegociável de quem madruga em Angola!",
-        "Calor ao som de kizomba" to
-            "Não importa o calor nem o trânsito da Deolinda Rodrigues: se o táxi tiver uma boa música a tocar, metade do cansaço do dia desaparece logo.",
-    )
-
-    private val carlosAfternoonDebate = listOf(
-        "Sinal ou pagamento no ato?" to
-            "Para quem vende no Mercado, exigir sinal evita desistências à última hora ou afasta compradores honestos? Qual tem sido a vossa experiência prática nas províncias?",
-        "Reciclagem começa na rua" to
-            "Se cada rua organizasse um ponto de recolha e separação de garrafas, Luanda e Benguela seriam muito mais limpas. A mudança começa na nossa porta antes de cobrar os outros.",
-        "Kixiquila e microcrédito" to
-            "O sistema tradicional de kixiquila já financiou milhares de bancas e lojas em Angola. Como podemos modernizar esse modelo com apoio digital e transparência?",
-        "Valorizar o feito em Angola" to
-            "Valorizar o calçado, o vestuário e os produtos feitos em Angola é o caminho mais rápido para gerar emprego jovem sustentável fora do setor petrolífero.",
-        "Energia solar vale a pena?" to
-            "Com o custo do combustível e manutenção, a energia solar residencial já compensa em muitas zonas de Talatona e Viana. Vamos debater custos e retorno!",
-        "Mobilidade nas nossas cidades" to
-            "Mais autocarros articulados ou frotas de carrinhas organizadas por rotas fixas? O que faria a diferença real no dia-a-dia de quem estuda e trabalha longe?",
-        "Ofícios técnicos com procura" to
-            "Canalização, eletricidade, soldadura e mecânica moderna têm procura garantida em todas as províncias. Devemos incentivar mais os cursos profissionais.",
-    )
-
-    private val carlosEveningAlert = listOf(
-        "Cuidado com PDF falso" to
-            "Nunca entregue mercadoria sem consultar o saldo disponível diretamente no seu aplicativo bancário ou terminal. Capturas de ecrã e PDFs editados são comuns à noite!",
-        "Entregas em locais seguros" to
-            "Evite becos escuros ou endereços desconhecidos após o pôr do sol. Combine sempre em bombas de combustível, entradas de shoppings ou esquadras policiais.",
-        "Proteja o seu BI e dados" to
-            "Nunca envie fotografias do seu BI a perfis não verificados nem compartilhe códigos de segurança recebidos por SMS. A segurança digital é responsabilidade de todos.",
-        "Preços baixos demais: alerta" to
-            "Desconfie de preços muito abaixo do valor de mercado para produtos caros. Vendedores verificados com telefone confirmado oferecem muito mais segurança.",
-        "Teste eletrónicos ao comprar" to
-            "Ao comprar telemóveis, televisores ou geradores usados, exija testar o funcionamento completo e verifique se o número de série corresponde à fatura original.",
-        "O que fazer em caso de burla" to
-            "Guarde sempre capturas de ecrã da negociação, número de telefone do vendedor e comprovativo da transação. Apresente queixa formal junto das autoridades competentes.",
-        "Vigilância solidária na rua" to
-            "Iluminar a frente das nossas residências e avisar o grupo da rua sobre movimentos suspeitos fortalece a segurança de todo o bairro.",
-    )
-
-    // 2. TERESA KIPUPA (Radar Comunitário: Notícias locais e municipais)
-    private val teresaMorningLuandaNews = listOf(
-        Triple(
-            "Obras na Estrada da Samba",
-            "As equipas de manutenção viária concluíram a repavimentação de dois troços críticos entre o Rocha Pinto e a Corimba. O trânsito matinal flui com menor tempo de espera para quem segue em direção ao centro de Luanda.",
-            "Maianga, Luanda",
+    // 1. CARLOS MENDES (Humor Urbano, Debates & Segurança Comunitária)
+    private val carlosEntriesByFormula: Map<RetentionFormula, List<Pair<String, String>>> = mapOf(
+        RetentionFormula.CONTRADICTION to listOf(
+            "Sair cedo nem sempre chega" to
+                "Toda a gente acha que acordar às 5h30 resolve o trânsito de Luanda. Mas na prática, metade das filas acontece porque toda a gente sai à mesma hora no mesmo troço! O segredo não é só sair cedo — é combinar rotas alternativas e horários inteligentes. Na tua zona, a que horas o trânsito trava menos?",
+            "Barato que sai caro no fim" to
+                "Muita gente acredita que comprar no vendedor mais barato poupa dinheiro. O paradoxo? Quando o artigo avaria em 48 horas e ninguém atende o telefone, pagas o dobro do valor! Garantir contacto verificado e teste no ato sai sempre mais económico. Já caíste nessa?",
         ),
-        Triple(
-            "Novo chafariz ativo em Viana",
-            "Moradores do Km 30 e zonas adjacentes contam agora com um chafariz de grande capacidade e reforço na rede secundária da EPAL. A medida beneficia mais de 4.000 famílias que dependiam exclusivamente de camiões-cisterna.",
-            "Viana, Luanda",
+        RetentionFormula.PROBLEM_CONSEQUENCE_SOLUTION to listOf(
+            "Cuidado com PDF editado" to
+                "Entregar mercadoria só olhando para um print de transferência enviado no chat virou armadilha comum. A consequência é perder o produto e ficar sem resposta no número. A solução simples: abra o aplicativo do banco e confirme o saldo disponível antes de passar o saco. Já viste algum golpe assim?",
+            "Gerador na varanda do prédio" to
+                "Ligar gerador sem revisão perto das janelas do vizinho parece normal até a noite inteira virar dor de cabeça coletiva. O desgaste destrói a convivência do prédio. Combinar horários de silêncio e manutenção simples resolve metade das queixas do condomínio. No teu bairro já houve acordo parecido?",
         ),
-        Triple(
-            "Limpeza comunitária Cacuaco",
-            "Jovens voluntários e a administração municipal recolheram mais de 15 toneladas de resíduos sólidos junto à orla marítima e aos mercados informais. O apelo foca na conservação das valas e descarte correto.",
-            "Cacuaco, Luanda",
+        RetentionFormula.TWO_OPTIONS to listOf(
+            "Sinal ou pagamento no ato?" to
+                "Quando compras algo online em Luanda, há duas escolas: pagar um sinal antes para reservar ou pagar apenas em mãos num local público. Qual preferes? Na prática, encontros em bombas movimentadas ou shoppings com conferência na hora dão mais paz aos dois lados. Qual escolhes?",
+            "Candongueiro ou sair a pé?" to
+                "No pico das 17h na Deolinda Rodrigues: esperas 40 minutos por um carro 'que já só falta um' ou caminhas duas paragens à frente? Quem anda duas paragens apanha vaga com menos stress e metade da espera. O que costumas fazer?",
         ),
-        Triple(
-            "Cursos gratuitos no Cazenga",
-            "O centro de formação profissional do Cazenga abriu inscrições gratuitas para eletricidade residencial, corte e costura e informática prática. A iniciativa visa capacitar mais de 300 jovens no primeiro trimestre.",
-            "Cazenga, Luanda",
+        RetentionFormula.FIRST_STEP_EVOLUTION_RESULT to listOf(
+            "Rua limpa começa num saco" to
+                "O primeiro passo aqui na rua foi simples: dois vizinhos colocaram tambores identificados junto ao muro. Na segunda semana, mais quatro casas passaram a separar garrafas e horários de recolha. Resultado final: zero valas entupidas na época das chuvas. Farias isso na tua rua?",
+            "Compra segura sem pressa" to
+                "Comecei por exigir testar sempre o carregador e o ecrã antes de abrir a carteira. Com o tempo, passei também a pedir encontro junto à esquadra ou centro comercial. O resultado: anos de compras em segunda mão sem uma única dor de cabeça. Que cuidado nunca dispensas?",
         ),
-        Triple(
-            "Luz LED na Av. 21 de Janeiro",
-            "A substituição de lâmpadas antigas por postes solares e tecnologia LED reduz pontos escuros e reforça a segurança de peões e condutores que circulam entre o Aeroporto e o Morro Bento.",
-            "Talatona, Luanda",
-        ),
-        Triple(
-            "Feira de frescos no Kilamba",
-            "Mais de 40 pequenos produtores locais marcaram presença na praça central da centralidade do Kilamba com couve, tomate, cebola e fruta a preços até 30% mais acessíveis do que nos supermercados.",
-            "Kilamba, Luanda",
-        ),
-        Triple(
-            "Manutenção ENDE hoje em Belas",
-            "A ENDE informa que haverá intervenção técnica programada entre as 09h e as 14h para instalação de novos transformadores. Moradores do Benfica e Ramiros devem tomar as devidas precauções com eletrodomésticos.",
-            "Belas, Luanda",
+        RetentionFormula.GOAL_OBSTACLE_OVERCOME to listOf(
+            "Chegar a tempo sem stress" to
+                "O objetivo era cruzar a cidade para uma reunião às 8h sem perder a manhã inteira. O obstáculo? Um bloqueio inesperado na via principal logo às 7h. A superação veio ao avisar logo o grupo do bairro e desviar por via secundária antes do nó fechar. Costumas planear plano B de rota?",
+            "Vender rápido sem burlas" to
+                "Queria despachar um portátil antigo rápido sem perder tempo com curiosos. O obstáculo foram três perfis a insistirem em enviar estafeta com comprovativo falso. Superei filtrando apenas quem aceita entrega presencial e conferência no Multicaixa Express. Já enfrentaste isso?",
         ),
     )
 
-    private val teresaAfternoonProvinceNews = listOf(
-        Triple(
-            "Porto do Lobito bate recorde",
-            "O corredor logístico do Lobito registou um aumento de 22% no tráfego de contentores e produtos agrícolas destinados ao interior do país. O dinamismo gera centenas de empregos diretos nas alfândegas e transportes.",
-            "Lobito, Benguela",
+    // 2. JOÃO BAPTISTA (Comércio Local, Vendas & Negociação)
+    private val joaoEntriesByFormula: Map<RetentionFormula, List<Pair<String, String>>> = mapOf(
+        RetentionFormula.CONTRADICTION to listOf(
+            "Baixar preço não vende mais" to
+                "A maioria dos vendedores acha que cortar o preço é a única forma de vender rápido. Mas o comprador desconfia do que parece barato demais e prefere quem responde em minutos com fotos reais! Clareza vende mais do que desconto forçado. Concordas?",
+            "Vender fiado afunda a banca" to
+                "Parece que vender fiado a conhecidos aumenta a clientela do mês. Na verdade, quando o capital fica preso na rua, ficas sem dinheiro para repor o stock que realmente gira! Trocar fiado por reserva organizada salva o negócio. Já passaste por isso?",
         ),
-        Triple(
-            "Feira agrícola no Huambo",
-            "Mais de 60 cooperativas de Caála, Bailundo e Huambo expõem colheitas com preços competitivos para revenda. A produção desta época beneficiou de chuvas regulares e melhoria nas sementes selecionadas.",
-            "Huambo, Centro",
+        RetentionFormula.PROBLEM_CONSEQUENCE_SOLUTION to listOf(
+            "Fotos escuras travam vendas" to
+                "Publicar um ótimo produto com foto tremida e sem detalhe faz o cliente deslizar o dedo em dois segundos. A consequência? Meses com o artigo parado mesmo sendo bom. A solução: fotografe perto da janela com luz natural e mostre três ângulos limpos. Já testaste?",
+            "Misturar loja com feira" to
+                "Tirar dinheiro da caixa todos os dias para despesas de casa destrói o giro sem dares conta. Quando chega a hora de comprar ao fornecedor, o dinheiro sumiu. A solução prática: define um valor fixo semanal para casa e não toques no resto da caixa. Fazes essa separação?",
         ),
-        Triple(
-            "Obras na Serra da Leba",
-            "A circulação entre Lubango e Namibe está mais segura com a finalização dos muros de gabião e sinalização refletora nas curvas mais sinuosas. A estrada é vital para o abastecimento de pescado e rochas ornamentais.",
-            "Lubango, Huíla",
+        RetentionFormula.TWO_OPTIONS to listOf(
+            "Responder seco ou acolher?" to
+                "Cliente manda mensagem: 'Ainda disponível?'. Opção A: responder só 'Sim'. Opção B: 'Bom dia! Sim, está disponível em Talatona e entrego hoje'. Qual fecha mais? A opção B reduz dúvidas logo na primeira troca e dobra a taxa de fecho no mesmo dia. Como costumas responder?",
+            "Desconto isolado ou kit?" to
+                "Ao vender um telemóvel: baixas 5.000 Kz no preço ou ofereces capa + película pelo preço cheio? O kit preserva a tua margem e faz o cliente sentir que ganhou muito mais valor na compra. Qual funciona melhor na tua loja?",
         ),
-        Triple(
-            "Café do Amboim mecanizado",
-            "A mecanização do processamento do café arábica e robusta no Cuanza Sul promete elevar a qualidade do produto exportável e valorizar o rendimento das famílias rurais na próxima safra.",
-            "Gabela, Cuanza Sul",
+        RetentionFormula.FIRST_STEP_EVOLUTION_RESULT to listOf(
+            "Títulos que vendem sozinhos" to
+                "O primeiro passo foi trocar 'Vendo telemóvel bom' por 'Samsung A54 128GB Caixa'. Na semana seguinte, as mensagens dobraram com compradores já decididos e menos perguntas soltas. Resultado final: venda fechada em 48 horas sem desgaste. Os teus títulos dizem logo o essencial?",
+            "Pós-venda traz indicações" to
+                "Comecei a mandar uma mensagem simples dois dias após cada entrega: 'Correu tudo bem com o produto?'. Em poucos meses, metade dos novos pedidos passou a vir de primos e amigos indicados. O resultado foi uma clientela fiel sem gastar em anúncio. Fazes pós-venda?",
         ),
-        Triple(
-            "Fuba do Uíge abastece o país",
-            "Camionistas vindos de Luanda e Malanje carregam diariamente dezenas de toneladas de fuba de qualidade superior diretamente dos produtores da Damba e Negage.",
-            "Uíge, Norte",
-        ),
-        Triple(
-            "Nova ala pediátrica Cabinda",
-            "A nova unidade dispõe de 60 camas, serviços de imagiologia moderna e farmácia hospitalar abastecida, diminuindo a necessidade de transferências para outras províncias.",
-            "Cabinda, Norte",
-        ),
-        Triple(
-            "Rega agrícola em Calandula",
-            "Sistemas de rega por gravidade permitem cultivar hortaliças o ano inteiro sem depender unicamente da estação chuvosa, estabilizando os preços na praça local.",
-            "Calandula, Malanje",
+        RetentionFormula.GOAL_OBSTACLE_OVERCOME to listOf(
+            "Construir loja de confiança" to
+                "O objetivo era conquistar clientes fixos mesmo competindo com dezenas de vendedores iguais. O obstáculo foi a desconfiança natural nas compras online. Superei mostrando defeitos reais antes do encontro, cumprindo a hora exata e entregando em embalagem limpa. O que gera mais confiança para ti?",
+            "Ter sempre stock em alta" to
+                "A meta era nunca perder venda por falta de mercadoria no fim do mês. O obstáculo era a subida repentina dos preços no fornecedor. A superação veio ao guardar 15% de cada venda numa reserva só para reposição antecipada. Já aplicas essa reserva?",
         ),
     )
 
-    private val teresaEveningMunicipalWrap = listOf(
-        Triple(
-            "Farmácias e esquadras de turno",
-            "Consulte os contactos de emergência e esquadras de proximidade do seu município. Manter os números da polícia e dos bombeiros da sua zona guardados no telefone faz toda a diferença.",
-            "Luanda, AO",
+    // 3. MARTA FERNANDES (Psicologia Prática, Relações & Bem-Estar)
+    private val martaEntriesByFormula: Map<RetentionFormula, List<Pair<String, String>>> = mapOf(
+        RetentionFormula.CONTRADICTION to listOf(
+            "Dizer sim demais afasta" to
+                "Quase toda a gente acredita que dizer 'sim' a todos mantém a paz nas relações. A contradição? Quem nunca coloca limites acumula ressentimento silencioso e explode pela coisa mais pequena meses depois. Limites claros no início protegem o respeito e o amor. Já notaste isso?",
+            "Estar ocupado não é avançar" to
+                "Muitos acham que um dia cheio de tarefas significa progresso real. Mas o excesso de correria serve muitas vezes para adiar a única conversa ou decisão difícil que mudaria a semana. Fazer menos, com direção clara, traz mais resultado. O que tens adiado?",
         ),
-        Triple(
-            "Vacinação infantil municipal",
-            "Pais e encarregados de educação são convidados a atualizar os boletins de vacinas das crianças até aos 5 anos. O atendimento decorre de segunda a sábado nos postos municipais.",
-            "Luanda, AO",
+        RetentionFormula.PROBLEM_CONSEQUENCE_SOLUTION to listOf(
+            "Atacar com 'tu nunca' trava" to
+                "Começar uma conversa difícil no casal com 'tu nunca' ou 'tu sempre' ativa logo o modo defesa no outro. A consequência é discutir sobre quem tem razão em vez de resolver o problema. A solução: descreva o facto concreto e como se sentiu sem acusar. Já experimentaste?",
+            "Ecrãs na cama roubam lucidez" to
+                "Rolar notícias e mensagens até adormecer parece descanso, mas mantém o cérebro em estado de alerta constante. No dia seguinte, a paciência cai e a ansiedade dispara. Desligar o telemóvel 30 minutos antes de dormir devolve calma e clareza. Consegues fazer essa pausa?",
         ),
-        Triple(
-            "Horário de recolha de lixo",
-            "Coloque o lixo bem ensacado nos contentores entre as 18h e as 20h para facilitar a recolha das brigadas municipais e evitar a dispersão de resíduos durante a madrugada.",
-            "Luanda, AO",
+        RetentionFormula.TWO_OPTIONS to listOf(
+            "Responder quente ou pausar?" to
+                "Diante de uma provocação em casa ou no trabalho: respondes no calor do segundo ou pedes 15 minutos de pausa para respirar? Quem pausa evita dizer palavras que levam meses para cicatrizar e escolhe a resposta com maturidade. O que costumas escolher?",
+            "Perdoar é igual a confiar?" to
+                "Há duas ideias comuns: ou perdoas e voltas logo ao mesmo nível de proximidade, ou carregas mágoa para sempre. Na prática, o equilíbrio saudável é perdoar para soltar o peso interno, enquanto observas se houve mudança real antes de reabrir portas. Concordas?",
         ),
-        Triple(
-            "Poupar água nas horas de pico",
-            "Verifique se as torneiras e boias das cisternas estão bem vedadas. Evitar desperdícios garante que a pressão da água chegue com mais força a todas as ruas da comunidade.",
-            "Luanda, AO",
+        RetentionFormula.FIRST_STEP_EVOLUTION_RESULT to listOf(
+            "Manhã calma muda o dia" to
+                "O primeiro passo foi não abrir mensagens nos primeiros 20 minutos ao acordar. Com os dias, a cabeça deixou de começar o dia em modo urgência para resolver problemas dos outros. Resultado final: foco mais firme e decisões com metade da ansiedade. Como são os teus primeiros 20 minutos?",
+            "Finanças claras no casal" to
+                "Começar por sentar 20 minutos por mês com papel e caneta reduz silêncios pesados sobre contas e apoios familiares. À medida que ambos veem o plano inteiro, a culpa vira equipa. Resultado: menos atritos escondidos e metas comuns reais. Conversam abertamente sobre contas em casa?",
         ),
-        Triple(
-            "Reuniões de bairro e melhorias",
-            "Participe nas reuniões mensais do conselho de auscultação social do seu município. A voz dos munícipes é a melhor ferramenta para definir prioridades de iluminação e asfalto.",
-            "Luanda, AO",
-        ),
-        Triple(
-            "Apoio aos idosos da zona",
-            "Pequenos gestos como ajudar nas compras da praça ou verificar se o vizinho idoso tem água em casa fortalecem o espírito comunitário genuinamente angolano.",
-            "Luanda, AO",
-        ),
-        Triple(
-            "Rotas seguras para o regresso",
-            "Com as obras pontuais de manutenção, acompanhe as vias desimpedidas e conduza com cautela redobrada, respeitando os limites de velocidade nas zonas residenciais.",
-            "Luanda, AO",
+        RetentionFormula.GOAL_OBSTACLE_OVERCOME to listOf(
+            "Proteger a paz emocional" to
+                "O objetivo era atravessar uma fase de pressão no trabalho sem levar irritação para a família. O obstáculo? O ruído constante e cobranças de última hora ao fim do dia. A superação veio ao criar um ritual de transição de 10 minutos antes de entrar em casa. Como desligas do trabalho?",
+            "Sair da paralisia ansiosa" to
+                "A meta era retomar projetos pessoais adiados há meses. O obstáculo era a mente tentar prever dez problemas de uma vez e travar a ação. Superei escrevendo no papel apenas o próximo passo possível para hoje. Que pequeno passo podes dar hoje?",
         ),
     )
 
-    // 3. JOÃO BAPTISTA (Mercado - Mentor de Vendas)
-    private val joaoMorningSales = listOf(
-        "Boas fotos vendem o dobro" to
-            "Aproveite a luz natural da manhã para fotografar os seus artigos. Limpe as lentes do telemóvel e mostre o produto de vários ângulos para gerar confiança imediata.",
-        "Resposta rápida fecha vendas" to
-            "Compradores online são decididos: quem responde em minutos com educação e clareza tem 80% mais hipóteses de fechar a venda no mesmo dia.",
-        "Transparência fideliza cliente" to
-            "Nunca esconda pequenos riscos ou desgastes de itens em segunda mão. A transparência fideliza clientes que voltarão a comprar consigo sempre.",
-        "Preço justo sem perder margem" to
-            "Estude os preços praticados na sua província, considere os custos de transporte e ofereça pequenas vantagens em vez de cortar o preço pela metade.",
-        "Atendimento cordial converte" to
-            "Um cumprimento cordial como 'Bom dia, estimadíssimo! Em que posso ajudar?' cria uma ponte de respeito imediata no chat da Konexão.",
-        "Kits aumentam cada venda" to
-            "Se vende telemóveis, ofereça capa e película com um pequeno desconto conjunto. O cliente economiza tempo e você aumenta o volume de faturação.",
-        "Títulos claros atraem buscas" to
-            "Títulos diretos como 'Samsung A54 128GB Caixa' são encontrados muito mais rápido na pesquisa do que apenas 'Telemóvel para vender'.",
-    )
-
-    private val joaoAfternoonFinance = listOf(
-        "Separe contas: loja e casa" to
-            "Misturar o lucro do negócio com o dinheiro da feira de casa é a causa número um do fecho de pequenos comércios. Estabeleça um pró-labore fixo para si.",
-        "Reserva de 15% para stock" to
-            "Guarde pelo menos 15% de cada margem de lucro para garantir stock mesmo quando os preços de importação e câmbio sofrem variações.",
-        "Bons prazos com fornecedores" to
-            "A pontualidade nos pagamentos constrói um histórico limpo. Fornecedores preferem dar margens a quem cumpre a palavra com rigor.",
-        "Registe cada Kwanza gasto" to
-            "Não confie apenas na memória. Registar entradas e saídas todos os dias permite identificar onde o dinheiro está a escorrer sem perceber.",
-        "Kixiquila para compra em lote" to
-            "Participar em grupos de entreajuda confiáveis permite comprar lotes maiores de mercadoria com descontos de atacado vantajosos.",
-        "Risco das vendas fiadas" to
-            "Vender fiado a conhecidos sem limites claros corrói o capital de giro. Defina políticas amigáveis mas firmes de pagamento na entrega.",
-        "Reinvista o lucro nos 1ºs anos" to
-            "Nos primeiros dois anos, o maior volume do lucro deve ser reinvestido em variedade de produtos e melhoria do atendimento.",
-    )
-
-    private val joaoEveningEthics = listOf(
-        "Pós-venda traz indicações" to
-            "Dois dias após a entrega, pergunte: 'Olá! O produto está a funcionar como esperado?'. Esse carinho gera recomendações espontâneas para familiares e amigos.",
-        "Converta queixas em confiança" to
-            "Se um cliente teve problemas, resolva depressa com humildade e empatia. Clientes bem atendidos após um imprevisto tornam-se os mais fiéis defensores da sua loja.",
-        "Selo verificado fecha negócios" to
-            "Completar a verificação de BI e manter o número de contacto sempre ativo na Konexão transmite a segurança que fecha grandes negócios.",
-        "Embalagem limpa valoriza mais" to
-            "Mesmo para entregas simples em mão, um saco limpo e bem fechado valoriza o produto e demonstra profissionalismo autêntico.",
-        "Parcerias entre vendedores" to
-            "Se um cliente procura algo que você não tem no momento, recomende um colega de confiança. A generosidade comercial sempre volta em dobro.",
-        "Entregas por rota poupam tempo" to
-            "Agrupar entregas no mesmo município ou bairro poupa tempo precioso no trânsito e reduz custos de combustível e táxi.",
-        "Palavra cumprida constrói nome" to
-            "Em Angola, quem cumpre o que promete às horas marcadas conquista o mercado. Seja o vendedor em quem todos confiam de olhos fechados.",
-    )
-
-    // 4. DR. MATEUS GASPAR (Mercado - Economia & Câmbio Konexão)
-    private val mateusMorningExchange = listOf(
-        "Câmbio BNA: leitura matinal" to
-            "O Banco Nacional de Angola (BNA) mantém a taxa de câmbio de referência estável. No mercado de rua e operadores informais, o spread mantém-se estreito com procura controlada por divisas. Comerciantes devem planear liquidez em Kz com 48h de antecedência.",
-        "Dólar e margem de importação" to
-            "A volatilidade no par USD/AOA exige que os importadores cotem mercadorias com margens ajustadas de segurança. Dica de tesouraria: evite fechar encomendas a descoberto sem confirmação prévia da taxa de conversão bancária.",
-        "Liquidez Multicaixa Express" to
-            "As câmaras de compensação bancária operam com liquidação fluida no sistema EMIS. O Multicaixa Express regista tempo de resposta rápido para transferências instantâneas entre bancos comerciais em Luanda.",
-        "Euro e compra de máquinas" to
-            "Com a valorização recente do Euro nos mercados europeus, o custo de aquisição de máquinas e peças industriais exige atenção redobrada. Recomenda-se comparar fornecedores locais antes de ordenar envios internacionais.",
-        "Taxa BNA e crédito comercial" to
-            "A taxa básica de juro do BNA continua a orientar as taxas de desconto nos créditos comerciais. Pequenos empresários devem priorizar financiamento por tesouraria própria e rotação rápida de inventário.",
-        "Proteger reservas em Kwanza" to
-            "Manter excesso de Kwanza parado na conta corrente sem rentabilidade expõe o capital à inflação. A conversão oportuna em stock de alta rotatividade é uma das formas mais seguras de preservar valor patrimonial.",
-        "Fluxo comercial de fim de mês" to
-            "Com o pagamento de salários a aproximar-se, o comércio a retalho prepara-se para maior fluxo de consumo. Assegure que as suas contas Multicaixa e métodos de pagamento estão 100% operacionais.",
-    )
-
-    private val mateusAfternoonCommodities = listOf(
-        "Preços de arroz e óleo hoje" to
-            "Nos entrepostos comerciais de Luanda e Benguela, o saco de arroz de 25kg e a caixa de óleo vegetal mantêm estabilidade de preços com a entrada regular de novos lotes pelos portos. Acompanhe as variações grossistas.",
-        "Campo nacional reduz inflação" to
-            "Produtos agrícolas nacionais provenientes do Cuanza Sul, Malanje e Huambo têm ajudado a suavizar a inflação dos alimentos frescos. Apoiar a produção nacional fortalece o poder de compra de todo o país.",
-        "Açúcar e fuba nas praças" to
-            "O fornecimento de fuba e açúcar refinado decorre com normalidade nas principais praças de Luanda e Huíla. Vendedores retalhistas que compram em conjunto conseguem descontos de atacado até 12%.",
-        "Pescado nacional em alta" to
-            "A oferta de peixe congelado nacional registou ligeiro aumento nas docas de Luanda e Namibe, aliviando a pressão sobre as carnes importadas. Bom momento para restauradores e quitandeiras negociarem lotes frescos.",
-        "Frete entre Huambo e Luanda" to
-            "O frete rodoviário entre Huambo e Luanda mantém-se equilibrado graças às melhorias nas vias principais. O tempo de trânsito mais curto preserva a frescura dos produtos e reduz perdas pós-colheita.",
-        "Custos de energia nas lojas" to
-            "A estabilidade no fornecimento de gasóleo para geradores comerciais garante a continuidade das arcas frigoríficas e lojas nos municípios sem interrupções operacionais.",
-        "Transparência na tabela ganha" to
-            "Manter transparência nas tabelas de preços afixadas gera confiança nos clientes e evita notificações de fiscalização. A lealdade do consumidor conquista-se na coerência dos preços praticados.",
-    )
-
-    private val mateusEveningTreasury = listOf(
-        "Fecho de caixa sem erros" to
-            "No fim do dia de trabalho, concilie sempre o saldo das vendas em dinheiro vivo com os extratos das transferências Multicaixa. A disciplina diária é o maior escudo contra perdas invisíveis.",
-        "Regra dos três terços no caixa" to
-            "Divida o faturamento bruto em: 1/3 para custos diretos e reposição de stock, 1/3 para despesas operacionais fixas e 1/3 para lucro líquido e reinvestimento no negócio.",
-        "Conferir saldo antes de enviar" to
-            "Para negócios acima de 100.000 Kz, nunca entregue os artigos sem verificação pessoal do extrato na agência bancária ou no aplicativo oficial. Não confie em notificações SMS de remetentes desconhecidos.",
-        "Crédito a 30 dias com mérito" to
-            "Compradores com registo limpo e histórico de cumprimento pontual têm legitimidade para solicitar pagamentos a 15 ou 30 dias, libertando liquidez imediata para outras oportunidades.",
-        "NIF e obrigações em dia" to
-            "O pagamento pontual das contribuições fiscais e a atualização do NIF comercial na Konexão evitam multas pesadas e abrem portas para contratação com grandes instituições.",
-        "Fazer excedentes renderem" to
-            "Considere aplicações bancárias a prazo ou títulos do tesouro para valores excedentários que não precisem de ser mobilizados nas próximas semanas. Faça o seu dinheiro trabalhar por si.",
-        "Consistência constrói capital" to
-            "O sucesso nos negócios não se mede apenas pelos lucros de um único dia, mas pela consistência com que se constrói credibilidade, clientes fiéis e capital próprio ao longo do ano.",
-    )
-
-    // 5. MARTA FERNANDES (Mundo - Psicologia Aplicada, Casamento e Inteligência Emocional)
-    private val martaMorningPsychology = listOf(
-        "Dopamina matinal e foco" to
-            "Nos primeiros 20 minutos ao acordar, o cérebro está altamente sugestionável. Evitar redes sociais logo pela manhã reduz a reatividade ao stresse e preserva a atenção para decisões difíceis.",
-        "Descanso é estratégia mental" to
-            "Confundir exaustão com produtividade leva ao esgotamento silencioso. Pausas deliberadas consolidam a memória, reduzem erros de julgamento e aumentam a clareza nas negociações.",
-        "Disciplina vence motivação" to
-            "Esperar sentir vontade para agir entrega a sua vida ao acaso. Pequenos rituais diários — mesmo de 10 minutos — criam previsibilidade neurológica e autoconfiança sólida.",
-        "Ansiedade pede movimento" to
-            "A mente entra em pânico quando tenta resolver dez problemas futuros de uma só vez. Escreva o que preocupa, separe o que depende de si e execute apenas o próximo passo possível.",
-        "Autocompaixão não é fraqueza" to
-            "Criticar-se com dureza após um erro paralisa a aprendizagem. Analise o que falhou com rigor técnico, mas trate a si mesmo com a firmeza respeitosa que daria a um bom amigo.",
-        "O círculo real de controlo" to
-            "Grande parte do cansaço emocional vem de tentar controlar pessoas, trânsito e passado. Invista 90% da sua energia apenas nas suas escolhas, limites e preparação.",
-        "Coragem antes da perfeição" to
-            "O perfecionismo é muitas vezes medo disfarçado de exigência. Projetos e mudanças reais amadurecem no terreno, ajustando a rota com humildade e dados concretos.",
-    )
-
-    private val martaAfternoonRelations = listOf(
-        "Casamento: diálogo sem ataque" to
-            "Quando uma conversa começa com 'tu nunca' ou 'tu sempre', o parceiro entra em defesa e deixa de ouvir. Fale sobre o facto concreto e sobre o que sentiu — a ponte permanece aberta.",
-        "Escuta que desarma conflitos" to
-            "Muitos casais e colegas discutem por ego, não por solução. Repetir o que entendeu antes de responder ('o que me queres dizer é...') evita metade dos desentendimentos graves.",
-        "Finanças claras no casamento" to
-            "O silêncio sobre dívidas, apoios familiares ou metas de poupança corrói a confiança conjugal. Alinhar orçamento a dois com transparência mensal protege o afeto da pressão do dinheiro.",
-        "Limites protegem o amor" to
-            "Dizer 'sim' para agradar enquanto acumula ressentimento acaba por desgastar qualquer relação. Limites ditos com calma e respeito mostram onde você começa e preservam a paz em casa.",
-        "Reparação rápida após atritos" to
-            "Casais maduros não são os que nunca discutem, mas os que sabem baixar a tensão cedo. Um pedido sincero de pausa ou um gesto de respeito após a tempestade vale mais que orgulho.",
-        "Escolha quem celebra consigo" to
-            "Observe quem muda de assunto quando você partilha uma conquista e quem se alegra genuinamente. Relações adultas saudáveis exigem reciprocidade, lealdade e ausência de competição oculta.",
-        "Perdão lúcido e limites" to
-            "Perdoar liberta você da prisão da mágoa, mas reconciliar exige mudança real de comportamento. Pode desejar paz a alguém e, ainda assim, manter distância prudente para se proteger.",
-    )
-
-    private val martaEveningReflection = listOf(
-        "Higiene do sono e decisões" to
-            "Dormir menos de seis horas prejudica o córtex pré-frontal quase tanto quanto exaustão aguda. Desligar ecrãs 40 minutos antes de deitar protege o humor e a lucidez no dia seguinte.",
-        "Gratidão com os pés no chão" to
-            "Gratidão inteligente não é ignorar problemas reais, mas treinar o olhar para reconhecer o que já funciona. Esse equilíbrio reduz o cortisol e devolve esperança prática.",
-        "O silêncio organiza a alma" to
-            "Quem vive rodeado de ruído constante raramente escuta os próprios sinais internos. Reserve dez minutos à noite sem estímulos para avaliar se a sua rotina serve os seus valores.",
-        "Não carregue o amanhã hoje" to
-            "Antecipar cenários trágicos na cama não evita crises; apenas consome a lucidez de que precisará amanhã. Planeie em cinco minutos num caderno e permita que o corpo descanse.",
-        "Reconciliar-se com o passado" to
-            "Julgar as suas escolhas antigas com a maturidade de hoje é injusto. Naquela altura decidiu com a consciência e os recursos que tinha; hoje pode transformar a lição em sabedoria.",
-        "Mesa sem ecrãs une a família" to
-            "Vinte minutos de conversa real durante o jantar, sem notificações à mesa, fortalecem a segurança emocional dos filhos e lembram ao casal que são equipa antes de serem agendas.",
-        "Clareza vale mais que pressa" to
-            "Antes de dormir, pergunte: 'Estou ocupado ou estou a avançar na direção certa?'. Corrigir um grau na rota hoje evita quilómetros de desgaste inútil ao longo do ano.",
-    )
-
-    // 6. AFONSO VIANA (Mundo - Giro Global em 3 turnos: Manhã Angola, Tarde África, Noite Mundo)
-    private val afonsoMorningAngola = listOf(
-        "Corredor do Lobito em alta" to
-            "A modernização da linha férrea e do porto do Lobito acelera o escoamento de minérios e produtos agrícolas de Angola para os mercados internacionais. O projeto consolida o país como um dos principais eixos logísticos da região.",
-        "Fibra ótica e pagos digitais" to
-            "A expansão da cobertura de banda larga e a interoperabilidade de pagamentos móveis no país aceleram a inclusão financeira de milhares de cidadãos em províncias do interior como Lunda Sul e Moxico.",
-        "Porto do Caio em nova fase" to
-            "As infraestruturas marítimas de águas profundas em Cabinda reforçam a autonomia portuária e facilitam a atracagem de navios porta-contentores de grande calado sem necessidade de transbordo.",
-        "Grãos no Uíge e Malanje" to
-            "O investimento em sementes certificadas e tecnologia de colheita permite aos agricultores nacionais abastecer os moinhos locais com milho e soja de padrão internacional.",
-        "Têxtil angolana exporta mais" to
-            "As fábricas têxteis nacionais voltam a fornecer vestuário de trabalho e tecidos de algodão para países vizinhos, sinalizando a diversificação da pauta de exportações de Angola.",
-        "Centrais solares no sul" to
-            "A entrada em funcionamento de parques solares em Benguela e Huíla diversifica a matriz energética e reduz a dependência de combustíveis fósseis nas comunidades isoladas.",
-        "Turismo histórico valorizado" to
-            "Mbanza Kongo e o património arquitetónico do Lubango e Benguela ganham visibilidade em roteiros turísticos culturais, estimulando a hotelaria e a restauração local.",
-    )
-
-    private val afonsoAfternoonAfrica = listOf(
-        "ZLECAf corta tarifas em África" to
-            "A Área de Livre Comércio Continental Africana dá passos firmes na eliminação gradual de tarifas entre os Estados-membros, promovendo o intercâmbio de bens manufaturados de Norte a Sul do continente.",
-        "Fintechs lideram em África" to
-            "O ecossistema africano de tecnologia financeira atrai novo capital de risco com soluções de pagamento móvel, microcrédito e seguros agrícolas desenvolvidos à medida da realidade do continente.",
-        "Energia limpa no continente" to
-            "Projetos de energia renovável no deserto do Sara e nas bacias hidrográficas da África Central prometem fornecer eletricidade a mais de 100 milhões de cidadãos até 2030.",
-        "Café e cacau com mais valor" to
-            "Produtores da Costa do Marfim, Gana e Etiópia investem no processamento local de grãos, garantindo maior margem de lucro nos mercados globais de cafés especiais.",
-        "Ferrovias da SADC em expansão" to
-            "A integração de linhas férreas entre Angola, Zâmbia, RDC e África do Sul promete baratear o custo do frete terrestre em mais de 35% nos próximos anos.",
-        "Juventude empreendedora" to
-            "Relatórios internacionais destacam que o continente africano tem a população mais jovem e empreendedora do mundo, criando soluções pioneiras em agritech e edtech.",
-        "Parcerias África e Europa" to
-            "Os debates em Adis Abeba enfatizam investimentos na industrialização verde, capacitação profissional e transformação digital de pequenas e médias empresas.",
-    )
-
-    private val afonsoEveningGlobal = listOf(
-        "Juros globais e emergentes" to
-            "A Reserva Federal dos EUA e o Banco Central Europeu mantêm monitorização atenta sobre a inflação global. O equilíbrio nas taxas de juro dita o fluxo de capital para as economias emergentes.",
-        "IA e trabalho em Genebra" to
-            "Fóruns internacionais em Genebra discutem diretrizes éticas e programas de requalificação profissional diante da rápida evolução de ferramentas generativas na indústria e nos serviços.",
-        "Rotas marítimas normalizam" to
-            "O tráfego de grandes cargueiros e porta-contentores nas principais rotas marítimas mundiais normaliza-se, mantendo as taxas de frete global em níveis previsíveis para importadores.",
-        "Minerais críticos em alta" to
-            "A procura mundial por cobre, lítio e cobalto para veículos elétricos e armazenamento de energia renovável coloca África no centro das parcerias estratégicas mundiais.",
-        "E-commerce abre fronteiras" to
-            "Plataformas digitais e parcerias aduaneiras simplificadas permitem que artesãos e criadores de conteúdos de países em desenvolvimento alcancem compradores em todos os continentes.",
-        "Telescópios revelam o cosmos" to
-            "Observatórios astronómicos internacionais divulgam imagens fascinantes de sistemas estelares distantes, demonstrando a importância da cooperação científica transfronteiriça.",
-        "Pontes num mundo conectado" to
-            "Num mundo interligado, os desafios e oportunidades partilham-se além-fronteiras. O conhecimento e a empatia continuam a ser as pontes mais sólidas entre as culturas humanas.",
-    )
-
-    // 7. PROF. NZINGA (Comunidade - Passo a Passo & Tutoriais Práticos)
-    private val nzingaTutorials = listOf(
-        "Como calcular o lucro real" to
-            "Sabias que 80% dos pequenos negócios misturam o faturamento com o lucro líquido e acabam sem stock? Siga este passo a passo simples:\n\n1. Registe todas as entradas brutas do dia num caderno ou app.\n2. Subtraia imediatamente os custos diretos de reposição de mercadoria.\n3. Defina um salário fixo para si e deixe o restante intocado para o crescimento.\n\nQual destas 3 regras tens mais dificuldade em aplicar? Deixa o teu comentário abaixo!",
-        "Guia para negociar com fornecedores" to
-            "Quer conseguir melhores preços no atacado sem perder a amizade? Aqui está o método infalível:\n\n1. Prepare uma estimativa semanal de compra antecipada.\n2. Proponha pontualidade rígida nos pagamentos em troca de 5% de desconto.\n3. Construa uma relação de confiança contínua com o mesmo fornecedor.\n\nQual é a tua maior dúvida ao negociar stock? Conta-nos nos comentários!",
-        "Como criar anúncios que vendem" to
-            "Quer que o seu produto seja o primeiro a ser vendido na Konexão? Aplique esta técnica em 3 passos:\n\n1. Use luz natural e tire 3 fotos nítidas do produto de vários ângulos.\n2. Escreva um título direto de até 30 caracteres com a marca e modelo.\n3. Seja transparente quanto ao estado e ao município de entrega.\n\nJá experimentaste esta estrutura nos teus anúncios? Deixa a tua opinião!",
-        "Orçamento familiar em 3 passos" to
-            "O dinheiro desaparece antes do fim do mês e não sabes para onde foi? Experimenta este método testado:\n\n1. Anota todas as despesas diárias durante 7 dias seguidos sem exceção.\n2. Separa 50% para necessidades, 30% para desejos e 20% para poupança.\n3. Reveja os gastos supérfluos todos os domingos à noite com a família.\n\nQual é o maior desafio no teu orçamento mensal? Partilha connosco!",
+    // 4. PROF. NZINGA (Educação Financeira, Produtividade & Tutoriais Práticos)
+    private val nzingaEntriesByFormula: Map<RetentionFormula, List<Pair<String, String>>> = mapOf(
+        RetentionFormula.CONTRADICTION to listOf(
+            "Faturar muito sem lucrar" to
+                "Quase todo o iniciante acredita que vender todos os dias garante dinheiro no fim do mês. Mas misturar o total que entra na mão com o lucro líquido deixa a banca vazia quando é preciso repor mercadoria! Lucro é só o que sobra depois dos custos reais. Já fizeste essa conta?",
+            "Poupar só o que sobra falha" to
+                "Muita gente jura que vai poupar apenas o dinheiro que sobrar no dia 30. A realidade? Nunca sobra nada porque os pequenos gastos ocupam todo o espaço livre. A viragem é separar a poupança logo no dia em que o dinheiro entra. Como fazes por aí?",
+        ),
+        RetentionFormula.PROBLEM_CONSEQUENCE_SOLUTION to listOf(
+            "Pequenos furos no orçamento" to
+                "O problema financeiro raramente é apenas uma compra grande — são as dezenas de pequenas saídas diárias não anotadas. A consequência é chegar ao meio do mês sem saber onde foi o dinheiro. A solução: anote tudo por 7 dias seguidos numa folha simples e corte os 3 furos repetidos. Aceitas o desafio?",
+            "Anúncio vago afasta compra" to
+                "Escrever apenas 'Vendo artigo barato, chama PV' obriga o cliente interessado a perguntar preço, estado e zona. A maioria desiste pelo caminho. A solução: título com modelo exato, preço claro e município de entrega logo na descrição. Os teus anúncios têm tudo claro?",
+        ),
+        RetentionFormula.TWO_OPTIONS to listOf(
+            "Comprar sozinho ou em grupo?" to
+                "Para pequenas vendedoras e lojas: comprar stock pequeno sozinho a preço alto ou juntar 3 colegas de confiança para comprar caixa fechada no atacado? A compra em lote reduz o custo unitário e protege a margem sem aumentar o preço ao cliente. Qual modelo usas?",
+            "Caderno simples ou de cabeça?" to
+                "Preferes guardar entradas e dívidas 'de cabeça' ou gastar 3 minutos à noite num caderno ou bloco de notas? Quem confia só na memória perde o rasto de pequenas cobranças; quem anota descobre rápido qual produto realmente dá retorno. Já anotas os teus números?",
+        ),
+        RetentionFormula.FIRST_STEP_EVOLUTION_RESULT to listOf(
+            "Regra 50-30-20 na prática" to
+                "Primeiro passo: divida o rendimento mensal em 50% necessidades essenciais, 30% objetivos e flexibilidade, e 20% reserva. Ao longo de três meses, a pressão dos imprevistos diminui visivelmente. Resultado final: tranquilidade para negociar melhor sem aperto. Já aplicas alguma regra parecida?",
+            "Negociar desconto em 3 passos" to
+                "Passo 1: mostre previsão semanal de compra ao fornecedor. Passo 2: pague sempre na data exata combinada. Passo 3: após quatro entregas certas, peça condições especiais de parceiro. Resultado: melhores margens sem atrito. Costumas negociar assim?",
+        ),
+        RetentionFormula.GOAL_OBSTACLE_OVERCOME to listOf(
+            "Tirar um projeto do papel" to
+                "O objetivo era lançar um pequeno negócio sem esperar por grande capital inicial. O obstáculo era achar que precisava de loja montada e stock enorme logo no primeiro dia. A superação foi começar por encomenda com entrega rápida e reinvestir os primeiros lucros. Que ideia estás a segurar?",
+            "Vencer a desorganização diária" to
+                "A meta era terminar o trabalho antes das 18h com as contas fechadas. O obstáculo eram interrupções constantes sem lista de prioridades. Superei escolhendo apenas 3 tarefas inegociáveis logo às 8h da manhã antes de abrir redes sociais. Já testaste a regra das 3 tarefas?",
+        ),
     )
 
     // --- MOTOR DE IA MULTI-MODELO VIA SUPABASE EDGE FUNCTION ---
 
-    /**
-     * Executa diagnóstico dos 4 provedores de IA exclusivamente no servidor via Supabase Edge Function:
-     * - Gemini, Mistral, Groq e OpenRouter (nenhuma chave reside no cliente Android).
-     */
     suspend fun testAllAiModels(): List<AiModelTestResult> = withContext(Dispatchers.IO) {
         val cloud = cloudClient?.takeIf { it.isConfigured }
         if (cloud != null) {
@@ -970,18 +717,18 @@ class SeedAgentsService(
             edgeAttempt.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
             val errReason = edgeAttempt.exceptionOrNull()?.message?.take(80) ?: "sem resposta"
             return@withContext listOf(
-                AiModelTestResult("gemini", "Gemini (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason). Fallback editorial ativo."),
-                AiModelTestResult("mistral", "Mistral (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason). Fallback editorial ativo."),
-                AiModelTestResult("groq", "Groq Llama 3.3 (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason). Fallback editorial ativo."),
-                AiModelTestResult("openrouter", "OpenRouter Gateway (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason). Fallback editorial ativo."),
+                AiModelTestResult("gemini", "Gemini (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason)."),
+                AiModelTestResult("mistral", "Mistral (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason)."),
+                AiModelTestResult("groq", "Groq Llama 3.3 (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason)."),
+                AiModelTestResult("openrouter", "OpenRouter Gateway (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason)."),
             )
         }
 
         listOf(
-            AiModelTestResult("gemini", "Gemini (Supabase Edge)", false, 0L, "Supabase não configurado. Fallback editorial local ativo."),
-            AiModelTestResult("mistral", "Mistral (Supabase Edge)", false, 0L, "Supabase não configurado. Fallback editorial local ativo."),
-            AiModelTestResult("groq", "Groq Llama 3.3 (Supabase Edge)", false, 0L, "Supabase não configurado. Fallback editorial local ativo."),
-            AiModelTestResult("openrouter", "OpenRouter Gateway (Supabase Edge)", false, 0L, "Supabase não configurado. Fallback editorial local ativo."),
+            AiModelTestResult("gemini", "Gemini (Supabase Edge)", false, 0L, "Supabase não configurado."),
+            AiModelTestResult("mistral", "Mistral (Supabase Edge)", false, 0L, "Supabase não configurado."),
+            AiModelTestResult("groq", "Groq Llama 3.3 (Supabase Edge)", false, 0L, "Supabase não configurado."),
+            AiModelTestResult("openrouter", "OpenRouter Gateway (Supabase Edge)", false, 0L, "Supabase não configurado."),
         )
     }
 
@@ -991,8 +738,8 @@ class SeedAgentsService(
         requestedCategory: String,
     ): GeneratedAgentPost = withContext(Dispatchers.IO) {
         val targetFeed = when (agent.id) {
-            "seed_marta", "seed_afonso" -> FeedType.MUNDO
-            "seed_joao", "seed_mateus" -> FeedType.COMUNIDADE
+            "seed_marta", NEWS_AGENT_GLOBAL_ID -> FeedType.MUNDO
+            "seed_joao", NEWS_AGENT_ECONOMY_ID -> FeedType.COMUNIDADE
             else -> FeedType.COMUNIDADE
         }
         val effectiveCategory = if (targetFeed == FeedType.MUNDO) {
@@ -1013,7 +760,7 @@ class SeedAgentsService(
                     category = effectiveCategory,
                 ).getOrNull()
             }.onFailure { err ->
-                Log.w("SeedAgentsService", "Edge Function seed-agents-ai indisponível; usando fallback local: ${err.message}")
+                Log.w("SeedAgentsService", "Edge Function seed-agents-ai indisponível: ${err.message}")
             }.getOrNull()
             if (edgePost != null) {
                 return@withContext GeneratedAgentPost(
@@ -1027,47 +774,33 @@ class SeedAgentsService(
             }
         }
 
-        // Fallback estruturado fiel à voz humana de cada perfil quando offline
-        val (title, body) = when (agent.id) {
-            "seed_mateus" -> {
-                val t = clampTitle30(cleanTopic.ifBlank { "Câmbio e Cesta Básica Hoje" })
-                t to "Quando os preços mexem rápido em '$t', quem compra por impulso paga a diferença duas vezes. Um ajuste simples no planeamento semanal já protege o bolso. Já notaste essa diferença esta semana?"
-            }
-            "seed_teresa" -> {
-                val t = clampTitle30(cleanTopic.ifBlank { "Alerta nos Municípios Hoje" })
-                t to "Antes de saíres sem confirmar o movimento em '$t', vale checar com quem já está na zona para não perderes tempo nem transporte. Como está a situação por aí?"
-            }
-            "seed_afonso" -> {
-                val t = clampTitle30(cleanTopic.ifBlank { "Impacto Global em Angola" })
-                t to "O que acontece fora com '$t' demora poucas semanas a bater nos preços e serviços cá dentro — quem lê os sinais cedo adapta o plano antes da maioria. Concordas?"
-            }
-            "seed_marta" -> {
-                val t = clampTitle30(cleanTopic.ifBlank { "Limites e Clareza Mental" })
-                t to "Às vezes chamamos de cansaço o que na verdade é excesso de gente a decidir por nós em '$t'. Dizer não cedo poupa meses de desgaste silencioso. Já passaste por isso?"
-            }
-            "seed_joao" -> {
-                val t = clampTitle30(cleanTopic.ifBlank { "O Que Faz Fechar Venda" })
-                t to "Muitos negócios em '$t' perdem-se nos primeiros 30 segundos por falta de preço claro e resposta rápida. Transparência fecha mais vendas que desconto. Concordas?"
-            }
-            "seed_nzinga" -> {
-                val t = clampTitle30(cleanTopic.ifBlank { "Furos no Orçamento Diário" })
-                t to "Em '$t', o erro mais caro raramente é o gasto grande — são as pequenas saídas diárias que ninguém anota até o fim do mês. Costumas registar tudo ou vais no olho?"
-            }
-            else -> when (effectiveCategory) {
-                EmotionalCategory.HUMOR -> {
-                    val t = clampTitle30(cleanTopic.ifBlank { "Cenas das ruas de Luanda" })
-                    t to "Quem apanha fila ou trânsito logo cedo por causa de '$t' já sabe: metade do stress vem de quem decide em cima da hora 😅 Já te aconteceu hoje?"
-                }
-                EmotionalCategory.ALERTA -> {
-                    val t = clampTitle30(cleanTopic.ifBlank { "Atenção redobrada nas trocas" })
-                    t to "Um descuido de 10 segundos em '$t' pode custar caro: confirma sempre o encontro em local movimentado e valida o valor antes de entregar. Já viste algum caso assim?"
-                }
-                else -> {
-                    val t = clampTitle30(cleanTopic.ifBlank { "O que ninguém admite sobre isto" })
-                    t to "Muita gente evita falar abertamente sobre '$t', mas quem vive o dia a dia sabe o quanto pesa na rotina. Na tua zona, isso melhorou ou piorou?"
-                }
-            }
+        val rotationSeed = (System.currentTimeMillis() / 60_000L).toInt()
+        val formula = CopyWritingPsychologyHelper.selectFormula(agent.id, rotationSeed)
+
+        // Para os 3 agentes de notícias: ZERO alucinação. Exige notícia real via RSS com fonte verificada.
+        if (CopyWritingPsychologyHelper.isNewsAgent(agent.id)) {
+            val realArticles = RealNewsFetcher.fetchNewsForAgent(agent.id, cleanTopic)
+            val article = realArticles.firstOrNull()
+                ?: throw IllegalStateException(
+                    "Sem notícias reais verificadas no RSS para ${agent.fullName} neste momento. Nenhuma publicação inventada foi criada.",
+                )
+            val (newsTitle, newsBody) = CopyWritingPsychologyHelper.formatNewsWithFormulaAndSource(article, formula)
+            return@withContext GeneratedAgentPost(
+                title = clampTitle30(newsTitle),
+                description = newsBody,
+                feedType = targetFeed,
+                emotionalCategory = effectiveCategory,
+                agent = agent,
+            )
         }
+
+        // Para os 4 agentes de opinião/educação: fallback offline estruturado na fórmula sorteada
+        val (title, body) = buildOpinionFormulaFallback(
+            agentId = agent.id,
+            formula = formula,
+            topic = cleanTopic,
+            effectiveCategory = effectiveCategory,
+        )
 
         GeneratedAgentPost(
             title = clampTitle30(title),
@@ -1076,5 +809,47 @@ class SeedAgentsService(
             emotionalCategory = effectiveCategory,
             agent = agent,
         )
+    }
+
+    private fun buildOpinionFormulaFallback(
+        agentId: String,
+        formula: RetentionFormula,
+        topic: String,
+        effectiveCategory: String,
+    ): Pair<String, String> {
+        val defaultPool = when (agentId) {
+            "seed_joao" -> joaoEntriesByFormula
+            "seed_marta" -> martaEntriesByFormula
+            "seed_nzinga" -> nzingaEntriesByFormula
+            else -> carlosEntriesByFormula
+        }
+        if (topic.isBlank()) {
+            return pickFormulaEntry(formula, defaultPool, (System.currentTimeMillis() / 60_000L).toInt())
+        }
+
+        val t = clampTitle30(topic)
+        val body = when (formula) {
+            RetentionFormula.CONTRADICTION ->
+                "Quase toda a gente acredita que em '$t' basta ir no automático para dar certo. A contradição? Quem faz igual à maioria acaba preso nos mesmos bloqueios de sempre — olhar para os factos muda tudo. Já notaste isso por aí?"
+
+            RetentionFormula.PROBLEM_CONSEQUENCE_SOLUTION ->
+                "Um problema comum em '$t' é deixar pequenos sinais passar sem ajuste. A consequência aparece semanas depois em tempo perdido ou gasto extra. A solução prática é definir um critério simples já hoje antes de avançar. Concordas?"
+
+            RetentionFormula.TWO_OPTIONS ->
+                "Quando o assunto é '$t', tens duas opções: resolver rápido no improviso ou parar 5 minutos para escolher com critério. Qual costumas seguir? Na prática, quem analisa antes poupa duas vezes no fim. Qual é a tua escolha?"
+
+            RetentionFormula.FIRST_STEP_EVOLUTION_RESULT ->
+                "Em '$t', o primeiro passo é simplificar o essencial em vez de esperar condições perfeitas. Com pequenos ajustes constantes durante a semana, a confiança cresce e o resultado final aparece na rotina. Por onde começarias hoje?"
+
+            RetentionFormula.GOAL_OBSTACLE_OVERCOME ->
+                "O objetivo com '$t' é ganhar tranquilidade e constância — mas o maior obstáculo costuma ser a pressa de tentar tudo ao mesmo tempo. A superação acontece quando cortas o excesso e avanças passo a passo. Que obstáculo enfrentas nisso?"
+        }
+
+        val finalBody = if (agentId == "seed_carlos" && effectiveCategory == EmotionalCategory.HUMOR) {
+            "$body 😅"
+        } else {
+            body
+        }
+        return t to finalBody
     }
 }

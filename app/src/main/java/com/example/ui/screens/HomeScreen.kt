@@ -108,7 +108,9 @@ import com.example.ui.components.ProductSocialCard
 import com.example.ui.components.ThreadedCommentsBottomSheet
 import com.example.ui.components.UnifiedSocialCard
 import com.example.ui.components.inferAuthorAccountTier
+import com.example.util.PublishAttachmentCodec
 import kotlinx.coroutines.flow.Flow
+import java.text.Normalizer
 
 sealed interface UnifiedFeedItem {
     val stableKey: String
@@ -125,7 +127,201 @@ sealed interface UnifiedFeedItem {
     }
 }
 
-private object HomeCategoryFilter {
+object UnifiedFeedRankingHelper {
+    const val CONNECTED_SPONSOR_INTERVAL = 5
+    const val LOCAL_SPONSOR_INTERVAL = 3
+    const val OTHER_SPONSOR_INTERVAL = 4
+
+    internal fun matchesMarketProvince(product: ProductEntity, province: String): Boolean {
+        if (province.isBlank() || province.equals("Todas", ignoreCase = true)) return false
+        val originLoc = "${product.originMunicipality}, ${product.originProvince}".trim(',', ' ')
+        val targetLoc = "${product.targetMunicipality}, ${product.targetProvince}".trim(',', ' ')
+        return AngolaGeography.matchesProvince(originLoc, province) ||
+            AngolaGeography.matchesProvince(targetLoc, province) ||
+            AngolaGeography.matchesProvince(product.location, province)
+    }
+
+    internal fun matchesMarketMunicipality(product: ProductEntity, municipality: String, province: String): Boolean {
+        if (municipality.isBlank() || municipality.equals("Todos", ignoreCase = true)) return false
+        val originLoc = "${product.originMunicipality}, ${product.originProvince}".trim(',', ' ').ifBlank { product.location }
+        val targetLoc = "${product.targetMunicipality}, ${product.targetProvince}".trim(',', ' ').ifBlank { product.location }
+        return AngolaGeography.matchesMunicipality(originLoc, municipality, province) ||
+            AngolaGeography.matchesMunicipality(targetLoc, municipality, province)
+    }
+
+    internal fun matchesSocialProvince(post: SocialFeedPostEntity, province: String): Boolean =
+        province.isNotBlank() &&
+            !province.equals("Todas", ignoreCase = true) &&
+            AngolaGeography.matchesProvince(post.authorLocation, province)
+
+    internal fun matchesSocialMunicipality(post: SocialFeedPostEntity, municipality: String, province: String): Boolean =
+        municipality.isNotBlank() &&
+            !municipality.equals("Todos", ignoreCase = true) &&
+            AngolaGeography.matchesMunicipality(post.authorLocation, municipality, province)
+
+    private fun isSponsorActiveAndEligible(
+        item: UnifiedFeedItem,
+        viewerProvince: String,
+        now: Long,
+    ): Boolean = when (item) {
+        is UnifiedFeedItem.MarketItem -> {
+            val p = item.product
+            p.isSponsorActive(now) && (p.sponsorScope == SponsorScope.NATIONAL || matchesMarketProvince(p, viewerProvince))
+        }
+        is UnifiedFeedItem.SocialItem -> {
+            val s = item.post
+            s.isSponsorActive(now) && (s.sponsorScope == SponsorScope.NATIONAL || matchesSocialProvince(s, viewerProvince))
+        }
+    }
+
+    private fun geoTier(
+        item: UnifiedFeedItem,
+        viewerProvince: String,
+        viewerMunicipality: String,
+    ): Int {
+        val sameProv = when (item) {
+            is UnifiedFeedItem.MarketItem -> matchesMarketProvince(item.product, viewerProvince)
+            is UnifiedFeedItem.SocialItem -> matchesSocialProvince(item.post, viewerProvince)
+        }
+        val sameMun = sameProv && when (item) {
+            is UnifiedFeedItem.MarketItem -> matchesMarketMunicipality(item.product, viewerMunicipality, viewerProvince)
+            is UnifiedFeedItem.SocialItem -> matchesSocialMunicipality(item.post, viewerMunicipality, viewerProvince)
+        }
+        return when {
+            sameMun -> 0
+            sameProv -> 1
+            else -> 2
+        }
+    }
+
+    private fun isOwnOrConnected(
+        item: UnifiedFeedItem,
+        connectedPeerNames: Set<String>,
+        ownAuthorName: String,
+        ownDeviceId: String,
+    ): Boolean {
+        val ownNameKey = ownAuthorName.trim().lowercase()
+        val ownDevKey = ownDeviceId.trim()
+        return when (item) {
+            is UnifiedFeedItem.MarketItem -> {
+                val sellerKey = item.product.sellerName.trim().lowercase()
+                (ownNameKey.isNotBlank() && sellerKey == ownNameKey) ||
+                    (sellerKey.isNotBlank() && sellerKey in connectedPeerNames)
+            }
+            is UnifiedFeedItem.SocialItem -> {
+                val authorKey = item.post.authorName.trim().lowercase()
+                (ownDevKey.isNotBlank() && item.post.authorId.trim() == ownDevKey) ||
+                    (ownNameKey.isNotBlank() && authorKey == ownNameKey) ||
+                    (authorKey.isNotBlank() && authorKey in connectedPeerNames)
+            }
+        }
+    }
+
+    /**
+     * Organiza o Feed Unificado respeitando:
+     * 1) Conectados + publicações do próprio utilizador (mais recente -> mais antiga),
+     *    intercalando 1 Patrocinado a cada 5 posts (e 1 no fecho se houver 3-4 conectados).
+     * 2) Localização (mesmo município -> mesma província, mais recente -> mais antiga),
+     *    intercalando 1 Patrocinado a cada 3 posts locais.
+     * 3) Restante do feed / outras províncias (mais recente -> mais antiga),
+     *    intercalando 1 Patrocinado a cada 4 posts.
+     */
+    fun rankAndInterleave(
+        items: List<UnifiedFeedItem>,
+        viewerProvince: String,
+        viewerMunicipality: String = "",
+        connectedPeerNames: Set<String> = emptySet(),
+        ownAuthorName: String = "",
+        ownDeviceId: String = "",
+        now: Long = System.currentTimeMillis(),
+    ): List<UnifiedFeedItem> {
+        if (items.isEmpty()) return emptyList()
+
+        val sponsoredRaw = mutableListOf<UnifiedFeedItem>()
+        val connectedOrganic = mutableListOf<UnifiedFeedItem>()
+        val localOrganic = mutableListOf<UnifiedFeedItem>()
+        val otherOrganic = mutableListOf<UnifiedFeedItem>()
+
+        items.forEach { item ->
+            if (isSponsorActiveAndEligible(item, viewerProvince, now)) {
+                sponsoredRaw += item
+            } else if (isOwnOrConnected(item, connectedPeerNames, ownAuthorName, ownDeviceId)) {
+                connectedOrganic += item
+            } else if (geoTier(item, viewerProvince, viewerMunicipality) <= 1) {
+                localOrganic += item
+            } else {
+                otherOrganic += item
+            }
+        }
+
+        val sponsorQueue = ArrayDeque(
+            sponsoredRaw.sortedWith(
+                compareBy<UnifiedFeedItem> { geoTier(it, viewerProvince, viewerMunicipality) }
+                    .thenByDescending { it.createdAt }
+                    .thenBy { it.stableKey },
+            ),
+        )
+
+        val sortedConnected = connectedOrganic.sortedWith(
+            compareByDescending<UnifiedFeedItem> { it.createdAt }
+                .thenBy { it.stableKey },
+        )
+        val sortedLocal = localOrganic.sortedWith(
+            compareBy<UnifiedFeedItem> { geoTier(it, viewerProvince, viewerMunicipality) }
+                .thenByDescending { it.createdAt }
+                .thenBy { it.stableKey },
+        )
+        val sortedOther = otherOrganic.sortedWith(
+            compareByDescending<UnifiedFeedItem> { it.createdAt }
+                .thenBy { it.stableKey },
+        )
+
+        val result = ArrayList<UnifiedFeedItem>(items.size)
+        fun popSponsor(): UnifiedFeedItem? = if (sponsorQueue.isNotEmpty()) sponsorQueue.removeFirst() else null
+
+        var connectedCount = 0
+        var sponsorInConnectedCount = 0
+        sortedConnected.forEach { item ->
+            result += item
+            connectedCount++
+            if (connectedCount % CONNECTED_SPONSOR_INTERVAL == 0) {
+                popSponsor()?.let {
+                    result += it
+                    sponsorInConnectedCount++
+                }
+            }
+        }
+        if (connectedCount in 3 until CONNECTED_SPONSOR_INTERVAL && sponsorInConnectedCount == 0) {
+            popSponsor()?.let { result += it }
+        }
+
+        var localCount = 0
+        sortedLocal.forEach { item ->
+            result += item
+            localCount++
+            if (localCount % LOCAL_SPONSOR_INTERVAL == 0) {
+                popSponsor()?.let { result += it }
+            }
+        }
+
+        var otherCount = 0
+        sortedOther.forEach { item ->
+            result += item
+            otherCount++
+            if (otherCount % OTHER_SPONSOR_INTERVAL == 0) {
+                popSponsor()?.let { result += it }
+            }
+        }
+
+        while (sponsorQueue.isNotEmpty()) {
+            result += sponsorQueue.removeFirst()
+        }
+
+        return result
+    }
+}
+
+object HomeCategoryFilter {
     const val ALL = "Visão Geral"
     const val BUSINESS = "Negócios"
     const val ELECTRONICS = "Eletrónica"
@@ -133,9 +329,14 @@ private object HomeCategoryFilter {
     const val HOME = "Casa"
     const val VEHICLES = "Veículos"
     const val SERVICES = "Serviços"
+    const val HUMOR = "Humor"
+    const val DEBATE = "Debate"
+    const val ALERT = "Alerta"
     const val NEWS = "Notícias"
     const val MOTIVATIONS = "Motivações"
     const val RELATIONSHIPS = "Relacionamentos"
+
+    private val COMBINING_MARKS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
 
     // Nível 1 sem botão "Todos" explícito: o app abre na visão geral por padrão.
     val level1Options = listOf(
@@ -145,6 +346,9 @@ private object HomeCategoryFilter {
         HOME,
         VEHICLES,
         SERVICES,
+        HUMOR,
+        DEBATE,
+        ALERT,
         NEWS,
         MOTIVATIONS,
         RELATIONSHIPS,
@@ -159,63 +363,259 @@ private object HomeCategoryFilter {
         SERVICES to listOf("Tecnologia", "Construção", "Transporte", "Aulas & Cursos"),
     )
 
-    private val subcategoryKeywords: Map<String, List<String>> = mapOf(
-        "Telemóveis" to listOf(
-            "telemovel", "telemóvel", "telemoveis", "telemóveis", "celular",
-            "smartphone", "iphone", "samsung", "xiaomi", "redmi", "tecno", "infinix", "huawei", "telefone",
+    private val categoryKeywords: Map<String, List<String>> = mapOf(
+        BUSINESS to listOf(
+            "negocio", "negocios", "empresa", "empresas", "loja", "lojas", "comercio", "comercial",
+            "empreendedor", "empreendedorismo", "venda", "vendas", "vendo", "vender", "compra", "compro",
+            "promocao", "promocoes", "desconto", "oferta", "ofertas", "preco", "precos", "kwanza",
+            "stock", "atacado", "retalho", "encomenda", "encomendas", "cliente", "clientes",
+            "investimento", "lucro", "parceria", "fatura", "mercado", "produto", "produtos", "anuncio",
         ),
-        "Computadores" to listOf(
-            "computador", "computadores", "laptop", "portatil", "portátil",
-            "notebook", "macbook", "desktop", "pc", "hp", "dell", "lenovo", "asus", "acer", "tablet", "ipad",
+        ELECTRONICS to listOf(
+            "eletronica", "eletronico", "eletronicos", "telemovel", "telemoveis", "celular", "celulares",
+            "smartphone", "smartphones", "iphone", "iphones", "samsung", "xiaomi", "redmi", "tecno",
+            "infinix", "huawei", "telefone", "telefones", "computador", "computadores", "laptop",
+            "portatil", "portateis", "notebook", "macbook", "desktop", "pc", "pcs", "hp", "dell",
+            "lenovo", "asus", "acer", "tablet", "ipad", "tv", "tvs", "televisao", "televisor",
+            "smart tv", "som", "audio", "coluna", "colunas", "auscultador", "auscultadores", "fone",
+            "fones", "bluetooth", "microfone", "acessorio", "acessorios", "carregador", "cabo", "cabos",
+            "powerbank", "power bank", "teclado", "rato", "mouse", "ssd", "pendrive", "consola",
+            "playstation", "ps4", "ps5", "xbox", "camera", "impressora", "router", "wifi", "bateria",
         ),
-        "TV & Áudio" to listOf(
-            "tv", "televisao", "televisão", "smart tv", "som", "audio", "áudio",
-            "coluna", "colunas", "auscultador", "auscultadores", "fone", "fones", "bluetooth", "microfone",
+        FASHION to listOf(
+            "moda", "modas", "roupa", "roupas", "vestuario", "camisa", "camisas", "camisola",
+            "camisolas", "calca", "calcas", "vestido", "vestidos", "fato", "fatos", "casaco",
+            "casacos", "blusa", "blusas", "t-shirt", "tshirt", "saia", "saias", "shorts", "jeans",
+            "calcado", "sapato", "sapatos", "tenis", "sandalia", "sandalias", "chinelo", "chinelos",
+            "bota", "botas", "sapatilha", "sapatilhas", "bolsa", "bolsas", "mochila", "mochilas",
+            "carteira", "carteiras", "relogio", "relogios", "oculos", "mala", "malas", "perfume",
+            "perfumes", "creme", "maquiagem", "maquilhagem", "cabelo", "peruca", "perucas", "tranca",
+            "cosmetico", "cosmeticos", "beleza", "salao", "barbearia", "estilo", "joia", "joias",
         ),
-        "Acessórios" to listOf(
-            "acessorio", "acessório", "acessorios", "acessórios", "carregador",
-            "cabo", "capa", "pelicula", "película", "powerbank", "power bank", "teclado", "rato", "mouse", "ssd",
+        HOME to listOf(
+            "casa", "casas", "residencia", "residencias", "residencial", "moradia", "moradias",
+            "apartamento", "apartamentos", "vivenda", "vivendas", "quarto", "quartos", "anexo",
+            "aluguer", "arrenda", "arrendar", "arrendamento", "renda", "imovel", "imoveis",
+            "imobiliaria", "terreno", "terrenos", "quintal", "condominio", "lar", "habitacao",
+            "mobilia", "mobilias", "movel", "moveis", "sofa", "sofas", "cama", "camas", "mesa",
+            "mesas", "cadeira", "cadeiras", "armario", "armarios", "guarda-roupa", "colchao",
+            "colchoes", "geleira", "geleiras", "frigorifico", "arca", "fogao", "microondas",
+            "maquina de lavar", "ar condicionado", "ventoinha", "ventoinhas", "eletrodomestico",
+            "eletrodomesticos", "decoracao", "tapete", "tapetes", "cortina", "cortinas", "quadro",
+            "candeeiro", "espelho", "cozinha", "banheiro", "t2", "t3", "t4",
         ),
-        "Roupa" to listOf(
-            "roupa", "camisa", "camisola", "calca", "calça", "calças",
-            "vestido", "fato", "casaco", "blusa", "t-shirt", "tshirt", "saia", "shorts", "jeans",
+        VEHICLES to listOf(
+            "veiculo", "veiculos", "carro", "carros", "viatura", "viaturas", "automovel", "automoveis",
+            "toyota", "hyundai", "kia", "suzuki", "mercedes", "bmw", "mitsubishi", "nissan", "ford",
+            "hilux", "rav4", "corolla", "elantra", "land cruiser", "prado", "suv", "pickup",
+            "carrinha", "mota", "motas", "moto", "motos", "motorizada", "scooter", "yamaha", "honda",
+            "triciclo", "kupapata", "bicicleta", "peca", "pecas", "pneu", "pneus", "oleo", "jante",
+            "jantes", "farol", "oficina", "mecanico", "mecanica", "gasolina", "gasoleo", "combustivel",
         ),
-        "Calçado" to listOf(
-            "calcado", "calçado", "sapato", "sapatos", "tenis", "ténis",
-            "sandalia", "sandália", "chinelo", "chinelos", "bota", "botas", "sapatilha",
+        SERVICES to listOf(
+            "servico", "servicos", "tecnologia", "manutencao", "formatacao", "reparacao", "conserto",
+            "design", "site", "sites", "website", "software", "aplicativo", "cctv", "instalacao",
+            "construcao", "pedreiro", "pintor", "canalizacao", "canalizador", "eletricista", "obra",
+            "obras", "reforma", "transporte", "mudanca", "mudancas", "entrega", "entregas", "taxi",
+            "frete", "estafeta", "aula", "aulas", "curso", "cursos", "formacao", "explicacao",
+            "explicacoes", "ingles", "professor", "professora", "contabilidade", "advogado",
+            "fotografia", "fotografo", "filmagem", "evento", "eventos", "buffet", "limpeza",
+            "jardinagem", "consultoria",
         ),
-        "Bolsas & Relógios" to listOf("bolsa", "bolsas", "mochila", "carteira", "relogio", "relógio", "oculos", "óculos", "mala"),
-        "Beleza" to listOf("perfume", "creme", "maquiagem", "maquilhagem", "cabelo", "peruca", "cosmetico", "cosmético"),
-        "Móveis" to listOf("movel", "móvel", "moveis", "móveis", "sofa", "sofá", "cama", "mesa", "cadeira", "armario", "armário", "colchao", "colchão"),
-        "Eletrodomésticos" to listOf("geleira", "frigorifico", "frigorífico", "arca", "fogao", "fogão", "microondas", "maquina", "máquina", "ar condicionado", "ventoinha"),
-        "Decoração" to listOf("decoracao", "decoração", "tapete", "cortina", "cortinas", "quadro", "candeeiro", "espelho"),
-        "Carros" to listOf("carro", "carros", "viatura", "toyota", "hyundai", "kia", "suzuki", "mercedes", "bmw", "hilux", "rav4", "corolla", "elantra", "suv"),
-        "Motas" to listOf("mota", "motas", "moto", "motos", "motorizada", "scooter", "yamaha", "honda", "triciclo"),
-        "Peças & Acessórios" to listOf("peca", "peça", "pecas", "peças", "pneu", "pneus", "bateria", "oleo", "óleo", "jante", "farol"),
-        "Tecnologia" to listOf("tecnologia", "manutencao", "manutenção", "formatacao", "formatação", "reparacao", "reparação", "design", "site", "software", "cctv"),
-        "Construção" to listOf("construcao", "construção", "pedreiro", "pintor", "canalizacao", "canalização", "eletricista", "obra", "obras", "reforma"),
-        "Transporte" to listOf("transporte", "mudanca", "mudança", "entrega", "entregas", "taxi", "táxi", "frete", "aluguer"),
-        "Aulas & Cursos" to listOf("aula", "aulas", "curso", "cursos", "formacao", "formação", "explicacao", "explicação", "ingles", "inglês", "professor"),
+        HUMOR to listOf(
+            "humor", "piada", "piadas", "comedia", "engracado", "engracada", "meme", "memes",
+            "riso", "risos", "risada", "kkk", "kkkk", "haha", "hahaha", "brincadeira", "zoeira",
+            "parodia", "sarcastico", "divertido", "alegria", "rir", "sorrir", "gargalhada", "anedota",
+        ),
+        DEBATE to listOf(
+            "debate", "debates", "opiniao", "opinioes", "discussao", "concordam", "concordas",
+            "o que acham", "qual a vossa", "polemica", "reflexao", "ponto de vista", "argumento",
+            "sociedade", "ideia", "ideias", "tema", "pergunta", "votacao", "enquete", "pensamento",
+        ),
+        ALERT to listOf(
+            "alerta", "alertas", "aviso", "avisos", "cuidado", "urgente", "atencao", "burla",
+            "burlas", "golpe", "fraude", "transito", "engarrafamento", "acidente", "corte de luz",
+            "corte de agua", "sem energia", "sem agua", "ende", "epal", "seguranca", "perigo",
+            "desaparecido", "procura-se", "perdido", "documentos perdidos", "emergencia", "inundacao",
+        ),
+        NEWS to listOf(
+            "noticia", "noticias", "jornal", "jornalismo", "atualidade", "actualidade", "informacao",
+            "comunicado", "oficial", "governo", "ministro", "economia", "inflacao", "cambio",
+            "petroleo", "sonangol", "desporto", "futebol", "girabola", "palancas", "saude",
+            "educacao", "tecnologia", "internacional", "ultima hora", "giro global",
+        ),
+        MOTIVATIONS to listOf(
+            "motivacao", "motivacoes", "motivar", "inspiracao", "inspirar", "conselho", "conselhos",
+            "mentor", "mentoria", "superacao", "superar", "acredita", "acreditar", "forca", "foco",
+            "sucesso", "objetivo", "objectivo", "meta", "metas", "sonho", "sonhos", "vencer",
+            "vitoria", "coragem", "fe", "deus", "disciplina", "persistencia", "gratidao",
+            "determinacao", "nunca desistas",
+        ),
+        RELATIONSHIPS to listOf(
+            "relacionamento", "relacionamentos", "namoro", "namorar", "namorado", "namorada",
+            "casamento", "casar", "amor", "amar", "paixao", "amizade", "amigo", "amigos", "familia",
+            "familias", "conhecer pessoas", "solteiro", "solteira", "procurando", "encontro",
+            "companheiro", "companheira", "carinho", "respeito", "dialogo", "casal", "saudade",
+        ),
     )
 
-    fun isProductCategoryFilter(category: String): Boolean = category in setOf(
-        ELECTRONICS, FASHION, HOME, VEHICLES, SERVICES,
+    private val subcategoryKeywords: Map<String, List<String>> = mapOf(
+        "Alimentação" to listOf(
+            "comida", "alimento", "alimentacao", "arroz", "feijao", "oleo", "farinha", "acucar",
+            "fruta", "frutas", "peixe", "carne", "frango", "bolo", "bolos", "doce", "doces",
+            "salgado", "salgados", "marmita", "restaurante", "sumo", "agua", "cafe", "pao",
+        ),
+        "Outros" to listOf("outro", "outros", "diversos", "varios", "geral"),
+        "Telemóveis" to listOf(
+            "telemovel", "telemoveis", "celular", "celulares", "smartphone", "iphone", "samsung",
+            "xiaomi", "redmi", "tecno", "infinix", "huawei", "telefone",
+        ),
+        "Computadores" to listOf(
+            "computador", "computadores", "laptop", "portatil", "portateis", "notebook", "macbook",
+            "desktop", "pc", "pcs", "hp", "dell", "lenovo", "asus", "acer", "tablet", "ipad",
+        ),
+        "TV & Áudio" to listOf(
+            "tv", "tvs", "televisao", "televisor", "smart tv", "som", "audio", "coluna", "colunas",
+            "auscultador", "auscultadores", "fone", "fones", "bluetooth", "microfone",
+        ),
+        "Acessórios" to listOf(
+            "acessorio", "acessorios", "carregador", "cabo", "cabos", "capa", "pelicula",
+            "powerbank", "power bank", "teclado", "rato", "mouse", "ssd",
+        ),
+        "Roupa" to listOf(
+            "roupa", "roupas", "camisa", "camisas", "camisola", "calca", "calcas", "vestido",
+            "vestidos", "fato", "fatos", "casaco", "casacos", "blusa", "t-shirt", "tshirt",
+            "saia", "saias", "shorts", "jeans",
+        ),
+        "Calçado" to listOf(
+            "calcado", "sapato", "sapatos", "tenis", "sandalia", "sandalias", "chinelo", "chinelos",
+            "bota", "botas", "sapatilha", "sapatilhas",
+        ),
+        "Bolsas & Relógios" to listOf(
+            "bolsa", "bolsas", "mochila", "mochilas", "carteira", "carteiras", "relogio", "relogios",
+            "oculos", "mala", "malas",
+        ),
+        "Beleza" to listOf("perfume", "perfumes", "creme", "maquiagem", "maquilhagem", "cabelo", "peruca", "cosmetico"),
+        "Móveis" to listOf("movel", "moveis", "sofa", "sofas", "cama", "camas", "mesa", "mesas", "cadeira", "cadeiras", "armario", "colchao"),
+        "Eletrodomésticos" to listOf("geleira", "frigorifico", "arca", "fogao", "microondas", "maquina de lavar", "ar condicionado", "ventoinha"),
+        "Decoração" to listOf("decoracao", "tapete", "tapetes", "cortina", "cortinas", "quadro", "candeeiro", "espelho"),
+        "Carros" to listOf("carro", "carros", "viatura", "toyota", "hyundai", "kia", "suzuki", "mercedes", "bmw", "hilux", "rav4", "corolla", "elantra", "suv"),
+        "Motas" to listOf("mota", "motas", "moto", "motos", "motorizada", "scooter", "yamaha", "honda", "triciclo"),
+        "Peças & Acessórios" to listOf("peca", "pecas", "pneu", "pneus", "bateria", "oleo", "jante", "farol"),
+        "Tecnologia" to listOf("tecnologia", "manutencao", "formatacao", "reparacao", "design", "site", "sites", "software", "cctv"),
+        "Construção" to listOf("construcao", "pedreiro", "pintor", "canalizacao", "eletricista", "obra", "obras", "reforma"),
+        "Transporte" to listOf("transporte", "mudanca", "mudancas", "entrega", "entregas", "taxi", "frete", "aluguer"),
+        "Aulas & Cursos" to listOf("aula", "aulas", "curso", "cursos", "formacao", "explicacao", "ingles", "professor"),
     )
+
+    fun normalizeForKeywordSearch(raw: String): String {
+        if (raw.isBlank()) return ""
+        val decomposed = Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD)
+        return COMBINING_MARKS_REGEX.replace(decomposed, "")
+    }
+
+    internal fun containsKeyword(normalizedHaystack: String, rawKeyword: String): Boolean {
+        val kw = normalizeForKeywordSearch(rawKeyword).trim()
+        if (kw.isEmpty() || normalizedHaystack.isEmpty()) return false
+        val pattern = if (kw.length <= 4) {
+            "\\b${Regex.escape(kw)}\\b"
+        } else {
+            "\\b${Regex.escape(kw)}"
+        }
+        return Regex(pattern).containsMatchIn(normalizedHaystack)
+    }
+
+    private fun buildPublicationSearchText(
+        title: String,
+        rawDescription: String,
+        extraContentTags: String = "",
+    ): String {
+        val parsed = PublishAttachmentCodec.extract(rawDescription)
+        val attachmentNames = parsed.attachments.joinToString(" ") { it.fileName }
+        return normalizeForKeywordSearch(
+            listOf(title, parsed.cleanText, attachmentNames, extraContentTags)
+                .filter { it.isNotBlank() }
+                .joinToString(" "),
+        )
+    }
+
+    private fun matchesKeywordList(normalizedHaystack: String, keywords: List<String>): Boolean =
+        keywords.any { kw -> containsKeyword(normalizedHaystack, kw) }
 
     fun matchesSubcategory(
         subcategory: String,
         title: String,
-        description: String,
-        categoryField: String,
+        rawDescription: String,
+        categoryField: String = "",
     ): Boolean {
-        val normSub = subcategory.trim().lowercase()
-        val haystack = "${title.lowercase()} ${description.lowercase()} ${categoryField.lowercase()}"
-        if (categoryField.trim().equals(normSub, ignoreCase = true)) return true
+        val normSub = normalizeForKeywordSearch(subcategory).trim()
+        if (normSub.isEmpty()) return true
+        if (normalizeForKeywordSearch(categoryField).trim() == normSub) return true
+        val haystack = buildPublicationSearchText(title, rawDescription, categoryField)
         val keywords = subcategoryKeywords[subcategory]
+            ?: categoryKeywords[subcategory]
         if (!keywords.isNullOrEmpty()) {
-            return keywords.any { kw -> haystack.contains(kw) }
+            return matchesKeywordList(haystack, keywords)
         }
-        return haystack.contains(normSub)
+        return containsKeyword(haystack, normSub)
+    }
+
+    fun matchesMarketItem(
+        product: ProductEntity,
+        category: String,
+        subcategory: String?,
+    ): Boolean {
+        if (category == ALL) {
+            return subcategory.isNullOrBlank() ||
+                matchesSubcategory(subcategory, product.title, product.description, product.category)
+        }
+        val haystack = buildPublicationSearchText(
+            title = product.title,
+            rawDescription = product.description,
+            extraContentTags = product.category,
+        )
+        val baseMatches = when (category) {
+            BUSINESS -> true
+            ELECTRONICS, FASHION, HOME, VEHICLES, SERVICES -> {
+                product.category.trim().equals(category, ignoreCase = true) ||
+                    matchesKeywordList(haystack, categoryKeywords[category].orEmpty())
+            }
+            else -> matchesKeywordList(haystack, categoryKeywords[category].orEmpty())
+        }
+        if (!baseMatches) return false
+        return subcategory.isNullOrBlank() ||
+            matchesSubcategory(subcategory, product.title, product.description, product.category)
+    }
+
+    fun matchesSocialItem(
+        post: SocialFeedPostEntity,
+        category: String,
+        subcategory: String?,
+    ): Boolean {
+        if (category == ALL) {
+            return subcategory.isNullOrBlank() ||
+                matchesSubcategory(subcategory, post.title, post.description)
+        }
+        // Pesquisa estritamente pelo conteúdo da publicação (nunca pelo nome da pessoa/autor)
+        val haystack = buildPublicationSearchText(
+            title = post.title,
+            rawDescription = post.description,
+        )
+        val emotionalLower = post.emotionalCategory.trim().lowercase()
+        val baseMatches = when (category) {
+            HUMOR -> emotionalLower == EmotionalCategory.HUMOR ||
+                matchesKeywordList(haystack, categoryKeywords[HUMOR].orEmpty())
+            DEBATE -> emotionalLower == EmotionalCategory.DEBATE ||
+                matchesKeywordList(haystack, categoryKeywords[DEBATE].orEmpty())
+            ALERT -> emotionalLower == EmotionalCategory.ALERTA ||
+                matchesKeywordList(haystack, categoryKeywords[ALERT].orEmpty())
+            NEWS -> post.feedType == FeedType.MUNDO ||
+                matchesKeywordList(haystack, categoryKeywords[NEWS].orEmpty())
+            else -> matchesKeywordList(haystack, categoryKeywords[category].orEmpty())
+        }
+        if (!baseMatches) return false
+        return subcategory.isNullOrBlank() ||
+            matchesSubcategory(subcategory, post.title, post.description)
     }
 }
 
@@ -240,6 +640,7 @@ fun HomeScreen(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     onProductClick: (String) -> Unit,
+    onSocialPostClick: (SocialFeedPostEntity) -> Unit = {},
     onRecordProductView: (String) -> Unit,
     onToggleProductLike: (ProductEntity) -> Unit,
     onToggleProductFire: (ProductEntity) -> Unit,
@@ -290,6 +691,7 @@ fun HomeScreen(
     isBluetoothP2pActive: Boolean = false,
     latestAppVersion: AppVersionInfo? = null,
     onEnsureTopBarVisible: () -> Unit = {},
+    onBottomBarVisibilityFractionChanged: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -320,6 +722,27 @@ fun HomeScreen(
             ?: viewerProvince.ifBlank { "Luanda" }
     }
 
+    val effectiveViewerMunicipality = remember(
+        selectedMunicipality,
+        selectedProvince,
+        viewerMunicipality,
+        sellerProfile?.originMunicipality,
+        sellerProfile?.originProvince,
+    ) {
+        when {
+            selectedMunicipality.isNotBlank() && selectedMunicipality != "Todos" -> selectedMunicipality
+            selectedProvince == "Todas" -> sellerProfile?.originMunicipality?.takeIf { it.isNotBlank() } ?: viewerMunicipality
+            sellerProfile?.originProvince.equals(selectedProvince, ignoreCase = true) -> sellerProfile?.originMunicipality.orEmpty()
+            else -> ""
+        }
+    }
+
+    val resetHomeFiltersAndSearch: () -> Unit = {
+        selectedCategory = HomeCategoryFilter.ALL
+        selectedSubcategory = null
+        onClearAllFilters()
+    }
+
     val unifiedItems = remember(
         products,
         allSocialPosts,
@@ -329,129 +752,25 @@ fun HomeScreen(
         selectedSubcategory,
         searchQuery,
         effectiveViewerProvince,
-        viewerMunicipality,
+        effectiveViewerMunicipality,
         connectedPeerNames,
+        sellerProfile?.name,
+        sellerProfile?.deviceId,
     ) {
         val now = System.currentTimeMillis()
         val queryNeedle = searchQuery.trim().lowercase()
-
-        fun matchesMarketProvince(product: ProductEntity, province: String): Boolean {
-            val originLoc = "${product.originMunicipality}, ${product.originProvince}".trim(',', ' ')
-            val targetLoc = "${product.targetMunicipality}, ${product.targetProvince}".trim(',', ' ')
-            return AngolaGeography.matchesProvince(originLoc, province) ||
-                AngolaGeography.matchesProvince(targetLoc, province) ||
-                AngolaGeography.matchesProvince(product.location, province)
-        }
-
-        fun matchesSocialProvince(post: SocialFeedPostEntity, province: String): Boolean =
-            AngolaGeography.matchesProvince(post.authorLocation, province)
-
-        fun isViewerLocationMatch(item: UnifiedFeedItem): Boolean = when (item) {
-            is UnifiedFeedItem.MarketItem -> matchesMarketProvince(item.product, effectiveViewerProvince)
-            is UnifiedFeedItem.SocialItem -> matchesSocialProvince(item.post, effectiveViewerProvince)
-        }
-
-        fun isSponsorActiveAndEligible(item: UnifiedFeedItem): Boolean = when (item) {
-            is UnifiedFeedItem.MarketItem -> {
-                val p = item.product
-                if (!p.isSponsorActive(now)) false
-                else if (p.sponsorScope == SponsorScope.NATIONAL) true
-                else matchesMarketProvince(p, effectiveViewerProvince)
-            }
-            is UnifiedFeedItem.SocialItem -> {
-                val s = item.post
-                if (!s.isSponsorActive(now)) false
-                else if (s.sponsorScope == SponsorScope.NATIONAL) true
-                else matchesSocialProvince(s, effectiveViewerProvince)
-            }
-        }
-
-        fun matchesSocialCategory(post: SocialFeedPostEntity, category: String, subcategory: String?): Boolean {
-            val titleLower = post.title.lowercase()
-            val descLower = post.description.lowercase()
-            val badgeLower = post.authorBadge.lowercase()
-            val emotionalLower = post.emotionalCategory.lowercase()
-
-            val baseMatches = when (category) {
-                HomeCategoryFilter.ALL -> true
-                HomeCategoryFilter.BUSINESS -> {
-                    post.isStoreAuthor() ||
-                        badgeLower.contains("negócio") ||
-                        badgeLower.contains("loja") ||
-                        badgeLower.contains("empreend") ||
-                        titleLower.contains("negócio") ||
-                        titleLower.contains("venda")
-                }
-                HomeCategoryFilter.ELECTRONICS,
-                HomeCategoryFilter.FASHION,
-                HomeCategoryFilter.HOME,
-                HomeCategoryFilter.VEHICLES,
-                HomeCategoryFilter.SERVICES,
-                -> {
-                    val textMatches = HomeCategoryFilter.matchesSubcategory(category, post.title, post.description, post.authorBadge)
-                    (post.isStoreAuthor() || post.feedType == FeedType.COMUNIDADE) && textMatches
-                }
-                HomeCategoryFilter.NEWS -> {
-                    post.feedType == FeedType.MUNDO ||
-                        emotionalLower == EmotionalCategory.ALERTA ||
-                        badgeLower.contains("jornal") ||
-                        badgeLower.contains("notí") ||
-                        badgeLower.contains("energia") ||
-                        badgeLower.contains("econom") ||
-                        badgeLower.contains("desport") ||
-                        badgeLower.contains("saúde") ||
-                        badgeLower.contains("tecnolog")
-                }
-                HomeCategoryFilter.MOTIVATIONS -> {
-                    emotionalLower == EmotionalCategory.DEBATE ||
-                        emotionalLower == EmotionalCategory.HUMOR ||
-                        badgeLower.contains("motiva") ||
-                        badgeLower.contains("conselh") ||
-                        badgeLower.contains("mentor") ||
-                        titleLower.contains("motiva") ||
-                        descLower.contains("acredita") ||
-                        descLower.contains("supera")
-                }
-                HomeCategoryFilter.RELATIONSHIPS -> {
-                    post.authorName.trim().lowercase() in connectedPeerNames ||
-                        (post.feedType == FeedType.COMUNIDADE && !post.isStoreAuthor()) ||
-                        badgeLower.contains("relacion") ||
-                        badgeLower.contains("família") ||
-                        titleLower.contains("relacion") ||
-                        descLower.contains("amiz") ||
-                        descLower.contains("família")
-                }
-                else -> true
-            }
-            if (!baseMatches) return false
-            if (subcategory.isNullOrBlank()) return true
-            return HomeCategoryFilter.matchesSubcategory(subcategory, post.title, post.description, post.authorBadge)
-        }
 
         val marketItems = products
             .asSequence()
             .filter { !it.isExpired(now) }
             .filter { product ->
-                val catMatches = when {
-                    selectedCategory == HomeCategoryFilter.ALL -> true
-                    selectedCategory == HomeCategoryFilter.BUSINESS -> true
-                    HomeCategoryFilter.isProductCategoryFilter(selectedCategory) ->
-                        product.category.trim().equals(selectedCategory, ignoreCase = true)
-                    else -> false
-                }
-                if (!catMatches) return@filter false
-                val sub = selectedSubcategory
-                if (sub.isNullOrBlank()) {
-                    true
-                } else {
-                    HomeCategoryFilter.matchesSubcategory(sub, product.title, product.description, product.category)
-                }
+                HomeCategoryFilter.matchesMarketItem(product, selectedCategory, selectedSubcategory)
             }
             .filter { product ->
                 val isNationalSponsor = product.isSponsorActive(now) && product.sponsorScope == SponsorScope.NATIONAL
                 val matchesProv = selectedProvince == "Todas" ||
                     isNationalSponsor ||
-                    matchesMarketProvince(product, selectedProvince)
+                    UnifiedFeedRankingHelper.matchesMarketProvince(product, selectedProvince)
                 val matchesMun = selectedMunicipality == "Todos" || isNationalSponsor || run {
                     val munCtx = if (selectedProvince == "Todas") "" else selectedProvince
                     val originLoc = "${product.originMunicipality}, ${product.originProvince}".trim(',', ' ')
@@ -474,12 +793,14 @@ fun HomeScreen(
         val socialItems = allSocialPosts
             .asSequence()
             .filter { !it.isExpired(now) }
-            .filter { matchesSocialCategory(it, selectedCategory, selectedSubcategory) }
+            .filter { post ->
+                HomeCategoryFilter.matchesSocialItem(post, selectedCategory, selectedSubcategory)
+            }
             .filter { post ->
                 val isNationalSponsor = post.isSponsorActive(now) && post.sponsorScope == SponsorScope.NATIONAL
                 val matchesProv = selectedProvince == "Todas" ||
                     isNationalSponsor ||
-                    matchesSocialProvince(post, selectedProvince) ||
+                    UnifiedFeedRankingHelper.matchesSocialProvince(post, selectedProvince) ||
                     (post.isSeed && selectedMunicipality == "Todos") ||
                     (selectedCategory == HomeCategoryFilter.NEWS && post.feedType == FeedType.MUNDO)
                 val matchesMun = selectedMunicipality == "Todos" ||
@@ -499,39 +820,15 @@ fun HomeScreen(
             .map { UnifiedFeedItem.SocialItem(it) }
             .toList()
 
-        (marketItems + socialItems).sortedWith { a, b ->
-            val aSponsor = isSponsorActiveAndEligible(a)
-            val bSponsor = isSponsorActiveAndEligible(b)
-            if (aSponsor != bSponsor) return@sortedWith if (aSponsor) -1 else 1
-
-            val aLocal = isViewerLocationMatch(a)
-            val bLocal = isViewerLocationMatch(b)
-            if (aLocal != bLocal) return@sortedWith if (aLocal) -1 else 1
-
-            val aAuthorKey = when (a) {
-                is UnifiedFeedItem.MarketItem -> a.product.sellerName.trim().lowercase()
-                is UnifiedFeedItem.SocialItem -> a.post.authorName.trim().lowercase()
-            }
-            val bAuthorKey = when (b) {
-                is UnifiedFeedItem.MarketItem -> b.product.sellerName.trim().lowercase()
-                is UnifiedFeedItem.SocialItem -> b.post.authorName.trim().lowercase()
-            }
-            val aConnected = aAuthorKey in connectedPeerNames
-            val bConnected = bAuthorKey in connectedPeerNames
-            if (aConnected != bConnected) return@sortedWith if (aConnected) -1 else 1
-
-            val aReactions = when (a) {
-                is UnifiedFeedItem.MarketItem -> a.product.likesCount + a.product.firesCount
-                is UnifiedFeedItem.SocialItem -> a.post.likesCount
-            }
-            val bReactions = when (b) {
-                is UnifiedFeedItem.MarketItem -> b.product.likesCount + b.product.firesCount
-                is UnifiedFeedItem.SocialItem -> b.post.likesCount
-            }
-            if (aReactions != bReactions) return@sortedWith bReactions.compareTo(aReactions)
-
-            b.createdAt.compareTo(a.createdAt)
-        }
+        UnifiedFeedRankingHelper.rankAndInterleave(
+            items = marketItems + socialItems,
+            viewerProvince = effectiveViewerProvince,
+            viewerMunicipality = effectiveViewerMunicipality,
+            connectedPeerNames = connectedPeerNames,
+            ownAuthorName = sellerProfile?.name.orEmpty(),
+            ownDeviceId = sellerProfile?.deviceId.orEmpty(),
+            now = now,
+        )
     }
 
     val bottomBarNestedScroll = remember {
@@ -544,13 +841,23 @@ fun HomeScreen(
                 if (bottomBarMaxHeightPx <= 0) return Offset.Zero
                 val maxH = bottomBarMaxHeightPx.toFloat()
                 if (consumed.y != 0f) {
-                    // Ao subir a tela (consumed.y < 0): barra inferior aparece (offset -> 0f).
-                    // Ao descer a tela (consumed.y > 0): barra inferior esconde para baixo (offset -> maxH).
-                    bottomBarHiddenPx = (bottomBarHiddenPx + consumed.y).coerceIn(0f, maxH)
+                    // Ao rolar para baixo no feed (consumed.y < 0): barra inferior esconde (hiddenPx -> maxH).
+                    // Ao rolar para cima no feed (consumed.y > 0): barra inferior aparece (hiddenPx -> 0f).
+                    bottomBarHiddenPx = (bottomBarHiddenPx - consumed.y).coerceIn(0f, maxH)
                 }
                 return Offset.Zero
             }
         }
+    }
+
+    val bottomBarVisibleFraction = if (bottomBarMaxHeightPx > 0) {
+        (1f - (bottomBarHiddenPx / bottomBarMaxHeightPx.toFloat())).coerceIn(0f, 1f)
+    } else {
+        1f
+    }
+
+    LaunchedEffect(bottomBarVisibleFraction) {
+        onBottomBarVisibilityFractionChanged(bottomBarVisibleFraction)
     }
 
     LaunchedEffect(listState.isScrollInProgress) {
@@ -740,11 +1047,7 @@ fun HomeScreen(
                                 searchQuery.isNotBlank()
                             ) {
                                 OutlinedButton(
-                                    onClick = {
-                                        selectedCategory = HomeCategoryFilter.ALL
-                                        selectedSubcategory = null
-                                        onClearAllFilters()
-                                    },
+                                    onClick = resetHomeFiltersAndSearch,
                                     modifier = Modifier.minimumInteractiveComponentSize(),
                                 ) {
                                     Text("Limpar filtros")
@@ -787,6 +1090,7 @@ fun HomeScreen(
                                     isSaved = product.id in savedTargetIds,
                                     onClick = {
                                         onRecordProductView(product.id)
+                                        resetHomeFiltersAndSearch()
                                         onProductClick(product.id)
                                     },
                                     onAuthorClick = {
@@ -834,6 +1138,11 @@ fun HomeScreen(
                                     },
                                     onToggleSave = { onToggleSaveSocial(post) },
                                     onReportPost = { onReportSocial(post) },
+                                    onOpenDetails = {
+                                        onRecordSocialView(post.id)
+                                        resetHomeFiltersAndSearch()
+                                        onSocialPostClick(post)
+                                    },
                                 )
                             }
                         }
@@ -897,6 +1206,7 @@ fun HomeScreen(
             isLoggedIn = sellerProfile != null,
             onStartInternalChat = {
                 activeContactProduct = null
+                resetHomeFiltersAndSearch()
                 onOpenMarketChat(product)
             },
             onDismiss = { activeContactProduct = null },
@@ -954,7 +1264,11 @@ fun HomeScreen(
                 onConnect = { onDone -> onConnectSeller(product, onDone) },
                 onAcceptIncoming = { onAcceptConnection(product.sellerName) },
                 onCancelRequest = { onCancelConnectionRequest(product.sellerName) },
-                onStartChat = { onOpenMarketChat(product) },
+                onStartChat = {
+                    activeAuthorProduct = null
+                    resetHomeFiltersAndSearch()
+                    onOpenMarketChat(product)
+                },
             ),
             repository = repository,
             onDismiss = { activeAuthorProduct = null },
@@ -1037,7 +1351,11 @@ fun HomeScreen(
                 onAcceptIncoming = { onAcceptConnection(post.authorName) },
                 onCancelRequest = { onCancelConnectionRequest(post.authorName) },
                 onUnfollowAgent = { onUnfollowAgent(post) },
-                onStartChat = { onOpenSocialChat(post) },
+                onStartChat = {
+                    activeAuthorPost = null
+                    resetHomeFiltersAndSearch()
+                    onOpenSocialChat(post)
+                },
             ),
             repository = repository,
             onDismiss = { activeAuthorPost = null },
@@ -1229,35 +1547,52 @@ private fun KonexaoStatusBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Esquerda: Ponto verde + "Com Internet" ou Ponto vermelho + "Sem Internet" (+ P2P Bluetooth quando offline)
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("status_bar_internet"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                // Esquerda: Botão verde "🚀 Nova Versão" (se versão remota > BuildConfig.VERSION_CODE) ou "Versão atualizada"
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (isOnline) okGreen else offlineRed),
-                    )
-                    Text(
-                        text = if (isOnline) "Com Internet" else "Sem Internet",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!isOnline && isBluetoothP2pActive) {
-                        Icon(
-                            imageVector = Icons.Outlined.BluetoothConnected,
-                            contentDescription = "Bluetooth P2P ativo",
-                            tint = MaterialTheme.colorScheme.primary,
+                    if (hasUpdate) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color(0xFF16A34A),
+                            contentColor = Color.White,
+                            shadowElevation = 2.dp,
                             modifier = Modifier
-                                .size(14.dp)
-                                .testTag("status_bar_p2p_icon"),
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    val targetUrl = latestAppVersion?.downloadUrl
+                                        ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                                        ?: "https://bit.ly/KonexaoOficial"
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                                    }.onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            "Não foi possível abrir o link de atualização.",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+                                .testTag("status_bar_update_button"),
+                        ) {
+                            Text(
+                                text = "🚀 Nova Versão",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Versão atualizada",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = okGreen,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("status_bar_up_to_date"),
                         )
                     }
                 }
@@ -1294,54 +1629,8 @@ private fun KonexaoStatusBar(
                     }
                 }
 
-                // Direita: Botão "Atualizar versão" (se Supabase detetar versão nova) ou "Versão atualizada"
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    if (hasUpdate) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable {
-                                    val targetUrl = latestAppVersion?.downloadUrl
-                                        ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-                                        ?: "https://bit.ly/KonexaoOficial"
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
-                                    }.onFailure {
-                                        Toast.makeText(
-                                            context,
-                                            "Não foi possível abrir o link de atualização.",
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    }
-                                }
-                                .testTag("status_bar_update_button"),
-                        ) {
-                            Text(
-                                text = "Atualizar versão",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = "Versão atualizada",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = okGreen,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("status_bar_up_to_date"),
-                        )
-                    }
-                }
+                // Direita: espaço livre equilibrado para o botão Globo no canto inferior direito
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
     }

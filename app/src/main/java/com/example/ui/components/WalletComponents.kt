@@ -109,6 +109,7 @@ import com.example.data.WalletTransactionEntity
 import com.example.data.WalletTxType
 import com.example.util.BiometricAuthHelper
 import com.example.util.FormatUtils
+import com.example.util.PublishAttachmentCodec
 import com.example.util.ShareHelper
 
 @Composable
@@ -1300,7 +1301,8 @@ fun UnifiedMyAdsSection(
             } else {
                 socialPosts.forEach { post ->
                     val sponsored = post.isSponsorActive(now)
-                    val displayTitle = post.title.ifBlank { post.description.take(45) }
+                    val friendlyDesc = PublishAttachmentCodec.friendlyPreviewText(post.description)
+                    val displayTitle = post.title.ifBlank { friendlyDesc.take(45) }
                     Card(
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1339,7 +1341,7 @@ fun UnifiedMyAdsSection(
                                 }
                             }
                             Text(
-                                text = post.description,
+                                text = friendlyDesc,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,

@@ -19,6 +19,8 @@ import com.example.data.RealtimeTable
 import com.example.data.SearchDemandEntity
 import com.example.data.SecurePrefsManager
 import com.example.util.InputSanitizer
+import com.example.util.PublishAttachmentCodec
+import com.example.util.PublishFileAttachment
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +66,7 @@ data class PublishFormState(
     val socialCategory: String = EmotionalCategory.DEBATE,
     val mediaType: ProductMediaType = ProductMediaType.PHOTOS,
     val selectedUris: List<Uri> = emptyList(),
+    val filebinAttachments: List<PublishFileAttachment> = emptyList(),
     val isPublishing: Boolean = false,
     val errorMessage: String? = null,
 )
@@ -846,6 +849,20 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun onAddPublishFilebinAttachment(item: PublishFileAttachment) {
+        _publishForm.update { current ->
+            val updated = (current.filebinAttachments.filterNot { it.url == item.url } + item)
+            current.copy(filebinAttachments = updated, errorMessage = null)
+        }
+    }
+
+    fun onRemovePublishFilebinAttachment(item: PublishFileAttachment) {
+        _publishForm.update { current ->
+            val updated = current.filebinAttachments.filterNot { it == item }
+            current.copy(filebinAttachments = updated, errorMessage = null)
+        }
+    }
+
     fun setPublishProgress(isPublishing: Boolean, errorMessage: String?) {
         _publishForm.update {
             it.copy(isPublishing = isPublishing, errorMessage = errorMessage)
@@ -858,6 +875,7 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
                 title = "",
                 description = "",
                 selectedUris = emptyList(),
+                filebinAttachments = emptyList(),
                 isPublishing = false,
                 errorMessage = null,
             )
@@ -890,15 +908,23 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
         val title = InputSanitizer.sanitizeText(rawTitle, InputSanitizer.MAX_PRODUCT_TITLE)
 
         val rawDescription = form.description.trim()
-        if (rawDescription.isEmpty()) {
-            _publishForm.update { it.copy(errorMessage = "Escreva a descrição detalhada.") }
+        if (rawDescription.isEmpty() && form.filebinAttachments.isEmpty()) {
+            _publishForm.update { it.copy(errorMessage = "Escreva a descrição detalhada ou anexe um ficheiro.") }
             return
         }
         if (InputSanitizer.containsDangerousMarkup(rawDescription)) {
             _publishForm.update { it.copy(errorMessage = "A descrição contém caracteres ou código não permitido.") }
             return
         }
-        val description = InputSanitizer.sanitizeText(rawDescription, InputSanitizer.MAX_PRODUCT_DESCRIPTION)
+        val cleanUserDesc = if (rawDescription.isNotEmpty()) {
+            InputSanitizer.sanitizeText(rawDescription, 900)
+        } else {
+            ""
+        }
+        val description = PublishAttachmentCodec.composeDescription(
+            userText = cleanUserDesc,
+            attachments = form.filebinAttachments,
+        )
 
         val price = form.priceInput.toLongOrNull() ?: 0L
         if (!isWanted && price <= 0L) {

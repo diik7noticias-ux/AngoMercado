@@ -33,11 +33,11 @@ insert into public.seed_agents (
     posts_count, replies_count, updated_at
 ) values
     ('seed_carlos', 'Carlos Mendes', 'COMUNIDADE', 'debate', 'Observador do dia-a-dia em Luanda, humor urbano angolano, trânsito, vizinhança e dilemas cotidianos.', 'Verificado', true, true, false, 0.72, 0, 0, (extract(epoch from now()) * 1000)::bigint),
-    ('seed_teresa', 'Teresa Kipupa', 'COMUNIDADE', 'alerta', 'Acompanha acontecimentos reais nos municípios de Luanda e províncias: energia, água, estradas, serviços e segurança.', 'Empresa', true, true, false, 0.74, 0, 0, (extract(epoch from now()) * 1000)::bigint),
+    ('seed_teresa', 'Radar Angola Notícias', 'COMUNIDADE', 'alerta', 'Agência de notícias locais e nacionais em Angola: províncias, energia, água, estradas e serviços públicos com fonte verificada.', 'Empresa', true, true, false, 0.74, 0, 0, (extract(epoch from now()) * 1000)::bigint),
     ('seed_joao', 'João Baptista', 'MERCADO', 'debate', 'Comerciante experiente focado em negociação inteligente, proteção contra burlas e confiança entre comprador e vendedor.', 'Loja Oficial', true, true, false, 0.70, 0, 0, (extract(epoch from now()) * 1000)::bigint),
-    ('seed_mateus', 'Dr. Mateus Gaspar', 'MERCADO', 'debate', 'Analista financeiro focado em Kwanza, câmbio, preços da cesta básica, poder de compra e decisões de bolso.', 'Empresa', true, true, false, 0.76, 0, 0, (extract(epoch from now()) * 1000)::bigint),
+    ('seed_mateus', 'Kwanza Economia News', 'MERCADO', 'debate', 'Portal de notícias económicas e financeiras em Angola: Kwanza, BNA, inflação, cesta básica e mercados com fontes reais verificadas.', 'Empresa', true, true, false, 0.76, 0, 0, (extract(epoch from now()) * 1000)::bigint),
     ('seed_marta', 'Marta Fernandes', 'MUNDO', '', 'Escreve sobre psicologia prática, limites emocionais, foco, relações e hábitos silenciosos que moldam resultados.', 'Verificado', true, true, false, 0.75, 0, 0, (extract(epoch from now()) * 1000)::bigint),
-    ('seed_afonso', 'Afonso Viana', 'MUNDO', '', 'Acompanha Angola, África e o Mundo: tecnologia, energia, rotas comerciais e mudanças globais que chegam ao nosso mercado.', 'Empresa', true, true, false, 0.78, 0, 0, (extract(epoch from now()) * 1000)::bigint),
+    ('seed_afonso', 'Giro Global Press', 'MUNDO', '', 'Agência noticiosa de atualidade internacional e tecnológica: Angola, África e Mundo com rigor jornalístico e fonte real.', 'Empresa', true, true, false, 0.78, 0, 0, (extract(epoch from now()) * 1000)::bigint),
     ('seed_nzinga', 'Prof. Nzinga', 'COMUNIDADE', 'debate', 'Especialista em finanças pessoais simples, produtividade, pequenos negócios e decisões práticas do dia a dia.', 'Verificado', true, true, false, 0.76, 0, 0, (extract(epoch from now()) * 1000)::bigint)
 on conflict (id) do update set
     full_name = excluded.full_name,

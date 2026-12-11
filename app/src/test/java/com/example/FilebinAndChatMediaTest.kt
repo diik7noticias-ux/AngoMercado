@@ -7,6 +7,8 @@ import com.example.util.ChatAttachment
 import com.example.util.ChatAttachmentCodec
 import com.example.util.FilebinUploadHelper
 import com.example.util.InputSanitizer
+import com.example.util.PublishAttachmentCodec
+import com.example.util.PublishFileAttachment
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okio.Buffer
 import org.junit.Assert.assertArrayEquals
@@ -242,5 +244,43 @@ class FilebinAndChatMediaTest {
         assertEquals(MessageDeliveryStatus.SENT, MessageDeliveryStatus.maxOfStatus(MessageDeliveryStatus.SENDING, MessageDeliveryStatus.SENT))
         assertEquals(MessageDeliveryStatus.DELIVERED, MessageDeliveryStatus.maxOfStatus(MessageDeliveryStatus.SENT, MessageDeliveryStatus.DELIVERED))
         assertEquals(MessageDeliveryStatus.READ, MessageDeliveryStatus.maxOfStatus(MessageDeliveryStatus.READ, MessageDeliveryStatus.DELIVERED))
+    }
+
+    @Test
+    fun `publishAttachmentCodec composes extracts legacy and structured links safely`() {
+        val videoAttachment = PublishFileAttachment(
+            kind = "VIDEO",
+            fileName = "AQOojbdKiNRuRv8zdKhZ0xAOv7ys_Mfw.mp4",
+            mimeType = "video/mp4",
+            sizeBytes = 6_815_744L,
+            url = "https://filebin.net/konexao_1796939350675/1796939350580_AQOoj.mp4",
+        )
+        val composedOnlyAttachment = PublishAttachmentCodec.composeDescription("", listOf(videoAttachment))
+        val sanitizedOnlyAttachment = InputSanitizer.sanitizeText(composedOnlyAttachment, 2400, allowNewlines = false)
+        val extractedOnly = PublishAttachmentCodec.extract(sanitizedOnlyAttachment)
+        assertEquals("", extractedOnly.cleanText)
+        assertEquals(1, extractedOnly.attachments.size)
+        assertEquals(videoAttachment.url, extractedOnly.attachments.first().url)
+        assertEquals("VIDEO", extractedOnly.attachments.first().kind)
+        assertEquals("", PublishAttachmentCodec.cleanTitleIfAutoAttachment("🎬 Vídeo: AQOojbdKiNRu", extractedOnly))
+        assertEquals("🎬 ${videoAttachment.fileName}", PublishAttachmentCodec.friendlyPreviewText(sanitizedOnlyAttachment))
+
+        val composedWithCaption = PublishAttachmentCodec.composeDescription(
+            "Vejam este vídeo importante https://konexao.ao",
+            listOf(videoAttachment),
+        )
+        val sanitizedWithCaption = InputSanitizer.sanitizeText(composedWithCaption, 2400, allowNewlines = false)
+        val extractedWithCaption = PublishAttachmentCodec.extract(sanitizedWithCaption)
+        assertEquals("Vejam este vídeo importante https://konexao.ao", extractedWithCaption.cleanText)
+        assertEquals(1, extractedWithCaption.attachments.size)
+        assertEquals("Vejam este vídeo importante https://konexao.ao", PublishAttachmentCodec.friendlyPreviewText(sanitizedWithCaption))
+
+        val legacyDescription = "🎬 Vídeo: aula_angola.mp4 (6.5 MB) — https://filebin.net/konexao_1/aula_angola.mp4"
+        val extractedLegacy = PublishAttachmentCodec.extract(legacyDescription)
+        assertEquals("", extractedLegacy.cleanText)
+        assertEquals(1, extractedLegacy.attachments.size)
+        assertEquals("aula_angola.mp4", extractedLegacy.attachments.first().fileName)
+        assertEquals("6.5 MB", extractedLegacy.attachments.first().sizeLabel)
+        assertEquals("https://filebin.net/konexao_1/aula_angola.mp4", extractedLegacy.attachments.first().url)
     }
 }

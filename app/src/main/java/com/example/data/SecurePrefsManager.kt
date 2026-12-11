@@ -198,5 +198,83 @@ class SecurePrefsManager(context: Context) {
         const val KEY_GUEST_NAME = "guest_name"
         const val KEY_GUEST_PROVINCE = "guest_province"
         const val KEY_GUEST_MUNICIPALITY = "guest_municipality"
+        private const val KEY_PROFILE_EXTRAS_PREFIX = "seller_profile_extras_"
     }
 }
+
+data class SellerProfileExtras(
+    val birthDate: String = "",
+    val gender: String = "",
+    val maritalStatus: String = "",
+    val country: String = "Angola",
+    val neighborhood: String = "",
+    val ownerName: String = "",
+) {
+    fun hasPersonalDetails(): Boolean =
+        birthDate.isNotBlank() || gender.isNotBlank() || maritalStatus.isNotBlank() || neighborhood.isNotBlank()
+}
+
+object SellerProfileExtrasStore {
+    private fun normalizePhoneKey(raw: String): String {
+        val digits = raw.filter { it.isDigit() }
+        return if (digits.length >= 9) digits.takeLast(9) else digits
+    }
+
+    private fun encodeJson(extras: SellerProfileExtras): String {
+        return org.json.JSONObject().apply {
+            put("birthDate", extras.birthDate.trim())
+            put("gender", extras.gender.trim())
+            put("maritalStatus", extras.maritalStatus.trim())
+            put("country", extras.country.trim().ifBlank { "Angola" })
+            put("neighborhood", extras.neighborhood.trim())
+            put("ownerName", extras.ownerName.trim())
+        }.toString()
+    }
+
+    private fun decodeJson(raw: String): SellerProfileExtras? {
+        if (raw.isBlank()) return null
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            SellerProfileExtras(
+                birthDate = obj.optString("birthDate", ""),
+                gender = obj.optString("gender", ""),
+                maritalStatus = obj.optString("maritalStatus", ""),
+                country = obj.optString("country", "Angola").ifBlank { "Angola" },
+                neighborhood = obj.optString("neighborhood", ""),
+                ownerName = obj.optString("ownerName", ""),
+            )
+        }.getOrNull()
+    }
+
+    fun saveForSeller(
+        context: Context,
+        seller: SellerProfileEntity,
+        extras: SellerProfileExtras,
+    ) {
+        val prefs = SecurePrefsManager(context)
+        val json = encodeJson(extras)
+        if (seller.deviceId.isNotBlank()) {
+            prefs.putString("seller_profile_extras_id_${seller.deviceId.trim()}", json)
+        }
+        val phoneKey = normalizePhoneKey(seller.contact)
+        if (phoneKey.length >= 6) {
+            prefs.putString("seller_profile_extras_ph_$phoneKey", json)
+        }
+    }
+
+    fun loadForSeller(
+        context: Context,
+        seller: SellerProfileEntity,
+    ): SellerProfileExtras {
+        val prefs = SecurePrefsManager(context)
+        if (seller.deviceId.isNotBlank()) {
+            decodeJson(prefs.getString("seller_profile_extras_id_${seller.deviceId.trim()}", ""))?.let { return it }
+        }
+        val phoneKey = normalizePhoneKey(seller.contact)
+        if (phoneKey.length >= 6) {
+            decodeJson(prefs.getString("seller_profile_extras_ph_$phoneKey", ""))?.let { return it }
+        }
+        return SellerProfileExtras()
+    }
+}
+

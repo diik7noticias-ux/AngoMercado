@@ -5,6 +5,7 @@ import com.example.data.AdminRoles
 import com.example.data.AngolaGeography
 import com.example.data.AppNotificationEntity
 import com.example.data.BiVerificationStatus
+import com.example.data.FeedType
 import com.example.data.PaymentReceiptEntity
 import com.example.data.ProductCommentEntity
 import com.example.data.ProductEntity
@@ -16,6 +17,7 @@ import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
 import com.example.data.SellerTier
 import com.example.data.SocialFeedPostEntity
+import com.example.data.SponsorScope
 import com.example.data.WalletTxType
 import com.example.util.FormatUtils
 import org.junit.Assert.assertEquals
@@ -928,9 +930,46 @@ class ExampleUnitTest {
         }
         val now = nightNowCal.timeInMillis
         val service = com.example.data.SeedAgentsService()
-        val posts = service.generateDailyAgentPosts(now)
 
-        // All 7 agents must publish 3 daily slots (21 active posts for today at 20:30 WAT)
+        // 1. Sem artigos RSS reais: apenas os 4 agentes de opinião/educação publicam (zero alucinação de notícias)
+        val offlinePosts = service.generateDailyAgentPosts(now)
+        val opinionIds = setOf("seed_carlos", "seed_joao", "seed_marta", "seed_nzinga")
+        assertEquals(opinionIds, offlinePosts.map { it.authorId }.toSet())
+        opinionIds.forEach { agentId ->
+            assertEquals(3, offlinePosts.count { it.authorId == agentId })
+        }
+
+        // 2. Com artigos RSS reais fornecidos para as 3 empresas de notícias: todos os 7 agentes publicam 3 turnos
+        val realNews = mapOf(
+            "seed_teresa" to listOf(
+                com.example.data.RealNewsArticle(
+                    title = "Obras de reforço na rede elétrica em Luanda",
+                    summary = "Equipas técnicas concluem manutenção de subestação para estabilizar o fornecimento.",
+                    sourceName = "Jornal de Angola",
+                    sourceUrl = "https://jornaldeangola.ao",
+                    publishedAt = now,
+                ),
+            ),
+            "seed_mateus" to listOf(
+                com.example.data.RealNewsArticle(
+                    title = "BNA divulga nota sobre estabilidade cambial",
+                    summary = "Mercado interbancário mantém liquidez regular durante a semana.",
+                    sourceName = "Expansão",
+                    sourceUrl = "https://expansao.co.ao",
+                    publishedAt = now,
+                ),
+            ),
+            "seed_afonso" to listOf(
+                com.example.data.RealNewsArticle(
+                    title = "Corredor ferroviário regional amplia carga",
+                    summary = "Transporte de mercadorias entre portos e interior ganha nova frequência semanal.",
+                    sourceName = "Lusa",
+                    sourceUrl = "https://lusa.pt",
+                    publishedAt = now,
+                ),
+            ),
+        )
+        val posts = service.generateDailyAgentPosts(now, realNews)
         val expectedAgentIds = setOf(
             "seed_carlos",
             "seed_teresa",
@@ -945,6 +984,14 @@ class ExampleUnitTest {
             assertEquals(3, posts.count { it.authorId == agentId })
         }
 
+        // Verificar nomes empresariais e fonte real obrigatória nas 3 agências noticiosas
+        val teresaPosts = posts.filter { it.authorId == "seed_teresa" }
+        assertTrue(teresaPosts.all { it.authorName == "Radar Angola Notícias" && it.description.contains("Fonte: Jornal de Angola") })
+        val mateusPosts = posts.filter { it.authorId == "seed_mateus" }
+        assertTrue(mateusPosts.all { it.authorName == "Kwanza Economia News" && it.description.contains("Fonte: Expansão") })
+        val afonsoPosts = posts.filter { it.authorId == "seed_afonso" }
+        assertTrue(afonsoPosts.all { it.authorName == "Giro Global Press" && it.description.contains("Fonte: Lusa") })
+
         // Every agent post has exact 24h duration and expires properly
         posts.forEach { post ->
             assertEquals(
@@ -954,6 +1001,20 @@ class ExampleUnitTest {
             assertFalse(post.isExpired(now))
             assertTrue(post.isExpired(post.expiresAt))
         }
+    }
+
+    @Test
+    fun copyWritingPsychologyHelper_rotatesFiveFormulasForOpinionAndThreeForNews() {
+        val opinionFormulas = (0..4).map { idx ->
+            com.example.util.CopyWritingPsychologyHelper.selectFormula("seed_carlos", idx)
+        }.toSet()
+        assertEquals(5, opinionFormulas.size)
+
+        val newsFormulas = (0..5).map { idx ->
+            com.example.util.CopyWritingPsychologyHelper.selectFormula("seed_mateus", idx)
+        }.toSet()
+        assertEquals(3, newsFormulas.size)
+        assertTrue(newsFormulas.all { it.isNewsCompatible })
     }
 
     @Test
@@ -1017,5 +1078,183 @@ class ExampleUnitTest {
             now = now,
         )
         assertEquals(45_250L, wakeDelay)
+    }
+
+    @Test
+    fun unifiedFeedRankingHelper_interleavesSponsorsAndSortsNewestToOldest() {
+        val now = 1_750_000_000_000L
+        val future = now + 86_400_000L
+
+        fun makeSocial(
+            id: String,
+            author: String,
+            location: String,
+            createdAt: Long,
+            likes: Int = 0,
+            sponsored: Boolean = false,
+            scope: String = SponsorScope.LOCAL,
+        ) = com.example.ui.screens.UnifiedFeedItem.SocialItem(
+            SocialFeedPostEntity(
+                id = id,
+                feedType = FeedType.COMUNIDADE,
+                title = id,
+                description = "Desc $id",
+                authorName = author,
+                authorLocation = location,
+                likesCount = likes,
+                isFeatured = sponsored,
+                sponsoredUntil = if (sponsored) future else 0L,
+                sponsorScope = scope,
+                createdAt = createdAt,
+            ),
+        )
+
+        // 6 conectados (o mais antigo tem mais reações, mas o mais recente deve vir primeiro!)
+        val connOldHighLikes = makeSocial("c_old_likes", "Amigo1", "Lobito, Benguela", now - 60_000L, likes = 99)
+        val conn2 = makeSocial("c_2", "Amigo2", "Viana, Luanda", now - 50_000L)
+        val conn3 = makeSocial("c_3", "Amigo3", "Huambo", now - 40_000L)
+        val conn4 = makeSocial("c_4", "Amigo4", "Luanda", now - 30_000L)
+        val conn5 = makeSocial("c_5", "Amigo5", "Luanda", now - 20_000L)
+        val ownNewest = makeSocial("own_new", "EuProprio", "Viana, Luanda", now - 5_000L, likes = 0)
+
+        // 4 locais (Viana deve vir antes de Talatona, e dentro de Viana o mais recente primeiro)
+        val locMunOldHighLikes = makeSocial("l_viana_old", "LocalA", "Viana, Luanda", now - 90_000L, likes = 50)
+        val locMunNew = makeSocial("l_viana_new", "LocalB", "Viana, Luanda", now - 10_000L, likes = 0)
+        val locProv1 = makeSocial("l_talatona_1", "LocalC", "Talatona, Luanda", now - 15_000L)
+        val locProv2 = makeSocial("l_talatona_2", "LocalD", "Talatona, Luanda", now - 25_000L)
+
+        // 1 de outra província
+        val otherProv = makeSocial("o_1", "Outro", "Lobito, Benguela", now - 1_000L, likes = 200)
+
+        // 2 patrocinados (1 local Viana, 1 nacional de outra província — o local sai primeiro!)
+        val sponsorNational = makeSocial(
+            "sp_nat",
+            "MarcaNac",
+            "Huambo",
+            now - 2_000L,
+            sponsored = true,
+            scope = SponsorScope.NATIONAL,
+        )
+        val sponsorLocal = makeSocial(
+            "sp_viana",
+            "LojaViana",
+            "Viana, Luanda",
+            now - 10_000L,
+            sponsored = true,
+            scope = SponsorScope.LOCAL,
+        )
+
+        val ranked = com.example.ui.screens.UnifiedFeedRankingHelper.rankAndInterleave(
+            items = listOf(
+                otherProv,
+                sponsorNational,
+                locMunOldHighLikes,
+                connOldHighLikes,
+                conn3,
+                locProv2,
+                conn5,
+                sponsorLocal,
+                conn2,
+                locMunNew,
+                ownNewest,
+                conn4,
+                locProv1,
+            ),
+            viewerProvince = "Luanda",
+            viewerMunicipality = "Viana",
+            connectedPeerNames = setOf("amigo1", "amigo2", "amigo3", "amigo4", "amigo5"),
+            ownAuthorName = "EuProprio",
+            now = now,
+        )
+
+        assertEquals(
+            listOf(
+                // Bloco Conectados (5:1) -> próprio post + 4 conectados mais recentes, depois 1º patrocinado, depois 6º conectado
+                "social_own_new",
+                "social_c_5",
+                "social_c_4",
+                "social_c_3",
+                "social_c_2",
+                "social_sp_viana",
+                "social_c_old_likes",
+                // Bloco Localização (3:1) -> Viana mais recente -> Viana antigo -> Talatona mais recente, depois 2º patrocinado, depois Talatona 2
+                "social_l_viana_new",
+                "social_l_viana_old",
+                "social_l_talatona_1",
+                "social_sp_nat",
+                "social_l_talatona_2",
+                // Bloco Restante -> outras províncias
+                "social_o_1",
+            ),
+            ranked.map { it.stableKey },
+        )
+    }
+
+    @Test
+    fun homeCategoryFilter_searchesPublicationContentWithoutAuthorNames() {
+        val personalResidencePost = SocialFeedPostEntity(
+            id = "soc_res",
+            feedType = FeedType.COMUNIDADE,
+            emotionalCategory = com.example.data.EmotionalCategory.DEBATE,
+            title = "",
+            description = "Alguém conhece uma residência ou apartamento T3 para alugar no Kilamba?",
+            authorName = "Ana Silva",
+            authorLocation = "Belas, Luanda",
+        )
+        val authorNamedCasaButUnrelated = SocialFeedPostEntity(
+            id = "soc_author_trap",
+            feedType = FeedType.COMUNIDADE,
+            emotionalCategory = com.example.data.EmotionalCategory.DEBATE,
+            title = "Novo smartphone",
+            description = "Vendo telemóvel Android em ótimo estado com carregador.",
+            authorName = "João Casa",
+            authorLocation = "Viana, Luanda",
+        )
+        val postWithAttachmentToken = SocialFeedPostEntity(
+            id = "soc_token",
+            feedType = FeedType.COMUNIDADE,
+            emotionalCategory = com.example.data.EmotionalCategory.HUMOR,
+            title = "Bom dia pessoal",
+            description = "Uma piada rápida para começar a semana!\n[[KNX_PUB_FILE|VIDEO|casa_show.mp4|video/mp4|1024|https://filebin.net/k/1/casa_show.mp4]]",
+            authorName = "Pessoa Qualquer",
+            authorLocation = "Luanda",
+        )
+        val commercialFridgeProduct = ProductEntity(
+            id = "prod_fridge",
+            title = "Geleira Samsung Frost Free",
+            description = "Ótima conservação para cozinha e família.",
+            priceKwanza = 250_000L,
+            category = "Outros",
+            sellerName = "Loja Central",
+        )
+        val casacoProduct = ProductEntity(
+            id = "prod_casaco",
+            title = "Casaco de inverno",
+            description = "Roupa nova tamanho M.",
+            priceKwanza = 15_000L,
+            category = "Moda",
+            sellerName = "Loja Moda",
+        )
+
+        val filter = com.example.ui.screens.HomeCategoryFilter
+
+        // Inclui Humor, Debate e Alerta no Nível 1
+        assertTrue(filter.level1Options.containsAll(listOf(filter.HUMOR, filter.DEBATE, filter.ALERT)))
+
+        // Filtro "Casa" encontra residência em post pessoal + geleira comercial, mesmo sem categoria "Casa"
+        assertTrue(filter.matchesSocialItem(personalResidencePost, filter.HOME, null))
+        assertTrue(filter.matchesMarketItem(commercialFridgeProduct, filter.HOME, null))
+
+        // Filtro "Casa" NÃO casa com nome do autor ("João Casa") nem com "casaco"
+        assertFalse(filter.matchesSocialItem(authorNamedCasaButUnrelated, filter.HOME, null))
+        assertFalse(filter.matchesMarketItem(casacoProduct, filter.HOME, null))
+
+        // Filtro "Eletrónica" casa com o post de telemóvel ignorando acentos e token "som" não casa com "pessoa"
+        assertTrue(filter.matchesSocialItem(authorNamedCasaButUnrelated, filter.ELECTRONICS, null))
+        assertFalse(filter.matchesSocialItem(postWithAttachmentToken, filter.ELECTRONICS, "TV & Áudio"))
+
+        // Filtro "Humor" e "Alerta" funcionam tanto por etiqueta como por palavra-chave
+        assertTrue(filter.matchesSocialItem(postWithAttachmentToken, filter.HUMOR, null))
+        assertTrue(filter.matchesSocialItem(personalResidencePost, filter.DEBATE, null))
     }
 }

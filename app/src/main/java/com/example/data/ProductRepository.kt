@@ -2,6 +2,7 @@ package com.example.data
 
 import android.net.Uri
 import com.example.util.InputSanitizer
+import com.example.util.PublishAttachmentCodec
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONObject
 import java.io.File
@@ -1688,7 +1689,7 @@ class ProductRepository(
             val post = postDao.getPostById(targetId)
                 ?: throw IllegalStateException("Publicação não encontrada.")
             require(!post.isSponsorActive(now)) { "Esta publicação já está impulsionada." }
-            itemTitle = post.title.ifBlank { post.description.take(40) }
+            itemTitle = post.title.ifBlank { PublishAttachmentCodec.friendlyPreviewText(post.description).take(40) }
             newExpiresAt = maxOf(post.expiresAt, sponsoredUntil)
             postDao.updateSponsorWithScope(
                 id = targetId,

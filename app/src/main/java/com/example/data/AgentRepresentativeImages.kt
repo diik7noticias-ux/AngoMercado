@@ -166,7 +166,7 @@ object AgentRepresentativeImages {
                     categoryLabel = "Psicologia & Bem-Estar",
                 )
 
-            // 11. Dr. Mateus Gaspar - Economia / Câmbio / BNA / Dólar / Euro / Inflação
+            // 11. Kwanza Economia News - Economia / Câmbio / BNA / Dólar / Euro / Inflação
             agentId == "seed_mateus" ->
                 ContentImageResult(
                     images = listOf(
@@ -175,7 +175,7 @@ object AgentRepresentativeImages {
                         "https://images.unsplash.com/photo-1559526324-4b87b5e36e44?w=800&auto=format&fit=crop&q=80",
                         "https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?w=800&auto=format&fit=crop&q=80",
                     ),
-                    source = "Banco Nacional de Angola (BNA) & Reuters Finance",
+                    source = "Kwanza Economia News",
                     categoryLabel = "Economia & Câmbio",
                 )
 
@@ -188,7 +188,7 @@ object AgentRepresentativeImages {
                         "https://images.unsplash.com/photo-1507679799987-c73779587ccf?w=800&auto=format&fit=crop&q=80",
                         "https://images.unsplash.com/photo-1553413077-190dd305871c?w=800&auto=format&fit=crop&q=80",
                     ),
-                    source = "Associação Comercial de Luanda & EMIS Multicaixa",
+                    source = "João Baptista • Comércio Local",
                     categoryLabel = "Vendas & Negócios",
                 )
 
@@ -201,11 +201,11 @@ object AgentRepresentativeImages {
                         "https://images.unsplash.com/photo-1519501025264-65ba15a82390?w=800&auto=format&fit=crop&q=80",
                         "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?w=800&auto=format&fit=crop&q=80",
                     ),
-                    source = "Crónica Urbana • Carlos Mendes (Comunidade Luandense)",
+                    source = "Crónica Urbana • Carlos Mendes",
                     categoryLabel = if (rawCategory == EmotionalCategory.HUMOR) "Humor & Cultura" else "Debate Urbano",
                 )
 
-            // 14. Afonso Viana - Giro Global / Mundo / Tecnologia
+            // 14. Giro Global Press - Mundo / África / Tecnologia
             agentId == "seed_afonso" ->
                 ContentImageResult(
                     images = listOf(
@@ -214,7 +214,7 @@ object AgentRepresentativeImages {
                         "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=800&auto=format&fit=crop&q=80",
                         "https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&auto=format&fit=crop&q=80",
                     ),
-                    source = "Giro Global • Reuters & União Africana",
+                    source = "Giro Global Press",
                     categoryLabel = "Giro Global",
                 )
 
@@ -235,7 +235,7 @@ object AgentRepresentativeImages {
                 )
                 ContentImageResult(
                     images = fallbackSets[seedIndex.coerceAtLeast(0) % fallbackSets.size],
-                    source = "Agência Noticiosa & Konexão Angola",
+                    source = if (agentId == "seed_teresa") "Radar Angola Notícias" else "Konexão Angola",
                     categoryLabel = "Informação Comunitária",
                 )
             }

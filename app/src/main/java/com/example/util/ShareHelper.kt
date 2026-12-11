@@ -39,8 +39,15 @@ object ShareHelper {
             if (product.sellerContact.isNotBlank()) {
                 append("📞 Contacto / WhatsApp: ${product.sellerContact}\n")
             }
-            if (product.description.isNotBlank()) {
-                append("\n📝 *Descrição:*\n${product.description}\n")
+            val parsedDesc = PublishAttachmentCodec.extract(product.description)
+            if (parsedDesc.cleanText.isNotBlank()) {
+                append("\n📝 *Descrição:*\n${parsedDesc.cleanText}\n")
+            }
+            if (parsedDesc.attachments.isNotEmpty()) {
+                append("\n📎 *Anexos:*\n")
+                parsedDesc.attachments.forEach { att ->
+                    append("• ${att.fileName}: ${att.url}\n")
+                }
             }
             append("\n🇦🇴 Publicado via Konexão (Sem cadastro central • Guardado no telefone)")
         }

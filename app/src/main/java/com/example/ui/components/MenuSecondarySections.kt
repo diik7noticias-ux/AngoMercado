@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PeopleOutline
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.Shield
@@ -57,13 +58,18 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.ChatIdentityHelper
 import com.example.data.ConnectionStatus
 import com.example.data.FeedbackKind
 import com.example.data.FeedbackReportEntity
@@ -198,50 +204,103 @@ fun MenuConnectionsSection(
         }
     } else {
         filtered.forEach { conn ->
+            val isCommercial = ChatIdentityHelper.isCommercialAccount("", conn.peerBadge)
+            val roleBadge = conn.peerBadge.trim().ifBlank { if (isCommercial) "Comercial" else "Pessoa" }
+            val canOpenDirectChat = conn.status == ConnectionStatus.ACCEPTED && !conn.isEditorialAgentFollow()
             Card(
                 shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+                    .clip(MaterialTheme.shapes.large)
+                    .then(if (canOpenDirectChat) Modifier.clickable { onStartChat(conn) } else Modifier)
+                    .testTag("connection_card_${conn.id}"),
             ) {
                 Row(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(42.dp),
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = conn.peerName.firstOrNull()?.uppercaseChar()?.toString() ?: "K",
-                                fontWeight = FontWeight.Bold,
+                                text = conn.peerName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "K",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                         }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(conn.peerName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = conn.peerName,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (roleBadge.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isCommercial) {
+                                        MaterialTheme.colorScheme.tertiaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    },
+                                ) {
+                                    Text(
+                                        text = roleBadge,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = if (isCommercial) {
+                                            MaterialTheme.colorScheme.onTertiaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        },
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = when {
                                 conn.isEditorialAgentFollow() && conn.status == ConnectionStatus.PENDING_OUTGOING ->
-                                    "${conn.peerBadge.ifBlank { "Perfil" }} • Conexão enviada"
+                                    "Conexão enviada"
                                 conn.isEditorialAgentFollow() ->
-                                    "${conn.peerBadge.ifBlank { "Perfil" }} • Notificações ativas (sem chat)"
+                                    "Notificações ativas (sem chat)"
                                 conn.status == ConnectionStatus.PENDING_OUTGOING ->
                                     "Conexão enviada • A aguardar aceitação"
                                 conn.status == ConnectionStatus.PENDING_INCOMING ->
                                     "Pedido de conexão recebido"
-                                else ->
-                                    listOf(conn.peerBadge, conn.peerLocation, conn.peerPhone)
+                                conn.status == ConnectionStatus.BLOCKED ->
+                                    listOf("Bloqueado", conn.peerLocation, conn.peerPhone)
                                         .filter { it.isNotBlank() }
                                         .joinToString(" • ")
+                                else ->
+                                    listOf(conn.peerLocation, conn.peerPhone)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" • ")
+                                        .ifBlank { "Conexão Konexão" }
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     when {
@@ -568,6 +627,7 @@ fun MenuSettingsSection(
     onSelectThemeMode: (String) -> Unit,
     onSaveWellbeing: (dailyLimitMinutes: Int, pauseIntervalMinutes: Int) -> Unit,
     onOpenProfileSecurity: () -> Unit,
+    onOpenProfileFreeEdit: (() -> Unit)? = null,
     onOpenAuth: () -> Unit = {},
     onOpenPrivacyPolicy: () -> Unit,
 ) {
@@ -694,6 +754,20 @@ fun MenuSettingsSection(
                     Text("Configurar Segurança Biométrica")
                 }
             }
+        }
+    }
+
+    if (isLoggedIn && onOpenProfileFreeEdit != null) {
+        OutlinedButton(
+            onClick = onOpenProfileFreeEdit,
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("settings_open_profile_free_edit_button"),
+        ) {
+            Icon(Icons.Outlined.Person, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Perfil • Edição Livre (Regra 30 dias)")
         }
     }
 

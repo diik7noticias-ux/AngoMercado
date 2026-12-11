@@ -145,37 +145,75 @@ private fun resolveSafePeerDisplay(
     val myDeviceId = sellerProfile?.deviceId?.trim().orEmpty()
     val myPhone = sellerProfile?.contact?.trim().orEmpty()
     val myName = sellerProfile?.name?.trim().orEmpty()
+    val myPhoneKey = ChatIdentityHelper.normalizePhoneKey(myPhone)
 
-    val peerLooksLikeMe = myName.isNotBlank() && ChatIdentityHelper.isParticipantMe(
-        myId = myDeviceId,
-        myPhone = myPhone,
-        myName = myName,
-        otherId = conversation.peerId,
-        otherPhone = conversation.peerPhone,
-        otherName = conversation.peerName,
-    )
-
-    if (peerLooksLikeMe || conversation.peerName.isBlank() || (myName.isNotBlank() && conversation.peerName.equals(myName, ignoreCase = true))) {
-        val otherConn = connections.firstOrNull { conn ->
-            myName.isBlank() || !conn.peerName.equals(myName, ignoreCase = true)
+    fun isMe(otherId: String, otherPhone: String, otherName: String): Boolean {
+        if (ChatIdentityHelper.isParticipantMe(myDeviceId, myPhone, myName, otherId, otherPhone, otherName)) {
+            return true
         }
-        if (otherConn != null && otherConn.peerName.isNotBlank()) {
-            return ResolvedPeerDisplay(
-                name = otherConn.peerName,
-                phone = otherConn.peerPhone,
-                avatar = "",
-                accountType = if (ChatIdentityHelper.isCommercialAccount("", otherConn.peerBadge)) {
-                    com.example.data.AccountType.STORE
-                } else {
-                    conversation.peerAccountType
-                },
-                badge = otherConn.peerBadge,
-            )
+        val otherPhoneKey = ChatIdentityHelper.normalizePhoneKey(otherPhone)
+        val phoneDiffers = myPhoneKey.length >= 6 && otherPhoneKey.length >= 6 && myPhoneKey != otherPhoneKey
+        val idDiffers = myDeviceId.isNotBlank() && otherId.isNotBlank() && !otherId.equals(myDeviceId, ignoreCase = true)
+        if (myName.isNotBlank() && otherName.trim().equals(myName, ignoreCase = true) && (!phoneDiffers || !idDiffers)) {
+            return true
+        }
+        return false
+    }
+
+    fun normalizeIdKey(raw: String): String =
+        raw.trim().lowercase().filter { it.isLetterOrDigit() || it == '_' }.take(24)
+
+    fun findMatchingConnection(id: String, phone: String, name: String): UserConnectionEntity? {
+        val cleanId = id.trim()
+        val normId = normalizeIdKey(cleanId)
+        val phoneKey = ChatIdentityHelper.normalizePhoneKey(phone)
+        val cleanName = name.trim()
+        return connections.firstOrNull { conn ->
+            val connPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, myDeviceId).orEmpty()
+            if (isMe(connPeerId, conn.peerPhone, conn.peerName)) return@firstOrNull false
+            val connNormId = normalizeIdKey(connPeerId)
+            (cleanId.isNotBlank() && connPeerId.isNotBlank() &&
+                (connPeerId.equals(cleanId, ignoreCase = true) || (normId.isNotBlank() && connNormId == normId))) ||
+                (phoneKey.length >= 6 && ChatIdentityHelper.normalizePhoneKey(conn.peerPhone) == phoneKey) ||
+                (cleanName.isNotBlank() && !cleanName.equals("Contacto Konexão", ignoreCase = true) && conn.peerName.trim().equals(cleanName, ignoreCase = true))
         }
     }
 
-    if (!peerLooksLikeMe && conversation.peerName.isNotBlank() && conversation.peerName != "Contacto Konexão" && !conversation.peerName.equals(myName, ignoreCase = true)) {
+    fun buildPeerDisplay(
+        id: String,
+        name: String,
+        phone: String,
+        avatar: String,
+        accountType: String,
+        badge: String,
+    ): ResolvedPeerDisplay {
+        val conn = findMatchingConnection(id, phone, name)
+        val finalName = name.takeIf { it.isNotBlank() && it != "Contacto Konexão" }
+            ?: conn?.peerName?.takeIf { it.isNotBlank() }
+            ?: "Contacto Konexão"
+        val finalPhone = phone.ifBlank { conn?.peerPhone.orEmpty() }
+        val finalBadge = badge.ifBlank { conn?.peerBadge.orEmpty() }
+        val finalAccountType = if (ChatIdentityHelper.isCommercialAccount(accountType, finalBadge)) {
+            com.example.data.AccountType.STORE
+        } else {
+            accountType
+        }
         return ResolvedPeerDisplay(
+            name = finalName,
+            phone = finalPhone,
+            avatar = avatar,
+            accountType = finalAccountType,
+            badge = finalBadge,
+        )
+    }
+
+    val peerLooksLikeMe = isMe(conversation.peerId, conversation.peerPhone, conversation.peerName)
+    val initLooksLikeMe = isMe(conversation.initiatorId, conversation.initiatorPhone, conversation.initiatorName)
+
+    // Se eu sou o criador da conversa (initiator == eu), mostrar o outro participante (peer)
+    if (initLooksLikeMe && !peerLooksLikeMe && conversation.peerName.isNotBlank() && conversation.peerName != "Contacto Konexão") {
+        return buildPeerDisplay(
+            id = conversation.peerId,
             name = conversation.peerName,
             phone = conversation.peerPhone,
             avatar = conversation.peerAvatar,
@@ -184,16 +222,10 @@ private fun resolveSafePeerDisplay(
         )
     }
 
-    val initLooksLikeMe = myName.isNotBlank() && ChatIdentityHelper.isParticipantMe(
-        myId = myDeviceId,
-        myPhone = myPhone,
-        myName = myName,
-        otherId = conversation.initiatorId,
-        otherPhone = conversation.initiatorPhone,
-        otherName = conversation.initiatorName,
-    )
-    if (conversation.initiatorName.isNotBlank() && !initLooksLikeMe) {
-        return ResolvedPeerDisplay(
+    // Se eu sou o destinatário (peer == eu), mostrar o nome de quem criou a conversa (initiator)
+    if (peerLooksLikeMe && !initLooksLikeMe && conversation.initiatorName.isNotBlank() && conversation.initiatorName != "Contacto Konexão") {
+        return buildPeerDisplay(
+            id = conversation.initiatorId,
             name = conversation.initiatorName,
             phone = conversation.initiatorPhone,
             avatar = "",
@@ -202,17 +234,25 @@ private fun resolveSafePeerDisplay(
         )
     }
 
-    val otherMsg = messages.firstOrNull { msg ->
-        !ChatIdentityHelper.isParticipantMe(myDeviceId, myPhone, myName, msg.senderId, "", msg.senderName) &&
-            msg.senderName.isNotBlank() && msg.senderName != "Eu"
-    }
-    if (otherMsg != null) {
-        return ResolvedPeerDisplay(
-            name = otherMsg.senderName,
-            phone = "",
-            avatar = "",
+    if (!peerLooksLikeMe && conversation.peerName.isNotBlank() && conversation.peerName != "Contacto Konexão") {
+        return buildPeerDisplay(
+            id = conversation.peerId,
+            name = conversation.peerName,
+            phone = conversation.peerPhone,
+            avatar = conversation.peerAvatar,
             accountType = conversation.peerAccountType,
             badge = conversation.peerBadge,
+        )
+    }
+
+    if (!initLooksLikeMe && conversation.initiatorName.isNotBlank() && conversation.initiatorName != "Contacto Konexão") {
+        return buildPeerDisplay(
+            id = conversation.initiatorId,
+            name = conversation.initiatorName,
+            phone = conversation.initiatorPhone,
+            avatar = "",
+            accountType = conversation.initiatorAccountType,
+            badge = conversation.initiatorBadge,
         )
     }
 
@@ -225,40 +265,43 @@ private fun resolveSafePeerDisplay(
     if (hint != null) {
         val matchedConn = connections.firstOrNull { conn ->
             val connPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, myDeviceId).orEmpty()
-            hint.matchesConnection(conn, connPeerId)
+            !isMe(connPeerId, conn.peerPhone, conn.peerName) && hint.matchesConnection(conn, connPeerId)
         }
         if (matchedConn != null && matchedConn.peerName.isNotBlank()) {
-            return ResolvedPeerDisplay(
+            return buildPeerDisplay(
+                id = ConnectedPublicationMatcher.extractPeerDeviceId(matchedConn.id, myDeviceId).orEmpty(),
                 name = matchedConn.peerName,
                 phone = matchedConn.peerPhone,
                 avatar = "",
-                accountType = if (ChatIdentityHelper.isCommercialAccount("", matchedConn.peerBadge)) {
-                    com.example.data.AccountType.STORE
-                } else {
-                    conversation.peerAccountType
-                },
+                accountType = conversation.peerAccountType,
                 badge = matchedConn.peerBadge,
             )
         }
     }
 
-    return if (peerLooksLikeMe) {
-        ResolvedPeerDisplay(
-            name = "Contacto Konexão",
+    val otherMsg = messages.firstOrNull { msg ->
+        !isMe(msg.senderId, "", msg.senderName) &&
+            msg.senderName.isNotBlank() &&
+            !msg.senderName.equals("Eu", ignoreCase = true)
+    }
+    if (otherMsg != null) {
+        return buildPeerDisplay(
+            id = otherMsg.senderId,
+            name = otherMsg.senderName,
             phone = "",
             avatar = "",
             accountType = conversation.peerAccountType,
             badge = conversation.peerBadge,
         )
-    } else {
-        ResolvedPeerDisplay(
-            name = conversation.peerName.ifBlank { "Contacto Konexão" },
-            phone = conversation.peerPhone,
-            avatar = conversation.peerAvatar,
-            accountType = conversation.peerAccountType,
-            badge = conversation.peerBadge,
-        )
     }
+
+    return ResolvedPeerDisplay(
+        name = "Contacto Konexão",
+        phone = if (peerLooksLikeMe) "" else conversation.peerPhone,
+        avatar = if (peerLooksLikeMe) "" else conversation.peerAvatar,
+        accountType = conversation.peerAccountType,
+        badge = if (peerLooksLikeMe) "" else conversation.peerBadge,
+    )
 }
 
 /**
@@ -327,7 +370,7 @@ fun ConversasScreen(
         "COMMERCIAL" to "Comerciais",
     )
 
-    val filteredConversations = remember(conversations, filterTab, searchQuery) {
+    val filteredConversations = remember(conversations, filterTab, searchQuery, sellerProfile, connections) {
         val byTab = when (filterTab) {
             "UNREAD" -> conversations.filter { it.unreadCount > 0 }
             "FAVORITES" -> conversations.filter { it.isFavorite }
@@ -336,11 +379,12 @@ fun ConversasScreen(
         }
         val q = searchQuery.trim().lowercase()
         if (q.isEmpty()) byTab
-        else byTab.filter {
-            it.peerName.lowercase().contains(q) ||
-                it.contextTitle.lowercase().contains(q) ||
-                it.peerBadge.lowercase().contains(q) ||
-                ChatAttachmentCodec.friendlyPreviewText(it.lastMessageText).lowercase().contains(q)
+        else byTab.filter { conv ->
+            val resolved = resolveSafePeerDisplay(conv, sellerProfile, emptyList(), connections)
+            resolved.name.lowercase().contains(q) ||
+                resolved.badge.lowercase().contains(q) ||
+                conv.contextTitle.lowercase().contains(q) ||
+                ChatAttachmentCodec.friendlyPreviewText(conv.lastMessageText).lowercase().contains(q)
         }
     }
 
@@ -795,7 +839,22 @@ private fun ConversationCard(
                 )
             }
 
-            Column(horizontalAlignment = Alignment.End) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (conversation.lastMessageAt > 0L) {
+                    Text(
+                        text = FormatUtils.formatRelativeTime(conversation.lastMessageAt),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = if (conversation.unreadCount > 0) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                    )
+                }
                 if (conversation.unreadCount > 0) {
                     Badge(containerColor = MaterialTheme.colorScheme.primary) {
                         Text("${conversation.unreadCount}")
@@ -820,7 +879,7 @@ private fun ConversationCard(
                         onDismissRequest = { menuExpanded = false },
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Favoritar") },
+                            text = { Text(if (conversation.isFavorite) "Remover dos favoritos" else "Favoritar") },
                             leadingIcon = {
                                 Icon(
                                     imageVector = if (conversation.isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
@@ -1216,7 +1275,7 @@ private fun TextChatThreadPane(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "Envie a primeira mensagem, áudio ou ficheiro sobre \"${conversation.contextTitle.ifBlank { conversation.peerName }}\".",
+                        text = "Envie a primeira mensagem, áudio ou ficheiro sobre \"${conversation.contextTitle.ifBlank { safePeer.name }}\".",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

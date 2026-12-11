@@ -14,8 +14,10 @@ android {
     applicationId = "com.example.khbynf"
     minSdk = 26
     targetSdk = 34
-    versionCode = 1
-    versionName = "1.0"
+    val injectedVersionCode = project.findProperty("versionCode")?.toString()?.toIntOrNull() ?: 1
+    val injectedVersionName = project.findProperty("versionName")?.toString()?.takeIf { it.isNotBlank() } ?: "1.0"
+    versionCode = injectedVersionCode
+    versionName = injectedVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

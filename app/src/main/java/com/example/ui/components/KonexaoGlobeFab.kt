@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.example.ui.AppRoutes
 import kotlin.math.PI
@@ -102,6 +103,7 @@ fun KonexaoGlobeSpeedDial(
     onOpenLogin: () -> Unit,
     onOpenAdmin: () -> Unit = {},
     onLogout: () -> Unit,
+    homeBottomBarVisibleFraction: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = isExpanded) {
@@ -210,13 +212,19 @@ fun KonexaoGlobeSpeedDial(
 
         val radiusPx = with(density) { if (isLoggedIn) 190.dp.toPx() else 156.dp.toPx() }
 
+        val bottomPadding = if (currentRoute == AppRoutes.ROUTE_HOME) {
+            lerp(16.dp, 6.dp, homeBottomBarVisibleFraction.coerceIn(0f, 1f))
+        } else {
+            16.dp
+        }
+
         Layout(
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
                 .padding(
                     end = 16.dp,
-                    bottom = if (currentRoute == AppRoutes.ROUTE_HOME) 58.dp else 16.dp,
+                    bottom = bottomPadding,
                 ),
             content = {
                 arcActions.forEachIndexed { index, action ->
@@ -245,8 +253,9 @@ fun KonexaoGlobeSpeedDial(
                         shadowElevation = 8.dp,
                         tonalElevation = 6.dp,
                         modifier = Modifier
-                            .size(58.dp)
+                            .size(54.dp)
                             .minimumInteractiveComponentSize()
+                            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
                             .clip(CircleShape)
                             .combinedClickable(
                                 onClick = {

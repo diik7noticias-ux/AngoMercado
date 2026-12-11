@@ -132,6 +132,7 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.data.AdminConfigEntity
 import com.example.data.AngolaGeography
+import com.example.data.BiVerificationStatus
 import com.example.data.DtTransferCloudResult
 import com.example.data.PaymentReceiptEntity
 import com.example.data.ProductEntity
@@ -145,6 +146,8 @@ import com.example.data.SavedPostEntity
 import com.example.data.SearchDemandEntity
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
+import com.example.data.SellerProfileExtras
+import com.example.data.SellerProfileExtrasStore
 import com.example.data.SocialFeedPostEntity
 import com.example.data.SponsorScope
 import com.example.data.ThemeModePreference
@@ -157,16 +160,19 @@ import com.example.ui.components.MenuFeedbackReportSection
 import com.example.ui.components.MenuPrivacyPolicySection
 import com.example.ui.components.MenuSavedAndStatsSection
 import com.example.ui.components.MenuSettingsSection
+import com.example.ui.components.ProfileOverviewCard
 import com.example.ui.components.SellerAuthDialog
 import com.example.ui.components.UnifiedMyAdsSection
 import com.example.ui.components.UnifiedWalletBody
 import com.example.ui.components.WalletTopUpSection
 import com.example.util.FormatUtils
+import com.example.util.InputSanitizer
 import java.io.File
 
 private enum class MenuSection {
     HUB,
     PROFILE,
+    PROFILE_FREE_EDIT,
     WALLET,
     WALLET_TOPUP,
     MY_ADS,
@@ -266,6 +272,8 @@ fun MenuScreen(
     initialFeedContext: String = "MERCADO",
     initialSectionKey: String? = null,
     onUpdateBasicAvatar: ((Uri, (Result<Unit>) -> Unit) -> Unit)? = null,
+    onUpdateSellerBio: ((String, (Result<Unit>) -> Unit) -> Unit)? = null,
+    onSubmitBi: ((biNumber: String, frontUri: Uri, backUri: Uri, selfieUri: Uri, onResult: (Result<Unit>) -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -292,6 +300,7 @@ fun MenuScreen(
             when (initialSectionKey) {
                 "MY_ADS" -> MenuSection.MY_ADS
                 "PROFILE" -> MenuSection.PROFILE
+                "PROFILE_FREE_EDIT" -> MenuSection.PROFILE_FREE_EDIT
                 "WALLET" -> MenuSection.WALLET
                 "CONNECTIONS" -> MenuSection.CONNECTIONS
                 "SETTINGS" -> MenuSection.SETTINGS
@@ -392,6 +401,14 @@ fun MenuScreen(
                         MenuSection.PROFILE
                     }
                 }
+                "PROFILE_FREE_EDIT" -> {
+                    if (sellerProfile == null) {
+                        showAuthDialog = true
+                        null
+                    } else {
+                        MenuSection.PROFILE_FREE_EDIT
+                    }
+                }
                 "WALLET" -> MenuSection.WALLET
                 "WALLET_TOPUP" -> MenuSection.WALLET_TOPUP
                 "MY_ADS" -> {
@@ -440,7 +457,8 @@ fun MenuScreen(
 
     val topBarTitle = when (currentSection) {
         MenuSection.HUB -> "Menu Konexão"
-        MenuSection.PROFILE -> "Perfil (Regra 30 dias)"
+        MenuSection.PROFILE -> "Meu Perfil"
+        MenuSection.PROFILE_FREE_EDIT -> "Perfil • Edição Livre (30d)"
         MenuSection.WALLET -> "A Carteira"
         MenuSection.WALLET_TOPUP -> "Carregar a Carteira"
         MenuSection.MY_ADS -> when (requestedAdsTab) {
@@ -475,12 +493,22 @@ fun MenuScreen(
                 actions = {
                     if (currentSection == MenuSection.PROFILE) {
                         IconButton(
-                            onClick = { navigateSubSection(MenuSection.HUB) },
+                            onClick = { navigateSubSection(MenuSection.PROFILE_FREE_EDIT) },
+                            modifier = Modifier.testTag("menu_profile_free_edit_lock_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = "Edição Livre (Regra 30 dias)",
+                            )
+                        }
+                    } else if (currentSection == MenuSection.PROFILE_FREE_EDIT) {
+                        IconButton(
+                            onClick = { navigateSubSection(MenuSection.SETTINGS) },
                             modifier = Modifier.testTag("menu_profile_hub_button"),
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Settings,
-                                contentDescription = "Abrir Menu Geral e Definições",
+                                contentDescription = "Abrir Configurações",
                             )
                         }
                     } else if (sellerProfile != null && currentSection == MenuSection.HUB) {
@@ -549,7 +577,7 @@ fun MenuScreen(
                             onOpenAuth = { showAuthDialog = true },
                             onOpenProfile = {
                                 if (sellerProfile == null) showAuthDialog = true
-                                else navigateToSectionFromHub(MenuSection.PROFILE)
+                                else navigateToSectionFromHub(MenuSection.PROFILE_FREE_EDIT)
                             },
                             onOpenWallet = {
                                 if (sellerProfile == null) showAuthDialog = true
@@ -589,11 +617,70 @@ fun MenuScreen(
 
                     MenuSection.PROFILE -> {
                         if (sellerProfile != null) {
+                            ProfileOverviewCard(
+                                sellerProfile = sellerProfile,
+                                repository = repository,
+                                onCreateTempCameraImageUri = onCreateTempCameraImageUri,
+                                onUpdateBasicAvatar = onUpdateBasicAvatar,
+                                onUpdateSellerBio = onUpdateSellerBio,
+                                onSubmitBi = onSubmitBi,
+                                onOpenVerifyAccount = onOpenVerifyAccount,
+                            )
+                            Card(
+                                shape = MaterialTheme.shapes.large,
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.large)
+                                    .clickable { navigateSubSection(MenuSection.PROFILE_FREE_EDIT) }
+                                    .testTag("profile_free_edit_entry_card"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Edição Livre do Perfil (Regra 30 dias)",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        )
+                                        Text(
+                                            text = if (sellerProfile.canEditSensitiveInfo()) {
+                                                "Alterar nome, número, localização e todos os dados."
+                                            } else {
+                                                "Faltam ${sellerProfile.daysUntilNextSensitiveEdit()} dia(s) para alterar número e localização."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    MenuSection.PROFILE_FREE_EDIT -> {
+                        if (sellerProfile != null) {
                             MenuProfileSection(
                                 profile = sellerProfile,
                                 repository = repository,
                                 canEditAvatar = onUpdateBasicAvatar != null,
                                 onOpenAvatarViewer = { showAvatarViewer = true },
+                                onOpenVerifyAccount = onOpenVerifyAccount,
+                                onUpdateSellerBio = onUpdateSellerBio,
                                 onUpdateSensitiveProfile = onUpdateSensitiveProfile,
                             )
                         }
@@ -702,12 +789,19 @@ fun MenuScreen(
                             themeMode = themeMode,
                             wellbeingDailyLimit = wellbeingDailyLimit,
                             wellbeingPauseMinutes = wellbeingPauseMinutes,
+                            isLoggedIn = sellerProfile != null,
                             biometricTxRequired = biometricTxRequired,
                             onToggleBiometricTx = onToggleBiometricTx,
                             onOpenBiometricSettings = { navigateSubSection(MenuSection.BIOMETRIC_SETTINGS) },
                             onSelectThemeMode = onSelectThemeMode,
                             onSaveWellbeing = onSaveWellbeing,
                             onOpenProfileSecurity = onOpenVerifyAccount,
+                            onOpenProfileFreeEdit = if (sellerProfile != null) {
+                                { navigateSubSection(MenuSection.PROFILE_FREE_EDIT) }
+                            } else {
+                                null
+                            },
+                            onOpenAuth = { showAuthDialog = true },
                             onOpenPrivacyPolicy = { navigateSubSection(MenuSection.PRIVACY) },
                         )
                     }
@@ -1258,6 +1352,8 @@ private fun MenuProfileSection(
     repository: ProductRepository,
     canEditAvatar: Boolean,
     onOpenAvatarViewer: () -> Unit,
+    onOpenVerifyAccount: () -> Unit,
+    onUpdateSellerBio: ((String, (Result<Unit>) -> Unit) -> Unit)? = null,
     onUpdateSensitiveProfile: (
         name: String,
         contact: String,
@@ -1274,9 +1370,18 @@ private fun MenuProfileSection(
     val avatarFile = remember(profile.avatarPath) {
         profile.avatarPath.let { repository.resolveMediaFile(it) }?.takeIf { it.exists() }
     }
+    val initialExtras = remember(profile.deviceId, profile.contact) {
+        SellerProfileExtrasStore.loadForSeller(context, profile)
+    }
 
     var name by remember(profile.name) { mutableStateOf(profile.name) }
     var contact by remember(profile.contact) { mutableStateOf(profile.contact) }
+    var bio by remember(profile.bio) { mutableStateOf(profile.bio) }
+    var birthDate by remember(initialExtras.birthDate) { mutableStateOf(initialExtras.birthDate) }
+    var gender by remember(initialExtras.gender) { mutableStateOf(initialExtras.gender) }
+    var maritalStatus by remember(initialExtras.maritalStatus) { mutableStateOf(initialExtras.maritalStatus) }
+    var country by remember(initialExtras.country) { mutableStateOf(initialExtras.country) }
+    var neighborhood by remember(initialExtras.neighborhood) { mutableStateOf(initialExtras.neighborhood) }
     var originProv by remember(profile.originProvince) { mutableStateOf(profile.originProvince) }
     var originMun by remember(profile.originMunicipality) { mutableStateOf(profile.originMunicipality) }
     var targetProv by remember(profile.targetProvince) { mutableStateOf(profile.targetProvince) }
@@ -1351,6 +1456,83 @@ private fun MenuProfileSection(
         }
     }
 
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Badge,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = "Verificação de Identidade (BI)",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                )
+            }
+            when (profile.biStatus) {
+                BiVerificationStatus.VERIFIED -> {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xFFE3F2FD),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Filled.Verified, contentDescription = null, tint = Color(0xFF1E88E5), modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "Conta Verificada ✓",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFF0D47A1),
+                            )
+                        }
+                    }
+                }
+                BiVerificationStatus.PENDING -> {
+                    Text(
+                        text = "O seu pedido de verificação com BI está em análise.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFE65100),
+                    )
+                }
+                else -> {
+                    Text(
+                        text = "Verifique a sua conta com o Bilhete de Identidade e Selfie para ganhar mais confiança na comunidade.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = onOpenVerifyAccount,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("menu_profile_verify_account_button"),
+                    ) {
+                        Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Verificar Conta")
+                    }
+                }
+            }
+        }
+    }
+
     Surface(
         shape = MaterialTheme.shapes.large,
         color = if (canEdit) Color(0xFF2E7D32).copy(alpha = 0.12f) else MaterialTheme.colorScheme.errorContainer,
@@ -1394,7 +1576,7 @@ private fun MenuProfileSection(
         value = contact,
         onValueChange = { contact = it },
         enabled = canEdit && !isSaving,
-        label = { Text("Número / WhatsApp") },
+        label = { Text("Número de Contacto") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
         modifier = Modifier
@@ -1402,10 +1584,106 @@ private fun MenuProfileSection(
             .testTag("menu_profile_contact_input"),
     )
 
+    if (onUpdateSellerBio != null) {
+        OutlinedTextField(
+            value = bio,
+            onValueChange = { if (it.length <= InputSanitizer.MAX_BIO) bio = it },
+            enabled = canEdit && !isSaving,
+            label = { Text("Biografia") },
+            minLines = 2,
+            maxLines = 4,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("menu_profile_bio_input"),
+        )
+    }
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+            .testTag("menu_profile_personal_details_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Dados Pessoais",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            )
+            OutlinedTextField(
+                value = birthDate,
+                onValueChange = { birthDate = it },
+                enabled = canEdit && !isSaving,
+                label = { Text("Data de Nascimento") },
+                placeholder = { Text("DD/MM/AAAA") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("menu_profile_birth_date_input"),
+            )
+            Text(
+                text = "Género",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Masculino", "Feminino").forEach { option ->
+                    FilterChip(
+                        selected = gender == option,
+                        onClick = { if (canEdit && !isSaving) gender = option },
+                        enabled = canEdit && !isSaving,
+                        label = { Text(option) },
+                    )
+                }
+            }
+            Text(
+                text = "Estado Civil",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(listOf("Solteiro", "Casado", "Namorando", "Procurando")) { option ->
+                    FilterChip(
+                        selected = maritalStatus == option,
+                        onClick = { if (canEdit && !isSaving) maritalStatus = option },
+                        enabled = canEdit && !isSaving,
+                        label = { Text(option) },
+                    )
+                }
+            }
+        }
+    }
+
     Text(
         text = "Localização de Origem",
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
     )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedTextField(
+            value = country,
+            onValueChange = { country = it },
+            enabled = canEdit && !isSaving,
+            label = { Text("País") },
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+            value = neighborhood,
+            onValueChange = { neighborhood = it },
+            enabled = canEdit && !isSaving,
+            label = { Text("Bairro") },
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+        )
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1591,7 +1869,22 @@ private fun MenuProfileSection(
                             targetMun,
                         ) { res ->
                             isSaving = false
-                            res.onSuccess {
+                            res.onSuccess { updatedProfile ->
+                                SellerProfileExtrasStore.saveForSeller(
+                                    context = context,
+                                    seller = updatedProfile,
+                                    extras = initialExtras.copy(
+                                        birthDate = birthDate.trim(),
+                                        gender = gender.trim(),
+                                        maritalStatus = maritalStatus.trim(),
+                                        country = country.trim().ifBlank { "Angola" },
+                                        neighborhood = neighborhood.trim(),
+                                    ),
+                                )
+                                val trimmedBio = bio.trim()
+                                if (onUpdateSellerBio != null && trimmedBio != profile.bio.trim()) {
+                                    onUpdateSellerBio(trimmedBio) {}
+                                }
                                 Toast.makeText(
                                     context,
                                     "Dados atualizados! Próxima edição liberada daqui a 30 dias.",

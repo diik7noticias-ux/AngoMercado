@@ -131,6 +131,161 @@ object ChatAttachmentCodec {
     }
 }
 
+data class PublishFileAttachment(
+    val kind: String,
+    val fileName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val url: String,
+    val sizeLabel: String = ChatAttachmentCodec.formatFileSize(sizeBytes),
+)
+
+data class ParsedPublishDescription(
+    val cleanText: String,
+    val attachments: List<PublishFileAttachment>,
+)
+
+/**
+ * Codifica, compõe e extrai anexos Filebin em publicações (Feed Social e Mercado)
+ * mantendo compatibilidade total com Room/Supabase e com publicações antigas.
+ */
+object PublishAttachmentCodec {
+    private const val PREFIX = "[[KNX_PUB_FILE|"
+    private const val SUFFIX = "]]"
+    private val TOKEN_REGEX = Regex("\\[\\[KNX_PUB_FILE\\|([^\\]]+)\\]\\]")
+    private val LEGACY_LINE_REGEX = Regex(
+        "^(?:🎬\\s*Vídeo|🎵\\s*Áudio|📄\\s*Documento):\\s*(.+?)\\s*(?:\\(([^)]+)\\))?\\s*[—-]\\s*(https?://\\S+)\\s*$",
+    )
+    private val AUTO_TITLE_PREFIXES = listOf("🎬 Vídeo:", "🎵 Áudio:", "📄 Documento:", "[[KNX_PUB_FILE|")
+
+    fun encode(item: PublishFileAttachment): String {
+        val safeKind = item.kind.uppercase().replace("|", "_").replace("]]", "").trim()
+            .ifBlank { "DOCUMENT" }
+        val safeName = item.fileName.replace("|", "_").replace("]]", "").trim().take(80)
+            .ifBlank { "ficheiro" }
+        val safeMime = item.mimeType.replace("|", "_").replace("]]", "").trim()
+            .ifBlank { ChatFileHelper.inferMimeType(safeName) }
+        val safeUrl = item.url.replace("|", "%7C").replace("]]", "").trim()
+        return "$PREFIX$safeKind|$safeName|$safeMime|${item.sizeBytes.coerceAtLeast(0L)}|$safeUrl$SUFFIX"
+    }
+
+    fun composeDescription(
+        userText: String,
+        attachments: List<PublishFileAttachment>,
+    ): String {
+        val cleanCaption = userText.trim()
+        if (attachments.isEmpty()) return cleanCaption
+        val tokens = attachments
+            .filter { it.url.isNotBlank() }
+            .joinToString("\n") { encode(it) }
+        return when {
+            cleanCaption.isBlank() -> tokens
+            tokens.isBlank() -> cleanCaption
+            else -> "$cleanCaption\n$tokens"
+        }
+    }
+
+    fun extract(rawDescription: String): ParsedPublishDescription {
+        if (rawDescription.isBlank()) {
+            return ParsedPublishDescription(cleanText = "", attachments = emptyList())
+        }
+
+        val extracted = mutableListOf<PublishFileAttachment>()
+        val seenUrls = LinkedHashSet<String>()
+
+        // 1. Extrair tokens estruturados [[KNX_PUB_FILE|...]] em qualquer posição
+        var withoutTokens = TOKEN_REGEX.replace(rawDescription) { match ->
+            val parts = match.groupValues[1].split("|")
+            if (parts.size >= 5) {
+                val kind = parts[0].trim().ifBlank { "DOCUMENT" }
+                val fileName = parts[1].trim().ifBlank { "ficheiro" }
+                val mimeType = parts[2].trim().ifBlank { ChatFileHelper.inferMimeType(fileName) }
+                val sizeBytes = parts[3].trim().toLongOrNull() ?: 0L
+                val url = parts.drop(4).joinToString("|").trim()
+                if (url.isNotBlank() && seenUrls.add(url)) {
+                    extracted += PublishFileAttachment(
+                        kind = kind,
+                        fileName = fileName,
+                        mimeType = mimeType,
+                        sizeBytes = sizeBytes,
+                        url = url,
+                    )
+                }
+            }
+            ""
+        }
+
+        // 2. Extrair também o formato antigo em texto corrido ("🎬 Vídeo: nome (6.5 MB) — https://...")
+        val remainingLines = mutableListOf<String>()
+        withoutTokens.lines().forEach { line ->
+            val trimmedLine = line.trim()
+            val legacyMatch = LEGACY_LINE_REGEX.matchEntire(trimmedLine)
+            if (legacyMatch != null) {
+                val fileName = legacyMatch.groupValues[1].trim().ifBlank { "ficheiro" }
+                val sizeLabel = legacyMatch.groupValues[2].trim().ifBlank { "Ficheiro" }
+                val url = legacyMatch.groupValues[3].trim()
+                val kind = when {
+                    trimmedLine.startsWith("🎬") -> "VIDEO"
+                    trimmedLine.startsWith("🎵") -> "AUDIO"
+                    else -> "DOCUMENT"
+                }
+                if (url.isNotBlank() && seenUrls.add(url)) {
+                    extracted += PublishFileAttachment(
+                        kind = kind,
+                        fileName = fileName,
+                        mimeType = ChatFileHelper.inferMimeType(fileName),
+                        sizeBytes = 0L,
+                        url = url,
+                        sizeLabel = sizeLabel,
+                    )
+                }
+            } else {
+                remainingLines += line
+            }
+        }
+
+        val cleanText = remainingLines
+            .joinToString("\n")
+            .replace(Regex("\\n{3,}"), "\n\n")
+            .trim()
+
+        return ParsedPublishDescription(
+            cleanText = cleanText,
+            attachments = extracted,
+        )
+    }
+
+    fun kindDisplayLabel(kind: String): String = when (kind.uppercase()) {
+        "VIDEO" -> "Vídeo"
+        "AUDIO" -> "Áudio"
+        else -> "Documento"
+    }
+
+    fun cleanTitleIfAutoAttachment(
+        rawTitle: String,
+        parsed: ParsedPublishDescription,
+    ): String {
+        val trimmed = rawTitle.trim()
+        if (trimmed.isBlank()) return ""
+        if (parsed.attachments.isNotEmpty() && AUTO_TITLE_PREFIXES.any { trimmed.startsWith(it) }) {
+            return ""
+        }
+        return trimmed
+    }
+
+    fun friendlyPreviewText(rawDescription: String): String {
+        val parsed = extract(rawDescription)
+        if (parsed.cleanText.isNotBlank()) return parsed.cleanText
+        val first = parsed.attachments.firstOrNull() ?: return rawDescription.trim()
+        val emoji = when (first.kind.uppercase()) {
+            "VIDEO" -> "🎬"
+            "AUDIO" -> "🎵"
+            else -> "📄"
+        }
+        return "$emoji ${first.fileName}"
+    }
+}
+
 /**
  * Gravador de áudio AAC (.m4a) com suporte a Pausar, Retomar, Cancelar e Confirmar.
  */

@@ -105,9 +105,12 @@ import com.example.data.SellerProfileEntity
 import com.example.ui.GuestCommenterMemory
 import com.example.ui.components.AuthorProfileBottomSheet
 import com.example.ui.components.AuthorProfileSheetData
+import com.example.ui.components.LinkifiedText
+import com.example.ui.components.PublishAttachmentFeedCard
 import com.example.ui.components.ThreadedCommentsBottomSheet
 import com.example.ui.components.inferAuthorAccountTier
 import com.example.util.FormatUtils
+import com.example.util.PublishAttachmentCodec
 import com.example.util.ShareHelper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -727,26 +730,38 @@ fun ProductDetailScreen(
                         }
                     }
 
-                    // Description Section
-                    if (product.description.isNotBlank()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Description & Filebin Attachments Section
+                    val parsedDescription = remember(product.description) {
+                        PublishAttachmentCodec.extract(product.description)
+                    }
+                    if (parsedDescription.cleanText.isNotBlank() || parsedDescription.attachments.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Descrição do Produto",
+                                text = if (parsedDescription.cleanText.isBlank()) "Anexos da Publicação" else "Descrição do Produto",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium),
-                            ) {
-                                Text(
-                                    text = product.description,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(14.dp),
+                            if (parsedDescription.cleanText.isNotBlank()) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium),
+                                ) {
+                                    LinkifiedText(
+                                        text = parsedDescription.cleanText,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        linkColor = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(14.dp),
+                                    )
+                                }
+                            }
+                            parsedDescription.attachments.forEach { attachment ->
+                                PublishAttachmentFeedCard(
+                                    attachment = attachment,
+                                    accentColor = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }

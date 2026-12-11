@@ -45,7 +45,9 @@ import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Phone
@@ -95,11 +97,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -120,6 +124,7 @@ import com.example.util.ChatFileHelper
 import com.example.util.FilebinUploadHelper
 import com.example.util.FormatUtils
 import com.example.util.InputSanitizer
+import com.example.util.PublishFileAttachment
 import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -145,6 +150,8 @@ fun PublishScreen(
     onCreateTempCameraImageUri: () -> Pair<File, Uri>,
     onCreateTempCameraVideoUri: () -> Pair<File, Uri>,
     onRemoveMediaAt: (Int) -> Unit,
+    onAddFilebinAttachment: (PublishFileAttachment) -> Unit = {},
+    onRemoveFilebinAttachment: (PublishFileAttachment) -> Unit = {},
     onPublishDestinationChanged: (String) -> Unit = {},
     onMarketPostModeChanged: (String) -> Unit = {},
     onSocialCategoryChanged: (String) -> Unit = {},
@@ -226,8 +233,10 @@ fun PublishScreen(
     val minSponsorCost = ProductRepository.SPONSOR_PRICE_1D_DT
     val selectedSponsorCost = ProductRepository.sponsorCostForDays(form.sponsorDays)
 
-    LaunchedEffect(isPersonAccount) {
+    LaunchedEffect(isPersonAccount, form.publishDestination) {
         if (isPersonAccount && form.publishDestination != FeedType.COMUNIDADE) {
+            onPublishDestinationChanged(FeedType.COMUNIDADE)
+        } else if (!isPersonAccount && form.publishDestination == FeedType.MUNDO) {
             onPublishDestinationChanged(FeedType.COMUNIDADE)
         }
     }
@@ -342,7 +351,6 @@ fun PublishScreen(
     }
 
     // Anexos multimédia / documentos via Filebin.net (Vídeo, Áudio e Documentos)
-    var filebinAttachments by remember { mutableStateOf<List<PublishFilebinAttachment>>(emptyList()) }
     var isUploadingFilebin by remember { mutableStateOf(false) }
     var filebinUploadProgress by remember { mutableStateOf(0f) }
     var filebinUploadLabel by remember { mutableStateOf("") }
@@ -392,24 +400,16 @@ fun PublishScreen(
                 filebinUploadProgress = 0f
                 filebinUploadLabel = ""
 
-                val prefix = when (kind) {
-                    "VIDEO" -> "🎬 Vídeo"
-                    "AUDIO" -> "🎵 Áudio"
-                    else -> "📄 Documento"
-                }
-                val line = "$prefix: ${picked.displayName} (${ChatAttachmentCodec.formatFileSize(fileSize)}) — $finalUrl"
-                val existing = form.description.trimEnd()
-                val updatedDescription = if (existing.isBlank()) line else "$existing\n$line"
-                onDescriptionChanged(updatedDescription)
-
-                filebinAttachments = filebinAttachments + PublishFilebinAttachment(
-                    kind = kind,
-                    fileName = picked.displayName,
-                    sizeBytes = fileSize,
-                    url = finalUrl,
-                    descriptionLine = line,
+                onAddFilebinAttachment(
+                    PublishFileAttachment(
+                        kind = kind,
+                        fileName = picked.displayName,
+                        mimeType = picked.mimeType,
+                        sizeBytes = fileSize,
+                        url = finalUrl,
+                    ),
                 )
-                Toast.makeText(context, "${picked.displayName} anexado via Filebin!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "${picked.displayName} carregado como link clicável!", Toast.LENGTH_SHORT).show()
             },
             onError = { errMsg ->
                 runCatching { picked.file.delete() }
@@ -427,14 +427,8 @@ fun PublishScreen(
         filebinPickerLauncher.launch(mimeTypes)
     }
 
-    fun removeFilebinAttachment(item: PublishFilebinAttachment) {
-        filebinAttachments = filebinAttachments.filterNot { it == item }
-        val cleaned = form.description
-            .lines()
-            .filterNot { it.trim() == item.descriptionLine.trim() }
-            .joinToString("\n")
-            .trimEnd()
-        onDescriptionChanged(cleaned)
+    fun removeFilebinAttachment(item: PublishFileAttachment) {
+        onRemoveFilebinAttachment(item)
     }
 
     fun handleToggleSponsor(wantEnabled: Boolean) {
@@ -492,42 +486,31 @@ fun PublishScreen(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Destination Selector (STORE only; PERSON uses simplified social flow)
-
+                // Destination Selector (STORE only: Produto/Serviço vs Publicação/Novidade; PERSON uses simplified social flow)
             if (!isPersonAccount) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SegmentedButton(
                         selected = form.publishDestination == "MERCADO",
                         onClick = { onPublishDestinationChanged("MERCADO") },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                         icon = { Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         modifier = Modifier.testTag("publish_dest_mercado"),
                     ) {
-                        Text("Mercado")
+                        Text("Produto / Serviço", maxLines = 1)
                     }
                     SegmentedButton(
-                        selected = form.publishDestination == FeedType.COMUNIDADE,
+                        selected = form.publishDestination != "MERCADO",
                         onClick = { onPublishDestinationChanged(FeedType.COMUNIDADE) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                         icon = { Icon(Icons.Outlined.Groups, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         modifier = Modifier.testTag("publish_dest_comunidade"),
                     ) {
-                        Text("Comunidade")
-                    }
-                    SegmentedButton(
-                        selected = form.publishDestination == FeedType.MUNDO,
-                        onClick = { onPublishDestinationChanged(FeedType.MUNDO) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                        icon = { Icon(Icons.Outlined.Public, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        modifier = Modifier.testTag("publish_dest_mundo"),
-                    ) {
-                        Text("Mundo")
+                        Text("Publicação / Novidade", maxLines = 1)
                     }
                 }
             }
 
             if (isPersonAccount || form.publishDestination != "MERCADO") {
-                val isMundo = !isPersonAccount && form.publishDestination == FeedType.MUNDO
                 Surface(
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
@@ -540,18 +523,14 @@ fun PublishScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         Text(
-                            text = when {
-                                isPersonAccount -> "Partilhar com a tua rede"
-                                isMundo -> "Nova Reflexão no Mundo"
-                                else -> "Nova Publicação na Comunidade"
-                            },
+                            text = if (isPersonAccount) "Partilhar com a tua rede" else "Nova Publicação Comercial",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
 
-                        if (!isPersonAccount && !isMundo) {
+                        if (!isPersonAccount) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "Categoria da conversa",
+                                    text = "Estilo da publicação (opcional)",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 )
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -575,9 +554,9 @@ fun PublishScreen(
                             OutlinedTextField(
                                 value = form.title,
                                 onValueChange = { onTitleChanged(it.take(InputSanitizer.MAX_PRODUCT_TITLE)) },
-                                label = { Text("Tema / Título *") },
+                                label = { Text("Tema / Título (opcional)") },
                                 placeholder = {
-                                    Text(if (isMundo) "Ex: Equilíbrio no dia a dia" else "Ex: Alerta útil no bairro")
+                                    Text("Ex: Novidade na loja ou aviso útil")
                                 },
                                 supportingText = {
                                     Row(
@@ -599,7 +578,19 @@ fun PublishScreen(
                         OutlinedTextField(
                             value = form.description,
                             onValueChange = onDescriptionChanged,
-                            label = { Text(if (isPersonAccount) "O que queres partilhar? *" else "Mensagem *") },
+                            label = {
+                                Text(
+                                    when {
+                                        form.filebinAttachments.isNotEmpty() -> if (isPersonAccount) {
+                                            "Legenda / Texto (opcional com anexo)"
+                                        } else {
+                                            "Mensagem (opcional com anexo)"
+                                        }
+                                        isPersonAccount -> "O que queres partilhar? *"
+                                        else -> "Mensagem *"
+                                    },
+                                )
+                            },
                             placeholder = {
                                 Text(
                                     if (isPersonAccount) {
@@ -726,7 +717,7 @@ fun PublishScreen(
                         }
 
                         PublishFilebinAttachmentsSection(
-                            attachments = filebinAttachments,
+                            attachments = form.filebinAttachments,
                             isUploading = isUploadingFilebin,
                             uploadProgress = filebinUploadProgress,
                             uploadingLabel = filebinUploadLabel,
@@ -780,13 +771,7 @@ fun PublishScreen(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text("A publicar...")
                             } else {
-                                Text(
-                                    when {
-                                        isPersonAccount -> "Publicar na Konexão"
-                                        isMundo -> "Publicar no Mundo"
-                                        else -> "Publicar na Comunidade"
-                                    },
-                                )
+                                Text("Publicar na Konexão")
                             }
                         }
                     }
@@ -865,7 +850,17 @@ fun PublishScreen(
                             value = form.description,
                             onValueChange = onDescriptionChanged,
                             label = {
-                                Text(if (isWantedMode) "Detalhes do que procura *" else "Descrição Detalhada do Produto *")
+                                Text(
+                                    when {
+                                        form.filebinAttachments.isNotEmpty() -> if (isWantedMode) {
+                                            "Detalhes do que procura (opcional com anexo)"
+                                        } else {
+                                            "Descrição Detalhada (opcional com anexo)"
+                                        }
+                                        isWantedMode -> "Detalhes do que procura *"
+                                        else -> "Descrição Detalhada do Produto *"
+                                    },
+                                )
                             },
                             placeholder = {
                                 Text(
@@ -1426,7 +1421,7 @@ fun PublishScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
                     PublishFilebinAttachmentsSection(
-                        attachments = filebinAttachments,
+                        attachments = form.filebinAttachments,
                         isUploading = isUploadingFilebin,
                         uploadProgress = filebinUploadProgress,
                         uploadingLabel = filebinUploadLabel,
@@ -1918,17 +1913,9 @@ fun PublishScreen(
     }
 }
 
-private data class PublishFilebinAttachment(
-    val kind: String,
-    val fileName: String,
-    val sizeBytes: Long,
-    val url: String,
-    val descriptionLine: String,
-)
-
 @Composable
 private fun PublishFilebinAttachmentsSection(
-    attachments: List<PublishFilebinAttachment>,
+    attachments: List<PublishFileAttachment>,
     isUploading: Boolean,
     uploadProgress: Float,
     uploadingLabel: String,
@@ -1936,8 +1923,12 @@ private fun PublishFilebinAttachmentsSection(
     onAttachVideo: () -> Unit,
     onAttachAudio: () -> Unit,
     onAttachDocument: () -> Unit,
-    onRemoveAttachment: (PublishFilebinAttachment) -> Unit,
+    onRemoveAttachment: (PublishFileAttachment) -> Unit,
 ) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    var downloadingUrl by remember { mutableStateOf<String?>(null) }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = "Anexar Vídeo, Áudio ou Documentos (Filebin)",
@@ -2047,39 +2038,121 @@ private fun PublishFilebinAttachmentsSection(
                 "AUDIO" -> Icons.Outlined.AudioFile
                 else -> Icons.Outlined.AttachFile
             }
+            val isDownloadingThis = downloadingUrl == item.url
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                        shape = MaterialTheme.shapes.medium,
+                    ),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
                             text = item.fileName,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "${ChatAttachmentCodec.formatFileSize(item.sizeBytes)} • Enviado via Filebin",
+                            text = "${item.sizeLabel} • Link pronto na publicação",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    runCatching { uriHandler.openUri(item.url) }
+                                        .onFailure {
+                                            Toast.makeText(context, "Não foi possível abrir o link.", Toast.LENGTH_SHORT).show()
+                                        }
+                                }
+                                .padding(vertical = 2.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Link,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = item.url,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    textDecoration = TextDecoration.Underline,
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
+
+                    IconButton(
+                        onClick = {
+                            downloadingUrl = item.url
+                            ChatFileHelper.downloadAndOpenFile(
+                                context = context,
+                                url = item.url,
+                                filename = item.fileName,
+                                mimeType = item.mimeType,
+                            ) { downloading, feedback ->
+                                if (!downloading && downloadingUrl == item.url) {
+                                    downloadingUrl = null
+                                }
+                                if (!feedback.isNullOrBlank()) {
+                                    Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        enabled = !isDownloadingThis,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        if (isDownloadingThis) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Download,
+                                contentDescription = "Descarregar ou abrir ficheiro",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+
                     IconButton(
                         onClick = { onRemoveAttachment(item) },
                         enabled = enabled,
