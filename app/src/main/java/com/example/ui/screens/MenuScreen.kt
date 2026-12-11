@@ -242,6 +242,7 @@ fun MenuScreen(
     onBoostItemWithWallet: (targetId: String, isProduct: Boolean, scope: String, days: Int, onResult: (Result<Unit>) -> Unit) -> Unit = { _, _, _, _, _ -> },
     onOpenVerifyAccount: () -> Unit,
     onRenewProduct: (ProductEntity) -> Unit,
+    onRenewSocialPost: (SocialFeedPostEntity) -> Unit = {},
     onProductClick: (String) -> Unit,
     onPublishDemandClick: (String) -> Unit,
     onSyncReceipts: () -> Unit = {},
@@ -735,6 +736,7 @@ fun MenuScreen(
                             isVerifiedAccount = sellerProfile?.isVerifiedSeller() == true,
                             onProductClick = onProductClick,
                             onRenewProduct = onRenewProduct,
+                            onRenewSocialPost = onRenewSocialPost,
                             onBoostItemWithWallet = onBoostItemWithWallet,
                             onGoToWalletOrTopUp = {
                                 val canTopUp = sellerProfile?.isStoreAccount() == true && sellerProfile.isVerifiedSeller()

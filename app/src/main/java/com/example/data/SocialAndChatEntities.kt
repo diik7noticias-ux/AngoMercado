@@ -295,6 +295,21 @@ interface SocialFeedPostDao {
     @Query("UPDATE social_feed_posts SET isFeatured = 0, sponsorScope = 'LOCAL' WHERE isFeatured = 1 AND sponsoredUntil > 0 AND sponsoredUntil <= :now")
     suspend fun deactivateExpiredSponsors(now: Long): Int
 
+    @Query("SELECT * FROM social_feed_posts WHERE isSeed = 1 AND expiresAt > 0 AND expiresAt <= :now")
+    suspend fun getExpiredAgentPosts(now: Long): List<SocialFeedPostEntity>
+
+    @Query("DELETE FROM social_feed_posts WHERE isSeed = 1 AND expiresAt > 0 AND expiresAt <= :now")
+    suspend fun deleteExpiredAgentPosts(now: Long): Int
+
+    @Query("SELECT * FROM social_feed_posts WHERE isSeed = 0 AND expiresAt > 0 AND expiresAt <= :staleBeforeMs")
+    suspend fun getStaleExpiredUserPosts(staleBeforeMs: Long): List<SocialFeedPostEntity>
+
+    @Query("DELETE FROM social_feed_posts WHERE isSeed = 0 AND expiresAt > 0 AND expiresAt <= :staleBeforeMs")
+    suspend fun deleteStaleExpiredUserPosts(staleBeforeMs: Long): Int
+
+    @Query("UPDATE social_feed_posts SET expiresAt = :newExpiresAt WHERE id = :id")
+    suspend fun renewSocialPost(id: String, newExpiresAt: Long)
+
     @Query("DELETE FROM social_feed_posts WHERE expiresAt > 0 AND expiresAt <= :now")
     suspend fun deleteExpiredSocialPosts(now: Long): Int
 

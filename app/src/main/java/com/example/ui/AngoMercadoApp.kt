@@ -1038,12 +1038,12 @@ fun AngoMercadoApp(
                         }
 
                         composable(AppRoutes.ROUTE_MY_POSTS) {
-                            val myProducts = remember(vitrineState.products, sellerProfile) {
+                            val myProducts = remember(allProducts, sellerProfile) {
                                 val prof = sellerProfile
                                 if (prof == null) {
                                     emptyList()
                                 } else {
-                                    vitrineState.products.filter { item ->
+                                    allProducts.filter { item ->
                                         (prof.contact.isNotBlank() && item.sellerContact == prof.contact) ||
                                             item.sellerName.equals(prof.name, ignoreCase = true)
                                     }
@@ -1091,6 +1091,7 @@ fun AngoMercadoApp(
                                 onBoostItemWithWallet = carteiraViewModel::boostItemWithWallet,
                                 onOpenVerifyAccount = { navController.navigate(AppRoutes.ROUTE_PLAN) },
                                 onRenewProduct = mercadoViewModel::renewProduct,
+                                onRenewSocialPost = { post -> comunidadeViewModel.renewSocialPost(post) },
                                 onProductClick = { productId ->
                                     navController.navigate("${AppRoutes.ROUTE_DETAIL}/$productId?openComments=false")
                                 },
@@ -1159,12 +1160,12 @@ fun AngoMercadoApp(
                         }
 
                         composable(AppRoutes.ROUTE_MENU) {
-                            val myProducts = remember(vitrineState.products, sellerProfile) {
+                            val myProducts = remember(allProducts, sellerProfile) {
                                 val prof = sellerProfile
                                 if (prof == null) {
                                     emptyList()
                                 } else {
-                                    vitrineState.products.filter { item ->
+                                    allProducts.filter { item ->
                                         (prof.contact.isNotBlank() && item.sellerContact == prof.contact) ||
                                             item.sellerName.equals(prof.name, ignoreCase = true)
                                     }
@@ -1212,6 +1213,7 @@ fun AngoMercadoApp(
                                 onBoostItemWithWallet = carteiraViewModel::boostItemWithWallet,
                                 onOpenVerifyAccount = { navController.navigate(AppRoutes.ROUTE_PLAN) },
                                 onRenewProduct = mercadoViewModel::renewProduct,
+                                onRenewSocialPost = { post -> comunidadeViewModel.renewSocialPost(post) },
                                 onProductClick = { productId ->
                                     navController.navigate("${AppRoutes.ROUTE_DETAIL}/$productId?openComments=false")
                                 },

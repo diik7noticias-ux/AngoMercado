@@ -391,7 +391,7 @@ fun ProductDetailScreen(
                                     color = if (isExpired) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
                                 )
                                 Text(
-                                    text = if (isExpired) "Renove gratuitamente para voltar a estar visível no topo" else "Duração do ciclo de 48h para manter as ofertas atualizadas",
+                                    text = if (isExpired) "Tem 24h na sua conta para republicar antes de ser eliminado" else "Duração de 48h na vitrine (+24h privados para republicar)",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (isExpired) MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
                                 )
@@ -412,7 +412,7 @@ fun ProductDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "+48 Horas",
+                                    text = if (isExpired) "Republicar" else "+48 Horas",
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                             }

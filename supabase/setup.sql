@@ -1303,7 +1303,9 @@ begin
     where device_id = v_seller.device_id;
 
     update public.products
-    set is_featured = true, sponsored_until = v_sponsored_until
+    set is_featured = true,
+        sponsored_until = v_sponsored_until,
+        expires_at = greatest(coalesce(expires_at, 0), v_sponsored_until)
     where id = p_product_id;
 
     insert into public.wallet_transactions(id, device_id, type, amount_kz, description, created_at)
@@ -2557,6 +2559,54 @@ $$;
 
 revoke all on function public.trigger_seed_agents_edge_slots() from public, anon, authenticated;
 
+create or replace function public.trigger_cleanup_expired_publications_edge()
+returns bigint
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+    v_auth_token text := null;
+    v_headers jsonb;
+    v_request_id bigint := 0;
+begin
+    begin
+        execute $q$
+            select decrypted_secret
+            from vault.decrypted_secrets
+            where name in ('supabase_service_role_key', 'supabase_anon_key', 'konexao_edge_auth')
+            order by created_at desc
+            limit 1
+        $q$ into v_auth_token;
+    exception when others then
+        v_auth_token := null;
+    end;
+
+    v_headers := jsonb_build_object('Content-Type', 'application/json');
+    if v_auth_token is not null and btrim(v_auth_token) <> '' then
+        v_headers := v_headers || jsonb_build_object(
+            'apikey', v_auth_token,
+            'Authorization', 'Bearer ' || v_auth_token
+        );
+    end if;
+
+    begin
+        select net.http_post(
+            url := 'https://ihemburcstvgrufrigzo.supabase.co/functions/v1/cleanup-expired-publications',
+            headers := v_headers,
+            body := '{"source":"pg_cron"}'::jsonb,
+            timeout_milliseconds := 25000
+        ) into v_request_id;
+    exception when undefined_function or invalid_schema_name then
+        v_request_id := 0;
+    end;
+
+    return coalesce(v_request_id, 0);
+end;
+$$;
+
+revoke all on function public.trigger_cleanup_expired_publications_edge() from public, anon, authenticated;
+
 do $$
 begin
     begin
@@ -2573,15 +2623,19 @@ begin
     exception when others then null;
     end;
     begin
+        perform cron.unschedule('konexao_cleanup_expired_publications');
+    exception when others then null;
+    end;
+    begin
         perform cron.unschedule('konexao_seed_agents_daily_wat');
     exception when others then null;
     end;
 
     begin
         perform cron.schedule(
-            'konexao_cleanup_expired_seed_posts',
+            'konexao_cleanup_expired_publications',
             '5 * * * *',
-            'select public.cleanup_expired_seed_posts(); select public.cleanup_expired_notifications();'
+            'select public.trigger_cleanup_expired_publications_edge(); select public.cleanup_expired_notifications();'
         );
         perform cron.schedule(
             'konexao_seed_agents_daily_wat',
@@ -2594,7 +2648,37 @@ end $$;
 
 select public.cleanup_expired_seed_posts();
 
--- Ativar Supabase Realtime para atualizações imediatas (publicações, comentários, notificações, conexões e chat)
+-- Tabelas de Atualização Obrigatória e Estatísticas Regionais
+create table if not exists public.app_settings (
+    id integer primary key default 1,
+    force_update boolean not null default false,
+    download_url text not null default 'https://bit.ly/KonexaoOficial',
+    updated_at bigint not null default 0
+);
+insert into public.app_settings (id, force_update, download_url, updated_at)
+values (1, false, 'https://bit.ly/KonexaoOficial', (extract(epoch from now()) * 1000)::bigint)
+on conflict (id) do nothing;
+alter table public.app_settings enable row level security;
+drop policy if exists "public_read_app_settings" on public.app_settings;
+create policy "public_read_app_settings" on public.app_settings for select using (true);
+drop policy if exists "admin_rw_app_settings" on public.app_settings;
+create policy "admin_rw_app_settings" on public.app_settings for all using (true) with check (true);
+
+create table if not exists public.post_views_by_region (
+    id text primary key,
+    post_id text not null,
+    province text not null default 'Luanda',
+    municipality text not null default 'Luanda',
+    view_count integer not null default 1,
+    updated_at bigint not null default 0
+);
+create index if not exists idx_post_views_region_post on public.post_views_by_region(post_id);
+create unique index if not exists idx_post_views_region_unique on public.post_views_by_region(post_id, province, municipality);
+alter table public.post_views_by_region enable row level security;
+drop policy if exists "public_rw_post_views_region" on public.post_views_by_region;
+create policy "public_rw_post_views_region" on public.post_views_by_region for all using (true) with check (true);
+
+-- Ativar Supabase Realtime para atualizações imediatas (publicações, comentários, notificações, conexões, chat e app_settings)
 do $$
 declare
     tbl text;
@@ -2607,7 +2691,8 @@ begin
         'app_notifications',
         'user_connections',
         'conversations',
-        'messages'
+        'messages',
+        'app_settings'
     ] loop
         begin
             execute format('alter publication supabase_realtime add table public.%I', tbl);

@@ -109,6 +109,7 @@ import com.example.data.WalletTransactionEntity
 import com.example.data.WalletTxType
 import com.example.util.BiometricAuthHelper
 import com.example.util.FormatUtils
+import com.example.util.PublicationCountdownEngine
 import com.example.util.PublishAttachmentCodec
 import com.example.util.ShareHelper
 
@@ -1132,6 +1133,7 @@ fun UnifiedMyAdsSection(
     isVerifiedAccount: Boolean,
     onProductClick: (String) -> Unit,
     onRenewProduct: (ProductEntity) -> Unit,
+    onRenewSocialPost: (SocialFeedPostEntity) -> Unit = {},
     onBoostItemWithWallet: (targetId: String, isProduct: Boolean, scope: String, days: Int, onResult: (Result<Unit>) -> Unit) -> Unit,
     onGoToWalletOrTopUp: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1235,12 +1237,13 @@ fun UnifiedMyAdsSection(
                                         )
                                     }
                                 } else if (expired) {
+                                    val graceLeftMs = (prod.expiresAt + PublicationCountdownEngine.OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS - now).coerceAtLeast(0L)
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
                                         color = MaterialTheme.colorScheme.errorContainer,
                                     ) {
                                         Text(
-                                            text = "Expirado",
+                                            text = "Expirado • ${PublicationCountdownEngine.formatDuration(graceLeftMs)}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onErrorContainer,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1257,7 +1260,7 @@ fun UnifiedMyAdsSection(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                if (!sponsored) {
+                                if (!sponsored && !expired) {
                                     Button(
                                         onClick = {
                                             boostTarget = BoostDialogTarget(
@@ -1279,7 +1282,11 @@ fun UnifiedMyAdsSection(
                                 OutlinedButton(
                                     onClick = {
                                         onRenewProduct(prod)
-                                        Toast.makeText(context, "Anúncio renovado!", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            context,
+                                            if (expired) "Anúncio republicado por mais 48h!" else "Anúncio renovado!",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
                                     },
                                     modifier = Modifier
                                         .weight(1f)
@@ -1288,7 +1295,7 @@ fun UnifiedMyAdsSection(
                                 ) {
                                     Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Renovar")
+                                    Text(if (expired) "Republicar" else "Renovar")
                                 }
                             }
                         }
@@ -1300,6 +1307,7 @@ fun UnifiedMyAdsSection(
                 EmptyMyAdsCard("Ainda não tem publicações na Comunidade ou no Mundo.")
             } else {
                 socialPosts.forEach { post ->
+                    val expired = post.isExpired(now)
                     val sponsored = post.isSponsorActive(now)
                     val friendlyDesc = PublishAttachmentCodec.friendlyPreviewText(post.description)
                     val displayTitle = post.title.ifBlank { friendlyDesc.take(45) }
@@ -1338,6 +1346,19 @@ fun UnifiedMyAdsSection(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                         )
                                     }
+                                } else if (expired) {
+                                    val graceLeftMs = (post.expiresAt + PublicationCountdownEngine.OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS - now).coerceAtLeast(0L)
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                    ) {
+                                        Text(
+                                            text = "Expirado • ${PublicationCountdownEngine.formatDuration(graceLeftMs)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
                                 }
                             }
                             Text(
@@ -1356,8 +1377,23 @@ fun UnifiedMyAdsSection(
                                     text = "${if (post.feedType == FeedType.MUNDO) "Mundo" else "Comunidade"} • ${FormatUtils.formatRelativeTime(post.createdAt)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                if (!sponsored) {
+                                if (expired) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onRenewSocialPost(post)
+                                            Toast.makeText(context, "Publicação republicada por mais 48h!", Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("my_social_renew_${post.id}"),
+                                    ) {
+                                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Republicar")
+                                    }
+                                } else if (!sponsored) {
                                     Button(
                                         onClick = {
                                             boostTarget = BoostDialogTarget(

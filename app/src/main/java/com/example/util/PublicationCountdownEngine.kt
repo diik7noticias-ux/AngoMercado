@@ -27,13 +27,14 @@ data class CountdownSnapshot(
 
 /**
  * Algoritmo central de contagem regressiva e ciclo de vida para TODOS os tipos de publicação:
- * - Anúncios do Mercado (48h padrão -> desativa na vitrine e dá 7 dias ao dono antes de eliminar)
- * - Publicações de Comunidade e Mundo de utilizadores (TTL configurado -> elimina ao zerar)
- * - Publicações dos Agentes IA (24h exatas -> elimina ao zerar)
+ * - Anúncios do Mercado (48h padrão ou dias patrocinados -> oculta da vitrine e dá 24h ao dono para republicar antes de eliminar)
+ * - Publicações de Comunidade e Mundo de utilizadores (48h padrão ou dias patrocinados -> oculta do feed e dá 24h ao dono para republicar antes de eliminar)
+ * - Publicações dos Agentes IA (24h exatas -> elimina imediatamente ao zerar)
  * - Destaques / Patrocínios (sponsoredUntil -> desativa destaque mantendo publicação ativa se válida)
  */
 object PublicationCountdownEngine {
-    const val MARKET_OWNER_GRACE_AFTER_EXPIRY_MS: Long = 7L * 24L * 3_600_000L
+    const val OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS: Long = 24L * 3_600_000L
+    const val MARKET_OWNER_GRACE_AFTER_EXPIRY_MS: Long = OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS
     const val MIN_WATCHDOG_DELAY_MS: Long = 5_000L
     const val DEFAULT_WATCHDOG_DELAY_MS: Long = 30_000L
     const val MAX_WATCHDOG_DELAY_MS: Long = 300_000L
@@ -80,6 +81,7 @@ object PublicationCountdownEngine {
 
     fun evaluateSocialPost(post: SocialFeedPostEntity, now: Long = System.currentTimeMillis()): CountdownSnapshot {
         val kind = if (post.isSeed) PublicationKind.AGENT_SEED_POST else PublicationKind.USER_SOCIAL_POST
+        val onExpire = if (post.isSeed) ExpirationAction.DELETE_IMMEDIATELY else ExpirationAction.DEACTIVATE_AND_GRACE_KEEP
         if (post.expiresAt <= 0L) {
             return CountdownSnapshot(
                 kind = kind,
@@ -87,7 +89,7 @@ object PublicationCountdownEngine {
                 remainingMillis = Long.MAX_VALUE,
                 isExpired = false,
                 formattedRemaining = "Ativo",
-                onExpireAction = ExpirationAction.DELETE_IMMEDIATELY,
+                onExpireAction = onExpire,
             )
         }
         val remaining = (post.expiresAt - now).coerceAtLeast(0L)
@@ -97,7 +99,7 @@ object PublicationCountdownEngine {
             remainingMillis = remaining,
             isExpired = remaining <= 0L,
             formattedRemaining = formatDuration(remaining),
-            onExpireAction = ExpirationAction.DELETE_IMMEDIATELY,
+            onExpireAction = onExpire,
         )
     }
 

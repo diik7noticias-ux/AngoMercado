@@ -26,6 +26,7 @@ class SocialAndChatRepository(
     private val context: android.content.Context? = null,
     private val onOfflineAction: ((String) -> Unit)? = null,
     private val onNewNotification: ((AppNotificationEntity) -> Unit)? = null,
+    private val mediaStorage: LocalMediaStorage? = null,
 ) {
     @Volatile
     private var lastEdgeDueSlotsSyncAt: Long = 0L
@@ -103,9 +104,8 @@ class SocialAndChatRepository(
         seedAgentDao.upsertAll(mergedAgents)
 
         val now = System.currentTimeMillis()
-        // Limpa todas as publicações sociais e de agentes expiradas + desativa patrocínios vencidos
-        feedPostDao.deactivateExpiredSponsors(now)
-        feedPostDao.deleteExpiredSocialPosts(now)
+        // Limpa publicações de agentes expiradas (24h), publicações de utilizadores após 24h de carência e desativa patrocínios vencidos
+        sweepExpiredSocialAndSponsors(now)
 
         // Gerar 3 publicações diárias automáticas por agente (Manhã 08h, Tarde 13h, Noite 19h) válidas por 24h
         // Preserva likes, visualizações e contagem de comentários existentes na base local
@@ -177,8 +177,12 @@ class SocialAndChatRepository(
         cloud.fetchSocialFeedPostsCloud().onSuccess { remote ->
             remote.forEach { remoteIds.add(it.id) }
             if (remote.isNotEmpty()) {
+                val graceCutoff = now - com.example.util.PublicationCountdownEngine.OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS
                 val merged = remote
-                    .filterNot { it.isExpired(now) }
+                    .filter { r ->
+                        if (r.isSeed) !r.isExpired(now)
+                        else r.expiresAt <= 0L || r.expiresAt > graceCutoff
+                    }
                     .map { r ->
                         val local = feedPostDao.getPostById(r.id)
                         if (local != null) {
@@ -288,7 +292,7 @@ class SocialAndChatRepository(
         val ownConnections = maxOf(connectionDao.countAcceptedHuman(), profile?.connectionsCount ?: 0)
         val now = System.currentTimeMillis()
         val isStore = profile?.isStoreAccount() == true
-        val durationHours = if (isStore) 48L else 24L
+        val durationHours = 48L
         val postId = "soc_" + UUID.randomUUID().toString().take(10)
         val post = SocialFeedPostEntity(
             id = postId,
@@ -1990,10 +1994,52 @@ class SocialAndChatRepository(
         }
     }
 
+    suspend fun renewSocialPost(postId: String) {
+        val newExpiresAt = System.currentTimeMillis() + (48L * 60L * 60L * 1000L)
+        feedPostDao.renewSocialPost(postId, newExpiresAt)
+        cloudClient?.takeIf { it.isConfigured }?.patchSocialFeedPostFields(
+            postId,
+            org.json.JSONObject().put("expires_at", newExpiresAt),
+        )
+    }
+
     suspend fun sweepExpiredSocialAndSponsors(now: Long = System.currentTimeMillis()): Int {
         val deactivatedSponsors = feedPostDao.deactivateExpiredSponsors(now)
-        val deletedPosts = feedPostDao.deleteExpiredSocialPosts(now)
-        return deactivatedSponsors + deletedPosts
+        val staleBefore = now - com.example.util.PublicationCountdownEngine.OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS
+        val expiredAgents = feedPostDao.getExpiredAgentPosts(now)
+        val staleUserPosts = feedPostDao.getStaleExpiredUserPosts(staleBefore)
+        val toPurge = expiredAgents + staleUserPosts
+
+        if (toPurge.isNotEmpty()) {
+            val ownProfile = sellerProfileDao.getProfileSnapshot()
+            val cloud = cloudClient?.takeIf { it.isConfigured }
+            val localFilesToDelete = mutableListOf<String>()
+
+            toPurge.forEach { post ->
+                val imageFiles = post.mediaFilenames()
+                    .filter { !it.startsWith("http://") && !it.startsWith("https://") }
+                localFilesToDelete.addAll(imageFiles)
+                val isOwnUserPost = !post.isSeed && ownProfile != null && (
+                    (ownProfile.deviceId.isNotBlank() && post.authorId == ownProfile.deviceId) ||
+                        post.authorName.equals(ownProfile.name, ignoreCase = true)
+                    )
+                if (isOwnUserPost && cloud != null) {
+                    runCatching { cloud.deleteCloudSocialPost(post.id) }
+                    val cloudPaths = imageFiles.map { "social/${post.id}/$it" }
+                    if (cloudPaths.isNotEmpty()) {
+                        runCatching { cloud.deleteStorageObjects("product-media", cloudPaths) }
+                    }
+                }
+            }
+
+            if (localFilesToDelete.isNotEmpty()) {
+                mediaStorage?.deleteFiles(localFilesToDelete)
+            }
+        }
+
+        val deletedAgents = feedPostDao.deleteExpiredAgentPosts(now)
+        val deletedUserPosts = feedPostDao.deleteStaleExpiredUserPosts(staleBefore)
+        return deactivatedSponsors + deletedAgents + deletedUserPosts
     }
 
     suspend fun testAllAiModels(): List<AiModelTestResult> =

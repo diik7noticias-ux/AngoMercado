@@ -109,6 +109,7 @@ class AppContainer private constructor(application: Application) {
         onNewNotification = { notif ->
             LocalNotificationHelper.notifyGeneralAlert(application, notif)
         },
+        mediaStorage = mediaStorage,
     )
 
     val installationActorId: String = securePrefs.getOrCreateInstallationActorId()
@@ -188,8 +189,15 @@ class AppContainer private constructor(application: Application) {
                     _countdownClockMs.value = now
                     val products = runCatching { database.productDao().getAllProductsSnapshot() }.getOrDefault(emptyList())
                     val posts = runCatching { database.socialFeedPostDao().getAllPostsSnapshot() }.getOrDefault(emptyList())
-                    val hasExpiredNow = products.any { (it.isFeatured && it.sponsoredUntil in 1..now) } ||
-                        posts.any { it.isExpired(now) || (it.isFeatured && it.sponsoredUntil in 1..now) }
+                    val graceCutoff = now - PublicationCountdownEngine.OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS
+                    val hasExpiredNow = products.any {
+                        (it.isFeatured && it.sponsoredUntil in 1..now) ||
+                            (it.expiresAt in 1..graceCutoff)
+                    } || posts.any {
+                        (it.isFeatured && it.sponsoredUntil in 1..now) ||
+                            (it.isSeed && it.isExpired(now)) ||
+                            (!it.isSeed && it.expiresAt in 1..graceCutoff)
+                    }
                     if (hasExpiredNow) {
                         runCatching { sweepExpiredPublications(now) }
                     }

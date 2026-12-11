@@ -354,6 +354,13 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun renewSocialPost(post: SocialFeedPostEntity, onRenewed: () -> Unit = {}) {
+        viewModelScope.launch {
+            socialChatRepository.renewSocialPost(post.id)
+            onRenewed()
+        }
+    }
+
     fun openMarketTextChat(
         product: ProductEntity,
         onAuthRequired: () -> Unit = {},

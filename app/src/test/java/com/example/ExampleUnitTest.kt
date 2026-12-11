@@ -1064,8 +1064,24 @@ class ExampleUnitTest {
         val socialSnap = com.example.util.PublicationCountdownEngine.evaluateSocialPost(userSocialPost, now)
         assertEquals("45s", socialSnap.formattedRemaining)
         assertEquals(
-            com.example.util.ExpirationAction.DELETE_IMMEDIATELY,
+            com.example.util.ExpirationAction.DEACTIVATE_AND_GRACE_KEEP,
             socialSnap.onExpireAction,
+        )
+
+        val agentPost = SocialFeedPostEntity(
+            id = "seed_1",
+            feedType = "COMUNIDADE",
+            title = "Agente",
+            description = "Dica",
+            authorName = "Carlos Mendes",
+            isSeed = true,
+            createdAt = now,
+            expiresAt = now + 45_000L,
+        )
+        val agentSnap = com.example.util.PublicationCountdownEngine.evaluateSocialPost(agentPost, now)
+        assertEquals(
+            com.example.util.ExpirationAction.DELETE_IMMEDIATELY,
+            agentSnap.onExpireAction,
         )
 
         val expiredSocialSnap = com.example.util.PublicationCountdownEngine.evaluateSocialPost(userSocialPost, now + 45_000L)

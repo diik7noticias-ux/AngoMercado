@@ -85,6 +85,9 @@ interface ProductDao {
     @Query("UPDATE products SET isFeatured = 0, sponsorScope = 'LOCAL' WHERE isFeatured = 1 AND sponsoredUntil > 0 AND sponsoredUntil <= :now")
     suspend fun deactivateExpiredSponsors(now: Long): Int
 
+    @Query("SELECT * FROM products WHERE expiresAt > 0 AND expiresAt <= :staleBeforeMs")
+    suspend fun getStaleExpiredProducts(staleBeforeMs: Long): List<ProductEntity>
+
     @Query("DELETE FROM products WHERE expiresAt > 0 AND expiresAt <= :staleBeforeMs")
     suspend fun deleteStaleExpiredProducts(staleBeforeMs: Long): Int
 

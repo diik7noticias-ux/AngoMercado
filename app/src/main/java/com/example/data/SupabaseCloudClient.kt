@@ -2389,6 +2389,40 @@ class SupabaseCloudClient(
             }
         }
 
+    suspend fun patchSocialFeedPostFields(postId: String, fields: JSONObject): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || postId.isBlank()) return@withContext Result.success(Unit)
+            runCatching {
+                val encodedId = java.net.URLEncoder.encode(postId.trim(), "UTF-8")
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/feed_posts?id=eq.$encodedId")
+                    .withSupabaseHeaders()
+                    .patch(fields.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Erro ao atualizar publicação (${resp.code})")
+                }
+            }
+        }
+
+    suspend fun deleteCloudSocialPost(postId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured || postId.isBlank()) return@withContext Result.success(Unit)
+            runCatching {
+                val encodedId = java.net.URLEncoder.encode(postId.trim(), "UTF-8")
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/feed_posts?id=eq.$encodedId")
+                    .withSupabaseHeaders()
+                    .delete()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful && resp.code != 404) {
+                        throw IllegalStateException("Erro ao eliminar publicação (${resp.code})")
+                    }
+                }
+            }
+        }
+
     suspend fun fetchSocialFeedCommentsCloud(postId: String): Result<List<SocialFeedCommentEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || postId.isBlank()) {

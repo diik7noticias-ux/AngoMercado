@@ -1591,12 +1591,19 @@ class ProductRepository(
             }
         }
 
+        val newExpiresAt = maxOf(product.expiresAt, sponsoredUntil)
         val updated = profile.copy(
             walletBalanceKz = effectiveNewBalance,
             updatedAt = now,
         )
         sellerProfileDao.saveProfile(updated)
-        dao.updateSponsor(productId, true, sponsoredUntil)
+        dao.updateSponsorWithScope(
+            id = productId,
+            isFeatured = true,
+            sponsoredUntil = sponsoredUntil,
+            sponsorScope = product.sponsorScope.ifBlank { SponsorScope.LOCAL },
+            expiresAt = newExpiresAt,
+        )
 
         val durationLabel = when {
             durationHours <= 12 -> "12 horas"
@@ -1629,7 +1636,8 @@ class ProductRepository(
                 productId,
                 JSONObject()
                     .put("is_featured", true)
-                    .put("sponsored_until", sponsoredUntil),
+                    .put("sponsored_until", sponsoredUntil)
+                    .put("expires_at", newExpiresAt),
             )
             cloud.updateSellerWalletCloud(updated.deviceId, effectiveNewBalance)
             cloud.upsertWalletTransactionCloud(tx)
@@ -1994,15 +2002,49 @@ class ProductRepository(
     }
 
     /**
-     * Ciclo local automático para anúncios e patrocínios do Mercado:
-     * 1) Desativa destaques (sponsoredUntil <= now) mantendo o anúncio ativo se dentro das 48h.
-     * 2) Elimina definitivamente anúncios expirados há mais de 7 dias (após expirar ficam ocultos
-     *    na vitrine pública mas disponíveis para o dono renovar durante 7 dias).
+     * Ciclo automático para anúncios e patrocínios do Mercado:
+     * 1) Desativa destaques (sponsoredUntil <= now) mantendo o anúncio ativo se dentro do prazo.
+     * 2) Elimina definitivamente anúncios e as suas imagens locais/nuvem 24h após expirarem
+     *    (período privado de 24h na conta do dono para republicar antes de apagar).
      */
     suspend fun sweepExpiredMarketAndSponsors(now: Long = System.currentTimeMillis()): Int {
         val deactivatedSponsors = dao.deactivateExpiredSponsors(now)
-        val staleBefore = now - com.example.util.PublicationCountdownEngine.MARKET_OWNER_GRACE_AFTER_EXPIRY_MS
-        val deletedStale = dao.deleteStaleExpiredProducts(staleBefore)
+        val staleBefore = now - com.example.util.PublicationCountdownEngine.OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS
+        val staleProducts = dao.getStaleExpiredProducts(staleBefore)
+        val deletedStale = if (staleProducts.isNotEmpty()) {
+            val ownProfile = sellerProfileDao.getProfileSnapshot()
+            val cloud = cloudClient?.takeIf { it.isConfigured }
+            val localFilesToDelete = mutableListOf<String>()
+            staleProducts.forEach { prod ->
+                val prodFiles = buildList {
+                    addAll(prod.mediaFilenames())
+                    if (prod.thumbnailPath.isNotBlank() && prod.thumbnailPath !in this) {
+                        add(prod.thumbnailPath)
+                    }
+                }
+                localFilesToDelete.addAll(prodFiles)
+                commentDao.deleteAllForProduct(prod.id)
+                val isOwner = ownProfile != null && (
+                    (ownProfile.contact.isNotBlank() && prod.sellerContact == ownProfile.contact) ||
+                        prod.sellerName.equals(ownProfile.name, ignoreCase = true)
+                    )
+                if (isOwner && cloud != null) {
+                    runCatching { cloud.deleteCloudProduct(prod.id) }
+                    val cloudPaths = prodFiles
+                        .filter { !it.startsWith("http://") && !it.startsWith("https://") }
+                        .map { "products/${prod.id}/$it" }
+                    if (cloudPaths.isNotEmpty()) {
+                        runCatching { cloud.deleteStorageObjects("product-media", cloudPaths) }
+                    }
+                }
+            }
+            if (localFilesToDelete.isNotEmpty()) {
+                mediaStorage.deleteFiles(localFilesToDelete)
+            }
+            dao.deleteStaleExpiredProducts(staleBefore)
+        } else {
+            0
+        }
         pruneExpiredNotifications()
         return deactivatedSponsors + deletedStale
     }
@@ -2804,7 +2846,7 @@ class ProductRepository(
         val now = System.currentTimeMillis()
         val isSponsored = sponsorDays > 0 && sponsorCost > 0L
         val sponsoredUntil = if (isSponsored) now + (sponsorDays * 24L * 60L * 60L * 1000L) else 0L
-        val ttlHours = if (profileSnapshot?.isPersonAccount() == true) 24L else 48L
+        val ttlHours = 48L
 
         val entity = ProductEntity(
             id = productId,
