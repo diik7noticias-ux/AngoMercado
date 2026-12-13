@@ -2897,4 +2897,314 @@ $$;
 grant execute on function public.register_app_device(text, text, text, boolean, text, integer, text, text, text, text) to anon, authenticated;
 grant execute on function public.get_super_admin_device_stats(text, text) to anon, authenticated;
 
+-- ============================================================================
+-- 20. Estatísticas Macro do Painel Admin & Atualização Obrigatória (app_settings)
+-- ============================================================================
+create or replace function public.get_admin_macro_stats(
+    p_admin_email text,
+    p_admin_password_hash text,
+    p_period text default 'MONTH'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_period text := upper(trim(coalesce(p_period, 'MONTH')));
+    v_luanda_now timestamp := (now() at time zone 'Africa/Luanda');
+    v_start_ts timestamp;
+    v_since_ms bigint;
+    v_total_users integer := 0;
+    v_total_products integer := 0;
+    v_total_social integer := 0;
+    v_total_views bigint := 0;
+    v_by_province jsonb := '[]'::jsonb;
+    v_by_municipality jsonb := '[]'::jsonb;
+begin
+    if not exists (
+        select 1
+        from public.admin_members m
+        where lower(trim(m.email)) = lower(trim(coalesce(p_admin_email, '')))
+          and m.is_active = true
+          and m.password_hash = coalesce(p_admin_password_hash, '')
+    ) then
+        return jsonb_build_object('ok', false, 'error', 'Sessão administrativa inválida.');
+    end if;
+
+    v_start_ts := case
+        when v_period = 'TODAY' then date_trunc('day', v_luanda_now)
+        when v_period = 'WEEK' then date_trunc('week', v_luanda_now)
+        else date_trunc('month', v_luanda_now)
+    end;
+    v_since_ms := (extract(epoch from (v_start_ts at time zone 'Africa/Luanda')) * 1000)::bigint;
+
+    select count(*)::integer
+    into v_total_users
+    from public.sellers
+    where coalesce(nullif(plan_started_at, 0), updated_at) >= v_since_ms;
+
+    select count(*)::integer, coalesce(sum(greatest(views_count, 0)), 0)::bigint
+    into v_total_products, v_total_views
+    from public.products
+    where created_at >= v_since_ms;
+
+    select
+        count(*)::integer,
+        v_total_views + coalesce(sum(greatest(views_count, 0)), 0)::bigint
+    into v_total_social, v_total_views
+    from public.feed_posts
+    where created_at >= v_since_ms;
+
+    with filtered_sellers as (
+        select
+            coalesce(nullif(trim(origin_province), ''), 'Luanda') as prov,
+            coalesce(nullif(trim(origin_municipality), ''), 'Sede (' || coalesce(nullif(trim(origin_province), ''), 'Luanda') || ')') as mun
+        from public.sellers
+        where coalesce(nullif(plan_started_at, 0), updated_at) >= v_since_ms
+    ),
+    mun_counts as (
+        select prov, mun, count(*)::integer as cnt
+        from filtered_sellers
+        group by prov, mun
+    ),
+    prov_counts as (
+        select
+            prov,
+            sum(cnt)::integer as total_cnt,
+            jsonb_agg(
+                jsonb_build_object('municipality', mun, 'count', cnt)
+                order by cnt desc, mun asc
+            ) as municipalities
+        from mun_counts
+        group by prov
+    )
+    select coalesce(
+        jsonb_agg(
+            jsonb_build_object(
+                'province', prov,
+                'count', total_cnt,
+                'municipalities', municipalities
+            )
+            order by total_cnt desc, prov asc
+        ),
+        '[]'::jsonb
+    )
+    into v_by_province
+    from prov_counts;
+
+    with filtered_sellers as (
+        select
+            coalesce(nullif(trim(origin_province), ''), 'Luanda') as prov,
+            coalesce(nullif(trim(origin_municipality), ''), 'Sede (' || coalesce(nullif(trim(origin_province), ''), 'Luanda') || ')') as mun
+        from public.sellers
+        where coalesce(nullif(plan_started_at, 0), updated_at) >= v_since_ms
+    )
+    select coalesce(
+        jsonb_agg(
+            jsonb_build_object('municipality', mun_label, 'count', cnt)
+            order by cnt desc, mun_label asc
+        ),
+        '[]'::jsonb
+    )
+    into v_by_municipality
+    from (
+        select (mun || ' (' || prov || ')') as mun_label, count(*)::integer as cnt
+        from filtered_sellers
+        group by prov, mun
+        order by cnt desc, mun_label asc
+        limit 25
+    ) m;
+
+    return jsonb_build_object(
+        'ok', true,
+        'total_registered_users', v_total_users,
+        'total_publications', v_total_products + v_total_social,
+        'total_products', v_total_products,
+        'total_social_posts', v_total_social,
+        'total_views', v_total_views,
+        'by_province', v_by_province,
+        'by_municipality', v_by_municipality
+    );
+end;
+$$;
+
+create or replace function public.set_app_force_update(
+    p_admin_email text,
+    p_admin_password_hash text,
+    p_force_update boolean default true,
+    p_download_url text default 'https://bit.ly/KonexaoOficial'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_now bigint := (extract(epoch from now()) * 1000)::bigint;
+    v_url text := coalesce(nullif(trim(p_download_url), ''), 'https://bit.ly/KonexaoOficial');
+    v_force boolean := coalesce(p_force_update, true);
+begin
+    if not exists (
+        select 1
+        from public.admin_members m
+        where lower(trim(m.email)) = lower(trim(coalesce(p_admin_email, '')))
+          and m.is_active = true
+          and m.password_hash = coalesce(p_admin_password_hash, '')
+    ) then
+        return jsonb_build_object('ok', false, 'error', 'Sessão administrativa inválida.');
+    end if;
+
+    insert into public.app_settings (id, force_update, download_url, updated_at)
+    values (1, v_force, v_url, v_now)
+    on conflict (id) do update set
+        force_update = excluded.force_update,
+        download_url = excluded.download_url,
+        updated_at = excluded.updated_at;
+
+    return jsonb_build_object(
+        'ok', true,
+        'force_update', v_force,
+        'download_url', v_url,
+        'updated_at', v_now
+    );
+end;
+$$;
+
+grant execute on function public.get_admin_macro_stats(text, text, text) to anon, authenticated;
+grant execute on function public.set_app_force_update(text, text, boolean, text) to anon, authenticated;
+
+-- ============================================================================
+-- 21. Device Analytics & Monitorização de Dispositivos (device_analytics)
+-- ============================================================================
+create table if not exists public.device_analytics (
+    device_id text primary key,
+    installed_at bigint not null default 0,
+    last_active_at bigint not null default 0,
+    province text not null default 'Luanda',
+    municipality text not null default 'Luanda',
+    app_version text not null default '1.0'
+);
+create index if not exists idx_device_analytics_last_active on public.device_analytics(last_active_at desc);
+create index if not exists idx_device_analytics_province on public.device_analytics(province);
+
+alter table public.device_analytics enable row level security;
+drop policy if exists "public_rw_device_analytics" on public.device_analytics;
+create policy "public_rw_device_analytics" on public.device_analytics for all using (true) with check (true);
+
+create or replace function public.track_device_analytics(
+    p_device_id text,
+    p_province text default 'Luanda',
+    p_municipality text default 'Luanda',
+    p_app_version text default '1.0'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_device_id text := public.sanitize_clean_text(p_device_id, 64);
+    v_prov text := public.sanitize_clean_text(p_province, 60);
+    v_mun text := public.sanitize_clean_text(p_municipality, 80);
+    v_ver text := public.sanitize_clean_text(p_app_version, 24);
+    v_now bigint := (extract(epoch from now()) * 1000)::bigint;
+begin
+    if v_device_id = '' then
+        return jsonb_build_object('ok', false, 'error', 'INVALID_DEVICE_ID');
+    end if;
+
+    insert into public.device_analytics (
+        device_id, installed_at, last_active_at, province, municipality, app_version
+    )
+    values (
+        v_device_id, v_now, v_now, v_prov, v_mun, v_ver
+    )
+    on conflict (device_id) do update set
+        last_active_at = v_now,
+        province = case when excluded.province <> '' then excluded.province else device_analytics.province end,
+        municipality = case when excluded.municipality <> '' then excluded.municipality else device_analytics.municipality end,
+        app_version = case when excluded.app_version <> '' then excluded.app_version else device_analytics.app_version end;
+
+    return jsonb_build_object('ok', true);
+end;
+$$;
+
+create or replace function public.get_device_analytics_summary(
+    p_admin_email text,
+    p_admin_password_hash text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_now bigint := (extract(epoch from now()) * 1000)::bigint;
+    v_threshold bigint := v_now - (30L * 24L * 60L * 60L * 1000L)::bigint;
+    v_total integer := 0;
+    v_active_30d integer := 0;
+    v_inactive_30d integer := 0;
+    v_by_province jsonb := '[]'::jsonb;
+begin
+    if not exists (
+        select 1
+        from public.admin_members m
+        where lower(trim(m.email)) = lower(trim(coalesce(p_admin_email, '')))
+          and m.is_active = true
+          and m.password_hash = coalesce(p_admin_password_hash, '')
+    ) then
+        return jsonb_build_object('ok', false, 'error', 'Sessão administrativa inválida.');
+    end if;
+
+    select count(*)::integer into v_total from public.device_analytics;
+    select count(*)::integer into v_active_30d from public.device_analytics where last_active_at >= v_threshold;
+    v_inactive_30d := greatest(0, v_total - v_active_30d);
+
+    with mun_agg as (
+        select
+            coalesce(nullif(trim(province), ''), 'Luanda') as prov,
+            coalesce(nullif(trim(municipality), ''), 'Sede (' || coalesce(nullif(trim(province), ''), 'Luanda') || ')') as mun,
+            count(*)::integer as cnt
+        from public.device_analytics
+        group by 1, 2
+    ),
+    prov_agg as (
+        select
+            prov,
+            sum(cnt)::integer as total_cnt,
+            jsonb_agg(
+                jsonb_build_object('municipality', mun, 'count', cnt)
+                order by cnt desc, mun asc
+            ) as municipalities
+        from mun_agg
+        group by prov
+    )
+    select coalesce(
+        jsonb_agg(
+            jsonb_build_object(
+                'province', prov,
+                'count', total_cnt,
+                'municipalities', municipalities
+            )
+            order by total_cnt desc, prov asc
+        ),
+        '[]'::jsonb
+    )
+    into v_by_province
+    from prov_agg;
+
+    return jsonb_build_object(
+        'ok', true,
+        'total_installations', v_total,
+        'active_devices_30d', v_active_30d,
+        'inactive_devices_30d', v_inactive_30d,
+        'by_province', v_by_province
+    );
+end;
+$$;
+
+grant execute on function public.track_device_analytics(text, text, text, text) to anon, authenticated;
+grant execute on function public.get_device_analytics_summary(text, text) to anon, authenticated;
+
 notify pgrst, 'reload schema';

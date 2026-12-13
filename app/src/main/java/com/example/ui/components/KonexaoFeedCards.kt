@@ -42,9 +42,9 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
@@ -55,17 +55,17 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.AddReaction
-import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
@@ -75,15 +75,13 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material.icons.outlined.Phone
-import androidx.compose.material.icons.outlined.PictureAsPdf
-import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AlertDialog
@@ -91,16 +89,20 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -110,6 +112,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -133,6 +136,8 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -154,10 +159,11 @@ import com.example.data.ProductRepository
 import com.example.data.ReactionEmojis
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedPostEntity
-import com.example.util.ChatFileHelper
+import com.example.data.SponsorScope
 import com.example.util.FormatUtils
 import com.example.util.PublishAttachmentCodec
 import com.example.util.PublishFileAttachment
+import com.example.util.ShareHelper
 import java.util.Locale
 
 enum class AuthorAccountTier {
@@ -239,47 +245,21 @@ fun KonexaoPhotoMosaic(
     modifier: Modifier = Modifier,
     mainOverlayContent: (@Composable BoxScope.() -> Unit)? = null,
 ) {
-    val context = LocalContext.current
-
     if (isVideo && filenames.isNotEmpty()) {
-        val previewFile = when {
-            thumbnailPath.isNotBlank() -> repository.resolveMediaFile(thumbnailPath)
-            else -> repository.resolveMediaFile(filenames.first())
-        }
         Box(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 6.dp)
-                .height(180.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.onBackground)
-                .clickable { onImageClick(0) },
-            contentAlignment = Alignment.Center,
+                .clip(RoundedCornerShape(12.dp)),
         ) {
-            val isHttp = filenames.first().startsWith("http://") || filenames.first().startsWith("https://")
-            val previewData = if (isHttp) filenames.first() else previewFile
-            if (previewData != null) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(previewData).crossfade(true).build(),
-                    contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Surface(
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.65f),
-                modifier = Modifier.size(54.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.PlayCircle,
-                        contentDescription = "Reproduzir vídeo",
-                        tint = Color.White,
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
-            }
+            SmartMediaView(
+                mediaUrlOrFilename = filenames.first(),
+                repository = repository,
+                thumbnailPath = thumbnailPath,
+                mimeType = "video/mp4",
+                displayFileName = contentDescription.ifBlank { "Vídeo Konexão" },
+                modifier = Modifier.fillMaxWidth(),
+            )
             mainOverlayContent?.invoke(this)
         }
         return
@@ -488,6 +468,7 @@ private fun MosaicTile(
                 model = ImageRequest.Builder(context).data(modelData).crossfade(true).build(),
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -506,7 +487,9 @@ fun ProductSocialCard(
     product: ProductEntity,
     repository: ProductRepository,
     isOwner: Boolean = false,
+    showManagementMenu: Boolean = false,
     isSaved: Boolean = false,
+    currentInviteCode: String = "",
     onClick: () -> Unit,
     onAuthorClick: () -> Unit = onClick,
     onToggleLike: () -> Unit = {},
@@ -519,14 +502,77 @@ fun ProductSocialCard(
     onRenewProduct: () -> Unit,
     onToggleSave: () -> Unit = {},
     onReportProduct: () -> Unit = {},
+    onEditProduct: (() -> Unit)? = null,
+    onDeleteProduct: (() -> Unit)? = null,
+    onSponsorProduct: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val filenames = product.mediaFilenames()
     val isSponsored = product.isSponsorActive()
     val isExpired = product.isExpired()
     val remainingHours = product.remainingHours()
     val warmGoldBorder = Color(0xFFE0B47E)
     val sponsorAmber = Color(0xFFD97706)
+    val reactionCounts = remember(product.reactionsJson, product.likesCount, product.firesCount) {
+        product.effectiveReactionCounts()
+    }
+    val totalReactions = remember(reactionCounts) { reactionCounts.values.sum() }
+    val userReactionEmoji = remember(product.userReactionEmoji, product.userLiked, product.userFired) {
+        product.effectiveUserReaction()
+    }
+
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var lastMoreMenuDismissMs by remember { mutableStateOf(0L) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showStatsSheet by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = showMoreMenu) {
+        showMoreMenu = false
+        lastMoreMenuDismissMs = SystemClock.uptimeMillis()
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Tens a certeza que queres eliminar?") },
+            text = { Text("Esta ação remove o anúncio \"${product.title}\" e os ficheiros associados.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteProduct?.invoke()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text("Eliminar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancelar")
+                }
+            },
+        )
+    }
+
+    if (showStatsSheet) {
+        val regionStats = remember(product.regionReachJson, product.originProvince, product.viewsCount) {
+            product.regionReachMap().ifEmpty {
+                mapOf(product.originProvince.ifBlank { "Luanda" } to product.viewsCount)
+            }
+        }
+        PostStatisticsBottomSheet(
+            postId = product.id,
+            title = product.title,
+            viewsCount = product.viewsCount,
+            commentsCount = product.commentsCount,
+            reactionsCount = totalReactions,
+            repository = repository,
+            regionStats = regionStats,
+            onDismiss = { showStatsSheet = false },
+        )
+    }
 
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -546,13 +592,13 @@ fun ProductSocialCard(
             .testTag("product_card_${product.id}"),
     ) {
         Column {
-            // 1. Cabeçalho (Avatar à esquerda | Nome + Tipo em cima | Localização + ⚡ + Conexões em baixo)
+            // 1. Cabeçalho (Avatar à esquerda | Nome + Tipo + Localização + ⚡ + Conexões | ⋮ no canto superior direito)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                    .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val initial = product.sellerName.firstOrNull()?.uppercaseChar()?.toString() ?: "V"
                 val avatarFile = remember(product.sellerAvatarPath) {
@@ -572,6 +618,7 @@ fun ProductSocialCard(
                             model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
                             contentDescription = "Perfil de ${product.sellerName}",
                             contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -725,6 +772,157 @@ fun ProductSocialCard(
                                 color = if (isOwner && isExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                Box {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                val now = SystemClock.uptimeMillis()
+                                if (showMoreMenu) {
+                                    showMoreMenu = false
+                                    lastMoreMenuDismissMs = now
+                                } else if (now - lastMoreMenuDismissMs > 250L) {
+                                    showMoreMenu = true
+                                }
+                            }
+                            .testTag("more_options_${product.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = "Mais opções",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showMoreMenu,
+                        onDismissRequest = {
+                            showMoreMenu = false
+                            lastMoreMenuDismissMs = SystemClock.uptimeMillis()
+                        },
+                        properties = PopupProperties(
+                            focusable = true,
+                            dismissOnBackPress = true,
+                            dismissOnClickOutside = true,
+                        ),
+                    ) {
+                        if (showManagementMenu && isOwner) {
+                            if (onEditProduct != null) {
+                                DropdownMenuItem(
+                                    text = { Text("✏️ Editar") },
+                                    leadingIcon = {
+                                        Icon(imageVector = Icons.Outlined.Edit, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onEditProduct()
+                                    },
+                                    modifier = Modifier.testTag("edit_product_${product.id}"),
+                                )
+                            }
+                            if (onDeleteProduct != null) {
+                                DropdownMenuItem(
+                                    text = { Text("🗑️ Eliminar", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showDeleteConfirm = true
+                                    },
+                                    modifier = Modifier.testTag("delete_product_${product.id}"),
+                                )
+                            }
+                            if (onSponsorProduct != null) {
+                                DropdownMenuItem(
+                                    text = { Text("⚡ Patrocinar") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.Bolt,
+                                            contentDescription = null,
+                                            tint = sponsorAmber,
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onSponsorProduct()
+                                    },
+                                    modifier = Modifier.testTag("sponsor_product_${product.id}"),
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("🔗 Partilhar") },
+                                leadingIcon = {
+                                    Icon(imageVector = Icons.Outlined.Share, contentDescription = null)
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    val shareUrl = ShareHelper.buildPostShareUrl(currentInviteCode, product.id)
+                                    clipboardManager.setText(AnnotatedString(shareUrl))
+                                    Toast.makeText(context, "Link copiado! A partilhar...", Toast.LENGTH_SHORT).show()
+                                    ShareHelper.sharePostLink(context, product.title, shareUrl)
+                                },
+                                modifier = Modifier.testTag("share_product_${product.id}"),
+                            )
+                            DropdownMenuItem(
+                                text = { Text("📊 Estatísticas") },
+                                leadingIcon = {
+                                    Icon(imageVector = Icons.Outlined.BarChart, contentDescription = null)
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showStatsSheet = true
+                                },
+                                modifier = Modifier.testTag("stats_product_${product.id}"),
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (isSaved) "Remover dos guardados" else "Guardar")
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                        contentDescription = null,
+                                        tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onToggleSave()
+                                },
+                                modifier = Modifier.testTag("save_product_${product.id}"),
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Denunciar",
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Flag,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onReportProduct()
+                                },
+                                modifier = Modifier.testTag("report_product_${product.id}"),
                             )
                         }
                     }
@@ -900,6 +1098,7 @@ fun ProductSocialCard(
                 ExpandableTextWithCopyTranslate(
                     title = product.title,
                     text = product.description,
+                    repository = repository,
                     titleStyle = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
@@ -927,20 +1126,7 @@ fun ProductSocialCard(
                 thickness = 1.dp,
             )
 
-            // 4. Rodapé do Mercado: [👁] à esquerda | [Comentar/Comentários] [Contactar] no centro | [Reagir/Reações + total] [⋮] à direita
-            var showMoreMenu by remember { mutableStateOf(false) }
-            var lastMoreMenuDismissMs by remember { mutableStateOf(0L) }
-            BackHandler(enabled = showMoreMenu) {
-                showMoreMenu = false
-                lastMoreMenuDismissMs = SystemClock.uptimeMillis()
-            }
-            val reactionCounts = remember(product.reactionsJson, product.likesCount, product.firesCount) {
-                product.effectiveReactionCounts()
-            }
-            val totalReactions = remember(reactionCounts) { reactionCounts.values.sum() }
-            val userReactionEmoji = remember(product.userReactionEmoji, product.userLiked, product.userFired) {
-                product.effectiveUserReaction()
-            }
+            // 4. Rodapé do Mercado: [👁] à esquerda | [Comentar/Comentários] [Contactar] no centro | [Reagir/Reações + total] à direita
             val commentButtonLabel = if (product.commentsCount > 0) {
                 "Comentários (${product.commentsCount})"
             } else {
@@ -949,7 +1135,7 @@ fun ProductSocialCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                    .padding(start = 8.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Canto esquerdo da margem inferior: Visualizações (👁) sempre visível
@@ -1035,113 +1221,15 @@ fun ProductSocialCard(
                     }
                 }
 
-                // Direita: Botão único Reagir/Reações + total | ⋮
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
-                ) {
-                    KonexaoCardReactionTrigger(
-                        itemId = product.id,
-                        totalReactions = totalReactions,
-                        userReactionEmoji = userReactionEmoji,
-                        reactionCounts = reactionCounts,
-                        onSelectEmoji = onSelectReaction,
-                        testTagPrefix = "product",
-                    )
-
-                    Box {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .width(30.dp)
-                                .height(48.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    val now = SystemClock.uptimeMillis()
-                                    if (showMoreMenu) {
-                                        showMoreMenu = false
-                                        lastMoreMenuDismissMs = now
-                                    } else if (now - lastMoreMenuDismissMs > 250L) {
-                                        showMoreMenu = true
-                                    }
-                                }
-                                .testTag("more_options_${product.id}"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.MoreVert,
-                                contentDescription = "Mais opções",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showMoreMenu,
-                            onDismissRequest = {
-                                showMoreMenu = false
-                                lastMoreMenuDismissMs = SystemClock.uptimeMillis()
-                            },
-                            properties = PopupProperties(
-                                focusable = true,
-                                dismissOnBackPress = true,
-                                dismissOnClickOutside = true,
-                            ),
-                        ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text("Ver anúncio completo")
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Visibility,
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onClick()
-                                },
-                                modifier = Modifier.testTag("details_product_${product.id}"),
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(if (isSaved) "Remover dos guardados" else "Guardar nos favoritos")
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                                        contentDescription = null,
-                                        tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onToggleSave()
-                                },
-                                modifier = Modifier.testTag("save_product_${product.id}"),
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Denunciar",
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Flag,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onReportProduct()
-                                },
-                                modifier = Modifier.testTag("report_product_${product.id}"),
-                            )
-                        }
-                    }
-                }
+                // Direita: Botão único Reagir/Reações + total
+                KonexaoCardReactionTrigger(
+                    itemId = product.id,
+                    totalReactions = totalReactions,
+                    userReactionEmoji = userReactionEmoji,
+                    reactionCounts = reactionCounts,
+                    onSelectEmoji = onSelectReaction,
+                    testTagPrefix = "product",
+                )
             }
         }
     }
@@ -1157,6 +1245,8 @@ fun UnifiedSocialCard(
     repository: ProductRepository,
     isSaved: Boolean = false,
     isOwner: Boolean = false,
+    showManagementMenu: Boolean = false,
+    currentInviteCode: String = "",
     onAuthorClick: () -> Unit,
     onToggleLike: () -> Unit = {},
     onToggleDislike: () -> Unit = {},
@@ -1167,13 +1257,80 @@ fun UnifiedSocialCard(
     onToggleSave: () -> Unit,
     onReportPost: () -> Unit,
     onOpenDetails: (() -> Unit)? = null,
+    onEditPost: (() -> Unit)? = null,
+    onDeletePost: (() -> Unit)? = null,
+    onSponsorPost: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val filenames = post.mediaFilenames()
     val isMundo = post.feedType == FeedType.MUNDO
     val isSponsored = post.isSponsorActive()
     val warmGoldBorder = Color(0xFFE0B47E)
     val sponsorAmber = Color(0xFFD97706)
+    val reactionCounts = remember(post.reactionsJson, post.likesCount, post.dislikesCount) {
+        post.effectiveReactionCounts()
+    }
+    val totalReactions = remember(reactionCounts) { reactionCounts.values.sum() }
+    val userReactionEmoji = remember(post.userReactionEmoji, post.userLiked, post.userDisliked) {
+        post.effectiveUserReaction()
+    }
+
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var lastMoreMenuDismissMs by remember { mutableStateOf(0L) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showStatsSheet by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = showMoreMenu) {
+        showMoreMenu = false
+        lastMoreMenuDismissMs = SystemClock.uptimeMillis()
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Tens a certeza que queres eliminar?") },
+            text = { Text("Esta ação remove esta publicação e os ficheiros associados.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeletePost?.invoke()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text("Eliminar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancelar")
+                }
+            },
+        )
+    }
+
+    if (showStatsSheet) {
+        val parsedForStats = remember(post.description) { PublishAttachmentCodec.extract(post.description) }
+        val statsTitle = remember(post.title, parsedForStats, post.authorName) {
+            PublishAttachmentCodec.cleanTitleIfAutoAttachment(post.title, parsedForStats)
+                .ifBlank { post.authorName }
+        }
+        val provinceStats = remember(post.authorLocation, post.viewsCount) {
+            val prov = post.authorLocation.substringAfterLast(',').trim().ifBlank { "Angola" }
+            mapOf(prov to post.viewsCount)
+        }
+        PostStatisticsBottomSheet(
+            postId = post.id,
+            title = statsTitle,
+            viewsCount = post.viewsCount,
+            commentsCount = post.commentsCount,
+            reactionsCount = totalReactions,
+            repository = repository,
+            regionStats = provinceStats,
+            onDismiss = { showStatsSheet = false },
+        )
+    }
 
     val categoryColor = when (post.emotionalCategory.lowercase()) {
         EmotionalCategory.HUMOR -> Color(0xFFD97706)
@@ -1208,13 +1365,13 @@ fun UnifiedSocialCard(
             .testTag("social_post_card_${post.id}"),
     ) {
         Column {
-            // 1. Cabeçalho (Avatar à esquerda | Nome + Tipo em cima | Localização + ⚡ + Conexões em baixo)
+            // 1. Cabeçalho (Avatar à esquerda | Nome + Tipo + Localização + ⚡ + Conexões | ⋮ no canto superior direito)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                    .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val avatarFile = remember(post.authorAvatar) {
                     repository.resolveMediaFile(post.authorAvatar)?.takeIf { it.exists() }
@@ -1233,6 +1390,7 @@ fun UnifiedSocialCard(
                             model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
                             contentDescription = "Perfil de ${post.authorName}",
                             contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -1428,6 +1586,160 @@ fun UnifiedSocialCard(
                         }
                     }
                 }
+
+                Box {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                val now = SystemClock.uptimeMillis()
+                                if (showMoreMenu) {
+                                    showMoreMenu = false
+                                    lastMoreMenuDismissMs = now
+                                } else if (now - lastMoreMenuDismissMs > 250L) {
+                                    showMoreMenu = true
+                                }
+                            }
+                            .testTag("social_more_${post.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = "Mais opções",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showMoreMenu,
+                        onDismissRequest = {
+                            showMoreMenu = false
+                            lastMoreMenuDismissMs = SystemClock.uptimeMillis()
+                        },
+                        properties = PopupProperties(
+                            focusable = true,
+                            dismissOnBackPress = true,
+                            dismissOnClickOutside = true,
+                        ),
+                    ) {
+                        if (showManagementMenu && isOwner) {
+                            if (onEditPost != null) {
+                                DropdownMenuItem(
+                                    text = { Text("✏️ Editar") },
+                                    leadingIcon = {
+                                        Icon(imageVector = Icons.Outlined.Edit, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onEditPost()
+                                    },
+                                    modifier = Modifier.testTag("social_edit_${post.id}"),
+                                )
+                            }
+                            if (onDeletePost != null) {
+                                DropdownMenuItem(
+                                    text = { Text("🗑️ Eliminar", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showDeleteConfirm = true
+                                    },
+                                    modifier = Modifier.testTag("social_delete_${post.id}"),
+                                )
+                            }
+                            if (!post.isSeed && onSponsorPost != null) {
+                                DropdownMenuItem(
+                                    text = { Text("⚡ Patrocinar") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.Bolt,
+                                            contentDescription = null,
+                                            tint = sponsorAmber,
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onSponsorPost()
+                                    },
+                                    modifier = Modifier.testTag("social_sponsor_${post.id}"),
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("🔗 Partilhar") },
+                                leadingIcon = {
+                                    Icon(imageVector = Icons.Outlined.Share, contentDescription = null)
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    val shareUrl = ShareHelper.buildPostShareUrl(currentInviteCode, post.id)
+                                    clipboardManager.setText(AnnotatedString(shareUrl))
+                                    Toast.makeText(context, "Link copiado! A partilhar...", Toast.LENGTH_SHORT).show()
+                                    val parsedTitle = PublishAttachmentCodec.extract(post.description)
+                                    val displayTitle = PublishAttachmentCodec.cleanTitleIfAutoAttachment(post.title, parsedTitle)
+                                        .ifBlank { post.authorName }
+                                    ShareHelper.sharePostLink(context, displayTitle, shareUrl)
+                                },
+                                modifier = Modifier.testTag("social_share_${post.id}"),
+                            )
+                            DropdownMenuItem(
+                                text = { Text("📊 Estatísticas") },
+                                leadingIcon = {
+                                    Icon(imageVector = Icons.Outlined.BarChart, contentDescription = null)
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showStatsSheet = true
+                                },
+                                modifier = Modifier.testTag("social_stats_${post.id}"),
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (isSaved) "Remover dos guardados" else "Guardar")
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                        contentDescription = null,
+                                        tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onToggleSave()
+                                },
+                                modifier = Modifier.testTag("social_save_${post.id}"),
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Denunciar",
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Flag,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onReportPost()
+                                },
+                                modifier = Modifier.testTag("social_report_${post.id}"),
+                            )
+                        }
+                    }
+                }
             }
 
             var fullScreenIndex by remember { mutableStateOf<Int?>(null) }
@@ -1556,6 +1868,7 @@ fun UnifiedSocialCard(
                     ExpandableTextWithCopyTranslate(
                         title = post.title,
                         text = post.description,
+                        repository = repository,
                         titleStyle = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
@@ -1568,20 +1881,7 @@ fun UnifiedSocialCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-            // 4. Rodapé Comunidade/Mundo: [👁] à esquerda | [Comentar/Comentários] | [Reagir/Reações + total] [⋮] à direita
-            var showMoreMenu by remember { mutableStateOf(false) }
-            var lastMoreMenuDismissMs by remember { mutableStateOf(0L) }
-            BackHandler(enabled = showMoreMenu) {
-                showMoreMenu = false
-                lastMoreMenuDismissMs = SystemClock.uptimeMillis()
-            }
-            val reactionCounts = remember(post.reactionsJson, post.likesCount, post.dislikesCount) {
-                post.effectiveReactionCounts()
-            }
-            val totalReactions = remember(reactionCounts) { reactionCounts.values.sum() }
-            val userReactionEmoji = remember(post.userReactionEmoji, post.userLiked, post.userDisliked) {
-                post.effectiveUserReaction()
-            }
+            // 4. Rodapé Comunidade/Mundo: [👁] à esquerda | [Comentar/Comentários] | [Reagir/Reações + total] à direita
             val commentButtonLabel = if (post.commentsCount > 0) {
                 "Comentários (${post.commentsCount})"
             } else {
@@ -1590,7 +1890,7 @@ fun UnifiedSocialCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                    .padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
@@ -1641,114 +1941,14 @@ fun UnifiedSocialCard(
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
-                ) {
-                    KonexaoCardReactionTrigger(
-                        itemId = post.id,
-                        totalReactions = totalReactions,
-                        userReactionEmoji = userReactionEmoji,
-                        reactionCounts = reactionCounts,
-                        onSelectEmoji = onSelectReaction,
-                        testTagPrefix = "social",
-                    )
-
-                    Box {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .width(30.dp)
-                                .height(48.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    val now = SystemClock.uptimeMillis()
-                                    if (showMoreMenu) {
-                                        showMoreMenu = false
-                                        lastMoreMenuDismissMs = now
-                                    } else if (now - lastMoreMenuDismissMs > 250L) {
-                                        showMoreMenu = true
-                                    }
-                                }
-                                .testTag("social_more_${post.id}"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.MoreVert,
-                                contentDescription = "Mais opções",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showMoreMenu,
-                            onDismissRequest = {
-                                showMoreMenu = false
-                                lastMoreMenuDismissMs = SystemClock.uptimeMillis()
-                            },
-                            properties = PopupProperties(
-                                focusable = true,
-                                dismissOnBackPress = true,
-                                dismissOnClickOutside = true,
-                            ),
-                        ) {
-                            if (onOpenDetails != null) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text("Ver publicação completa")
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Visibility,
-                                            contentDescription = null,
-                                        )
-                                    },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        onOpenDetails()
-                                    },
-                                    modifier = Modifier.testTag("social_details_${post.id}"),
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = {
-                                    Text(if (isSaved) "Remover dos guardados" else "Guardar nos favoritos")
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                                        contentDescription = null,
-                                        tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onToggleSave()
-                                },
-                                modifier = Modifier.testTag("social_save_${post.id}"),
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Denunciar",
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Flag,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onReportPost()
-                                },
-                                modifier = Modifier.testTag("social_report_${post.id}"),
-                            )
-                        }
-                    }
-                }
+                KonexaoCardReactionTrigger(
+                    itemId = post.id,
+                    totalReactions = totalReactions,
+                    userReactionEmoji = userReactionEmoji,
+                    reactionCounts = reactionCounts,
+                    onSelectEmoji = onSelectReaction,
+                    testTagPrefix = "social",
+                )
             }
         }
     }
@@ -2043,6 +2243,7 @@ fun AuthorProfileBottomSheet(
                         model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
                         contentDescription = author.name,
                         contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
@@ -3012,142 +3213,17 @@ fun LinkifiedText(
 fun PublishAttachmentFeedCard(
     attachment: PublishFileAttachment,
     accentColor: Color = MaterialTheme.colorScheme.primary,
+    repository: ProductRepository? = null,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
-    var isDownloading by remember(attachment.url) { mutableStateOf(false) }
-
-    val kindUpper = attachment.kind.uppercase()
-    val isPdf = attachment.fileName.endsWith(".pdf", ignoreCase = true) ||
-        attachment.mimeType.contains("pdf", ignoreCase = true)
-    val iconVector = when {
-        kindUpper == "VIDEO" -> Icons.Outlined.VideoLibrary
-        kindUpper == "AUDIO" -> Icons.Outlined.AudioFile
-        isPdf -> Icons.Outlined.PictureAsPdf
-        kindUpper == "DOCUMENT" -> Icons.Outlined.Description
-        else -> Icons.AutoMirrored.Outlined.InsertDriveFile
-    }
-    val kindLabel = if (isPdf) "PDF" else PublishAttachmentCodec.kindDisplayLabel(kindUpper)
-
-    fun triggerDownload() {
-        if (isDownloading) return
-        ChatFileHelper.downloadAndOpenFile(
-            context = context,
-            url = attachment.url,
-            filename = attachment.fileName,
-            mimeType = attachment.mimeType,
-        ) { downloading, feedback ->
-            isDownloading = downloading
-            if (!feedback.isNullOrBlank()) {
-                Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { triggerDownload() }
-            .testTag("publish_attachment_card"),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(accentColor.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = iconVector,
-                    contentDescription = kindLabel,
-                    tint = accentColor,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = attachment.fileName,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "$kindLabel • ${attachment.sizeLabel}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable {
-                            runCatching { uriHandler.openUri(attachment.url) }.onFailure {
-                                Toast.makeText(context, "Não foi possível abrir o link.", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        .padding(vertical = 2.dp)
-                        .testTag("publish_attachment_link"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Link,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Text(
-                        text = attachment.url,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            textDecoration = TextDecoration.Underline,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = accentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            IconButton(
-                onClick = { triggerDownload() },
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("publish_attachment_download"),
-            ) {
-                if (isDownloading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = accentColor,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Outlined.Download,
-                        contentDescription = "Baixar ${attachment.fileName}",
-                        tint = accentColor,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-        }
-    }
+    SmartMediaView(
+        mediaUrlOrFilename = attachment.url,
+        repository = repository,
+        thumbnailPath = attachment.thumbnailUrl,
+        mimeType = attachment.mimeType,
+        displayFileName = attachment.fileName,
+        modifier = modifier.testTag("publish_attachment_card"),
+    )
 }
 
 @Composable
@@ -3157,6 +3233,7 @@ fun ExpandableTextWithCopyTranslate(
     linkColor: Color = MaterialTheme.colorScheme.primary,
     title: String = "",
     titleStyle: TextStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp),
+    repository: ProductRepository? = null,
     onOpenDetails: (() -> Unit)? = null,
 ) {
     var isExpanded by remember { mutableStateOf(false) }
@@ -3169,7 +3246,7 @@ fun ExpandableTextWithCopyTranslate(
     val cleanText = parsed.cleanText
     val dialogBody = remember(parsed) {
         cleanText.ifBlank {
-            parsed.attachments.joinToString("\n\n") { "${it.fileName} (${it.sizeLabel})\n${it.url}" }
+            parsed.attachments.joinToString("\n\n") { "${it.fileName} (${it.sizeLabel})" }
         }
     }
 
@@ -3273,9 +3350,303 @@ fun ExpandableTextWithCopyTranslate(
                     PublishAttachmentFeedCard(
                         attachment = attachment,
                         accentColor = linkColor,
+                        repository = repository,
                     )
                 }
             }
         }
     }
+}
+
+data class BoostPublicationTarget(
+    val id: String,
+    val title: String,
+    val isProduct: Boolean,
+)
+
+@Composable
+fun KonexaoEditProductDialog(
+    product: ProductEntity,
+    onDismiss: () -> Unit,
+    onSave: (
+        newTitle: String,
+        newCleanDescription: String,
+        newPriceKwanza: Long,
+        newPriceOnRequest: Boolean,
+        newIsNegotiable: Boolean,
+    ) -> Unit,
+) {
+    val parsed = remember(product.description) { PublishAttachmentCodec.extract(product.description) }
+    var title by remember(product.id) { mutableStateOf(product.title) }
+    var description by remember(product.id) { mutableStateOf(parsed.cleanText) }
+    var priceText by remember(product.id) {
+        mutableStateOf(if (product.priceOnRequest || product.priceKwanza <= 0L) "" else product.priceKwanza.toString())
+    }
+    var priceOnRequest by remember(product.id) { mutableStateOf(product.priceOnRequest) }
+    var isNegotiable by remember(product.id) { mutableStateOf(product.isNegotiable) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar Publicação") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Título") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth().testTag("edit_product_title_input"),
+                )
+                if (!priceOnRequest) {
+                    OutlinedTextField(
+                        value = priceText,
+                        onValueChange = { input -> priceText = input.filter { it.isDigit() }.take(12) },
+                        label = { Text("Preço (Kz)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth().testTag("edit_product_price_input"),
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clickable { priceOnRequest = !priceOnRequest },
+                ) {
+                    Checkbox(checked = priceOnRequest, onCheckedChange = { priceOnRequest = it })
+                    Text("Preço sob consulta")
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clickable { isNegotiable = !isNegotiable },
+                ) {
+                    Checkbox(checked = isNegotiable, onCheckedChange = { isNegotiable = it })
+                    Text("Negociável")
+                }
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Descrição") },
+                    minLines = 3,
+                    maxLines = 6,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth().testTag("edit_product_desc_input"),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val parsedPrice = priceText.toLongOrNull() ?: 0L
+                    onSave(title, description, parsedPrice, priceOnRequest, isNegotiable)
+                },
+                enabled = title.trim().isNotBlank(),
+                modifier = Modifier.testTag("edit_product_save_button"),
+            ) {
+                Text("Guardar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        },
+    )
+}
+
+@Composable
+fun KonexaoEditSocialPostDialog(
+    post: SocialFeedPostEntity,
+    onDismiss: () -> Unit,
+    onSave: (newTitle: String, newCleanDescription: String) -> Unit,
+) {
+    val parsed = remember(post.description) { PublishAttachmentCodec.extract(post.description) }
+    var title by remember(post.id) {
+        mutableStateOf(PublishAttachmentCodec.cleanTitleIfAutoAttachment(post.title, parsed))
+    }
+    var description by remember(post.id) { mutableStateOf(parsed.cleanText) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar Publicação") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Título (opcional)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth().testTag("edit_social_title_input"),
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Conteúdo") },
+                    minLines = 3,
+                    maxLines = 6,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth().testTag("edit_social_desc_input"),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(title, description) },
+                enabled = description.trim().isNotBlank() || parsed.attachments.isNotEmpty(),
+                modifier = Modifier.testTag("edit_social_save_button"),
+            ) {
+                Text("Guardar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun KonexaoBoostSponsorDialog(
+    target: BoostPublicationTarget,
+    walletBalanceKz: Long,
+    isStoreAccount: Boolean,
+    isVerifiedAccount: Boolean,
+    onDismiss: () -> Unit,
+    onGoToWalletOrTopUp: () -> Unit,
+    onBoostItemWithWallet: (
+        targetId: String,
+        isProduct: Boolean,
+        scope: String,
+        days: Int,
+        onResult: (Result<Unit>) -> Unit,
+    ) -> Unit,
+) {
+    val context = LocalContext.current
+    var selectedScope by remember(target.id) { mutableStateOf(SponsorScope.LOCAL) }
+    var selectedDays by remember(target.id) { mutableIntStateOf(1) }
+    var isBoosting by remember(target.id) { mutableStateOf(false) }
+
+    val cost = ProductRepository.boostCostForScopeAndDays(selectedScope, selectedDays)
+    val hasEnough = walletBalanceKz >= cost
+
+    AlertDialog(
+        onDismissRequest = { if (!isBoosting) onDismiss() },
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.LocalFireDepartment,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+            )
+        },
+        title = { Text("Patrocinar Publicação") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = target.title.ifBlank { "Publicação Konexão" },
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text("Alcance:", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = selectedScope == SponsorScope.LOCAL,
+                        onClick = { selectedScope = SponsorScope.LOCAL },
+                        label = { Text("Local (desde 50 DT)") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        ),
+                    )
+                    FilterChip(
+                        selected = selectedScope == SponsorScope.NATIONAL,
+                        onClick = { selectedScope = SponsorScope.NATIONAL },
+                        label = { Text("Todo Angola (desde 100 DT)") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        ),
+                    )
+                }
+                Text("Duração:", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1, 3, 7).forEach { days ->
+                        val dCost = ProductRepository.boostCostForScopeAndDays(selectedScope, days)
+                        FilterChip(
+                            selected = selectedDays == days,
+                            onClick = { selectedDays = days },
+                            label = { Text("${days}d • ${FormatUtils.formatDt(dCost)}") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            ),
+                        )
+                    }
+                }
+                HorizontalDivider()
+                Text(
+                    text = "Saldo atual: ${FormatUtils.formatDt(walletBalanceKz)} • Custo: ${FormatUtils.formatDt(cost)}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (hasEnough) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                )
+                if (!hasEnough) {
+                    Text(
+                        text = when {
+                            !isStoreAccount -> "Saldo insuficiente. Receba DT no seu Nº de Conta ou convide amigos (+100 DT)."
+                            !isVerifiedAccount -> "Saldo insuficiente. Verifique o BI da sua loja para receber +300 DT e carregar."
+                            else -> "Saldo insuficiente. Carregue a sua carteira para patrocinar."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (hasEnough) {
+                Button(
+                    onClick = {
+                        isBoosting = true
+                        onBoostItemWithWallet(target.id, target.isProduct, selectedScope, selectedDays) { res ->
+                            isBoosting = false
+                            res.onSuccess {
+                                onDismiss()
+                                Toast.makeText(context, "Publicação patrocinada!", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "Erro ao patrocinar.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    enabled = !isBoosting,
+                ) {
+                    Text(if (isBoosting) "A aplicar..." else "Confirmar (-${FormatUtils.formatDt(cost)})")
+                }
+            } else {
+                Button(
+                    onClick = {
+                        onDismiss()
+                        onGoToWalletOrTopUp()
+                    },
+                ) {
+                    Text(
+                        when {
+                            !isStoreAccount -> "Abrir Carteira"
+                            !isVerifiedAccount -> "Verificar BI / Carteira"
+                            else -> "Carregar a Carteira"
+                        },
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isBoosting) {
+                Text("Cancelar")
+            }
+        },
+    )
 }

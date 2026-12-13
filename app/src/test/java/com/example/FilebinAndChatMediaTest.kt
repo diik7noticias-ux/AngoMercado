@@ -3,12 +3,15 @@ package com.example
 import com.example.data.AccountType
 import com.example.data.ChatIdentityHelper
 import com.example.data.MessageDeliveryStatus
+import com.example.ui.components.SmartMediaType
+import com.example.ui.components.detectSmartMediaType
 import com.example.util.ChatAttachment
 import com.example.util.ChatAttachmentCodec
 import com.example.util.FilebinUploadHelper
 import com.example.util.InputSanitizer
 import com.example.util.PublishAttachmentCodec
 import com.example.util.PublishFileAttachment
+import com.example.util.ShareHelper
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okio.Buffer
 import org.junit.Assert.assertArrayEquals
@@ -282,5 +285,57 @@ class FilebinAndChatMediaTest {
         assertEquals("aula_angola.mp4", extractedLegacy.attachments.first().fileName)
         assertEquals("6.5 MB", extractedLegacy.attachments.first().sizeLabel)
         assertEquals("https://filebin.net/konexao_1/aula_angola.mp4", extractedLegacy.attachments.first().url)
+    }
+
+    @Test
+    fun `detectSmartMediaType classifies video audio document and photo accurately`() {
+        assertEquals(SmartMediaType.VIDEO, detectSmartMediaType("clip_luanda.mp4"))
+        assertEquals(SmartMediaType.VIDEO, detectSmartMediaType("video_sem_ext", "video/mp4"))
+        assertEquals(SmartMediaType.AUDIO, detectSmartMediaType("voz.m4a"))
+        assertEquals(SmartMediaType.AUDIO, detectSmartMediaType("musica.mp3", "audio/mpeg"))
+        assertEquals(SmartMediaType.DOCUMENT, detectSmartMediaType("contrato.pdf"))
+        assertEquals(SmartMediaType.DOCUMENT, detectSmartMediaType("proposta.docx"))
+        assertEquals(SmartMediaType.DOCUMENT, detectSmartMediaType("ficheiros.zip"))
+        assertEquals(SmartMediaType.PHOTO, detectSmartMediaType("capa.jpg", "image/jpeg"))
+    }
+
+    @Test
+    fun `publishAttachmentCodec preserves video thumbnailUrl round-trip`() {
+        val videoWithThumb = PublishFileAttachment(
+            kind = "VIDEO",
+            fileName = "demo_konexao.mp4",
+            mimeType = "video/mp4",
+            sizeBytes = 4_200_000L,
+            url = "https://filebin.net/konexao_123/demo_konexao.mp4",
+            thumbnailUrl = "https://filebin.net/konexao_123/thumb_demo.jpg",
+        )
+        val encoded = PublishAttachmentCodec.composeDescription("Vídeo com capa", listOf(videoWithThumb))
+        val sanitized = InputSanitizer.sanitizeText(encoded, 2400, allowNewlines = false)
+        val extracted = PublishAttachmentCodec.extract(sanitized)
+
+        assertEquals("Vídeo com capa", extracted.cleanText)
+        assertEquals(1, extracted.attachments.size)
+        assertEquals("https://filebin.net/konexao_123/thumb_demo.jpg", extracted.attachments.first().thumbnailUrl)
+    }
+
+    @Test
+    fun `shareHelper buildPostShareUrl uses invite code and Konexao fallback`() {
+        assertEquals(
+            "https://bit.ly/KonexaoOficial?ref=KNX7788&post=post_42",
+            ShareHelper.buildPostShareUrl(" knx7788 ", "post_42"),
+        )
+        assertEquals(
+            "https://bit.ly/KonexaoOficial?ref=KONEXAO&post=prod_9",
+            ShareHelper.buildPostShareUrl("   ", "prod_9"),
+        )
+    }
+
+    @Test
+    fun `filebinUploadHelper validation errors never expose Filebin name to user`() {
+        val badJson = FilebinUploadHelper.parseAndValidateFilebinResponse("{", 1024L)
+        assertTrue(badJson.isFailure)
+        val errMsg = badJson.exceptionOrNull()?.message.orEmpty()
+        assertFalse("Mensagem de erro não pode mencionar Filebin: $errMsg", errMsg.contains("filebin", ignoreCase = true))
+        assertTrue(errMsg.contains("Konexão", ignoreCase = true))
     }
 }

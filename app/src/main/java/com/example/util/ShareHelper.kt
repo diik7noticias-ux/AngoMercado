@@ -126,4 +126,27 @@ object ShareHelper {
         }
         context.startActivity(Intent.createChooser(intent, "Convidar amigo para a Konexão"))
     }
+
+    fun buildPostShareUrl(inviteCode: String?, postId: String): String {
+        val cleanCode = inviteCode?.trim()?.uppercase()?.takeIf { it.isNotBlank() } ?: "KONEXAO"
+        val encodedCode = java.net.URLEncoder.encode(cleanCode, "UTF-8")
+        val encodedPost = java.net.URLEncoder.encode(postId.trim(), "UTF-8")
+        return "https://bit.ly/KonexaoOficial?ref=$encodedCode&post=$encodedPost"
+    }
+
+    fun sharePostLink(context: Context, title: String, shareUrl: String) {
+        val cleanTitle = title.trim()
+        val text = buildString {
+            if (cleanTitle.isNotBlank()) {
+                append("📢 $cleanTitle\n\n")
+            }
+            append("Veja esta publicação na Konexão:\n")
+            append(shareUrl)
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(intent, "Partilhar publicação"))
+    }
 }

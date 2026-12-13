@@ -401,8 +401,18 @@ class SocialAndChatRepository(
         }
     }
 
-    suspend fun incrementPostViews(postId: String) {
+    suspend fun incrementPostViews(
+        postId: String,
+        province: String = "Luanda",
+        municipality: String = "",
+    ) {
         feedPostDao.incrementViews(postId)
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        cloud.recordPostViewByRegion(
+            postId = postId,
+            province = province,
+            municipality = municipality,
+        )
     }
 
     suspend fun toggleLikePost(post: SocialFeedPostEntity) {
@@ -2001,6 +2011,59 @@ class SocialAndChatRepository(
             postId,
             org.json.JSONObject().put("expires_at", newExpiresAt),
         )
+    }
+
+    suspend fun editSocialPost(
+        post: SocialFeedPostEntity,
+        newTitle: String,
+        newCleanDescription: String,
+    ): Result<Unit> = runCatching {
+        val existingParsed = com.example.util.PublishAttachmentCodec.extract(post.description)
+        val cleanUserDesc = InputSanitizer.requireSafeText(
+            newCleanDescription,
+            "Conteúdo",
+            2400,
+            required = existingParsed.attachments.isEmpty(),
+            allowNewlines = true,
+        )
+        val composedDesc = com.example.util.PublishAttachmentCodec.composeDescription(
+            userText = cleanUserDesc,
+            attachments = existingParsed.attachments,
+        )
+        val rawOrFallbackTitle = newTitle.trim().ifBlank {
+            existingParsed.attachments.firstOrNull()?.let { att ->
+                "${com.example.util.PublishAttachmentCodec.kindDisplayLabel(att.kind)} partilhado"
+            } ?: cleanUserDesc.lineSequence().firstOrNull { it.isNotBlank() }?.take(InputSanitizer.MAX_PRODUCT_TITLE).orEmpty()
+        }
+        val cleanTitle = InputSanitizer.requireSafeText(
+            rawOrFallbackTitle,
+            "Título",
+            InputSanitizer.MAX_PRODUCT_TITLE,
+            required = true,
+        )
+        feedPostDao.updatePostContent(post.id, cleanTitle, composedDesc)
+        cloudClient?.takeIf { it.isConfigured }?.patchSocialFeedPostFields(
+            post.id,
+            org.json.JSONObject()
+                .put("title", cleanTitle)
+                .put("description", composedDesc),
+        )
+    }
+
+    suspend fun deleteSocialPost(post: SocialFeedPostEntity) {
+        val imageFiles = post.mediaFilenames()
+            .filter { !it.startsWith("http://") && !it.startsWith("https://") }
+        feedPostDao.deleteById(post.id)
+        if (imageFiles.isNotEmpty()) {
+            mediaStorage?.deleteFiles(imageFiles)
+        }
+        cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
+            runCatching { cloud.deleteCloudSocialPost(post.id) }
+            val cloudPaths = imageFiles.map { "social/${post.id}/$it" }
+            if (cloudPaths.isNotEmpty()) {
+                runCatching { cloud.deleteStorageObjects("product-media", cloudPaths) }
+            }
+        }
     }
 
     suspend fun sweepExpiredSocialAndSponsors(now: Long = System.currentTimeMillis()): Int {

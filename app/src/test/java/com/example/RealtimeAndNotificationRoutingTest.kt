@@ -186,6 +186,35 @@ class RealtimeAndNotificationRoutingTest {
     }
 
     @Test
+    fun `realtime parser extracts app_settings force_update and download_url`() {
+        val settingsJson = """
+            {
+              "topic": "realtime:public",
+              "event": "postgres_changes",
+              "payload": {
+                "data": {
+                  "table": "app_settings",
+                  "type": "UPDATE",
+                  "record": {
+                    "id": 1,
+                    "force_update": true,
+                    "download_url": "https://bit.ly/KonexaoOficial",
+                    "updated_at": 1734100000000
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val parsed = SupabaseRealtimeManager.parseRealtimeFrame(settingsJson)
+        assertNotNull(parsed)
+        assertEquals(RealtimeTable.APP_SETTINGS, parsed?.table)
+        assertEquals("UPDATE", parsed?.eventType)
+        assertNotNull(parsed?.appSettingsRecord)
+        assertTrue(parsed?.appSettingsRecord?.forceUpdate == true)
+        assertEquals("https://bit.ly/KonexaoOficial", parsed?.appSettingsRecord?.downloadUrl)
+    }
+
+    @Test
     fun `search demand filter blocks emotional words and allows real commercial queries`() {
         assertFalse(SearchDemandFilter.isEligibleCommercialQuery("amor"))
         assertFalse(SearchDemandFilter.isEligibleCommercialQuery("meu amor"))

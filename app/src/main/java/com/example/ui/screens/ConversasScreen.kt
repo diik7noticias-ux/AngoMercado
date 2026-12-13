@@ -725,6 +725,7 @@ private fun ChatPeerAvatar(
                     .build(),
                 contentDescription = "Foto de perfil de $peerName",
                 contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -1136,7 +1137,7 @@ private fun TextChatThreadPane(
         )
         isUploading = true
         uploadProgress = 0f
-        uploadingLabel = "A carregar ${picked.displayName}..."
+        uploadingLabel = "A carregar para o servidor Konexão..."
 
         FilebinUploadHelper.uploadToFilebin(
             file = picked.file,
@@ -1606,7 +1607,7 @@ private fun TextChatThreadPane(
                             val audioSize = recordedFile.length()
                             isUploading = true
                             uploadProgress = 0f
-                            uploadingLabel = "A enviar áudio AAC..."
+                            uploadingLabel = "A carregar áudio para o servidor Konexão..."
                             FilebinUploadHelper.uploadToFilebin(
                                 file = recordedFile,
                                 mimeType = "audio/mp4",

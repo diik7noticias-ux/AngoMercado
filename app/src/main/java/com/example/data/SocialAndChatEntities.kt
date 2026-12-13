@@ -280,6 +280,9 @@ interface SocialFeedPostDao {
     @Query("UPDATE social_feed_posts SET authorConnectionsCount = :count WHERE authorId = :authorId AND :authorId != ''")
     suspend fun updateAuthorConnectionsCount(authorId: String, count: Int)
 
+    @Query("UPDATE social_feed_posts SET title = :title, description = :description WHERE id = :id")
+    suspend fun updatePostContent(id: String, title: String, description: String)
+
     @Query("DELETE FROM social_feed_posts WHERE id = :id")
     suspend fun deleteById(id: String)
 

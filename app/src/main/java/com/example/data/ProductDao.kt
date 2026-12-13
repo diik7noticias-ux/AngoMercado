@@ -91,6 +91,16 @@ interface ProductDao {
     @Query("DELETE FROM products WHERE expiresAt > 0 AND expiresAt <= :staleBeforeMs")
     suspend fun deleteStaleExpiredProducts(staleBeforeMs: Long): Int
 
+    @Query("UPDATE products SET title = :title, description = :description, priceKwanza = :priceKwanza, priceOnRequest = :priceOnRequest, isNegotiable = :isNegotiable WHERE id = :id")
+    suspend fun updateProductContent(
+        id: String,
+        title: String,
+        description: String,
+        priceKwanza: Long,
+        priceOnRequest: Boolean,
+        isNegotiable: Boolean,
+    )
+
     @Query("DELETE FROM products WHERE id = :id")
     suspend fun deleteProductById(id: String)
 }

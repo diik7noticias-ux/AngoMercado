@@ -102,6 +102,9 @@ fun SocialPostDetailScreen(
     onCancelConnectionRequest: (String) -> Unit = {},
     onUnfollowAgent: (SocialFeedPostEntity) -> Unit = {},
     onToggleSavePost: (SocialFeedPostEntity) -> Unit = {},
+    onEditPost: (SocialFeedPostEntity) -> Unit = {},
+    onDeletePost: (SocialFeedPostEntity) -> Unit = {},
+    onSponsorPost: (SocialFeedPostEntity) -> Unit = {},
     onReportPost: (SocialFeedPostEntity) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -234,12 +237,16 @@ fun SocialPostDetailScreen(
                                 repository = repository,
                                 isSaved = post.id in savedTargetIds,
                                 isOwner = isOwner,
+                                currentInviteCode = sellerProfile?.accountNumber.orEmpty(),
                                 onAuthorClick = { showAuthorSheet = true },
                                 onToggleLike = { onToggleLike(post) },
                                 onToggleDislike = { onToggleDislike(post) },
                                 onSelectReaction = { emoji -> onReactEmoji(post, emoji) },
                                 onOpenComments = { showCommentsSheet = true },
                                 onToggleSave = { onToggleSavePost(post) },
+                                onEditPost = { onEditPost(post) },
+                                onDeletePost = { onDeletePost(post) },
+                                onSponsorPost = { onSponsorPost(post) },
                                 onReportPost = { onReportPost(post) },
                             )
                         }

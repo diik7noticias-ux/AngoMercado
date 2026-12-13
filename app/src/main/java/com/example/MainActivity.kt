@@ -63,6 +63,7 @@ class MainActivity : FragmentActivity() {
 
         if (resolvedViewModel != null) {
             dispatchNotificationIntent(intent)
+            resolvedViewModel.trackDeviceInstall()
         }
 
         setContent {

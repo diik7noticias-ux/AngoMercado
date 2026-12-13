@@ -2561,6 +2561,7 @@ class ProductRepository(
         productId: String,
         actorId: String,
         region: String = "Não informada",
+        municipality: String = "",
     ) {
         val cleanProductId = productId.trim()
         if (cleanProductId.isBlank()) return
@@ -2568,6 +2569,7 @@ class ProductRepository(
         if (existingInteraction?.hasViewed == true) return
 
         val cleanRegion = InputSanitizer.sanitizeText(region, 50).ifBlank { "Não informada" }
+        val cleanMunicipality = InputSanitizer.sanitizeText(municipality, 60)
         val now = System.currentTimeMillis()
         userInteractionDao.upsertInteraction(
             (existingInteraction ?: UserProductInteractionEntity(cleanProductId)).copy(
@@ -2611,6 +2613,11 @@ class ProductRepository(
                     regionReachJson = mergedRegions,
                 )
             }
+            cloud.recordPostViewByRegion(
+                postId = cleanProductId,
+                province = cleanRegion,
+                municipality = cleanMunicipality,
+            )
         }
     }
 
@@ -3041,6 +3048,52 @@ class ProductRepository(
         }
     }
 
+    suspend fun editProduct(
+        product: ProductEntity,
+        newTitle: String,
+        newCleanDescription: String,
+        newPriceKwanza: Long,
+        newPriceOnRequest: Boolean,
+        newIsNegotiable: Boolean,
+    ): Result<Unit> = runCatching {
+        val cleanTitle = InputSanitizer.requireSafeText(
+            newTitle,
+            "Título",
+            InputSanitizer.MAX_PRODUCT_TITLE,
+            required = true,
+        )
+        val cleanUserDesc = InputSanitizer.requireSafeText(
+            newCleanDescription,
+            "Descrição",
+            2400,
+            required = false,
+            allowNewlines = true,
+        )
+        val existingParsed = com.example.util.PublishAttachmentCodec.extract(product.description)
+        val composedDesc = com.example.util.PublishAttachmentCodec.composeDescription(
+            userText = cleanUserDesc,
+            attachments = existingParsed.attachments,
+        )
+        val effectivePrice = if (newPriceOnRequest) 0L else newPriceKwanza.coerceAtLeast(0L)
+        dao.updateProductContent(
+            id = product.id,
+            title = cleanTitle,
+            description = composedDesc,
+            priceKwanza = effectivePrice,
+            priceOnRequest = newPriceOnRequest,
+            isNegotiable = newIsNegotiable,
+        )
+        cloudClient?.takeIf { it.isConfigured }?.patchProductFields(
+            product.id,
+            JSONObject()
+                .put("title", cleanTitle)
+                .put("description", composedDesc)
+                .put("price_kwanza", effectivePrice)
+                .put("price_on_request", newPriceOnRequest)
+                .put("is_negotiable", newIsNegotiable),
+        )
+    }
+
     suspend fun deleteProduct(product: ProductEntity) {
         val toDelete = buildList {
             addAll(product.mediaFilenames())
@@ -3097,6 +3150,113 @@ class ProductRepository(
         val cloud = cloudClient?.takeIf { it.isConfigured }
             ?: return Result.failure(IllegalStateException("Supabase não configurado neste dispositivo."))
         return cloud.fetchSuperAdminDeviceStats(
+            adminEmail = activeAdminEmail,
+            adminPasswordHash = activeAdminPasswordHash,
+        )
+    }
+
+    suspend fun fetchPostViewsByRegion(postId: String): List<PostRegionViewStat> {
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return emptyList()
+        return cloud.fetchPostViewsByRegion(postId).getOrDefault(emptyList())
+    }
+
+    suspend fun fetchAppSettings(): Result<AppSettingsInfo> {
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return Result.success(AppSettingsInfo())
+        return cloud.fetchAppSettings()
+    }
+
+    suspend fun setForceUpdate(
+        forceUpdate: Boolean,
+        downloadUrl: String = "https://bit.ly/KonexaoOficial",
+    ): Result<AppSettingsInfo> {
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+            ?: return Result.failure(IllegalStateException("Supabase não configurado neste dispositivo."))
+        return cloud.updateAppSettingsForceUpdate(
+            adminEmail = activeAdminEmail,
+            adminPasswordHash = activeAdminPasswordHash,
+            forceUpdate = forceUpdate,
+            downloadUrl = downloadUrl,
+        )
+    }
+
+    suspend fun fetchAdminMacroStats(period: AdminStatsPeriod): Result<AdminMacroStats> {
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud != null) {
+            val remote = cloud.fetchAdminMacroStats(
+                adminEmail = activeAdminEmail,
+                adminPasswordHash = activeAdminPasswordHash,
+                period = period,
+            )
+            if (remote.isSuccess) return remote
+        }
+
+        // Fallback local com dados existentes no Room (para modo offline / sem ligação ao servidor)
+        val sinceMs = SupabaseCloudClient.periodStartEpochMs(period)
+        val localProducts = dao.getAllProductsSnapshot().filter { it.createdAt >= sinceMs }
+        val localFeedPosts = socialFeedPostDao?.getAllPostsSnapshot().orEmpty().filter { it.createdAt >= sinceMs }
+        val localProfile = sellerProfileDao.getProfileSnapshot()
+
+        val provinceMap = linkedMapOf<String, LinkedHashMap<String, Int>>()
+        var usersCount = 0
+        if (localProfile != null) {
+            val startedAt = localProfile.planStartedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+            if (startedAt >= sinceMs) {
+                usersCount = 1
+                val prov = localProfile.originProvince.trim().ifBlank { "Luanda" }
+                val mun = localProfile.originMunicipality.trim().ifBlank { "Sede ($prov)" }
+                val munMap = provinceMap.getOrPut(prov) { linkedMapOf() }
+                munMap[mun] = (munMap[mun] ?: 0) + 1
+            }
+        }
+
+        val provinces = provinceMap.entries.map { (prov, muns) ->
+            val sortedMuns = muns.entries
+                .map { MunicipalityUserCount(municipality = it.key, userCount = it.value) }
+                .sortedByDescending { it.userCount }
+            ProvinceUserBreakdown(
+                province = prov,
+                userCount = sortedMuns.sumOf { it.userCount },
+                municipalities = sortedMuns,
+            )
+        }.sortedByDescending { it.userCount }
+
+        val flatMuns = provinces.flatMap { pb ->
+            pb.municipalities.map { m ->
+                MunicipalityUserCount(
+                    municipality = "${m.municipality} (${pb.province})",
+                    userCount = m.userCount,
+                )
+            }
+        }.sortedByDescending { it.userCount }
+
+        val totalViews = localProducts.sumOf { it.viewsCount.toLong().coerceAtLeast(0L) } +
+            localFeedPosts.sumOf { it.viewsCount.toLong().coerceAtLeast(0L) }
+
+        return Result.success(
+            AdminMacroStats(
+                period = period,
+                totalRegisteredUsers = usersCount,
+                totalPublications = localProducts.size + localFeedPosts.size,
+                totalProducts = localProducts.size,
+                totalSocialPosts = localFeedPosts.size,
+                totalViews = totalViews,
+                usersByProvince = provinces,
+                usersByMunicipality = flatMuns,
+            ),
+        )
+    }
+
+    suspend fun trackDeviceAnalytics(deviceId: String, province: String, municipality: String, appVersion: String) {
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        runCatching {
+            cloud.trackDeviceAnalytics(deviceId, province, municipality, appVersion)
+        }
+    }
+
+    suspend fun fetchDeviceAnalyticsStats(): Result<DeviceAnalyticsSummary> {
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+            ?: return Result.failure(IllegalStateException("Supabase não configurado neste dispositivo."))
+        return cloud.fetchDeviceAnalyticsStats(
             adminEmail = activeAdminEmail,
             adminPasswordHash = activeAdminPasswordHash,
         )

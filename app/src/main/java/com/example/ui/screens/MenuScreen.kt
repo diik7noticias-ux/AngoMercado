@@ -1021,6 +1021,7 @@ private fun MenuHubContent(
                             model = ImageRequest.Builder(context).data(avatarFile).build(),
                             contentDescription = "Ver ou alterar foto de ${sellerProfile.name}",
                             contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -1425,6 +1426,7 @@ private fun MenuProfileSection(
                         model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
                         contentDescription = "Ver foto de perfil",
                         contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {

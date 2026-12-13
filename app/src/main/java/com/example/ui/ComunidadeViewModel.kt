@@ -294,8 +294,23 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun recordSocialPostView(postId: String) {
+        if (postId.isBlank()) return
         viewModelScope.launch {
-            socialChatRepository.incrementPostViews(postId)
+            val profile = repository.getSellerProfile()
+            val province = container.detectedDeviceProvince.value?.takeIf { it.isNotBlank() }
+                ?: profile?.originProvince?.takeIf { it.isNotBlank() }
+                ?: container.selectedProvince.value.takeIf { it != "Todas" && it.isNotBlank() }
+                ?: container.guestProvince.value.takeIf { it.isNotBlank() }
+                ?: "Luanda"
+            val municipality = profile?.originMunicipality?.takeIf { it.isNotBlank() }
+                ?: container.communityMunicipality.value.takeIf { it != "Todos" && it.isNotBlank() }
+                ?: container.guestMunicipality.value.takeIf { it.isNotBlank() }
+                ?: ""
+            socialChatRepository.incrementPostViews(
+                postId = postId,
+                province = province,
+                municipality = municipality,
+            )
         }
     }
 
@@ -358,6 +373,26 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             socialChatRepository.renewSocialPost(post.id)
             onRenewed()
+        }
+    }
+
+    fun editSocialPost(
+        post: SocialFeedPostEntity,
+        newTitle: String,
+        newCleanDescription: String,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = socialChatRepository.editSocialPost(post, newTitle, newCleanDescription)
+            onResult(res)
+        }
+    }
+
+    fun deleteSocialPost(post: SocialFeedPostEntity, onDeleted: () -> Unit = {}) {
+        viewModelScope.launch {
+            socialChatRepository.deleteSocialPost(post)
+            container.refreshStorageBytes()
+            onDeleted()
         }
     }
 

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -58,7 +59,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -90,8 +91,12 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.AdminConfigEntity
+import com.example.data.AdminMacroStats
 import com.example.data.AdminMemberEntity
+import com.example.data.AdminStatsPeriod
+import com.example.data.AppSettingsInfo
 import com.example.data.BiVerificationStatus
+import com.example.data.DeviceAnalyticsSummary
 import com.example.data.GeneratedAgentPost
 import com.example.data.PaymentReceiptEntity
 import com.example.data.ProductEntity
@@ -102,7 +107,9 @@ import com.example.data.SeedAgentConfigEntity
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
 import com.example.data.SuperAdminDeviceStats
+import com.example.ui.components.AdminDevicesAnalyticsTab
 import com.example.ui.components.AdminReceiptsDashboard
+import com.example.ui.components.AdminStatisticsTab
 import com.example.ui.components.AdminTeamTab
 import com.example.ui.components.SeedAgentsAdminTab
 import com.example.util.FormatUtils
@@ -157,6 +164,19 @@ fun AdminScreen(
     isLoadingDeviceStats: Boolean = false,
     deviceStatsError: String? = null,
     onRefreshDeviceStats: () -> Unit = {},
+    macroStats: AdminMacroStats? = null,
+    selectedMacroStatsPeriod: AdminStatsPeriod = AdminStatsPeriod.MONTH,
+    isLoadingMacroStats: Boolean = false,
+    macroStatsError: String? = null,
+    onSelectMacroStatsPeriod: (AdminStatsPeriod) -> Unit = {},
+    onRefreshMacroStats: () -> Unit = {},
+    deviceAnalytics: DeviceAnalyticsSummary? = null,
+    isLoadingDeviceAnalytics: Boolean = false,
+    deviceAnalyticsError: String? = null,
+    onRefreshDeviceAnalytics: () -> Unit = {},
+    appSettings: AppSettingsInfo = AppSettingsInfo(),
+    isUpdatingForceUpdate: Boolean = false,
+    onSetForceUpdate: (Boolean, String, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, _, cb -> cb(Result.success(AppSettingsInfo())) },
     modifier: Modifier = Modifier,
 ) {
     BackHandler {
@@ -258,6 +278,19 @@ fun AdminScreen(
                     isLoadingDeviceStats = isLoadingDeviceStats,
                     deviceStatsError = deviceStatsError,
                     onRefreshDeviceStats = onRefreshDeviceStats,
+                    macroStats = macroStats,
+                    selectedMacroStatsPeriod = selectedMacroStatsPeriod,
+                    isLoadingMacroStats = isLoadingMacroStats,
+                    macroStatsError = macroStatsError,
+                    onSelectMacroStatsPeriod = onSelectMacroStatsPeriod,
+                    onRefreshMacroStats = onRefreshMacroStats,
+                    deviceAnalytics = deviceAnalytics,
+                    isLoadingDeviceAnalytics = isLoadingDeviceAnalytics,
+                    deviceAnalyticsError = deviceAnalyticsError,
+                    onRefreshDeviceAnalytics = onRefreshDeviceAnalytics,
+                    appSettings = appSettings,
+                    isUpdatingForceUpdate = isUpdatingForceUpdate,
+                    onSetForceUpdate = onSetForceUpdate,
                     modifier = Modifier
                         .widthIn(max = 760.dp)
                         .fillMaxSize(),
@@ -393,7 +426,7 @@ private fun AdminLoginPane(
     }
 }
 
-private enum class AdminTabKey { SUMMARY, PAYMENTS, BI_PRODUCTS, TEAM, AI_AGENTS }
+private enum class AdminTabKey { SUMMARY, STATISTICS, DEVICES, PAYMENTS, BI_PRODUCTS, TEAM, AI_AGENTS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -440,6 +473,19 @@ private fun AdminDashboardPane(
     isLoadingDeviceStats: Boolean = false,
     deviceStatsError: String? = null,
     onRefreshDeviceStats: () -> Unit = {},
+    macroStats: AdminMacroStats? = null,
+    selectedMacroStatsPeriod: AdminStatsPeriod = AdminStatsPeriod.MONTH,
+    isLoadingMacroStats: Boolean = false,
+    macroStatsError: String? = null,
+    onSelectMacroStatsPeriod: (AdminStatsPeriod) -> Unit = {},
+    onRefreshMacroStats: () -> Unit = {},
+    deviceAnalytics: DeviceAnalyticsSummary? = null,
+    isLoadingDeviceAnalytics: Boolean = false,
+    deviceAnalyticsError: String? = null,
+    onRefreshDeviceAnalytics: () -> Unit = {},
+    appSettings: AppSettingsInfo = AppSettingsInfo(),
+    isUpdatingForceUpdate: Boolean = false,
+    onSetForceUpdate: (Boolean, String, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, _, cb -> cb(Result.success(AppSettingsInfo())) },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -459,6 +505,8 @@ private fun AdminDashboardPane(
     val visibleTabs = remember(canReviewPayments, canReviewBi, canModerateProducts, canManageAdmins) {
         buildList {
             add(AdminTabKey.SUMMARY)
+            add(AdminTabKey.STATISTICS)
+            add(AdminTabKey.DEVICES)
             if (canReviewPayments) add(AdminTabKey.PAYMENTS)
             if (canReviewBi || canModerateProducts) add(AdminTabKey.BI_PRODUCTS)
             if (canManageAdmins) add(AdminTabKey.TEAM)
@@ -467,6 +515,15 @@ private fun AdminDashboardPane(
     }
     var selectedTabIdx by remember(visibleTabs) { mutableIntStateOf(0) }
     val activeTab = visibleTabs.getOrElse(selectedTabIdx) { AdminTabKey.SUMMARY }
+
+    LaunchedEffect(activeTab) {
+        if (activeTab == AdminTabKey.STATISTICS && macroStats == null && !isLoadingMacroStats) {
+            onRefreshMacroStats()
+        }
+        if (activeTab == AdminTabKey.DEVICES && deviceAnalytics == null && !isLoadingDeviceAnalytics) {
+            onRefreshDeviceAnalytics()
+        }
+    }
 
     val pendingReceiptsCount = receipts.count { it.status == ReceiptStatus.PENDING }
     val approvedReceiptsCount = receipts.count { it.status == ReceiptStatus.APPROVED }
@@ -480,10 +537,15 @@ private fun AdminDashboardPane(
     var showRejectBiDialog by remember { mutableStateOf(false) }
 
     Column(modifier = modifier) {
-        PrimaryTabRow(selectedTabIndex = selectedTabIdx.coerceIn(0, (visibleTabs.size - 1).coerceAtLeast(0))) {
+        PrimaryScrollableTabRow(
+            selectedTabIndex = selectedTabIdx.coerceIn(0, (visibleTabs.size - 1).coerceAtLeast(0)),
+            edgePadding = 12.dp,
+        ) {
             visibleTabs.forEachIndexed { idx, tab ->
                 val label = when (tab) {
                     AdminTabKey.SUMMARY -> "Resumo"
+                    AdminTabKey.STATISTICS -> "Estatísticas"
+                    AdminTabKey.DEVICES -> "Dispositivos"
                     AdminTabKey.PAYMENTS -> if (pendingReceiptsCount > 0) "Recibos ($pendingReceiptsCount)" else "Recibos"
                     AdminTabKey.BI_PRODUCTS -> if (pendingBiCount > 0) "BI ($pendingBiCount) & Itens" else "BI & Itens"
                     AdminTabKey.TEAM -> "Equipa (${adminMembers.size})"
@@ -492,6 +554,11 @@ private fun AdminDashboardPane(
                 Tab(
                     selected = selectedTabIdx == idx,
                     onClick = { selectedTabIdx = idx },
+                    modifier = when (tab) {
+                        AdminTabKey.STATISTICS -> Modifier.testTag("admin_tab_statistics")
+                        AdminTabKey.DEVICES -> Modifier.testTag("admin_tab_devices")
+                        else -> Modifier
+                    },
                     text = {
                         Text(
                             text = label,
@@ -638,6 +705,113 @@ private fun AdminDashboardPane(
                         }
                     }
 
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+                            .testTag("admin_forced_update_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SystemUpdate,
+                                    contentDescription = "Atualização Obrigatória",
+                                    tint = if (appSettings.forceUpdate) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = "Atualização Obrigatória do App",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                )
+                            }
+                            Text(
+                                text = if (appSettings.forceUpdate) {
+                                    "Estado atual: ATIVA • Todos os utilizadores recebem o aviso obrigatório em tempo real (${appSettings.downloadUrl})."
+                                } else {
+                                    "Estado atual: Desativada • Ao ativar, o app grava force_update = true em app_settings com link https://bit.ly/KonexaoOficial."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (appSettings.forceUpdate) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Button(
+                                onClick = {
+                                    onSetForceUpdate(true, "https://bit.ly/KonexaoOficial") { res ->
+                                        res.onSuccess {
+                                            Toast.makeText(
+                                                context,
+                                                "Atualização obrigatória ativada no Supabase!",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }.onFailure { err ->
+                                            Toast.makeText(
+                                                context,
+                                                err.message ?: "Erro ao atualizar app_settings.",
+                                                Toast.LENGTH_LONG,
+                                            ).show()
+                                        }
+                                    }
+                                },
+                                enabled = !isUpdatingForceUpdate && isCloudConfigured,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF16A34A),
+                                    contentColor = Color.White,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("admin_force_update_button"),
+                            ) {
+                                if (isUpdatingForceUpdate) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color.White,
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                } else {
+                                    Icon(Icons.Outlined.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
+                                Text("Forçar Atualização")
+                            }
+                            if (appSettings.forceUpdate) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onSetForceUpdate(false, appSettings.downloadUrl) { res ->
+                                            res.onSuccess {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Atualização obrigatória desativada.",
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }.onFailure { err ->
+                                                Toast.makeText(
+                                                    context,
+                                                    err.message ?: "Erro ao desativar bloqueio.",
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                            }
+                                        }
+                                    },
+                                    enabled = !isUpdatingForceUpdate && isCloudConfigured,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("admin_disable_force_update_button"),
+                                ) {
+                                    Text("Desativar Atualização Obrigatória")
+                                }
+                            }
+                        }
+                    }
+
                     if (canManagePaymentInfo) {
                         Card(
                             shape = MaterialTheme.shapes.large,
@@ -699,6 +873,26 @@ private fun AdminDashboardPane(
                         }
                     }
                 }
+            }
+
+            AdminTabKey.STATISTICS -> {
+                AdminStatisticsTab(
+                    stats = macroStats,
+                    selectedPeriod = selectedMacroStatsPeriod,
+                    isLoading = isLoadingMacroStats,
+                    errorMessage = macroStatsError,
+                    onSelectPeriod = onSelectMacroStatsPeriod,
+                    onRefresh = onRefreshMacroStats,
+                )
+            }
+
+            AdminTabKey.DEVICES -> {
+                AdminDevicesAnalyticsTab(
+                    summary = deviceAnalytics,
+                    isLoading = isLoadingDeviceAnalytics,
+                    errorMessage = deviceAnalyticsError,
+                    onRefresh = onRefreshDeviceAnalytics,
+                )
             }
 
             AdminTabKey.PAYMENTS -> {

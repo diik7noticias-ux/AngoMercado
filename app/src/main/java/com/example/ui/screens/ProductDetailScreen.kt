@@ -328,6 +328,7 @@ fun ProductDetailScreen(
                                     .build(),
                                 contentDescription = "${product.title} - foto ${page + 1}",
                                 contentScale = ContentScale.Crop,
+                                alignment = Alignment.TopCenter,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -656,6 +657,7 @@ fun ProductDetailScreen(
                                                 .build(),
                                             contentDescription = "Foto de ${product.sellerName}",
                                             contentScale = ContentScale.Crop,
+                                            alignment = Alignment.TopCenter,
                                             modifier = Modifier
                                                 .size(32.dp)
                                                 .clip(CircleShape)
@@ -762,6 +764,7 @@ fun ProductDetailScreen(
                                 PublishAttachmentFeedCard(
                                     attachment = attachment,
                                     accentColor = MaterialTheme.colorScheme.primary,
+                                    repository = repository,
                                 )
                             }
                         }

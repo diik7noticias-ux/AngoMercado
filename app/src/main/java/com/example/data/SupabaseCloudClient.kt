@@ -109,6 +109,55 @@ data class SuperAdminDeviceStats(
     val byVersion: List<DeviceBreakdownItem> = emptyList(),
 )
 
+data class PostRegionViewStat(
+    val province: String,
+    val municipality: String,
+    val viewCount: Int,
+)
+
+data class AppSettingsInfo(
+    val forceUpdate: Boolean = false,
+    val downloadUrl: String = "https://bit.ly/KonexaoOficial",
+    val updatedAt: Long = 0L,
+)
+
+enum class AdminStatsPeriod(val label: String) {
+    TODAY("Hoje"),
+    WEEK("Esta Semana"),
+    MONTH("Este Mês"),
+}
+
+data class MunicipalityUserCount(
+    val municipality: String,
+    val userCount: Int,
+)
+
+data class ProvinceUserBreakdown(
+    val province: String,
+    val userCount: Int,
+    val municipalities: List<MunicipalityUserCount> = emptyList(),
+)
+
+data class AdminMacroStats(
+    val period: AdminStatsPeriod = AdminStatsPeriod.MONTH,
+    val totalRegisteredUsers: Int = 0,
+    val totalPublications: Int = 0,
+    val totalProducts: Int = 0,
+    val totalSocialPosts: Int = 0,
+    val totalViews: Long = 0L,
+    val usersByProvince: List<ProvinceUserBreakdown> = emptyList(),
+    val usersByMunicipality: List<MunicipalityUserCount> = emptyList(),
+    val generatedAt: Long = System.currentTimeMillis(),
+)
+
+data class DeviceAnalyticsSummary(
+    val totalInstallations: Int = 0,
+    val activeDevices30d: Int = 0,
+    val inactiveDevices30d: Int = 0,
+    val byProvince: List<ProvinceUserBreakdown> = emptyList(),
+    val generatedAt: Long = System.currentTimeMillis(),
+)
+
 class SupabaseCloudClient(
     private val mediaStorage: LocalMediaStorage,
 ) {
@@ -214,6 +263,27 @@ class SupabaseCloudClient(
                 Log.w(TAG, "Falha ao ler BuildConfig do Secrets: ${t.message}")
                 ""
             }
+
+        fun periodStartEpochMs(period: AdminStatsPeriod, nowMs: Long = System.currentTimeMillis()): Long {
+            val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Africa/Luanda")).apply {
+                timeInMillis = nowMs
+                set(java.util.Calendar.HOUR_OF_DAY, 0)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+                when (period) {
+                    AdminStatsPeriod.TODAY -> Unit
+                    AdminStatsPeriod.WEEK -> {
+                        firstDayOfWeek = java.util.Calendar.MONDAY
+                        set(java.util.Calendar.DAY_OF_WEEK, java.util.Calendar.MONDAY)
+                    }
+                    AdminStatsPeriod.MONTH -> {
+                        set(java.util.Calendar.DAY_OF_MONTH, 1)
+                    }
+                }
+            }
+            return cal.timeInMillis
+        }
     }
 
     // --- STORAGE ---
@@ -3281,6 +3351,562 @@ class SupabaseCloudClient(
                 newToday = root.optInt("new_today", 0),
                 byProvince = parseBreakdown(root.optJSONArray("by_province")),
                 byVersion = parseBreakdown(root.optJSONArray("by_version")),
+            )
+        }
+    }
+
+    // --- REGIONAL ANALYTICS (post_views_by_region) ---
+
+    suspend fun recordPostViewByRegion(
+        postId: String,
+        province: String,
+        municipality: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val cleanPostId = postId.trim()
+        if (!isConfigured || cleanPostId.isBlank()) return@withContext Result.success(Unit)
+        val cleanProvince = province.trim().ifBlank { "Luanda" }.take(60)
+        val cleanMunicipality = municipality.trim().ifBlank { "Sede ($cleanProvince)" }.take(80)
+        runCatching {
+            val rpcPayload = JSONObject().apply {
+                put("p_post_id", cleanPostId)
+                put("p_province", cleanProvince)
+                put("p_municipality", cleanMunicipality)
+            }
+            val rpcReq = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/record_post_view_by_region")
+                .withSupabaseHeaders()
+                .post(rpcPayload.toString().toRequestBody(jsonMediaType))
+                .build()
+            val rpcHandled = client.newCall(rpcReq).execute().use { resp ->
+                resp.isSuccessful
+            }
+            if (rpcHandled) return@runCatching
+
+            val encPost = java.net.URLEncoder.encode(cleanPostId, "UTF-8")
+            val encProv = java.net.URLEncoder.encode(cleanProvince, "UTF-8")
+            val encMun = java.net.URLEncoder.encode(cleanMunicipality, "UTF-8")
+            val lookupReq = Request.Builder()
+                .url("$baseUrl/rest/v1/post_views_by_region?post_id=eq.$encPost&province=eq.$encProv&municipality=eq.$encMun&select=view_count&limit=1")
+                .withSupabaseHeaders()
+                .get()
+                .build()
+            var existingCount: Int? = null
+            val lookupOk = client.newCall(lookupReq).execute().use { resp ->
+                if (!resp.isSuccessful) return@use false
+                val arr = JSONArray(resp.body?.string().orEmpty().ifBlank { "[]" })
+                if (arr.length() > 0) {
+                    existingCount = arr.getJSONObject(0).optInt("view_count", 0)
+                }
+                true
+            }
+            if (!lookupOk) return@runCatching
+
+            if (existingCount != null) {
+                val patchBody = JSONObject().apply {
+                    put("view_count", (existingCount ?: 0) + 1)
+                }
+                val patchReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/post_views_by_region?post_id=eq.$encPost&province=eq.$encProv&municipality=eq.$encMun")
+                    .withSupabaseHeaders()
+                    .patch(patchBody.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(patchReq).execute().close()
+            } else {
+                val insertBody = JSONObject().apply {
+                    put("post_id", cleanPostId)
+                    put("province", cleanProvince)
+                    put("municipality", cleanMunicipality)
+                    put("view_count", 1)
+                }
+                val insertReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/post_views_by_region")
+                    .withSupabaseHeaders()
+                    .post(insertBody.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(insertReq).execute().close()
+            }
+        }.onFailure { err ->
+            Log.w(TAG, "Falha opcional ao registar post_views_by_region: ${err.message}")
+        }
+    }
+
+    suspend fun fetchPostViewsByRegion(postId: String): Result<List<PostRegionViewStat>> =
+        withContext(Dispatchers.IO) {
+            val cleanPostId = postId.trim()
+            if (!isConfigured || cleanPostId.isBlank()) {
+                return@withContext Result.success(emptyList())
+            }
+            runCatching {
+                val encPost = java.net.URLEncoder.encode(cleanPostId, "UTF-8")
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/post_views_by_region?post_id=eq.$encPost&select=province,municipality,view_count&order=view_count.desc")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                val raw = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching emptyList()
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONArray(raw.ifBlank { "[]" })
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val prov = obj.optString("province").trim()
+                        val mun = obj.optString("municipality").trim()
+                        val count = obj.optInt("view_count", 0)
+                        if (prov.isNotBlank() && count > 0) {
+                            add(
+                                PostRegionViewStat(
+                                    province = prov,
+                                    municipality = mun.ifBlank { "Sede ($prov)" },
+                                    viewCount = count,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+    // --- APP SETTINGS / FORCED UPDATE (app_settings) ---
+
+    suspend fun fetchAppSettings(): Result<AppSettingsInfo> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.success(AppSettingsInfo())
+        runCatching {
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/app_settings?id=eq.1&select=force_update,download_url,updated_at&limit=1")
+                .withSupabaseHeaders()
+                .get()
+                .build()
+            val raw = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("HTTP ${resp.code} ao consultar app_settings")
+                }
+                resp.body?.string().orEmpty()
+            }
+            val arr = JSONArray(raw.ifBlank { "[]" })
+            if (arr.length() == 0) return@runCatching AppSettingsInfo()
+            val o = arr.getJSONObject(0)
+            AppSettingsInfo(
+                forceUpdate = o.optBoolean("force_update", false),
+                downloadUrl = o.optString("download_url")
+                    .trim()
+                    .takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                    ?: "https://bit.ly/KonexaoOficial",
+                updatedAt = o.optLong("updated_at", 0L),
+            )
+        }.onFailure { err ->
+            Log.w(TAG, "Falha ao consultar app_settings: ${err.message}")
+        }
+    }
+
+    suspend fun updateAppSettingsForceUpdate(
+        adminEmail: String,
+        adminPasswordHash: String,
+        forceUpdate: Boolean,
+        downloadUrl: String = "https://bit.ly/KonexaoOficial",
+    ): Result<AppSettingsInfo> = withContext(Dispatchers.IO) {
+        if (!isConfigured) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado neste dispositivo."))
+        }
+        val cleanUrl = downloadUrl.trim()
+            .takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            ?: "https://bit.ly/KonexaoOficial"
+        val now = System.currentTimeMillis()
+        runCatching {
+            if (adminEmail.isNotBlank() && adminPasswordHash.isNotBlank()) {
+                val rpcPayload = JSONObject().apply {
+                    put("p_admin_email", adminEmail.trim())
+                    put("p_admin_password_hash", adminPasswordHash.trim())
+                    put("p_force_update", forceUpdate)
+                    put("p_download_url", cleanUrl)
+                }
+                val rpcReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/set_app_force_update")
+                    .withSupabaseHeaders()
+                    .post(rpcPayload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                val rpcResult = client.newCall(rpcReq).execute().use { resp ->
+                    if (resp.code == 404) {
+                        null
+                    } else {
+                        val body = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException("Erro ao atualizar app_settings (${resp.code}): ${body.take(120)}")
+                        }
+                        val root = JSONObject(body.ifBlank { "{}" })
+                        if (root.has("ok") && !root.optBoolean("ok", true)) {
+                            throw IllegalStateException(root.optString("error", "Sem permissão para alterar app_settings."))
+                        }
+                        AppSettingsInfo(
+                            forceUpdate = root.optBoolean("force_update", forceUpdate),
+                            downloadUrl = root.optString("download_url").trim().ifBlank { cleanUrl },
+                            updatedAt = root.optLong("updated_at", now),
+                        )
+                    }
+                }
+                if (rpcResult != null) return@runCatching rpcResult
+            }
+
+            // Fallback direto na tabela app_settings (id = 1)
+            val upsertBody = JSONObject().apply {
+                put("id", 1)
+                put("force_update", forceUpdate)
+                put("download_url", cleanUrl)
+                put("updated_at", now)
+            }
+            val upsertReq = Request.Builder()
+                .url("$baseUrl/rest/v1/app_settings?on_conflict=id")
+                .withSupabaseHeaders()
+                .header("Prefer", "resolution=merge-duplicates,return=representation")
+                .post(upsertBody.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(upsertReq).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val errBody = resp.body?.string().orEmpty()
+                    throw IllegalStateException("Erro ao atualizar app_settings (${resp.code}): ${errBody.take(120)}")
+                }
+            }
+            AppSettingsInfo(
+                forceUpdate = forceUpdate,
+                downloadUrl = cleanUrl,
+                updatedAt = now,
+            )
+        }
+    }
+
+    // --- ADMIN MACRO STATISTICS ---
+
+    suspend fun fetchAdminMacroStats(
+        adminEmail: String,
+        adminPasswordHash: String,
+        period: AdminStatsPeriod,
+    ): Result<AdminMacroStats> = withContext(Dispatchers.IO) {
+        if (!isConfigured) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        }
+        runCatching {
+            if (adminEmail.isNotBlank() && adminPasswordHash.isNotBlank()) {
+                val rpcPayload = JSONObject().apply {
+                    put("p_admin_email", adminEmail.trim())
+                    put("p_admin_password_hash", adminPasswordHash.trim())
+                    put("p_period", period.name)
+                }
+                val rpcReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/get_admin_macro_stats")
+                    .withSupabaseHeaders()
+                    .post(rpcPayload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                val rpcParsed: AdminMacroStats? = client.newCall(rpcReq).execute().use { resp ->
+                    if (resp.code == 404) {
+                        null
+                    } else {
+                        val raw = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException("Erro estatísticas macro (${resp.code}): ${raw.take(120)}")
+                        }
+                        val root = JSONObject(raw.ifBlank { "{}" })
+                        if (!root.optBoolean("ok", false)) {
+                            throw IllegalStateException(root.optString("error", "Sem permissão para consultar estatísticas."))
+                        }
+                        val provincesArr = root.optJSONArray("by_province") ?: JSONArray()
+                        val provinces = buildList {
+                            for (i in 0 until provincesArr.length()) {
+                                val pObj = provincesArr.optJSONObject(i) ?: continue
+                                val pName = pObj.optString("province").trim().ifBlank { "Não definida" }
+                                val pCount = pObj.optInt("count", 0)
+                                val munArr = pObj.optJSONArray("municipalities") ?: JSONArray()
+                                val muns = buildList {
+                                    for (j in 0 until munArr.length()) {
+                                        val mObj = munArr.optJSONObject(j) ?: continue
+                                        val mName = mObj.optString("municipality").trim().ifBlank { "Sede ($pName)" }
+                                        val mCount = mObj.optInt("count", 0)
+                                        if (mCount > 0) {
+                                            add(MunicipalityUserCount(municipality = mName, userCount = mCount))
+                                        }
+                                    }
+                                }
+                                if (pCount > 0) {
+                                    add(
+                                        ProvinceUserBreakdown(
+                                            province = pName,
+                                            userCount = pCount,
+                                            municipalities = muns,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                        val flatMunsArr = root.optJSONArray("by_municipality") ?: JSONArray()
+                        val flatMuns = buildList {
+                            for (i in 0 until flatMunsArr.length()) {
+                                val mObj = flatMunsArr.optJSONObject(i) ?: continue
+                                val mName = mObj.optString("municipality").trim()
+                                val mCount = mObj.optInt("count", 0)
+                                if (mName.isNotBlank() && mCount > 0) {
+                                    add(MunicipalityUserCount(municipality = mName, userCount = mCount))
+                                }
+                            }
+                        }
+                        AdminMacroStats(
+                            period = period,
+                            totalRegisteredUsers = root.optInt("total_registered_users", 0),
+                            totalPublications = root.optInt("total_publications", 0),
+                            totalProducts = root.optInt("total_products", 0),
+                            totalSocialPosts = root.optInt("total_social_posts", 0),
+                            totalViews = root.optLong("total_views", 0L),
+                            usersByProvince = provinces,
+                            usersByMunicipality = flatMuns,
+                        )
+                    }
+                }
+                if (rpcParsed != null) return@runCatching rpcParsed
+            }
+
+            // Fallback REST: agrega sellers, products e feed_posts diretamente se a RPC ainda não tiver sido executada
+            val sinceMs = periodStartEpochMs(period)
+            val sellersRaw = executeSimpleGet("$baseUrl/rest/v1/sellers?select=device_id,origin_province,origin_municipality,plan_started_at,updated_at")
+            val productsRaw = executeSimpleGet("$baseUrl/rest/v1/products?select=id,views_count,created_at&created_at=gte.$sinceMs")
+            val feedRaw = executeSimpleGet("$baseUrl/rest/v1/feed_posts?select=id,views_count,created_at&created_at=gte.$sinceMs")
+
+            val sellersArr = JSONArray(sellersRaw.ifBlank { "[]" })
+            val productsArr = JSONArray(productsRaw.ifBlank { "[]" })
+            val feedArr = JSONArray(feedRaw.ifBlank { "[]" })
+
+            val provinceToMuns = linkedMapOf<String, LinkedHashMap<String, Int>>()
+            var usersCount = 0
+            for (i in 0 until sellersArr.length()) {
+                val s = sellersArr.optJSONObject(i) ?: continue
+                val startedAt = s.optLong("plan_started_at", 0L).takeIf { it > 0L } ?: s.optLong("updated_at", 0L)
+                if (startedAt >= sinceMs) {
+                    usersCount++
+                    val prov = s.optString("origin_province").trim().ifBlank { "Luanda" }
+                    val mun = s.optString("origin_municipality").trim().ifBlank { "Sede ($prov)" }
+                    val munMap = provinceToMuns.getOrPut(prov) { linkedMapOf() }
+                    munMap[mun] = (munMap[mun] ?: 0) + 1
+                }
+            }
+
+            var prodViews = 0L
+            for (i in 0 until productsArr.length()) {
+                val p = productsArr.optJSONObject(i) ?: continue
+                prodViews += p.optLong("views_count", 0L).coerceAtLeast(0L)
+            }
+            var feedViews = 0L
+            for (i in 0 until feedArr.length()) {
+                val f = feedArr.optJSONObject(i) ?: continue
+                feedViews += f.optLong("views_count", 0L).coerceAtLeast(0L)
+            }
+
+            val provinceBreakdowns = provinceToMuns.entries
+                .map { (prov, munMap) ->
+                    val muns = munMap.entries
+                        .map { MunicipalityUserCount(municipality = it.key, userCount = it.value) }
+                        .sortedByDescending { it.userCount }
+                    ProvinceUserBreakdown(
+                        province = prov,
+                        userCount = muns.sumOf { it.userCount },
+                        municipalities = muns,
+                    )
+                }
+                .sortedByDescending { it.userCount }
+
+            val flatMunicipalities = provinceBreakdowns
+                .flatMap { pb ->
+                    pb.municipalities.map { m ->
+                        MunicipalityUserCount(
+                            municipality = "${m.municipality} (${pb.province})",
+                            userCount = m.userCount,
+                        )
+                    }
+                }
+                .sortedByDescending { it.userCount }
+
+            AdminMacroStats(
+                period = period,
+                totalRegisteredUsers = usersCount,
+                totalPublications = productsArr.length() + feedArr.length(),
+                totalProducts = productsArr.length(),
+                totalSocialPosts = feedArr.length(),
+                totalViews = prodViews + feedViews,
+                usersByProvince = provinceBreakdowns,
+                usersByMunicipality = flatMunicipalities,
+            )
+        }
+    }
+
+    private fun executeSimpleGet(url: String): String {
+        val req = Request.Builder()
+            .url(url)
+            .withSupabaseHeaders()
+            .get()
+            .build()
+        return client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("HTTP ${resp.code} ao consultar dados no Supabase")
+            }
+            resp.body?.string().orEmpty()
+        }
+    }
+
+    // --- DEVICE ANALYTICS (device_analytics) ---
+
+    suspend fun trackDeviceAnalytics(
+        deviceId: String,
+        province: String,
+        municipality: String,
+        appVersion: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val cleanId = deviceId.trim()
+        if (!isConfigured || cleanId.isBlank()) return@withContext Result.success(Unit)
+        val cleanProv = province.trim().ifBlank { "Luanda" }.take(60)
+        val cleanMun = municipality.trim().ifBlank { "Sede ($cleanProv)" }.take(80)
+        val cleanVer = appVersion.trim().ifBlank { "1.0" }.take(24)
+        val now = System.currentTimeMillis()
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_device_id", cleanId)
+                put("p_province", cleanProv)
+                put("p_municipality", cleanMun)
+                put("p_app_version", cleanVer)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/track_device_analytics")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            val handled = client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    false
+                } else {
+                    resp.isSuccessful
+                }
+            }
+            if (handled) return@runCatching
+
+            val upsertBody = JSONObject().apply {
+                put("device_id", cleanId)
+                put("last_active_at", now)
+                put("province", cleanProv)
+                put("municipality", cleanMun)
+                put("app_version", cleanVer)
+            }
+            val upsertReq = Request.Builder()
+                .url("$baseUrl/rest/v1/device_analytics?on_conflict=device_id")
+                .withSupabaseHeaders()
+                .header("Prefer", "resolution=merge-duplicates,return=minimal")
+                .post(upsertBody.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(upsertReq).execute().close()
+        }
+    }
+
+    suspend fun fetchDeviceAnalyticsStats(
+        adminEmail: String,
+        adminPasswordHash: String,
+    ): Result<DeviceAnalyticsSummary> = withContext(Dispatchers.IO) {
+        if (!isConfigured) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        }
+        runCatching {
+            if (adminEmail.isNotBlank() && adminPasswordHash.isNotBlank()) {
+                val rpcPayload = JSONObject().apply {
+                    put("p_admin_email", adminEmail.trim())
+                    put("p_admin_password_hash", adminPasswordHash.trim())
+                }
+                val rpcReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/get_device_analytics_summary")
+                    .withSupabaseHeaders()
+                    .post(rpcPayload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                val parsed: DeviceAnalyticsSummary? = client.newCall(rpcReq).execute().use { resp ->
+                    if (resp.code == 404) {
+                        null
+                    } else {
+                        val raw = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException("Erro estatísticas de dispositivos (${resp.code}): ${raw.take(120)}")
+                        }
+                        val root = JSONObject(raw.ifBlank { "{}" })
+                        if (!root.optBoolean("ok", false)) {
+                            throw IllegalStateException(root.optString("error", "Sem permissão para consultar device_analytics."))
+                        }
+                        val provArr = root.optJSONArray("by_province") ?: JSONArray()
+                        val provinces = buildList {
+                            for (i in 0 until provArr.length()) {
+                                val pObj = provArr.optJSONObject(i) ?: continue
+                                val pName = pObj.optString("province").trim().ifBlank { "Luanda" }
+                                val pCount = pObj.optInt("count", 0)
+                                val munArr = pObj.optJSONArray("municipalities") ?: JSONArray()
+                                val muns = buildList {
+                                    for (j in 0 until munArr.length()) {
+                                        val mObj = munArr.optJSONObject(j) ?: continue
+                                        val mName = mObj.optString("municipality").trim().ifBlank { "Sede ($pName)" }
+                                        val mCount = mObj.optInt("count", 0)
+                                        if (mCount > 0) {
+                                            add(MunicipalityUserCount(municipality = mName, userCount = mCount))
+                                        }
+                                    }
+                                }
+                                if (pCount > 0) {
+                                    add(
+                                        ProvinceUserBreakdown(
+                                            province = pName,
+                                            userCount = pCount,
+                                            municipalities = muns,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                        DeviceAnalyticsSummary(
+                            totalInstallations = root.optInt("total_installations", 0),
+                            activeDevices30d = root.optInt("active_devices_30d", 0),
+                            inactiveDevices30d = root.optInt("inactive_devices_30d", 0),
+                            byProvince = provinces,
+                        )
+                    }
+                }
+                if (parsed != null) return@runCatching parsed
+            }
+
+            val raw = executeSimpleGet("$baseUrl/rest/v1/device_analytics?select=device_id,installed_at,last_active_at,province,municipality")
+            val arr = JSONArray(raw.ifBlank { "[]" })
+            val nowMs = System.currentTimeMillis()
+            val thirtyDaysMs = 30L * 24L * 60L * 60L * 1000L
+            val threshold = nowMs - thirtyDaysMs
+
+            var active30 = 0
+            var inactive30 = 0
+            val provinceMap = linkedMapOf<String, LinkedHashMap<String, Int>>()
+
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val lastActive = o.optLong("last_active_at", 0L)
+                if (lastActive >= threshold) active30++ else inactive30++
+
+                val prov = o.optString("province").trim().ifBlank { "Luanda" }
+                val mun = o.optString("municipality").trim().ifBlank { "Sede ($prov)" }
+                val munMap = provinceMap.getOrPut(prov) { linkedMapOf() }
+                munMap[mun] = (munMap[mun] ?: 0) + 1
+            }
+
+            val provinces = provinceMap.entries.map { (prov, muns) ->
+                val sortedMuns = muns.entries
+                    .map { MunicipalityUserCount(municipality = it.key, userCount = it.value) }
+                    .sortedByDescending { it.userCount }
+                ProvinceUserBreakdown(
+                    province = prov,
+                    userCount = sortedMuns.sumOf { it.userCount },
+                    municipalities = sortedMuns,
+                )
+            }.sortedByDescending { it.userCount }
+
+            DeviceAnalyticsSummary(
+                totalInstallations = arr.length(),
+                activeDevices30d = active30,
+                inactiveDevices30d = inactive30,
+                byProvince = provinces,
             )
         }
     }

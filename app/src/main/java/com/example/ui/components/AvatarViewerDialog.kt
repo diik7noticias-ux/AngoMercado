@@ -107,6 +107,7 @@ fun AvatarViewerAndPickerDialog(
                             model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
                             contentDescription = "Foto de perfil de $displayName",
                             contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {

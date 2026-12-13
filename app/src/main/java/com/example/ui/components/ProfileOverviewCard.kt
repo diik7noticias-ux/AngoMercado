@@ -243,6 +243,7 @@ fun ProfileOverviewCard(
                             model = ImageRequest.Builder(context).data(avatarFile).build(),
                             contentDescription = "Foto de perfil",
                             contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -612,6 +613,7 @@ fun ProfileOverviewCard(
                                     model = ImageRequest.Builder(context).data(avatarFile).build(),
                                     contentDescription = "Foto de perfil",
                                     contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             } else {

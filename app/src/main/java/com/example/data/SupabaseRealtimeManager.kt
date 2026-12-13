@@ -29,6 +29,7 @@ enum class RealtimeTable {
     USER_CONNECTIONS,
     CONVERSATIONS,
     MESSAGES,
+    APP_SETTINGS,
     UNKNOWN,
     ;
 
@@ -42,6 +43,7 @@ enum class RealtimeTable {
             "user_connections" -> USER_CONNECTIONS
             "conversations" -> CONVERSATIONS
             "messages" -> MESSAGES
+            "app_settings" -> APP_SETTINGS
             else -> UNKNOWN
         }
     }
@@ -57,6 +59,7 @@ data class RealtimeChangeEvent(
     val deviceId: String = "",
     val receivedAt: Long = System.currentTimeMillis(),
     val notificationRecord: AppNotificationEntity? = null,
+    val appSettingsRecord: AppSettingsInfo? = null,
 )
 
 /**
@@ -186,6 +189,7 @@ class SupabaseRealtimeManager(
             "user_connections",
             "conversations",
             "messages",
+            "app_settings",
         )
         val pgChanges = JSONArray().apply {
             generalTables.forEach { tbl ->
@@ -338,6 +342,22 @@ class SupabaseRealtimeManager(
                 null
             }
 
+            val appSettingsEntity = if (table == RealtimeTable.APP_SETTINGS &&
+                recordObj != null &&
+                !eventType.equals("DELETE", ignoreCase = true)
+            ) {
+                AppSettingsInfo(
+                    forceUpdate = recordObj.optBoolean("force_update", false),
+                    downloadUrl = recordObj.optString("download_url")
+                        .trim()
+                        .takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                        ?: "https://bit.ly/KonexaoOficial",
+                    updatedAt = recordObj.optLong("updated_at", System.currentTimeMillis()),
+                )
+            } else {
+                null
+            }
+
             return RealtimeChangeEvent(
                 table = table,
                 eventType = eventType,
@@ -347,6 +367,7 @@ class SupabaseRealtimeManager(
                 conversationId = recordObj?.optString("conversation_id").orEmpty(),
                 deviceId = recordObj?.optString("device_id").orEmpty(),
                 notificationRecord = notifEntity,
+                appSettingsRecord = appSettingsEntity,
             )
         }
     }

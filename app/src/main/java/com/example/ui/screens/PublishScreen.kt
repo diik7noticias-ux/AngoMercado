@@ -97,7 +97,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -389,30 +388,79 @@ fun PublishScreen(
         val fileSize = picked.file.length()
         isUploadingFilebin = true
         filebinUploadProgress = 0f
-        filebinUploadLabel = "A enviar ${picked.displayName}..."
+        filebinUploadLabel = "A carregar para o servidor Konexão..."
+
+        val localCoverFile = if (kind == "VIDEO") {
+            ChatFileHelper.extractVideoThumbnailToMediaDir(context, picked.file)
+        } else {
+            null
+        }
+
         FilebinUploadHelper.uploadToFilebin(
             file = picked.file,
             mimeType = picked.mimeType,
-            onProgress = { progress -> filebinUploadProgress = progress },
+            onProgress = { progress -> filebinUploadProgress = progress * if (localCoverFile != null) 0.9f else 1f },
             onSuccess = { finalUrl ->
                 runCatching { picked.file.delete() }
-                isUploadingFilebin = false
-                filebinUploadProgress = 0f
-                filebinUploadLabel = ""
-
-                onAddFilebinAttachment(
-                    PublishFileAttachment(
-                        kind = kind,
-                        fileName = picked.displayName,
-                        mimeType = picked.mimeType,
-                        sizeBytes = fileSize,
-                        url = finalUrl,
-                    ),
-                )
-                Toast.makeText(context, "${picked.displayName} carregado como link clicável!", Toast.LENGTH_SHORT).show()
+                if (localCoverFile != null && localCoverFile.exists()) {
+                    FilebinUploadHelper.uploadToFilebin(
+                        file = localCoverFile,
+                        mimeType = "image/jpeg",
+                        onProgress = { coverProg ->
+                            filebinUploadProgress = 0.9f + (coverProg * 0.1f)
+                        },
+                        onSuccess = { coverUrl ->
+                            isUploadingFilebin = false
+                            filebinUploadProgress = 0f
+                            filebinUploadLabel = ""
+                            onAddFilebinAttachment(
+                                PublishFileAttachment(
+                                    kind = kind,
+                                    fileName = picked.displayName,
+                                    mimeType = picked.mimeType,
+                                    sizeBytes = fileSize,
+                                    url = finalUrl,
+                                    thumbnailUrl = coverUrl,
+                                ),
+                            )
+                            Toast.makeText(context, "${picked.displayName} carregado com sucesso!", Toast.LENGTH_SHORT).show()
+                        },
+                        onError = {
+                            isUploadingFilebin = false
+                            filebinUploadProgress = 0f
+                            filebinUploadLabel = ""
+                            onAddFilebinAttachment(
+                                PublishFileAttachment(
+                                    kind = kind,
+                                    fileName = picked.displayName,
+                                    mimeType = picked.mimeType,
+                                    sizeBytes = fileSize,
+                                    url = finalUrl,
+                                    thumbnailUrl = localCoverFile.name,
+                                ),
+                            )
+                            Toast.makeText(context, "${picked.displayName} carregado com sucesso!", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                } else {
+                    isUploadingFilebin = false
+                    filebinUploadProgress = 0f
+                    filebinUploadLabel = ""
+                    onAddFilebinAttachment(
+                        PublishFileAttachment(
+                            kind = kind,
+                            fileName = picked.displayName,
+                            mimeType = picked.mimeType,
+                            sizeBytes = fileSize,
+                            url = finalUrl,
+                        ),
+                    )
+                    Toast.makeText(context, "${picked.displayName} carregado com sucesso!", Toast.LENGTH_SHORT).show()
+                }
             },
             onError = { errMsg ->
                 runCatching { picked.file.delete() }
+                runCatching { localCoverFile?.delete() }
                 isUploadingFilebin = false
                 filebinUploadProgress = 0f
                 filebinUploadLabel = ""
@@ -644,6 +692,7 @@ fun PublishScreen(
                                                     .build(),
                                                 contentDescription = "Foto ${index + 1}",
                                                 contentScale = ContentScale.Crop,
+                                                alignment = Alignment.TopCenter,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
                                             IconButton(
@@ -1121,6 +1170,7 @@ fun PublishScreen(
                                                 .build(),
                                             contentDescription = "Foto ${index + 1}",
                                             contentScale = ContentScale.Crop,
+                                            alignment = Alignment.TopCenter,
                                             modifier = Modifier.fillMaxSize(),
                                         )
 
@@ -1225,7 +1275,7 @@ fun PublishScreen(
                         form.mediaType == ProductMediaType.MUSIC
                     ) {
                         Text(
-                            text = "Anexe um ficheiro de áudio ou música via Filebin para partilhar na sua publicação.",
+                            text = "Anexe um ficheiro de áudio ou música para partilhar na sua publicação.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1239,14 +1289,14 @@ fun PublishScreen(
                         ) {
                             Icon(Icons.Outlined.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Selecionar Áudio / Música (Filebin)")
+                            Text("Selecionar Áudio / Música")
                         }
                     } else if (
                         form.mediaType == ProductMediaType.DOCUMENT ||
                         form.mediaType == ProductMediaType.FILE
                     ) {
                         Text(
-                            text = "Anexe um documento PDF, Word ou catálogo via Filebin.",
+                            text = "Anexe um documento PDF, Word, ZIP ou catálogo seguro.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1258,6 +1308,7 @@ fun PublishScreen(
                                         "application/pdf",
                                         "application/msword",
                                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                        "application/zip",
                                         "text/plain",
                                         "*/*",
                                     ),
@@ -1271,7 +1322,7 @@ fun PublishScreen(
                         ) {
                             Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Selecionar Documento (Filebin)")
+                            Text("Selecionar Documento")
                         }
                     } else if (!isVerifiedSeller) {
                         // Video exclusive for verified accounts
@@ -1926,12 +1977,11 @@ private fun PublishFilebinAttachmentsSection(
     onRemoveAttachment: (PublishFileAttachment) -> Unit,
 ) {
     val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
     var downloadingUrl by remember { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "Anexar Vídeo, Áudio ou Documentos (Filebin)",
+            text = "Anexar Vídeo, Áudio ou Documentos",
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -2083,42 +2133,12 @@ private fun PublishFilebinAttachmentsSection(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "${item.sizeLabel} • Link pronto na publicação",
+                            text = "${item.sizeLabel} • Guardado no servidor Konexão",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable {
-                                    runCatching { uriHandler.openUri(item.url) }
-                                        .onFailure {
-                                            Toast.makeText(context, "Não foi possível abrir o link.", Toast.LENGTH_SHORT).show()
-                                        }
-                                }
-                                .padding(vertical = 2.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Link,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = item.url,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    textDecoration = TextDecoration.Underline,
-                                ),
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
 
                     IconButton(

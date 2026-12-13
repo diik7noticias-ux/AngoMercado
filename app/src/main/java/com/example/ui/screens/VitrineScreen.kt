@@ -115,6 +115,9 @@ fun VitrineScreen(
     onAcceptConnection: (String) -> Unit = {},
     onCancelConnectionRequest: (String) -> Unit = {},
     onToggleSaveProduct: (ProductEntity) -> Unit = {},
+    onEditProduct: (ProductEntity) -> Unit = {},
+    onDeleteProduct: (ProductEntity) -> Unit = {},
+    onSponsorProduct: (ProductEntity) -> Unit = {},
     onReportProduct: (ProductEntity) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -222,6 +225,7 @@ fun VitrineScreen(
                             repository = repository,
                             isOwner = isOwner,
                             isSaved = savedTargetIds.contains(product.id),
+                            currentInviteCode = sellerProfile?.accountNumber.orEmpty(),
                             onClick = {
                                 onRecordView(product.id)
                                 onProductClick(product.id)
@@ -242,6 +246,9 @@ fun VitrineScreen(
                             },
                             onRenewProduct = { onRenewProduct(product) },
                             onToggleSave = { onToggleSaveProduct(product) },
+                            onEditProduct = { onEditProduct(product) },
+                            onDeleteProduct = { onDeleteProduct(product) },
+                            onSponsorProduct = { onSponsorProduct(product) },
                             onReportProduct = { onReportProduct(product) },
                         )
                     }

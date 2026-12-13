@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -57,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -67,13 +70,22 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import com.example.R
 import com.example.data.AngolaGeography
 import com.example.data.ConnectionStatus
 import com.example.data.FeedType
 import com.example.data.FeedbackKind
+import com.example.data.ProductEntity
 import com.example.data.SavedTargetType
+import com.example.data.SocialFeedPostEntity
+import com.example.ui.components.BoostPublicationTarget
+import com.example.ui.components.KonexaoBoostSponsorDialog
 import com.example.ui.components.KonexaoDrawerContent
+import com.example.ui.components.KonexaoEditProductDialog
+import com.example.ui.components.KonexaoEditSocialPostDialog
 import com.example.ui.components.KonexaoFullscreenSearchOverlay
 import com.example.ui.components.KonexaoGlobeSpeedDial
 import com.example.ui.components.KonexaoTopBar
@@ -84,6 +96,7 @@ import com.example.ui.screens.ConversasScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MenuScreen
 import com.example.ui.screens.MundoScreen
+import com.example.ui.screens.MyPublicationsScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.PermissionsOnboardingScreen
 import com.example.ui.screens.ProductDetailScreen
@@ -211,6 +224,15 @@ fun AngoMercadoApp(
     val superAdminDeviceStats by viewModel.superAdminDeviceStats.collectAsStateWithLifecycle()
     val isLoadingDeviceStats by viewModel.isLoadingDeviceStats.collectAsStateWithLifecycle()
     val deviceStatsError by viewModel.deviceStatsError.collectAsStateWithLifecycle()
+    val adminMacroStats by viewModel.adminMacroStats.collectAsStateWithLifecycle()
+    val selectedMacroStatsPeriod by viewModel.selectedMacroStatsPeriod.collectAsStateWithLifecycle()
+    val isLoadingMacroStats by viewModel.isLoadingMacroStats.collectAsStateWithLifecycle()
+    val macroStatsError by viewModel.macroStatsError.collectAsStateWithLifecycle()
+    val deviceAnalyticsStats by viewModel.deviceAnalyticsStats.collectAsStateWithLifecycle()
+    val isLoadingDeviceAnalytics by viewModel.isLoadingDeviceAnalytics.collectAsStateWithLifecycle()
+    val deviceAnalyticsError by viewModel.deviceAnalyticsError.collectAsStateWithLifecycle()
+    val appSettings by viewModel.appSettingsState.collectAsStateWithLifecycle()
+    val isUpdatingForceUpdate by viewModel.isUpdatingForceUpdate.collectAsStateWithLifecycle()
     val comunidadePosts by comunidadeViewModel.comunidadePostsState.collectAsStateWithLifecycle()
     val mundoPosts by comunidadeViewModel.mundoPostsState.collectAsStateWithLifecycle()
     val conversations by comunidadeViewModel.conversationsState.collectAsStateWithLifecycle()
@@ -311,6 +333,9 @@ fun AngoMercadoApp(
     var isGlobeMenuExpanded by remember { mutableStateOf(false) }
     var showAuthDialog by remember { mutableStateOf(false) }
     var pendingReportTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) } // targetId, title, author
+    var pendingEditProduct by remember { mutableStateOf<ProductEntity?>(null) }
+    var pendingEditSocialPost by remember { mutableStateOf<SocialFeedPostEntity?>(null) }
+    var pendingBoostTarget by remember { mutableStateOf<BoostPublicationTarget?>(null) }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     BackHandler(enabled = drawerState.isOpen) {
@@ -355,7 +380,8 @@ fun AngoMercadoApp(
         AppRoutes.ROUTE_MY_POSTS,
     ) || isActiveChatThread
     val isOnboardingActive = onboardingCompleted != true
-    val isModalPopupOpen = showAuthDialog || isSearchBarOpen || pendingReportTarget != null
+    val isModalPopupOpen = showAuthDialog || isSearchBarOpen || pendingReportTarget != null ||
+        pendingEditProduct != null || pendingEditSocialPost != null || pendingBoostTarget != null
     val showGlobeFab = !isAppInitializing &&
         !isOnboardingActive &&
         !isModalPopupOpen &&
@@ -471,6 +497,7 @@ fun AngoMercadoApp(
                     requestedMenuSection = section
                     navController.navigate(AppRoutes.ROUTE_MENU)
                 },
+                onOpenMyPosts = { navController.navigate(AppRoutes.ROUTE_MY_POSTS) },
                 onOpenAdmin = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
                 onOpenAuth = { showAuthDialog = true },
                 onLogout = { viewModel.logoutSeller() },
@@ -608,6 +635,21 @@ fun AngoMercadoApp(
                                             authorName = prod.sellerName,
                                         )
                                     },
+                                    onEditProduct = { prod -> pendingEditProduct = prod },
+                                    onDeleteProduct = { prod ->
+                                        mercadoViewModel.deleteProduct(prod) {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Publicação eliminada.")
+                                            }
+                                        }
+                                    },
+                                    onSponsorProduct = { prod ->
+                                        pendingBoostTarget = BoostPublicationTarget(
+                                            id = prod.id,
+                                            title = prod.title,
+                                            isProduct = true,
+                                        )
+                                    },
                                     onReportProduct = { prod ->
                                         pendingReportTarget = Triple(prod.id, prod.title, prod.sellerName)
                                     },
@@ -648,6 +690,21 @@ fun AngoMercadoApp(
                                             authorName = post.authorName,
                                         )
                                     },
+                                    onEditSocial = { post -> pendingEditSocialPost = post },
+                                    onDeleteSocial = { post ->
+                                        comunidadeViewModel.deleteSocialPost(post) {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Publicação eliminada.")
+                                            }
+                                        }
+                                    },
+                                    onSponsorSocial = { post ->
+                                        pendingBoostTarget = BoostPublicationTarget(
+                                            id = post.id,
+                                            title = post.title,
+                                            isProduct = false,
+                                        )
+                                    },
                                     onReportSocial = { post ->
                                         pendingReportTarget = Triple(post.id, post.title, post.authorName)
                                     },
@@ -672,6 +729,7 @@ fun AngoMercadoApp(
                                     isOnline = isOnline,
                                     isBluetoothP2pActive = isBluetoothP2pActive,
                                     latestAppVersion = latestAppVersion,
+                                    appSettings = appSettings,
                                     onEnsureTopBarVisible = { topBarScrollBehavior.state.heightOffset = 0f },
                                     onBottomBarVisibilityFractionChanged = { frac ->
                                         homeBottomBarVisibleFraction = frac
@@ -752,6 +810,21 @@ fun AngoMercadoApp(
                                         authorName = prod.sellerName,
                                     )
                                 },
+                                onEditProduct = { prod -> pendingEditProduct = prod },
+                                onDeleteProduct = { prod ->
+                                    mercadoViewModel.deleteProduct(prod) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Publicação eliminada.")
+                                        }
+                                    }
+                                },
+                                onSponsorProduct = { prod ->
+                                    pendingBoostTarget = BoostPublicationTarget(
+                                        id = prod.id,
+                                        title = prod.title,
+                                        isProduct = true,
+                                    )
+                                },
                                 onReportProduct = { prod ->
                                     pendingReportTarget = Triple(prod.id, prod.title, prod.sellerName)
                                 },
@@ -820,6 +893,21 @@ fun AngoMercadoApp(
                                 onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
                                 onUnfollowAgent = { post ->
                                     comunidadeViewModel.unfollowAgent(post.authorName)
+                                },
+                                onEditPost = { post -> pendingEditSocialPost = post },
+                                onDeletePost = { post ->
+                                    comunidadeViewModel.deleteSocialPost(post) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Publicação eliminada.")
+                                        }
+                                    }
+                                },
+                                onSponsorPost = { post ->
+                                    pendingBoostTarget = BoostPublicationTarget(
+                                        id = post.id,
+                                        title = post.title,
+                                        isProduct = false,
+                                    )
                                 },
                                 onReportPost = { post ->
                                     pendingReportTarget = Triple(post.id, post.title, post.authorName)
@@ -979,6 +1067,21 @@ fun AngoMercadoApp(
                                 onUnfollowAgent = { post ->
                                     comunidadeViewModel.unfollowAgent(post.authorName)
                                 },
+                                onEditPost = { post -> pendingEditSocialPost = post },
+                                onDeletePost = { post ->
+                                    comunidadeViewModel.deleteSocialPost(post) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Publicação eliminada.")
+                                        }
+                                    }
+                                },
+                                onSponsorPost = { post ->
+                                    pendingBoostTarget = BoostPublicationTarget(
+                                        id = post.id,
+                                        title = post.title,
+                                        isProduct = false,
+                                    )
+                                },
                                 onReportPost = { post ->
                                     pendingReportTarget = Triple(post.id, post.title, post.authorName)
                                 },
@@ -1041,124 +1144,63 @@ fun AngoMercadoApp(
                         }
 
                         composable(AppRoutes.ROUTE_MY_POSTS) {
-                            val myProducts = remember(allProducts, sellerProfile) {
-                                val prof = sellerProfile
-                                if (prof == null) {
-                                    emptyList()
-                                } else {
-                                    allProducts.filter { item ->
-                                        (prof.contact.isNotBlank() && item.sellerContact == prof.contact) ||
-                                            item.sellerName.equals(prof.name, ignoreCase = true)
-                                    }
-                                }
-                            }
-                            MenuScreen(
+                            MyPublicationsScreen(
                                 sellerProfile = sellerProfile,
-                                myProducts = myProducts,
-                                topSearchDemands = topSearchDemands,
-                                receipts = allReceipts,
-                                walletTransactions = walletTransactions,
-                                adminConfig = adminConfig,
+                                allProducts = allProducts,
+                                comunidadePosts = comunidadePosts,
+                                mundoPosts = mundoPosts,
                                 repository = viewModel.repository,
-                                onCreateTempCameraImageUri = viewModel::createTempCameraImageUri,
-                                onRegisterSeller = { tier, name, contact, prov, mun, securityPin, avatarUri, biNum, biFront, biBack, selfie, inviteCode, companyNif, onDone ->
-                                    viewModel.registerSellerProfile(
-                                        tier = tier,
-                                        name = name,
-                                        contact = contact,
-                                        province = prov,
-                                        municipality = mun,
-                                        securityPin = securityPin,
-                                        avatarUri = avatarUri,
-                                        biNumber = biNum,
-                                        biFrontUri = biFront,
-                                        biBackUri = biBack,
-                                        selfieUri = selfie,
-                                        inviteCode = inviteCode,
-                                        companyNif = companyNif,
-                                    ) { res ->
-                                        onDone(res)
-                                    }
-                                },
-                                onVerifySellerRecovery = viewModel::verifySellerRecovery,
-                                onSetSellerPin = viewModel::setSellerPin,
-                                onCompleteAccountRecovery = viewModel::completeAccountRecovery,
-                                onLoginSeller = { profile -> viewModel.loginSeller(profile) },
-                                onLogoutSeller = { viewModel.logoutSeller() },
-                                onUpdateSensitiveProfile = viewModel::updateSensitiveProfile,
-                                onSubmitWalletTopUp = carteiraViewModel::submitWalletTopUp,
-                                onFindRecipientByAccount = carteiraViewModel::findRecipientByAccount,
-                                onTransferDt = carteiraViewModel::transferDtToAccount,
-                                onPurchasePlanWithWallet = carteiraViewModel::purchasePlanWithWallet,
-                                onSponsorProductWithWallet = carteiraViewModel::sponsorProductWithWallet,
-                                onBoostItemWithWallet = carteiraViewModel::boostItemWithWallet,
-                                onOpenVerifyAccount = { navController.navigate(AppRoutes.ROUTE_PLAN) },
-                                onRenewProduct = mercadoViewModel::renewProduct,
-                                onRenewSocialPost = { post -> comunidadeViewModel.renewSocialPost(post) },
+                                onBack = { navController.popBackStack() },
+                                onOpenLogin = { showAuthDialog = true },
                                 onProductClick = { productId ->
                                     navController.navigate("${AppRoutes.ROUTE_DETAIL}/$productId?openComments=false")
                                 },
-                                onPublishDemandClick = { term ->
-                                    mercadoViewModel.prefillPublishTitle(term)
-                                    mercadoViewModel.onPublishDestinationChanged("MERCADO")
-                                    navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
+                                onSocialPostClick = { post ->
+                                    navController.navigate("${AppRoutes.ROUTE_SOCIAL_DETAIL}/${post.id}?openComments=false")
                                 },
-                                onSyncReceipts = carteiraViewModel::syncSellerReceiptsNow,
-                                onGetReferralStats = carteiraViewModel::getReferralStats,
-                                requestedSection = null,
-                                onConsumedRequestedSection = {},
-                                onNavigateBack = { navController.popBackStack() },
-                                comunidadePosts = comunidadePosts,
-                                mundoPosts = mundoPosts,
-                                allMarketProducts = allProducts,
-                                connections = connections,
-                                savedPosts = savedPosts,
-                                feedbackReports = feedbackReports,
-                                themeMode = themeMode,
-                                wellbeingDailyLimit = wellbeingDailyLimit,
-                                wellbeingPauseMinutes = wellbeingPauseMinutes,
-                                biometricTxRequired = biometricTxRequired,
-                                onToggleBiometricTx = viewModel::setBiometricTxRequired,
-                                onSelectThemeMode = viewModel::setThemeMode,
-                                onSaveWellbeing = viewModel::updateWellbeingSettings,
-                                onAddConnection = { name, phone, loc ->
-                                    comunidadeViewModel.connectWithPeer(peerName = name, peerPhone = phone, peerLocation = loc)
-                                },
-                                onUpdateConnectionStatus = comunidadeViewModel::updateConnectionStatus,
-                                onRemoveConnection = comunidadeViewModel::removeConnection,
-                                onStartDirectChat = { conn ->
-                                    comunidadeViewModel.openDirectTextChatWithConnection(
-                                        conn = conn,
-                                        onAuthRequired = { showAuthDialog = true },
-                                    ) { conv ->
-                                        selectedConversationId = conv.id
-                                        navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
+                                onEditProduct = { prod -> pendingEditProduct = prod },
+                                onDeleteProduct = { prod ->
+                                    mercadoViewModel.deleteProduct(prod) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Publicação eliminada.")
+                                        }
                                     }
                                 },
-                                onRemoveSavedPost = { item ->
-                                    comunidadeViewModel.toggleSaveItem(
-                                        targetId = item.targetId,
-                                        targetType = item.targetType,
-                                        title = item.title,
-                                        subtitle = item.subtitle,
-                                        authorName = item.authorName,
+                                onSponsorProduct = { prod ->
+                                    pendingBoostTarget = BoostPublicationTarget(
+                                        id = prod.id,
+                                        title = prod.title,
+                                        isProduct = true,
                                     )
                                 },
-                                onSubmitFeedbackOrReport = { kind, reason, details, onDone ->
-                                    comunidadeViewModel.submitSuggestionOrReport(
-                                        kind = kind,
-                                        reason = reason,
-                                        details = details,
-                                    ) { res ->
-                                        onDone(res.map { })
+                                onRenewProduct = { prod ->
+                                    mercadoViewModel.renewProduct(prod)
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Anúncio republicado por mais 48h!")
                                     }
                                 },
-                                onOpenAdmin = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
-                                initialFeedContext = lastFeedContext,
-                                initialSectionKey = "MY_ADS",
-                                onUpdateBasicAvatar = viewModel::updateBasicAvatar,
-                                onUpdateSellerBio = viewModel::updateSellerBio,
-                                onSubmitBi = carteiraViewModel::submitBiVerification,
+                                onEditSocial = { post -> pendingEditSocialPost = post },
+                                onDeleteSocial = { post ->
+                                    comunidadeViewModel.deleteSocialPost(post) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Publicação eliminada.")
+                                        }
+                                    }
+                                },
+                                onSponsorSocial = { post ->
+                                    pendingBoostTarget = BoostPublicationTarget(
+                                        id = post.id,
+                                        title = post.title,
+                                        isProduct = false,
+                                    )
+                                },
+                                onRenewSocial = { post ->
+                                    comunidadeViewModel.renewSocialPost(post) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Publicação republicada por mais 48h!")
+                                        }
+                                    }
+                                },
                             )
                         }
 
@@ -1440,6 +1482,22 @@ fun AngoMercadoApp(
                                         authorName = targetPost.authorName,
                                     )
                                 },
+                                onEditPost = { targetPost -> pendingEditSocialPost = targetPost },
+                                onDeletePost = { targetPost ->
+                                    comunidadeViewModel.deleteSocialPost(targetPost) {
+                                        navController.popBackStack()
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Publicação eliminada.")
+                                        }
+                                    }
+                                },
+                                onSponsorPost = { targetPost ->
+                                    pendingBoostTarget = BoostPublicationTarget(
+                                        id = targetPost.id,
+                                        title = targetPost.title,
+                                        isProduct = false,
+                                    )
+                                },
                                 onReportPost = { targetPost ->
                                     pendingReportTarget = Triple(targetPost.id, targetPost.title, targetPost.authorName)
                                 },
@@ -1511,6 +1569,19 @@ fun AngoMercadoApp(
                                 isLoadingDeviceStats = isLoadingDeviceStats,
                                 deviceStatsError = deviceStatsError,
                                 onRefreshDeviceStats = viewModel::refreshSuperAdminDeviceStats,
+                                macroStats = adminMacroStats,
+                                selectedMacroStatsPeriod = selectedMacroStatsPeriod,
+                                isLoadingMacroStats = isLoadingMacroStats,
+                                macroStatsError = macroStatsError,
+                                onSelectMacroStatsPeriod = { period -> viewModel.refreshAdminMacroStats(period) },
+                                onRefreshMacroStats = { viewModel.refreshAdminMacroStats() },
+                                deviceAnalytics = deviceAnalyticsStats,
+                                isLoadingDeviceAnalytics = isLoadingDeviceAnalytics,
+                                deviceAnalyticsError = deviceAnalyticsError,
+                                onRefreshDeviceAnalytics = viewModel::refreshDeviceAnalyticsStats,
+                                appSettings = appSettings,
+                                isUpdatingForceUpdate = isUpdatingForceUpdate,
+                                onSetForceUpdate = viewModel::setForceUpdate,
                             )
                         }
                         }
@@ -1680,6 +1751,67 @@ fun AngoMercadoApp(
             )
         }
 
+        pendingEditProduct?.let { targetProduct ->
+            KonexaoEditProductDialog(
+                product = targetProduct,
+                onDismiss = { pendingEditProduct = null },
+                onSave = { newTitle, newDesc, newPrice, newPriceOnRequest, newNegotiable ->
+                    mercadoViewModel.editProduct(
+                        product = targetProduct,
+                        newTitle = newTitle,
+                        newCleanDescription = newDesc,
+                        newPriceKwanza = newPrice,
+                        newPriceOnRequest = newPriceOnRequest,
+                        newIsNegotiable = newNegotiable,
+                    ) { res ->
+                        pendingEditProduct = null
+                        scope.launch {
+                            res.onSuccess {
+                                snackbarHostState.showSnackbar("Publicação atualizada!")
+                            }.onFailure { err ->
+                                snackbarHostState.showSnackbar(err.message ?: "Erro ao atualizar publicação.")
+                            }
+                        }
+                    }
+                },
+            )
+        }
+
+        pendingEditSocialPost?.let { targetPost ->
+            KonexaoEditSocialPostDialog(
+                post = targetPost,
+                onDismiss = { pendingEditSocialPost = null },
+                onSave = { newTitle, newDesc ->
+                    comunidadeViewModel.editSocialPost(
+                        post = targetPost,
+                        newTitle = newTitle,
+                        newCleanDescription = newDesc,
+                    ) { res ->
+                        pendingEditSocialPost = null
+                        scope.launch {
+                            res.onSuccess {
+                                snackbarHostState.showSnackbar("Publicação atualizada!")
+                            }.onFailure { err ->
+                                snackbarHostState.showSnackbar(err.message ?: "Erro ao atualizar publicação.")
+                            }
+                        }
+                    }
+                },
+            )
+        }
+
+        pendingBoostTarget?.let { target ->
+            KonexaoBoostSponsorDialog(
+                target = target,
+                walletBalanceKz = sellerProfile?.walletBalanceKz ?: 0L,
+                isStoreAccount = sellerProfile?.isStoreAccount() == true,
+                isVerifiedAccount = sellerProfile?.isVerifiedSeller() == true,
+                onDismiss = { pendingBoostTarget = null },
+                onGoToWalletOrTopUp = { navController.navigate(AppRoutes.ROUTE_PLAN) },
+                onBoostItemWithWallet = carteiraViewModel::boostItemWithWallet,
+            )
+        }
+
         SnackbarHost(
             hostState = topSnackbarHostState,
             modifier = Modifier
@@ -1785,6 +1917,66 @@ fun AngoMercadoApp(
                     }
                 }
             }
+        }
+
+        if (!isAppInitializing && appSettings.forceUpdate) {
+            val targetUpdateUrl = appSettings.downloadUrl
+                .takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                ?: "https://bit.ly/KonexaoOficial"
+            AlertDialog(
+                onDismissRequest = { /* Diálogo obrigatório não cancelável */ },
+                properties = DialogProperties(
+                    dismissOnBackPress = false,
+                    dismissOnClickOutside = false,
+                ),
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.SystemUpdate,
+                        contentDescription = "Atualização obrigatória",
+                        tint = Color(0xFF16A34A),
+                    )
+                },
+                title = {
+                    Text(
+                        text = "Nova Atualização Obrigatória",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                },
+                text = {
+                    Text(
+                        text = "Existe uma atualização essencial da Konexão disponível. Atualize agora para continuar a utilizar o aplicativo.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            runCatching {
+                                appContext.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(targetUpdateUrl)),
+                                )
+                            }.onFailure {
+                                Toast.makeText(
+                                    appContext,
+                                    "Não foi possível abrir o link de atualização.",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF16A34A),
+                            contentColor = Color.White,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("forced_update_dialog_button"),
+                    ) {
+                        Text("Atualizar Agora")
+                    }
+                },
+                modifier = Modifier.testTag("forced_update_dialog"),
+            )
         }
     }
     }

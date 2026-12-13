@@ -197,29 +197,33 @@ object FilebinUploadHelper {
         expectedFileSize: Long,
     ): Result<String> {
         if (responseBody.isBlank()) {
-            return Result.failure(IllegalStateException("Resposta vazia do servidor Filebin."))
+            return Result.failure(IllegalStateException("Resposta vazia do servidor Konexão."))
         }
         return runCatching {
-            val json = JSONObject(responseBody)
+            val json = try {
+                JSONObject(responseBody)
+            } catch (_: Exception) {
+                throw IllegalStateException("Resposta inválida do servidor Konexão.")
+            }
             val binObj = json.optJSONObject("bin")
-                ?: throw IllegalStateException("Campo 'bin' ausente na resposta do servidor.")
+                ?: throw IllegalStateException("Campo 'bin' ausente na resposta do servidor Konexão.")
             val fileObj = json.optJSONObject("file")
-                ?: throw IllegalStateException("Campo 'file' ausente na resposta do servidor.")
+                ?: throw IllegalStateException("Campo 'file' ausente na resposta do servidor Konexão.")
 
             val serverBinId = binObj.optString("id").trim()
             val serverFilename = fileObj.optString("filename").trim()
             if (serverBinId.isBlank() || serverFilename.isBlank()) {
-                throw IllegalStateException("Metadados bin.id ou file.filename inválidos na resposta.")
+                throw IllegalStateException("Metadados inválidos na resposta do servidor Konexão.")
             }
 
             // Validação de integridade: garantir que o ficheiro aceite não tem tamanho 0
             val serverBytes = fileObj.optLong("bytes", -1L)
             if (serverBytes == 0L) {
-                throw IllegalStateException("O servidor rejeitou ou gravou o ficheiro com 0 bytes.")
+                throw IllegalStateException("O servidor Konexão rejeitou ou gravou o ficheiro com 0 bytes.")
             }
             if (serverBytes > 0L && expectedFileSize > 0L && serverBytes != expectedFileSize) {
                 throw IllegalStateException(
-                    "Divergência de integridade: enviado $expectedFileSize bytes, servidor recebeu $serverBytes bytes.",
+                    "Divergência de integridade no servidor Konexão: enviado $expectedFileSize bytes, recebido $serverBytes bytes.",
                 )
             }
 
@@ -310,7 +314,7 @@ object FilebinUploadHelper {
                 httpClient.newCall(request).execute().use { response ->
                     val bodyString = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
-                        val msg = "Falha no upload Filebin (HTTP ${response.code}): ${bodyString.take(120).ifBlank { response.message }}"
+                        val msg = "Falha ao carregar para o servidor Konexão (HTTP ${response.code})."
                         postToMain { onError(msg) }
                         return@execute
                     }
@@ -324,12 +328,15 @@ object FilebinUploadHelper {
                             onSuccess(finalUrl)
                         }
                     }.onFailure { err ->
-                        postToMain { onError(err.message ?: "Erro ao validar resposta do servidor.") }
+                        postToMain { onError(err.message ?: "Erro ao validar resposta do servidor Konexão.") }
                     }
                 }
             } catch (e: Exception) {
+                val safeMsg = (e.message ?: "falha de ligação")
+                    .replace(Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE), "servidor Konexão")
+                    .replace(Regex("filebin(\\.net)?", RegexOption.IGNORE_CASE), "servidor Konexão")
                 postToMain {
-                    onError("Erro de rede no upload: ${e.message ?: "falha desconhecida"}")
+                    onError("Erro de rede no servidor Konexão: $safeMsg")
                 }
             }
         }

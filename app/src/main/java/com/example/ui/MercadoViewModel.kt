@@ -328,6 +328,14 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
         return guestProv ?: "Luanda"
     }
 
+    private suspend fun resolveViewerMunicipality(): String {
+        val selectedMun = container.selectedMunicipality.value.takeIf { it != "Todos" && it.isNotBlank() }
+        if (selectedMun != null) return selectedMun
+        val profileMun = repository.getSellerProfile()?.originMunicipality?.takeIf { it.isNotBlank() }
+        if (profileMun != null) return profileMun
+        return container.guestMunicipality.value.takeIf { it.isNotBlank() }.orEmpty()
+    }
+
     private fun observeSellerProfile() {
         viewModelScope.launch {
             repository.sellerProfile
@@ -473,7 +481,12 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
     fun recordProductView(productId: String) {
         if (productId.isBlank()) return
         viewModelScope.launch {
-            repository.recordProductView(productId, container.currentActorId(), resolveViewerProvince())
+            repository.recordProductView(
+                productId = productId,
+                actorId = container.currentActorId(),
+                region = resolveViewerProvince(),
+                municipality = resolveViewerMunicipality(),
+            )
         }
     }
 
@@ -1032,6 +1045,28 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
             }
+        }
+    }
+
+    fun editProduct(
+        product: ProductEntity,
+        newTitle: String,
+        newCleanDescription: String,
+        newPriceKwanza: Long,
+        newPriceOnRequest: Boolean,
+        newIsNegotiable: Boolean,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = repository.editProduct(
+                product = product,
+                newTitle = newTitle,
+                newCleanDescription = newCleanDescription,
+                newPriceKwanza = newPriceKwanza,
+                newPriceOnRequest = newPriceOnRequest,
+                newIsNegotiable = newIsNegotiable,
+            )
+            onResult(res)
         }
     }
 

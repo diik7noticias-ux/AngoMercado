@@ -3,6 +3,8 @@ package com.example.util
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
@@ -138,6 +140,7 @@ data class PublishFileAttachment(
     val sizeBytes: Long,
     val url: String,
     val sizeLabel: String = ChatAttachmentCodec.formatFileSize(sizeBytes),
+    val thumbnailUrl: String = "",
 )
 
 data class ParsedPublishDescription(
@@ -166,7 +169,9 @@ object PublishAttachmentCodec {
         val safeMime = item.mimeType.replace("|", "_").replace("]]", "").trim()
             .ifBlank { ChatFileHelper.inferMimeType(safeName) }
         val safeUrl = item.url.replace("|", "%7C").replace("]]", "").trim()
-        return "$PREFIX$safeKind|$safeName|$safeMime|${item.sizeBytes.coerceAtLeast(0L)}|$safeUrl$SUFFIX"
+        val safeThumb = item.thumbnailUrl.replace("|", "%7C").replace("]]", "").trim()
+        val thumbSegment = if (safeThumb.isNotBlank()) "|thumb=$safeThumb" else ""
+        return "$PREFIX$safeKind|$safeName|$safeMime|${item.sizeBytes.coerceAtLeast(0L)}|$safeUrl$thumbSegment$SUFFIX"
     }
 
     fun composeDescription(
@@ -201,7 +206,14 @@ object PublishAttachmentCodec {
                 val fileName = parts[1].trim().ifBlank { "ficheiro" }
                 val mimeType = parts[2].trim().ifBlank { ChatFileHelper.inferMimeType(fileName) }
                 val sizeBytes = parts[3].trim().toLongOrNull() ?: 0L
-                val url = parts.drop(4).joinToString("|").trim()
+                val lastPart = parts.lastOrNull().orEmpty().trim()
+                val hasThumb = parts.size >= 6 && lastPart.startsWith("thumb=")
+                val thumbnailUrl = if (hasThumb) lastPart.removePrefix("thumb=").trim() else ""
+                val url = if (hasThumb) {
+                    parts.subList(4, parts.size - 1).joinToString("|").trim()
+                } else {
+                    parts.drop(4).joinToString("|").trim()
+                }
                 if (url.isNotBlank() && seenUrls.add(url)) {
                     extracted += PublishFileAttachment(
                         kind = kind,
@@ -209,6 +221,7 @@ object PublishAttachmentCodec {
                         mimeType = mimeType,
                         sizeBytes = sizeBytes,
                         url = url,
+                        thumbnailUrl = thumbnailUrl,
                     )
                 }
             }
@@ -539,7 +552,7 @@ object ChatFileHelper {
             return
         }
 
-        postToMain { onStateChange(true, "A transferir $safeName...") }
+        postToMain { onStateChange(true, "A descarregar $safeName...") }
 
         downloadExecutor.execute {
             val tempFile = File(downloadDir, "$safeName.${System.currentTimeMillis()}.part")
@@ -641,6 +654,38 @@ object ChatFileHelper {
             onStateChange(false, "Ficheiro guardado, mas não há app instalada para abrir (${file.extension.uppercase()}).")
         } catch (e: Exception) {
             onStateChange(false, "Erro ao abrir ficheiro: ${e.message ?: "falha"}")
+        }
+    }
+
+    /**
+     * Extrai a capa (primeiro frame válido) de um vídeo utilizando MediaMetadataRetriever
+     * e guarda em JPEG dentro de product_media/.
+     */
+    fun extractVideoThumbnailToMediaDir(context: Context, videoFile: File): File? {
+        if (!videoFile.exists() || !videoFile.isFile) return null
+        val mediaDir = File(context.filesDir, "product_media").apply {
+            if (!exists()) mkdirs()
+        }
+        val destFile = File(mediaDir, "vid_cover_${System.currentTimeMillis()}.jpg")
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(videoFile.absolutePath)
+            val frame = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: return null
+            try {
+                FileOutputStream(destFile).use { out ->
+                    frame.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                }
+            } finally {
+                frame.recycle()
+            }
+            destFile.takeIf { it.exists() && it.length() > 0L }
+        } catch (_: Exception) {
+            runCatching { destFile.delete() }
+            null
+        } finally {
+            runCatching { retriever.release() }
         }
     }
 }

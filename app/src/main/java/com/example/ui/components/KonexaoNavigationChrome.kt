@@ -311,6 +311,7 @@ fun KonexaoTopBar(
                                         model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
                                         contentDescription = "Perfil de ${sellerProfile.name}",
                                         contentScale = ContentScale.Crop,
+                                        alignment = Alignment.TopCenter,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 } else {
@@ -1454,6 +1455,7 @@ fun KonexaoFullscreenSearchOverlay(
                                                     model = ImageRequest.Builder(LocalContext.current).data(thumbFile).crossfade(true).build(),
                                                     contentDescription = product.title,
                                                     contentScale = ContentScale.Crop,
+                                                    alignment = Alignment.TopCenter,
                                                     modifier = Modifier.fillMaxSize(),
                                                 )
                                             } else {
@@ -1735,6 +1737,7 @@ fun KonexaoDrawerContent(
     sellerProfile: SellerProfileEntity?,
     repository: ProductRepository,
     onSelectMenuSection: (String) -> Unit,
+    onOpenMyPosts: () -> Unit = { onSelectMenuSection("MY_ADS") },
     onOpenAdmin: () -> Unit,
     onOpenAuth: () -> Unit,
     onLogout: () -> Unit,
@@ -1778,6 +1781,7 @@ fun KonexaoDrawerContent(
                                     model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
                                     contentDescription = "Avatar",
                                     contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             } else {
@@ -1843,11 +1847,11 @@ fun KonexaoDrawerContent(
             )
             DrawerNavItem(
                 icon = Icons.Outlined.Bolt,
-                label = "Meus Anúncios & Impulsionar",
+                label = "Publicações",
                 testTag = "drawer_my_ads",
                 onClick = {
                     onCloseDrawer()
-                    onSelectMenuSection("MY_ADS")
+                    onOpenMyPosts()
                 },
             )
             if (isStore) {

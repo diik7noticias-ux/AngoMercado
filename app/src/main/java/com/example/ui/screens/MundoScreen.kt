@@ -87,6 +87,9 @@ fun MundoScreen(
     onAcceptConnection: (String) -> Unit = {},
     onCancelConnectionRequest: (String) -> Unit = {},
     onUnfollowAgent: (SocialFeedPostEntity) -> Unit = {},
+    onEditPost: (SocialFeedPostEntity) -> Unit = {},
+    onDeletePost: (SocialFeedPostEntity) -> Unit = {},
+    onSponsorPost: (SocialFeedPostEntity) -> Unit = {},
     onReportPost: (SocialFeedPostEntity) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -215,6 +218,7 @@ fun MundoScreen(
                             repository = repository,
                             isSaved = post.id in savedTargetIds,
                             isOwner = isOwner,
+                            currentInviteCode = sellerProfile?.accountNumber.orEmpty(),
                             onAuthorClick = {
                                 onRecordPostView(post.id)
                                 activeAuthorPost = post
@@ -226,6 +230,9 @@ fun MundoScreen(
                                 activeCommentPost = post
                             },
                             onToggleSave = { onToggleSavePost(post) },
+                            onEditPost = { onEditPost(post) },
+                            onDeletePost = { onDeletePost(post) },
+                            onSponsorPost = { onSponsorPost(post) },
                             onReportPost = { onReportPost(post) },
                         )
                     }

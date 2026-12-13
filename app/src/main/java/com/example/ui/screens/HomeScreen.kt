@@ -89,6 +89,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import kotlin.math.roundToInt
 import com.example.data.AngolaGeography
+import com.example.data.AppSettingsInfo
 import com.example.data.AppVersionInfo
 import com.example.data.ConnectionStatus
 import com.example.data.EmotionalCategory
@@ -663,6 +664,9 @@ fun HomeScreen(
     onOpenMarketChat: (ProductEntity) -> Unit,
     onConnectSeller: (ProductEntity, (Boolean) -> Unit) -> Unit,
     onToggleSaveProduct: (ProductEntity) -> Unit,
+    onEditProduct: (ProductEntity) -> Unit = {},
+    onDeleteProduct: (ProductEntity) -> Unit = {},
+    onSponsorProduct: (ProductEntity) -> Unit = {},
     onReportProduct: (ProductEntity) -> Unit,
     onRecordSocialView: (String) -> Unit,
     onToggleSocialLike: (SocialFeedPostEntity) -> Unit,
@@ -676,6 +680,9 @@ fun HomeScreen(
     onConnectSocialAuthor: (SocialFeedPostEntity, (Boolean) -> Unit) -> Unit,
     onUnfollowAgent: (SocialFeedPostEntity) -> Unit,
     onToggleSaveSocial: (SocialFeedPostEntity) -> Unit,
+    onEditSocial: (SocialFeedPostEntity) -> Unit = {},
+    onDeleteSocial: (SocialFeedPostEntity) -> Unit = {},
+    onSponsorSocial: (SocialFeedPostEntity) -> Unit = {},
     onReportSocial: (SocialFeedPostEntity) -> Unit,
     onAcceptConnection: (String) -> Unit,
     onCancelConnectionRequest: (String) -> Unit,
@@ -690,6 +697,7 @@ fun HomeScreen(
     isOnline: Boolean = true,
     isBluetoothP2pActive: Boolean = false,
     latestAppVersion: AppVersionInfo? = null,
+    appSettings: AppSettingsInfo = AppSettingsInfo(),
     onEnsureTopBarVisible: () -> Unit = {},
     onBottomBarVisibilityFractionChanged: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -1088,6 +1096,7 @@ fun HomeScreen(
                                     repository = repository,
                                     isOwner = isOwner,
                                     isSaved = product.id in savedTargetIds,
+                                    currentInviteCode = sellerProfile?.accountNumber.orEmpty(),
                                     onClick = {
                                         onRecordProductView(product.id)
                                         resetHomeFiltersAndSearch()
@@ -1110,6 +1119,9 @@ fun HomeScreen(
                                     },
                                     onRenewProduct = { onRenewProduct(product) },
                                     onToggleSave = { onToggleSaveProduct(product) },
+                                    onEditProduct = { onEditProduct(product) },
+                                    onDeleteProduct = { onDeleteProduct(product) },
+                                    onSponsorProduct = { onSponsorProduct(product) },
                                     onReportProduct = { onReportProduct(product) },
                                 )
                             }
@@ -1125,6 +1137,7 @@ fun HomeScreen(
                                     repository = repository,
                                     isSaved = post.id in savedTargetIds,
                                     isOwner = isOwner,
+                                    currentInviteCode = sellerProfile?.accountNumber.orEmpty(),
                                     onAuthorClick = {
                                         onRecordSocialView(post.id)
                                         activeAuthorPost = post
@@ -1137,6 +1150,9 @@ fun HomeScreen(
                                         activeCommentPost = post
                                     },
                                     onToggleSave = { onToggleSaveSocial(post) },
+                                    onEditPost = { onEditSocial(post) },
+                                    onDeletePost = { onDeleteSocial(post) },
+                                    onSponsorPost = { onSponsorSocial(post) },
                                     onReportPost = { onReportSocial(post) },
                                     onOpenDetails = {
                                         onRecordSocialView(post.id)
@@ -1155,6 +1171,7 @@ fun HomeScreen(
             isOnline = isOnline,
             isBluetoothP2pActive = isBluetoothP2pActive,
             latestAppVersion = latestAppVersion,
+            appSettings = appSettings,
             onPublishClick = onGoToPublish,
             hiddenOffsetPx = bottomBarHiddenPx,
             onHeightMeasured = { measuredPx ->
@@ -1505,6 +1522,7 @@ private fun KonexaoStatusBar(
     isOnline: Boolean,
     isBluetoothP2pActive: Boolean = false,
     latestAppVersion: AppVersionInfo?,
+    appSettings: AppSettingsInfo = AppSettingsInfo(),
     onPublishClick: () -> Unit,
     hiddenOffsetPx: Float = 0f,
     onHeightMeasured: (Int) -> Unit = {},
@@ -1512,7 +1530,9 @@ private fun KonexaoStatusBar(
 ) {
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
-    val hasUpdate = latestAppVersion != null && latestAppVersion.versionCode > BuildConfig.VERSION_CODE
+    val isForceUpdate = appSettings.forceUpdate
+    val hasVersionUpdate = latestAppVersion != null && latestAppVersion.versionCode > BuildConfig.VERSION_CODE
+    val hasUpdate = isForceUpdate || hasVersionUpdate
     val okGreen = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
     val offlineRed = Color(0xFFEF4444)
 
@@ -1547,7 +1567,7 @@ private fun KonexaoStatusBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Esquerda: Botão verde "🚀 Nova Versão" (se versão remota > BuildConfig.VERSION_CODE) ou "Versão atualizada"
+                // Esquerda: Botão verde "🚀 Atualizar Nova Versão" (force_update) ou "🚀 Nova Versão" ou "Versão atualizada"
                 Box(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.CenterStart,
@@ -1561,7 +1581,12 @@ private fun KonexaoStatusBar(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable {
-                                    val targetUrl = latestAppVersion?.downloadUrl
+                                    val candidateUrl = if (isForceUpdate) {
+                                        appSettings.downloadUrl
+                                    } else {
+                                        latestAppVersion?.downloadUrl
+                                    }
+                                    val targetUrl = candidateUrl
                                         ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
                                         ?: "https://bit.ly/KonexaoOficial"
                                     runCatching {
@@ -1577,7 +1602,7 @@ private fun KonexaoStatusBar(
                                 .testTag("status_bar_update_button"),
                         ) {
                             Text(
-                                text = "🚀 Nova Versão",
+                                text = if (isForceUpdate) "🚀 Atualizar Nova Versão" else "🚀 Nova Versão",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = Color.White,
                                 maxLines = 1,

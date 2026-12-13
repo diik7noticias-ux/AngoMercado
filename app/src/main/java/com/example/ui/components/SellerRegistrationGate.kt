@@ -937,6 +937,7 @@ private fun SellerAuthFlowContent(
                                         model = ImageRequest.Builder(context).data(avatarUri).crossfade(true).build(),
                                         contentDescription = "Foto selecionada",
                                         contentScale = ContentScale.Crop,
+                                        alignment = Alignment.TopCenter,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 } else {

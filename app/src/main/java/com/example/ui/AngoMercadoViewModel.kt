@@ -7,10 +7,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AccountType
 import com.example.data.AdminConfigEntity
+import com.example.data.AdminMacroStats
 import com.example.data.AdminMemberEntity
+import com.example.data.AdminStatsPeriod
 import com.example.data.AppContainer
 import com.example.data.AppNotificationEntity
+import com.example.data.AppSettingsInfo
 import com.example.data.AppVersionInfo
+import com.example.data.DeviceAnalyticsSummary
 import com.example.data.ProductRepository
 import com.example.data.RealtimeTable
 import com.example.data.SecurePrefsManager
@@ -174,6 +178,12 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     private val _latestAppVersion = MutableStateFlow<AppVersionInfo?>(null)
     val latestAppVersion: StateFlow<AppVersionInfo?> = _latestAppVersion.asStateFlow()
 
+    private val _appSettingsState = MutableStateFlow(AppSettingsInfo())
+    val appSettingsState: StateFlow<AppSettingsInfo> = _appSettingsState.asStateFlow()
+
+    private val _isUpdatingForceUpdate = MutableStateFlow(false)
+    val isUpdatingForceUpdate: StateFlow<Boolean> = _isUpdatingForceUpdate.asStateFlow()
+
     private val _superAdminDeviceStats = MutableStateFlow<SuperAdminDeviceStats?>(null)
     val superAdminDeviceStats: StateFlow<SuperAdminDeviceStats?> = _superAdminDeviceStats.asStateFlow()
 
@@ -183,13 +193,36 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     private val _deviceStatsError = MutableStateFlow<String?>(null)
     val deviceStatsError: StateFlow<String?> = _deviceStatsError.asStateFlow()
 
+    private val _selectedMacroStatsPeriod = MutableStateFlow(AdminStatsPeriod.MONTH)
+    val selectedMacroStatsPeriod: StateFlow<AdminStatsPeriod> = _selectedMacroStatsPeriod.asStateFlow()
+
+    private val _adminMacroStats = MutableStateFlow<AdminMacroStats?>(null)
+    val adminMacroStats: StateFlow<AdminMacroStats?> = _adminMacroStats.asStateFlow()
+
+    private val _isLoadingMacroStats = MutableStateFlow(false)
+    val isLoadingMacroStats: StateFlow<Boolean> = _isLoadingMacroStats.asStateFlow()
+
+    private val _macroStatsError = MutableStateFlow<String?>(null)
+    val macroStatsError: StateFlow<String?> = _macroStatsError.asStateFlow()
+
+    private val _deviceAnalyticsStats = MutableStateFlow<DeviceAnalyticsSummary?>(null)
+    val deviceAnalyticsStats: StateFlow<DeviceAnalyticsSummary?> = _deviceAnalyticsStats.asStateFlow()
+
+    private val _isLoadingDeviceAnalytics = MutableStateFlow(false)
+    val isLoadingDeviceAnalytics: StateFlow<Boolean> = _isLoadingDeviceAnalytics.asStateFlow()
+
+    private val _deviceAnalyticsError = MutableStateFlow<String?>(null)
+    val deviceAnalyticsError: StateFlow<String?> = _deviceAnalyticsError.asStateFlow()
+
     init {
         runCatching { LocalNotificationHelper.ensureChannel(application) }
         refreshAppVersionCheck()
+        refreshAppSettings()
         viewModelScope.launch {
             isOnlineState.collect { online ->
                 if (online) {
                     refreshAppVersionCheck()
+                    refreshAppSettings()
                     launch { runCatching { container.reportDeviceHeartbeat() } }
                 }
             }
@@ -229,22 +262,35 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 var lastNotifSyncAt = 0L
                 container.realtimeManager.events.collect { event ->
                     if (!repository.isCloudConfigured) return@collect
-                    if (event.table == RealtimeTable.APP_NOTIFICATIONS) {
-                        val record = event.notificationRecord
-                        if (record != null) {
-                            runCatching {
-                                repository.upsertRealtimeNotification(record, event.deviceId)
+                    when (event.table) {
+                        RealtimeTable.APP_NOTIFICATIONS -> {
+                            val record = event.notificationRecord
+                            if (record != null) {
+                                runCatching {
+                                    repository.upsertRealtimeNotification(record, event.deviceId)
+                                }
+                            }
+                            val now = System.currentTimeMillis()
+                            if (now - lastNotifSyncAt >= 600L) {
+                                lastNotifSyncAt = now
+                                runCatching { repository.syncNotificationsFromCloud() }
                             }
                         }
-                        val now = System.currentTimeMillis()
-                        if (now - lastNotifSyncAt >= 600L) {
-                            lastNotifSyncAt = now
-                            runCatching { repository.syncNotificationsFromCloud() }
+
+                        RealtimeTable.APP_SETTINGS -> {
+                            val settingsRecord = event.appSettingsRecord
+                            if (settingsRecord != null) {
+                                _appSettingsState.value = settingsRecord
+                            } else {
+                                refreshAppSettings()
+                            }
                         }
+
+                        else -> Unit
                     }
                 }
             } catch (t: Throwable) {
-                Log.w("AngoMercadoVM", "Erro no listener Realtime de notificações: ${t.message}")
+                Log.w("AngoMercadoVM", "Erro no listener Realtime global: ${t.message}")
             }
         }
     }
@@ -272,6 +318,24 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         container.networkMonitor.refreshState()
     }
 
+    fun trackDeviceInstall(province: String = "Luanda", municipality: String = "Luanda") {
+        viewModelScope.launch {
+            runCatching {
+                val deviceId = securePrefs.getSessionDeviceId()
+                    .takeIf { it.isNotBlank() }
+                    ?: securePrefs.getOrCreateInstallationActorId()
+                repository.trackDeviceAnalytics(
+                    deviceId = deviceId,
+                    province = province,
+                    municipality = municipality,
+                    appVersion = com.example.BuildConfig.VERSION_NAME,
+                )
+            }.onFailure { err ->
+                Log.w("AngoMercadoVM", "Falha em trackDeviceInstall: ${err.message}")
+            }
+        }
+    }
+
     fun refreshAppVersionCheck() {
         viewModelScope.launch {
             runCatching {
@@ -282,6 +346,41 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             }.onFailure { err ->
                 Log.w("AngoMercadoVM", "Falha ao consultar versão mais recente: ${err.message}")
             }
+        }
+    }
+
+    fun refreshAppSettings() {
+        viewModelScope.launch {
+            repository.fetchAppSettings()
+                .onSuccess { settings ->
+                    _appSettingsState.value = settings
+                }
+                .onFailure { err ->
+                    Log.w("AngoMercadoVM", "Falha ao consultar app_settings: ${err.message}")
+                }
+        }
+    }
+
+    fun setForceUpdate(
+        forceUpdate: Boolean,
+        downloadUrl: String = "https://bit.ly/KonexaoOficial",
+        onResult: (Result<AppSettingsInfo>) -> Unit = {},
+    ) {
+        if (!_isAdminAuthenticated.value) {
+            onResult(Result.failure(IllegalStateException("Sessão de administrador necessária.")))
+            return
+        }
+        viewModelScope.launch {
+            _isUpdatingForceUpdate.value = true
+            val res = repository.setForceUpdate(
+                forceUpdate = forceUpdate,
+                downloadUrl = downloadUrl,
+            )
+            res.onSuccess { updated ->
+                _appSettingsState.value = updated
+            }
+            _isUpdatingForceUpdate.value = false
+            onResult(res)
         }
     }
 
@@ -606,6 +705,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 _currentAdminMember.value = member
                 _isAdminAuthenticated.value = true
                 repository.syncAdminReceiptsFromCloud()
+                refreshAdminMacroStats()
                 if (member.isPrimary || member.canManageAdmins) {
                     refreshSuperAdminDeviceStats()
                 }
@@ -622,6 +722,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             if (member != null) {
                 repository.syncAdminReceiptsFromCloud()
                 container.refreshStorageBytes()
+                refreshAdminMacroStats()
                 if (member.isPrimary || member.canManageAdmins) {
                     refreshSuperAdminDeviceStats()
                 }
@@ -648,12 +749,47 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun refreshAdminMacroStats(period: AdminStatsPeriod = _selectedMacroStatsPeriod.value) {
+        _selectedMacroStatsPeriod.value = period
+        if (!_isAdminAuthenticated.value) return
+        viewModelScope.launch {
+            _isLoadingMacroStats.value = true
+            _macroStatsError.value = null
+            repository.fetchAdminMacroStats(period)
+                .onSuccess { stats ->
+                    _adminMacroStats.value = stats
+                }
+                .onFailure { err ->
+                    _macroStatsError.value = err.message ?: "Não foi possível carregar as estatísticas."
+                }
+            _isLoadingMacroStats.value = false
+        }
+    }
+
+    fun refreshDeviceAnalyticsStats() {
+        if (!_isAdminAuthenticated.value) return
+        viewModelScope.launch {
+            _isLoadingDeviceAnalytics.value = true
+            _deviceAnalyticsError.value = null
+            repository.fetchDeviceAnalyticsStats()
+                .onSuccess { summary ->
+                    _deviceAnalyticsStats.value = summary
+                }
+                .onFailure { err ->
+                    _deviceAnalyticsError.value = err.message ?: "Não foi possível carregar o Device Analytics."
+                }
+            _isLoadingDeviceAnalytics.value = false
+        }
+    }
+
     fun logoutAdmin() {
         repository.clearAdminSession()
         _isAdminAuthenticated.value = false
         _currentAdminMember.value = null
         _superAdminDeviceStats.value = null
         _deviceStatsError.value = null
+        _adminMacroStats.value = null
+        _macroStatsError.value = null
     }
 
     fun testSupabaseConnection() {
