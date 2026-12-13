@@ -92,6 +92,23 @@ data class AppVersionInfo(
     val downloadUrl: String,
 )
 
+data class DeviceBreakdownItem(
+    val label: String,
+    val count: Int,
+)
+
+data class SuperAdminDeviceStats(
+    val totalDevices: Int = 0,
+    val totalInstallations: Int = 0,
+    val registeredDevices: Int = 0,
+    val unregisteredDevices: Int = 0,
+    val activeLast24h: Int = 0,
+    val activeLast7d: Int = 0,
+    val newToday: Int = 0,
+    val byProvince: List<DeviceBreakdownItem> = emptyList(),
+    val byVersion: List<DeviceBreakdownItem> = emptyList(),
+)
+
 class SupabaseCloudClient(
     private val mediaStorage: LocalMediaStorage,
 ) {
@@ -3161,6 +3178,110 @@ class SupabaseCloudClient(
             AppVersionInfo(versionCode = code, downloadUrl = url)
         }.onFailure { err ->
             Log.w(TAG, "Falha ao verificar versão em app_versions: ${err.message}")
+        }
+    }
+
+    // --- APP INSTALLATION DEVICE TRACKING (SUPER ADMIN) ---
+
+    suspend fun registerAppDeviceHeartbeat(
+        installId: String,
+        deviceFingerprint: String,
+        sellerDeviceId: String,
+        isRegistered: Boolean,
+        appVersion: String,
+        appVersionCode: Int,
+        deviceModel: String,
+        osVersion: String,
+        province: String,
+        municipality: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured || installId.isBlank()) return@withContext Result.success(Unit)
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_install_id", installId.trim())
+                put("p_device_fingerprint", deviceFingerprint.trim())
+                put("p_seller_device_id", sellerDeviceId.trim())
+                put("p_is_registered", isRegistered)
+                put("p_app_version", appVersion.trim())
+                put("p_app_version_code", appVersionCode.coerceAtLeast(1))
+                put("p_device_model", deviceModel.trim())
+                put("p_os_version", osVersion.trim())
+                put("p_province", province.trim())
+                put("p_municipality", municipality.trim())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/register_app_device")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 404) {
+                    throw IllegalStateException("Erro heartbeat dispositivo (${resp.code})")
+                }
+            }
+        }.onFailure { err ->
+            Log.w(TAG, "Falha ao registar dispositivo: ${err.message}")
+        }
+    }
+
+    suspend fun fetchSuperAdminDeviceStats(
+        adminEmail: String,
+        adminPasswordHash: String,
+    ): Result<SuperAdminDeviceStats> = withContext(Dispatchers.IO) {
+        if (!isConfigured) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        }
+        if (adminEmail.isBlank() || adminPasswordHash.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Sessão de Super Administrador necessária."))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_admin_email", adminEmail.trim())
+                put("p_admin_password_hash", adminPasswordHash.trim())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/get_super_admin_device_stats")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            val bodyStr = client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    throw IllegalStateException("Função SQL get_super_admin_device_stats ainda não foi executada no Supabase.")
+                }
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro estatísticas de dispositivos (${resp.code}): ${raw.take(120)}")
+                }
+                raw
+            }
+            val root = JSONObject(bodyStr)
+            if (!root.optBoolean("ok", false)) {
+                throw IllegalStateException(root.optString("error", "Sem permissão para consultar dispositivos."))
+            }
+            fun parseBreakdown(arr: JSONArray?): List<DeviceBreakdownItem> {
+                if (arr == null) return emptyList()
+                return buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val lbl = obj.optString("label").trim()
+                        val cnt = obj.optInt("count", 0)
+                        if (lbl.isNotBlank() && cnt > 0) {
+                            add(DeviceBreakdownItem(label = lbl, count = cnt))
+                        }
+                    }
+                }
+            }
+            SuperAdminDeviceStats(
+                totalDevices = root.optInt("total_devices", 0),
+                totalInstallations = root.optInt("total_installations", 0),
+                registeredDevices = root.optInt("registered_devices", 0),
+                unregisteredDevices = root.optInt("unregistered_devices", 0),
+                activeLast24h = root.optInt("active_last_24h", 0),
+                activeLast7d = root.optInt("active_last_7d", 0),
+                newToday = root.optInt("new_today", 0),
+                byProvince = parseBreakdown(root.optJSONArray("by_province")),
+                byVersion = parseBreakdown(root.optJSONArray("by_version")),
+            )
         }
     }
 }

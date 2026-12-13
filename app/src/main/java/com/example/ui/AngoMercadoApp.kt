@@ -208,6 +208,9 @@ fun AngoMercadoApp(
     val isAdminAuthenticated by viewModel.isAdminAuthenticated.collectAsStateWithLifecycle()
     val currentAdminMember by viewModel.currentAdminMember.collectAsStateWithLifecycle()
     val cloudCheckStatus by viewModel.cloudCheckStatus.collectAsStateWithLifecycle()
+    val superAdminDeviceStats by viewModel.superAdminDeviceStats.collectAsStateWithLifecycle()
+    val isLoadingDeviceStats by viewModel.isLoadingDeviceStats.collectAsStateWithLifecycle()
+    val deviceStatsError by viewModel.deviceStatsError.collectAsStateWithLifecycle()
     val comunidadePosts by comunidadeViewModel.comunidadePostsState.collectAsStateWithLifecycle()
     val mundoPosts by comunidadeViewModel.mundoPostsState.collectAsStateWithLifecycle()
     val conversations by comunidadeViewModel.conversationsState.collectAsStateWithLifecycle()
@@ -1504,6 +1507,10 @@ fun AngoMercadoApp(
                                 isTestingAiModels = isTestingAiModels,
                                 onRunAiModelsTest = comunidadeViewModel::runAiModelsTest,
                                 onPublishDueSlots = comunidadeViewModel::publishDueAgentSlots,
+                                deviceStats = superAdminDeviceStats,
+                                isLoadingDeviceStats = isLoadingDeviceStats,
+                                deviceStatsError = deviceStatsError,
+                                onRefreshDeviceStats = viewModel::refreshSuperAdminDeviceStats,
                             )
                         }
                         }

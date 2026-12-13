@@ -3066,6 +3066,42 @@ class ProductRepository(
         return cloud.fetchLatestAppVersion().getOrNull()
     }
 
+    suspend fun registerAppDeviceHeartbeat(
+        installId: String,
+        deviceFingerprint: String,
+        sellerDeviceId: String,
+        isRegistered: Boolean,
+        appVersion: String,
+        appVersionCode: Int,
+        deviceModel: String,
+        osVersion: String,
+        province: String,
+        municipality: String,
+    ) {
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        cloud.registerAppDeviceHeartbeat(
+            installId = installId,
+            deviceFingerprint = deviceFingerprint,
+            sellerDeviceId = sellerDeviceId,
+            isRegistered = isRegistered,
+            appVersion = appVersion,
+            appVersionCode = appVersionCode,
+            deviceModel = deviceModel,
+            osVersion = osVersion,
+            province = province,
+            municipality = municipality,
+        )
+    }
+
+    suspend fun fetchSuperAdminDeviceStats(): Result<SuperAdminDeviceStats> {
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+            ?: return Result.failure(IllegalStateException("Supabase não configurado neste dispositivo."))
+        return cloud.fetchSuperAdminDeviceStats(
+            adminEmail = activeAdminEmail,
+            adminPasswordHash = activeAdminPasswordHash,
+        )
+    }
+
     private fun generateDeviceId(): String =
         "AGO-" + UUID.randomUUID().toString().replace("-", "").take(10).uppercase()
 

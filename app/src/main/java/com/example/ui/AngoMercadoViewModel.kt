@@ -19,6 +19,7 @@ import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
 import com.example.data.SellerRecoverySqlOutcome
 import com.example.data.SellerTier
+import com.example.data.SuperAdminDeviceStats
 import com.example.data.ThemeModePreference
 import com.example.util.InputSanitizer
 import com.example.util.LocalNotificationHelper
@@ -173,6 +174,15 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     private val _latestAppVersion = MutableStateFlow<AppVersionInfo?>(null)
     val latestAppVersion: StateFlow<AppVersionInfo?> = _latestAppVersion.asStateFlow()
 
+    private val _superAdminDeviceStats = MutableStateFlow<SuperAdminDeviceStats?>(null)
+    val superAdminDeviceStats: StateFlow<SuperAdminDeviceStats?> = _superAdminDeviceStats.asStateFlow()
+
+    private val _isLoadingDeviceStats = MutableStateFlow(false)
+    val isLoadingDeviceStats: StateFlow<Boolean> = _isLoadingDeviceStats.asStateFlow()
+
+    private val _deviceStatsError = MutableStateFlow<String?>(null)
+    val deviceStatsError: StateFlow<String?> = _deviceStatsError.asStateFlow()
+
     init {
         runCatching { LocalNotificationHelper.ensureChannel(application) }
         refreshAppVersionCheck()
@@ -180,6 +190,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             isOnlineState.collect { online ->
                 if (online) {
                     refreshAppVersionCheck()
+                    launch { runCatching { container.reportDeviceHeartbeat() } }
                 }
             }
         }
@@ -205,6 +216,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                             }
                             launch {
                                 runCatching { repository.syncNotificationsFromCloud() }
+                                runCatching { container.reportDeviceHeartbeat(profile) }
                             }
                         }
                     }
@@ -594,6 +606,9 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 _currentAdminMember.value = member
                 _isAdminAuthenticated.value = true
                 repository.syncAdminReceiptsFromCloud()
+                if (member.isPrimary || member.canManageAdmins) {
+                    refreshSuperAdminDeviceStats()
+                }
             }
             onResult(res)
         }
@@ -607,8 +622,29 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             if (member != null) {
                 repository.syncAdminReceiptsFromCloud()
                 container.refreshStorageBytes()
+                if (member.isPrimary || member.canManageAdmins) {
+                    refreshSuperAdminDeviceStats()
+                }
             }
             onResult(member != null)
+        }
+    }
+
+    fun refreshSuperAdminDeviceStats() {
+        val admin = _currentAdminMember.value
+        val isSuperAdmin = admin == null || admin.isPrimary || admin.canManageAdmins
+        if (!_isAdminAuthenticated.value || !isSuperAdmin) return
+        viewModelScope.launch {
+            _isLoadingDeviceStats.value = true
+            _deviceStatsError.value = null
+            repository.fetchSuperAdminDeviceStats()
+                .onSuccess { stats ->
+                    _superAdminDeviceStats.value = stats
+                }
+                .onFailure { err ->
+                    _deviceStatsError.value = err.message ?: "Não foi possível carregar os dispositivos."
+                }
+            _isLoadingDeviceStats.value = false
         }
     }
 
@@ -616,6 +652,8 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         repository.clearAdminSession()
         _isAdminAuthenticated.value = false
         _currentAdminMember.value = null
+        _superAdminDeviceStats.value = null
+        _deviceStatsError.value = null
     }
 
     fun testSupabaseConnection() {

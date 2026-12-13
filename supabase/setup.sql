@@ -2703,4 +2703,198 @@ begin
     end loop;
 end $$;
 
+-- ============================================================================
+-- 19. Registo de Dispositivos Instalados (com ou sem conta) para Super Admin
+-- ============================================================================
+create table if not exists public.app_installations (
+    install_id text primary key,
+    device_fingerprint text not null default '',
+    seller_device_id text not null default '',
+    is_registered boolean not null default false,
+    app_version text not null default '',
+    app_version_code integer not null default 1,
+    device_model text not null default '',
+    os_version text not null default '',
+    province text not null default '',
+    municipality text not null default '',
+    first_seen_at bigint not null default 0,
+    last_seen_at bigint not null default 0
+);
+create index if not exists idx_app_installations_fingerprint on public.app_installations(device_fingerprint);
+create index if not exists idx_app_installations_last_seen on public.app_installations(last_seen_at desc);
+create index if not exists idx_app_installations_registered on public.app_installations(is_registered);
+
+alter table public.app_installations enable row level security;
+drop policy if exists "public_rw_app_installations" on public.app_installations;
+-- Acesso direto bloqueado por RLS: escrita apenas via RPC register_app_device e leitura apenas via Super Admin RPC.
+
+create or replace function public.register_app_device(
+    p_install_id text,
+    p_device_fingerprint text default '',
+    p_seller_device_id text default '',
+    p_is_registered boolean default false,
+    p_app_version text default '',
+    p_app_version_code integer default 1,
+    p_device_model text default '',
+    p_os_version text default '',
+    p_province text default '',
+    p_municipality text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_install_id text := public.sanitize_clean_text(p_install_id, 64);
+    v_fp text := public.sanitize_clean_text(p_device_fingerprint, 128);
+    v_seller_id text := public.sanitize_clean_text(p_seller_device_id, 64);
+    v_is_reg boolean := coalesce(p_is_registered, false) or (v_seller_id <> '');
+    v_ver text := public.sanitize_clean_text(p_app_version, 24);
+    v_ver_code integer := greatest(1, coalesce(p_app_version_code, 1));
+    v_model text := public.sanitize_clean_text(p_device_model, 80);
+    v_os text := public.sanitize_clean_text(p_os_version, 40);
+    v_prov text := public.sanitize_clean_text(p_province, 60);
+    v_mun text := public.sanitize_clean_text(p_municipality, 60);
+    v_now bigint := (extract(epoch from now()) * 1000)::bigint;
+begin
+    if v_install_id = '' then
+        return jsonb_build_object('ok', false, 'error', 'INVALID_INSTALL_ID');
+    end if;
+
+    insert into public.app_installations (
+        install_id, device_fingerprint, seller_device_id, is_registered,
+        app_version, app_version_code, device_model, os_version,
+        province, municipality, first_seen_at, last_seen_at
+    )
+    values (
+        v_install_id, v_fp, v_seller_id, v_is_reg,
+        v_ver, v_ver_code, v_model, v_os,
+        v_prov, v_mun, v_now, v_now
+    )
+    on conflict (install_id) do update set
+        device_fingerprint = case when excluded.device_fingerprint <> '' then excluded.device_fingerprint else app_installations.device_fingerprint end,
+        seller_device_id = case when excluded.seller_device_id <> '' then excluded.seller_device_id else app_installations.seller_device_id end,
+        is_registered = app_installations.is_registered or excluded.is_registered,
+        app_version = case when excluded.app_version <> '' then excluded.app_version else app_installations.app_version end,
+        app_version_code = greatest(app_installations.app_version_code, excluded.app_version_code),
+        device_model = case when excluded.device_model <> '' then excluded.device_model else app_installations.device_model end,
+        os_version = case when excluded.os_version <> '' then excluded.os_version else app_installations.os_version end,
+        province = case when excluded.province <> '' then excluded.province else app_installations.province end,
+        municipality = case when excluded.municipality <> '' then excluded.municipality else app_installations.municipality end,
+        first_seen_at = case when app_installations.first_seen_at > 0 then app_installations.first_seen_at else v_now end,
+        last_seen_at = v_now;
+
+    return jsonb_build_object('ok', true);
+end;
+$$;
+
+create or replace function public.get_super_admin_device_stats(
+    p_admin_email text,
+    p_admin_password_hash text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_now bigint := (extract(epoch from now()) * 1000)::bigint;
+    v_24h_ago bigint := v_now - 86400000::bigint;
+    v_7d_ago bigint := v_now - 604800000::bigint;
+    v_total_installs integer := 0;
+    v_total_devices integer := 0;
+    v_registered_devices integer := 0;
+    v_unregistered_devices integer := 0;
+    v_active_24h integer := 0;
+    v_active_7d integer := 0;
+    v_new_today integer := 0;
+    v_by_province jsonb := '[]'::jsonb;
+    v_by_version jsonb := '[]'::jsonb;
+begin
+    if not public.verify_admin_permission(p_admin_email, p_admin_password_hash, 'ADMINS') then
+        return jsonb_build_object('ok', false, 'error', 'Apenas o Super Administrador pode consultar as estatísticas de dispositivos.');
+    end if;
+
+    select count(*)::integer into v_total_installs from public.app_installations;
+
+    with dedup as (
+        select
+            coalesce(nullif(trim(device_fingerprint), ''), install_id) as device_key,
+            bool_or(is_registered or trim(seller_device_id) <> '') as is_reg,
+            min(nullif(first_seen_at, 0)) as first_seen,
+            max(last_seen_at) as last_seen,
+            (array_agg(coalesce(nullif(trim(province), ''), 'Não definida') order by last_seen_at desc))[1] as latest_province,
+            (array_agg(coalesce(nullif(trim(app_version), ''), '1.0') order by last_seen_at desc))[1] as latest_version
+        from public.app_installations
+        group by 1
+    )
+    select
+        count(*)::integer,
+        count(*) filter (where is_reg)::integer,
+        count(*) filter (where not is_reg)::integer,
+        count(*) filter (where last_seen >= v_24h_ago)::integer,
+        count(*) filter (where last_seen >= v_7d_ago)::integer,
+        count(*) filter (where coalesce(first_seen, 0) >= v_24h_ago)::integer
+    into
+        v_total_devices,
+        v_registered_devices,
+        v_unregistered_devices,
+        v_active_24h,
+        v_active_7d,
+        v_new_today
+    from dedup;
+
+    with dedup as (
+        select
+            coalesce(nullif(trim(device_fingerprint), ''), install_id) as device_key,
+            (array_agg(coalesce(nullif(trim(province), ''), 'Não definida') order by last_seen_at desc))[1] as latest_province
+        from public.app_installations
+        group by 1
+    )
+    select coalesce(jsonb_agg(jsonb_build_object('label', prov, 'count', cnt) order by cnt desc, prov asc), '[]'::jsonb)
+    into v_by_province
+    from (
+        select latest_province as prov, count(*)::integer as cnt
+        from dedup
+        group by latest_province
+        order by cnt desc, latest_province asc
+        limit 10
+    ) p;
+
+    with dedup as (
+        select
+            coalesce(nullif(trim(device_fingerprint), ''), install_id) as device_key,
+            (array_agg(coalesce(nullif(trim(app_version), ''), '1.0') order by last_seen_at desc))[1] as latest_version
+        from public.app_installations
+        group by 1
+    )
+    select coalesce(jsonb_agg(jsonb_build_object('label', ver, 'count', cnt) order by cnt desc, ver asc), '[]'::jsonb)
+    into v_by_version
+    from (
+        select latest_version as ver, count(*)::integer as cnt
+        from dedup
+        group by latest_version
+        order by cnt desc, latest_version asc
+        limit 6
+    ) v;
+
+    return jsonb_build_object(
+        'ok', true,
+        'total_devices', v_total_devices,
+        'total_installations', v_total_installs,
+        'registered_devices', v_registered_devices,
+        'unregistered_devices', v_unregistered_devices,
+        'active_last_24h', v_active_24h,
+        'active_last_7d', v_active_7d,
+        'new_today', v_new_today,
+        'by_province', v_by_province,
+        'by_version', v_by_version
+    );
+end;
+$$;
+
+grant execute on function public.register_app_device(text, text, text, boolean, text, integer, text, text, text, text) to anon, authenticated;
+grant execute on function public.get_super_admin_device_stats(text, text) to anon, authenticated;
+
 notify pgrst, 'reload schema';

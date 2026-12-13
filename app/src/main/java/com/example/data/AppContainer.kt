@@ -1,8 +1,11 @@
 package com.example.data
 
 import android.app.Application
+import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import androidx.work.WorkManager
+import com.example.BuildConfig
 import com.example.util.LocalNotificationHelper
 import com.example.util.NetworkMonitor
 import com.example.util.PublicationCountdownEngine
@@ -20,6 +23,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.security.MessageDigest
 
 /**
  * Shared singleton dependency container so decoupled ViewModels share the exact same
@@ -114,6 +118,20 @@ class AppContainer private constructor(application: Application) {
 
     val installationActorId: String = securePrefs.getOrCreateInstallationActorId()
 
+    val deviceFingerprint: String = runCatching {
+        val rawAndroidId = Settings.Secure.getString(
+            application.contentResolver,
+            Settings.Secure.ANDROID_ID,
+        )?.trim().orEmpty()
+        if (rawAndroidId.isBlank() || rawAndroidId.equals("9774d56d682e549c", ignoreCase = true)) {
+            ""
+        } else {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("konexao_device_v1:$rawAndroidId".toByteArray(Charsets.UTF_8))
+            digest.joinToString("") { "%02x".format(it) }
+        }
+    }.getOrDefault("")
+
     private val _storageBytes = MutableStateFlow(0L)
     val storageBytes: StateFlow<Long> = _storageBytes.asStateFlow()
 
@@ -157,6 +175,7 @@ class AppContainer private constructor(application: Application) {
         }
         backgroundScope.launch {
             try {
+                runCatching { reportDeviceHeartbeat() }
                 sweepExpiredPublications()
                 val pendingPosts = database.socialFeedPostDao().getPendingUploadPosts()
                 pendingPosts.forEach { post ->
@@ -229,6 +248,37 @@ class AppContainer private constructor(application: Application) {
 
     suspend fun refreshStorageBytes() {
         _storageBytes.value = runCatching { productRepository.getTotalStorageBytes() }.getOrDefault(0L)
+    }
+
+    suspend fun reportDeviceHeartbeat(explicitProfile: SellerProfileEntity? = null) {
+        val profile = explicitProfile ?: runCatching { productRepository.getSellerProfile() }.getOrNull()
+        val sellerDeviceId = profile?.deviceId?.trim().orEmpty()
+        val isRegistered = sellerDeviceId.isNotBlank()
+        val province = profile?.originProvince?.takeIf { it.isNotBlank() }
+            ?: detectedDeviceProvince.value?.takeIf { it.isNotBlank() }
+            ?: selectedProvince.value.takeIf { it.isNotBlank() && it != "Todas" }
+            ?: guestProvince.value
+        val municipality = profile?.originMunicipality?.takeIf { it.isNotBlank() }
+            ?: guestMunicipality.value
+        val deviceModel = listOf(Build.MANUFACTURER, Build.MODEL)
+            .map { it?.trim().orEmpty() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(" ")
+            .ifBlank { "Android" }
+        val osVersion = "Android ${Build.VERSION.RELEASE ?: ""}".trim()
+        productRepository.registerAppDeviceHeartbeat(
+            installId = installationActorId,
+            deviceFingerprint = deviceFingerprint,
+            sellerDeviceId = sellerDeviceId,
+            isRegistered = isRegistered,
+            appVersion = BuildConfig.VERSION_NAME,
+            appVersionCode = BuildConfig.VERSION_CODE,
+            deviceModel = deviceModel,
+            osVersion = osVersion,
+            province = province,
+            municipality = municipality,
+        )
     }
 
     fun emitFeedback(message: String) {

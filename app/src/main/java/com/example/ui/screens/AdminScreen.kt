@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,6 +39,8 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -45,8 +49,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +68,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -94,6 +101,7 @@ import com.example.data.ReceiptStatus
 import com.example.data.SeedAgentConfigEntity
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
+import com.example.data.SuperAdminDeviceStats
 import com.example.ui.components.AdminReceiptsDashboard
 import com.example.ui.components.AdminTeamTab
 import com.example.ui.components.SeedAgentsAdminTab
@@ -145,6 +153,10 @@ fun AdminScreen(
     isTestingAiModels: Boolean = false,
     onRunAiModelsTest: () -> Unit = {},
     onPublishDueSlots: ((Result<Int>) -> Unit) -> Unit = {},
+    deviceStats: SuperAdminDeviceStats? = null,
+    isLoadingDeviceStats: Boolean = false,
+    deviceStatsError: String? = null,
+    onRefreshDeviceStats: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler {
@@ -242,6 +254,10 @@ fun AdminScreen(
                     isTestingAiModels = isTestingAiModels,
                     onRunAiModelsTest = onRunAiModelsTest,
                     onPublishDueSlots = onPublishDueSlots,
+                    deviceStats = deviceStats,
+                    isLoadingDeviceStats = isLoadingDeviceStats,
+                    deviceStatsError = deviceStatsError,
+                    onRefreshDeviceStats = onRefreshDeviceStats,
                     modifier = Modifier
                         .widthIn(max = 760.dp)
                         .fillMaxSize(),
@@ -420,6 +436,10 @@ private fun AdminDashboardPane(
     isTestingAiModels: Boolean = false,
     onRunAiModelsTest: () -> Unit = {},
     onPublishDueSlots: ((Result<Int>) -> Unit) -> Unit = {},
+    deviceStats: SuperAdminDeviceStats? = null,
+    isLoadingDeviceStats: Boolean = false,
+    deviceStatsError: String? = null,
+    onRefreshDeviceStats: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -428,6 +448,13 @@ private fun AdminDashboardPane(
     val canModerateProducts = currentAdmin?.canModerateProducts ?: true
     val canManagePaymentInfo = currentAdmin?.canManagePaymentInfo ?: true
     val canManageAdmins = currentAdmin?.canManageAdmins ?: true
+    val isSuperAdmin = currentAdmin?.isPrimary == true || canManageAdmins
+
+    LaunchedEffect(currentAdmin?.email, isSuperAdmin, isCloudConfigured) {
+        if (isSuperAdmin && isCloudConfigured && deviceStats == null && !isLoadingDeviceStats) {
+            onRefreshDeviceStats()
+        }
+    }
 
     val visibleTabs = remember(canReviewPayments, canReviewBi, canModerateProducts, canManageAdmins) {
         buildList {
@@ -555,6 +582,16 @@ private fun AdminDashboardPane(
                     }
 
                     AdminReceiptsDashboard(receipts = receipts)
+
+                    if (isSuperAdmin) {
+                        SuperAdminInstalledDevicesCard(
+                            stats = deviceStats,
+                            isLoading = isLoadingDeviceStats,
+                            errorMessage = deviceStatsError,
+                            isCloudConfigured = isCloudConfigured,
+                            onRefresh = onRefreshDeviceStats,
+                        )
+                    }
 
                     Card(
                         shape = MaterialTheme.shapes.large,
@@ -1388,6 +1425,266 @@ private fun AdminMetricCard(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SuperAdminInstalledDevicesCard(
+    stats: SuperAdminDeviceStats?,
+    isLoading: Boolean,
+    errorMessage: String?,
+    isCloudConfigured: Boolean,
+    onRefresh: () -> Unit,
+) {
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+            .testTag("admin_device_stats_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.PhoneAndroid,
+                                contentDescription = "Dispositivos Instalados",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = "Dispositivos Instalados (Super Admin)",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Text(
+                            text = "Inclui aparelhos que instalaram com ou sem registo de conta.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onRefresh,
+                    enabled = !isLoading && isCloudConfigured,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("admin_refresh_device_stats_button"),
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = "Atualizar contagem de dispositivos",
+                        )
+                    }
+                }
+            }
+
+            if (!isCloudConfigured) {
+                Text(
+                    text = "Modo local ativo. Ligue o Supabase para contabilizar todos os dispositivos instalados.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (!errorMessage.isNullOrBlank() && stats == null) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            } else if (stats == null) {
+                Text(
+                    text = if (isLoading) "A consultar dispositivos no servidor..." else "Toque em atualizar para ver os dispositivos instalados.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DeviceKpiBox(
+                        label = "Dispositivos",
+                        value = "${stats.totalDevices}",
+                        subtitle = "${stats.totalInstallations} instal.",
+                        accent = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DeviceKpiBox(
+                        label = "Registados",
+                        value = "${stats.registeredDevices}",
+                        subtitle = "Com conta",
+                        accent = Color(0xFF16A34A),
+                        modifier = Modifier.weight(1f),
+                    )
+                    DeviceKpiBox(
+                        label = "Sem Registo",
+                        value = "${stats.unregisteredDevices}",
+                        subtitle = "Visitantes",
+                        accent = Color(0xFFD98218),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DeviceKpiBox(
+                        label = "Ativos 24h",
+                        value = "${stats.activeLast24h}",
+                        subtitle = "Último dia",
+                        accent = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DeviceKpiBox(
+                        label = "Ativos 7d",
+                        value = "${stats.activeLast7d}",
+                        subtitle = "Última semana",
+                        accent = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DeviceKpiBox(
+                        label = "Novos 24h",
+                        value = "${stats.newToday}",
+                        subtitle = "Novas instal.",
+                        accent = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                if (stats.byProvince.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Dispositivos por Província",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            stats.byProvince.forEach { item ->
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                ) {
+                                    Text(
+                                        text = "${item.label}: ${item.count}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (stats.byVersion.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Versões Instaladas",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            stats.byVersion.forEach { item ->
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                ) {
+                                    Text(
+                                        text = "v${item.label}: ${item.count}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceKpiBox(
+    label: String,
+    value: String,
+    subtitle: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = accent.copy(alpha = 0.09f),
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = accent,
+                maxLines = 1,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
