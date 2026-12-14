@@ -2,8 +2,13 @@ package com.example.data
 
 import android.util.Log
 import com.example.BuildConfig
+import com.example.util.RateLimitHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
+import okhttp3.CertificatePinner
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -16,7 +21,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLPeerUnverifiedException
+
+val SUPABASE_PINS = listOf(
+    "sha256/B9zUXavotYYIs217h2OZnCqCTp2vB/2pNC1zDijcIAo="
+)
 
 data class SqlRpcOutcome(
     val ok: Boolean,
@@ -209,11 +220,29 @@ class SupabaseCloudClient(
     }
 
     private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        val certificatePinner = CertificatePinner.Builder()
+            .add("ihemburcstvgrufrigzo.supabase.co", "sha256/B9zUXavotYYIs217h2OZnCqCTp2vB/2pNC1zDijcIAo=")
+            .build()
+
+        val builder = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                try {
+                    chain.proceed(chain.request())
+                } catch (e: SSLPeerUnverifiedException) {
+                    Log.e(TAG, "Falha de SSL Pinning: ${e.message}", e)
+                    notifySslPinningError()
+                    throw IOException(SSL_PINNING_ERROR_MESSAGE, e)
+                }
+            }
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(25, TimeUnit.SECONDS)
-            .build()
+
+        if (!BuildConfig.DEBUG) {
+            builder.certificatePinner(certificatePinner)
+        }
+
+        builder.build()
     }
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -255,6 +284,22 @@ class SupabaseCloudClient(
 
     companion object {
         private const val TAG = "SupabaseCloudClient"
+        const val SSL_PINNING_ERROR_MESSAGE =
+            "Erro de segurança na ligação. Verifique a sua rede Wi-Fi e tente novamente."
+
+        private val _sslErrorEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
+        val sslErrorEvents: SharedFlow<String> = _sslErrorEvents.asSharedFlow()
+
+        @Volatile
+        private var lastSslAlertEpochMs: Long = 0L
+
+        fun notifySslPinningError() {
+            val now = System.currentTimeMillis()
+            if (now - lastSslAlertEpochMs >= 4_000L) {
+                lastSslAlertEpochMs = now
+                _sslErrorEvents.tryEmit(SSL_PINNING_ERROR_MESSAGE)
+            }
+        }
 
         private inline fun readBuildConfigSafely(block: () -> String?): String =
             try {
@@ -358,6 +403,14 @@ class SupabaseCloudClient(
     suspend fun uploadProduct(product: ProductEntity): Result<Unit> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
         runCatching {
+            RateLimitHelper.checkRateLimit(
+                supabaseUrl = baseUrl,
+                anonKey = anonKey,
+                client = client,
+                actionKey = "publish_product:${product.sellerContact.ifBlank { product.sellerName }}",
+                maxLimit = 10,
+                windowSeconds = 60,
+            ).getOrThrow()
             val filenames = product.mediaFilenames()
             val mime = if (product.mediaTypeEnum() == ProductMediaType.VIDEO) "video/mp4" else "image/jpeg"
             filenames.forEach { fname ->
@@ -831,6 +884,14 @@ class SupabaseCloudClient(
     suspend fun upsertSeller(profile: SellerProfileEntity): Result<Unit> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.success(Unit)
         runCatching {
+            RateLimitHelper.checkRateLimit(
+                supabaseUrl = baseUrl,
+                anonKey = anonKey,
+                client = client,
+                actionKey = "register_seller:${profile.deviceId}",
+                maxLimit = 8,
+                windowSeconds = 60,
+            ).getOrThrow()
             if (profile.avatarPath.isNotBlank() && !profile.avatarPath.startsWith("http")) {
                 val af = mediaStorage.getMediaFile(profile.avatarPath)
                 if (af != null && af.exists()) {
@@ -2407,6 +2468,14 @@ class SupabaseCloudClient(
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.success(Unit)
             runCatching {
+                RateLimitHelper.checkRateLimit(
+                    supabaseUrl = baseUrl,
+                    anonKey = anonKey,
+                    client = client,
+                    actionKey = "publish_social:${post.authorId.ifBlank { post.authorName }}",
+                    maxLimit = 10,
+                    windowSeconds = 60,
+                ).getOrThrow()
                 post.mediaFilenames().forEach { fname ->
                     if (!fname.startsWith("http://") && !fname.startsWith("https://")) {
                         val f = mediaStorage.getMediaFile(fname)
@@ -2722,6 +2791,14 @@ class SupabaseCloudClient(
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.success(Unit)
             runCatching {
+                RateLimitHelper.checkRateLimit(
+                    supabaseUrl = baseUrl,
+                    anonKey = anonKey,
+                    client = client,
+                    actionKey = "send_message:${msg.senderId}",
+                    maxLimit = 30,
+                    windowSeconds = 60,
+                ).getOrThrow()
                 fun buildPayload(includeDeliveryStatus: Boolean): JSONObject = JSONObject().apply {
                     put("id", msg.id)
                     put("conversation_id", msg.conversationId)

@@ -165,6 +165,9 @@ class SupabaseRealtimeManager(
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    if (t is javax.net.ssl.SSLPeerUnverifiedException || t.cause is javax.net.ssl.SSLPeerUnverifiedException) {
+                        SupabaseCloudClient.notifySslPinningError()
+                    }
                     if (webSocket === activeSocket) {
                         _isConnected.value = false
                         activeSocket = null

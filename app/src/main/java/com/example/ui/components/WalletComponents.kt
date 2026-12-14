@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.SecurityUtils
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -736,6 +737,24 @@ fun UnifiedWalletBody(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
+                    val isDeviceSecure = remember { SecurityUtils.isDeviceSecure() }
+                    if (!isDeviceSecure) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("device_not_secure_warning"),
+                        ) {
+                            Text(
+                                text = "⚠️ Dispositivo com Root detetado. As transferências de DT estão desativadas por motivos de segurança.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -751,6 +770,7 @@ fun UnifiedWalletBody(
                             label = { Text("Nº Conta Destino") },
                             placeholder = { Text("Ex: AM-123456") },
                             singleLine = true,
+                            enabled = isDeviceSecure,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("wallet_transfer_account_input"),
@@ -778,7 +798,7 @@ fun UnifiedWalletBody(
                                     }
                                 }
                             },
-                            enabled = !isLookingUpRecipient && !isTransferring,
+                            enabled = isDeviceSecure && !isLookingUpRecipient && !isTransferring,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("wallet_verify_recipient_button"),
@@ -801,6 +821,7 @@ fun UnifiedWalletBody(
                         label = { Text("Valor em DT (mín. ${ProductRepository.MIN_TRANSFER_DT} DT)") },
                         placeholder = { Text("Ex: 100") },
                         singleLine = true,
+                        enabled = isDeviceSecure,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -812,6 +833,7 @@ fun UnifiedWalletBody(
                         onValueChange = { transferNoteInput = it.take(80) },
                         label = { Text("Motivo / Nota (opcional)") },
                         singleLine = true,
+                        enabled = isDeviceSecure,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("wallet_transfer_note_input"),
@@ -819,6 +841,14 @@ fun UnifiedWalletBody(
 
                     Button(
                         onClick = {
+                            if (!isDeviceSecure) {
+                                Toast.makeText(
+                                    context,
+                                    "Transferências desativadas em dispositivos com Root.",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                                return@Button
+                            }
                             val amt = transferAmountInput.toLongOrNull() ?: 0L
                             val acct = recipientAccountInput.trim().uppercase()
                             if (acct.length < 4 || onTransferDt == null) {
@@ -861,7 +891,7 @@ fun UnifiedWalletBody(
                                 executeTransfer()
                             }
                         },
-                        enabled = !isTransferring && profile.walletBalanceKz >= ProductRepository.MIN_TRANSFER_DT,
+                        enabled = isDeviceSecure && !isTransferring && profile.walletBalanceKz >= ProductRepository.MIN_TRANSFER_DT,
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
@@ -869,11 +899,13 @@ fun UnifiedWalletBody(
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (isTransferring) "A transferir..." else "Enviar DT")
+                        Text(if (isTransferring) "A transferir..." else "Transferir DT")
                     }
                 }
             }
         }
+
+
 
         // 4. CONVIDAR AMIGOS (+100 DT)
         if (profile != null) {

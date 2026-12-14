@@ -81,6 +81,7 @@ import com.example.data.FeedbackKind
 import com.example.data.ProductEntity
 import com.example.data.SavedTargetType
 import com.example.data.SocialFeedPostEntity
+import com.example.data.SupabaseCloudClient
 import com.example.ui.components.BoostPublicationTarget
 import com.example.ui.components.KonexaoBoostSponsorDialog
 import com.example.ui.components.KonexaoDrawerContent
@@ -394,6 +395,12 @@ fun AngoMercadoApp(
             } else {
                 snackbarHostState.showSnackbar(message)
             }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        SupabaseCloudClient.sslErrorEvents.collect { sslMessage ->
+            topSnackbarHostState.showSnackbar(sslMessage)
         }
     }
 

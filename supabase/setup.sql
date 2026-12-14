@@ -3207,4 +3207,78 @@ $$;
 grant execute on function public.track_device_analytics(text, text, text, text) to anon, authenticated;
 grant execute on function public.get_device_analytics_summary(text, text) to anon, authenticated;
 
+-- ============================================================================
+-- 22. Rate Limiting (rate_limit_counters & check_rate_limit RPC)
+-- ============================================================================
+create table if not exists public.rate_limit_counters (
+    rate_key text primary key,
+    request_count integer not null default 1,
+    window_start_ms bigint not null default 0,
+    updated_at_ms bigint not null default 0
+);
+create index if not exists idx_rate_limit_counters_updated on public.rate_limit_counters(updated_at_ms);
+
+alter table public.rate_limit_counters enable row level security;
+drop policy if exists "deny_direct_rate_limit_counters" on public.rate_limit_counters;
+create policy "deny_direct_rate_limit_counters" on public.rate_limit_counters for all using (false) with check (false);
+
+create or replace function public.check_rate_limit(
+    p_key text,
+    p_max integer default 10,
+    p_window_seconds integer default 60
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_key text := left(trim(coalesce(p_key, '')), 120);
+    v_max integer := greatest(1, coalesce(p_max, 10));
+    v_window_ms bigint := greatest(1, coalesce(p_window_seconds, 60))::bigint * 1000::bigint;
+    v_now_ms bigint := (extract(epoch from now()) * 1000)::bigint;
+    v_count integer;
+    v_window_start bigint;
+    v_retry_after integer;
+begin
+    if v_key = '' then
+        return jsonb_build_object('ok', false, 'error', 'INVALID_RATE_KEY');
+    end if;
+
+    insert into public.rate_limit_counters (rate_key, request_count, window_start_ms, updated_at_ms)
+    values (v_key, 1, v_now_ms, v_now_ms)
+    on conflict (rate_key) do update set
+        request_count = case
+            when (v_now_ms - rate_limit_counters.window_start_ms) >= v_window_ms then 1
+            else rate_limit_counters.request_count + 1
+        end,
+        window_start_ms = case
+            when (v_now_ms - rate_limit_counters.window_start_ms) >= v_window_ms then v_now_ms
+            else rate_limit_counters.window_start_ms
+        end,
+        updated_at_ms = v_now_ms
+    returning request_count, window_start_ms into v_count, v_window_start;
+
+    if v_count > v_max then
+        v_retry_after := greatest(1, ceil(((v_window_start + v_window_ms) - v_now_ms)::numeric / 1000.0)::integer);
+        return jsonb_build_object(
+            'ok', false,
+            'error', 'RATE_LIMIT_EXCEEDED',
+            'count', v_count,
+            'limit', v_max,
+            'retry_after_seconds', v_retry_after
+        );
+    end if;
+
+    return jsonb_build_object(
+        'ok', true,
+        'count', v_count,
+        'limit', v_max,
+        'remaining', greatest(0, v_max - v_count)
+    );
+end;
+$$;
+
+grant execute on function public.check_rate_limit(text, integer, integer) to anon, authenticated;
+
 notify pgrst, 'reload schema';
