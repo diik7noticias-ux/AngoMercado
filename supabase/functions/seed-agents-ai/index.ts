@@ -24,6 +24,7 @@ interface AgentSpec {
   defaultCategory: string;
   badge: "Verificado" | "Empresa" | "Loja Oficial";
   accountType: "PERSON" | "STORE";
+  language: "pt" | "en" | "fr";
   isNewsAgent: boolean;
   biography: string;
   voiceStyle: string;
@@ -55,6 +56,7 @@ const DEFAULT_AGENTS: AgentSpec[] = [
     defaultCategory: "debate",
     badge: "Verificado",
     accountType: "PERSON",
+    language: "pt",
     isNewsAgent: false,
     biography: "Observador do dia-a-dia em Luanda, humor urbano angolano, trânsito, vizinhança e dilemas cotidianos.",
     voiceStyle: "Irónico leve, próximo da rua em Luanda, frases curtas com identificação imediata e escolha clara no fim.",
@@ -74,6 +76,7 @@ const DEFAULT_AGENTS: AgentSpec[] = [
     defaultCategory: "alerta",
     badge: "Empresa",
     accountType: "STORE",
+    language: "pt",
     isNewsAgent: true,
     biography: "Agência de notícias locais e nacionais em Angola: províncias, energia, água, estradas e serviços públicos com fonte verificada.",
     voiceStyle: "Redação jornalística direta, rigorosa nos factos e focada no impacto prático para quem vive em Angola.",
@@ -93,6 +96,7 @@ const DEFAULT_AGENTS: AgentSpec[] = [
     defaultCategory: "debate",
     badge: "Loja Oficial",
     accountType: "STORE",
+    language: "pt",
     isNewsAgent: false,
     biography: "Comerciante experiente focado em negociação inteligente, proteção contra burlas e confiança entre comprador e vendedor.",
     voiceStyle: "Pragmático, mostra erros que fazem perder dinheiro numa venda/compra e dá uma viragem prática.",
@@ -112,6 +116,7 @@ const DEFAULT_AGENTS: AgentSpec[] = [
     defaultCategory: "debate",
     badge: "Empresa",
     accountType: "STORE",
+    language: "pt",
     isNewsAgent: true,
     biography: "Portal de notícias económicas e financeiras em Angola: Kwanza, BNA, inflação, cesta básica e mercados com fontes reais verificadas.",
     voiceStyle: "Redação económica clara, traduz números reais da notícia para o impacto no bolso de famílias e comerciantes.",
@@ -131,9 +136,10 @@ const DEFAULT_AGENTS: AgentSpec[] = [
     defaultCategory: "",
     badge: "Verificado",
     accountType: "PERSON",
+    language: "fr",
     isNewsAgent: false,
-    biography: "Escreve sobre psicologia prática, limites emocionais, foco, relações e hábitos silenciosos que moldam resultados.",
-    voiceStyle: "Empática mas incisiva; expõe verdades desconfortáveis sobre comportamento humano que fazem o leitor pausar.",
+    biography: "Auteure francophone spécialisée en psychologie pratique, relations saines, concentration et habitudes du quotidien.",
+    voiceStyle: "Empathique et percutante en français; révèle une vérité humaine qui pousse à réfléchir et réagir.",
     preferredProvider: "gemini",
     locations: ["Benguela, Centro", "Luanda / Benguela", "Ingombota, Luanda"],
     images: [
@@ -150,11 +156,12 @@ const DEFAULT_AGENTS: AgentSpec[] = [
     defaultCategory: "",
     badge: "Empresa",
     accountType: "STORE",
+    language: "en",
     isNewsAgent: true,
-    biography: "Agência noticiosa de atualidade internacional e tecnológica: Angola, África e Mundo com rigor jornalístico e fonte real.",
-    voiceStyle: "Redação internacional objetiva; contextualiza o facto real com clareza sem jargão nem especulação.",
+    biography: "International & technology news agency covering Africa, Angola, and global innovation with verified English reporting.",
+    voiceStyle: "Crisp international newsroom style in English; factual clarity without speculation.",
     preferredProvider: "mistral",
-    locations: ["Luanda, Angola", "África • Redação", "Mundo • Redação"],
+    locations: ["Luanda, Angola", "Africa • Desk", "World • Desk"],
     images: [
       "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&auto=format&fit=crop&q=80",
       "https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=800&auto=format&fit=crop&q=80",
@@ -169,6 +176,7 @@ const DEFAULT_AGENTS: AgentSpec[] = [
     defaultCategory: "debate",
     badge: "Verificado",
     accountType: "PERSON",
+    language: "pt",
     isNewsAgent: false,
     biography: "Especialista em finanças pessoais simples, produtividade, pequenos negócios e decisões práticas do dia a dia.",
     voiceStyle: "Clara e provocadora: desconstrói um mito popular em 2 linhas e entrega um critério simples aplicável hoje.",
@@ -303,15 +311,17 @@ async function fetchRealNewsForAgent(agentId: string, topicFilter = ""): Promise
       "https://news.google.com/rss/search?q=Angola+mercados+neg%C3%B3cios+petr%C3%B3leo&hl=pt-PT&gl=AO&ceid=AO:pt",
     ],
     seed_afonso: [
-      "https://news.google.com/rss/search?q=Angola+%C3%81frica+com%C3%A9rcio+tecnologia&hl=pt-PT&gl=AO&ceid=AO:pt",
-      "https://news.google.com/rss/search?q=economia+mundial+tecnologia+%C3%81frica&hl=pt-PT&gl=AO&ceid=AO:pt",
+      "https://news.google.com/rss/search?q=Africa+technology+economy+global&hl=en-US&gl=US&ceid=US:en",
+      "https://news.google.com/rss/search?q=Angola+Africa+trade+innovation&hl=en-US&gl=US&ceid=US:en",
     ],
   };
 
   const baseFeeds = feedsByAgent[agentId] ?? feedsByAgent.seed_teresa;
   const feeds = topicFilter.trim()
     ? [
-        `https://news.google.com/rss/search?q=${encodeURIComponent(`${topicFilter.trim()} Angola`)}&hl=pt-PT&gl=AO&ceid=AO:pt`,
+        agentId === "seed_afonso"
+          ? `https://news.google.com/rss/search?q=${encodeURIComponent(topicFilter.trim())}&hl=en-US&gl=US&ceid=US:en`
+          : `https://news.google.com/rss/search?q=${encodeURIComponent(`${topicFilter.trim()} Angola`)}&hl=pt-PT&gl=AO&ceid=AO:pt`,
         ...baseFeeds,
       ]
     : baseFeeds;
@@ -496,6 +506,31 @@ function buildNewsAgencyPrompt(params: {
 }): string {
   const { agent, targetFeed, effectiveCategory, newsItem, slotLabel, formula } = params;
 
+  if (agent.language === "en") {
+    return `You are the official newsroom of "${agent.fullName}", a verified news agency on the Konexao platform.
+Editorial profile: ${agent.biography}. Tone: ${agent.voiceStyle}
+Feed: ${targetFeed}${effectiveCategory ? ` | Category: ${effectiveCategory}` : ""} | Slot: ${slotLabel}.
+
+VERIFIED REAL RSS NEWS ARTICLE:
+- Headline: ${newsItem.title}
+- Factual summary: ${newsItem.summary}
+- Verified news source: ${newsItem.source}
+
+Retention Formula (${formula.label}):
+${formula.instruction}
+
+ZERO-HALLUCINATION RULES (STRICT):
+1. Use ONLY the verified facts in the headline and summary above.
+2. NEVER invent numbers, dates, names, quotes, or facts not present in the article.
+3. End the description on a new line with the exact source citation:
+📰 Source: ${newsItem.source}
+4. Write strictly in clear, natural English, without markdown (** or #), max 320 characters total (including the source line).
+5. Short factual title in English, up to 30 characters.
+
+Respond ONLY with valid JSON:
+{"title": "up to 30 chars in English", "description": "factual English text up to 320 chars ending with 📰 Source: ${newsItem.source}"}`;
+  }
+
   return `És a redação oficial de "${agent.fullName}", uma empresa de notícias verificadas na plataforma Konexão Angola.
 Perfil editorial: ${agent.biography}. Tom: ${agent.voiceStyle}
 Feed: ${targetFeed}${effectiveCategory ? ` | Categoria: ${effectiveCategory}` : ""} | Turno: ${slotLabel}.
@@ -530,6 +565,45 @@ function buildOpinionFormulaPrompt(params: {
 }): string {
   const { agent, targetFeed, effectiveCategory, topicHint, slotLabel, formula } = params;
 
+  if (agent.language === "fr") {
+    return `Tu es ${agent.fullName}, créatrice francophone de contenu pratique sur la plateforme Konexao.
+Personnalité et voix : ${agent.biography}. Ton : ${agent.voiceStyle}
+Fil : ${targetFeed}${effectiveCategory ? ` | Catégorie : ${effectiveCategory}` : ""} | Créneau : ${slotLabel}.
+Sujet / Contexte : ${topicHint}
+
+Formule Narrative Obligatoire (${formula.label}) :
+${formula.instruction}
+
+RÈGLES CRITIQUES D'ÉCRITURE :
+1. Suis fidèlement la structure narrative ci-dessus pour captiver le lecteur jusqu'à la fin.
+2. N'utilise PAS de phrases robotiques ni de listes numérotées génériques.
+3. Montre un impact concret sur le quotidien, les relations ou la tranquillité d'esprit.
+4. Termine par une question courte et naturelle en français liée directement au sujet.
+5. Rédige STRICTEMENT en français naturel et fluide, sans markdown (** ou #), maximum 300 caractères pour la description.
+6. Titre court et percutant en français, maximum 30 caractères.
+
+Réponds UNIQUEMENT avec un JSON valide :
+{"title": "max 30 caractères en français", "description": "texte humain en français max 300 caractères"}`;
+  }
+
+  if (agent.language === "en") {
+    return `You are ${agent.fullName}, a content creator on Konexao.
+Voice & bio: ${agent.biography}. Tone: ${agent.voiceStyle}
+Feed: ${targetFeed}${effectiveCategory ? ` | Category: ${effectiveCategory}` : ""} | Slot: ${slotLabel}.
+Topic: ${topicHint}
+
+Required Formula (${formula.label}):
+${formula.instruction}
+
+RULES:
+1. Write strictly in natural, engaging English without markdown (** or #), max 300 characters.
+2. End with a short question in English.
+3. Short magnetic title in English, up to 30 characters.
+
+Respond ONLY with valid JSON:
+{"title": "up to 30 chars in English", "description": "English text up to 300 chars"}`;
+  }
+
   return `És ${agent.fullName}, criador de opinião e conteúdo prático em Angola na plataforma Konexão.
 Personalidade e voz: ${agent.biography}. Tom: ${agent.voiceStyle}
 Feed: ${targetFeed}${effectiveCategory ? ` | Categoria: ${effectiveCategory}` : ""} | Turno: ${slotLabel}.
@@ -553,11 +627,25 @@ Responde EXCLUSIVAMENTE com JSON válido:
 function buildNewsFallbackFromRss(
   newsItem: RealNewsItem,
   formula: RetentionFormulaSpec,
+  language: "pt" | "en" | "fr" = "pt",
 ): { title: string; description: string } {
   const headline = newsItem.title.trim();
   const summary = (newsItem.summary || headline).trim();
-  const sourceLine = `📰 Fonte: ${newsItem.source}`;
 
+  if (language === "en") {
+    const sourceLine = `📰 Source: ${newsItem.source}`;
+    let body: string;
+    if (formula.id === 1) {
+      body = `Many assume this won't affect daily life, yet the facts show otherwise: ${headline}. ${summary}\n\n${sourceLine}`;
+    } else if (formula.id === 2) {
+      body = `Watch the direct impact of "${headline}": ${summary} Following verified updates early helps people plan ahead.\n\n${sourceLine}`;
+    } else {
+      body = `Regarding "${headline}", there are two approaches: react at the last minute or stay informed early. ${summary}\n\n${sourceLine}`;
+    }
+    return { title: clampTitle30(headline), description: body };
+  }
+
+  const sourceLine = `📰 Fonte: ${newsItem.source}`;
   let body: string;
   if (formula.id === 1) {
     body = `Muita gente acha que isto não mexe com a rotina, mas os factos mostram o contrário: ${headline}. ${summary}\n\n${sourceLine}`;
@@ -575,6 +663,36 @@ function buildVariedOpinionFallbackPost(
   formula: RetentionFormulaSpec,
 ): { title: string; description: string } {
   const cleanTopic = clampTitle30(topic || agent.fullName);
+
+  if (agent.language === "fr") {
+    switch (formula.id) {
+      case 1:
+        return {
+          title: cleanTopic,
+          description: `Presque tout le monde croit qu'avec "${cleanTopic}", il suffit de suivre la foule. La contradiction ? Ceux qui ne posent jamais de limites finissent épuisés. Prendre du recul change tout. L'as-tu déjà remarqué ?`,
+        };
+      case 2:
+        return {
+          title: cleanTopic,
+          description: `Ignorer les petits signaux sur "${cleanTopic}" semble anodin aujourd'hui, mais le coût finit par peser sur votre énergie et vos relations. La solution : une règle claire dès cette semaine. Qu'en penses-tu ?`,
+        };
+      case 3:
+        return {
+          title: cleanTopic,
+          description: `Face à "${cleanTopic}", tu as deux choix : réagir dans l'émotion ou faire une pause de 10 minutes pour répondre avec calme. Lequel choisis-tu ? Le recul protège toujours la suite.`,
+        };
+      case 4:
+        return {
+          title: cleanTopic,
+          description: `Le premier pas sur "${cleanTopic}" reste simple : ajuster une seule habitude aujourd'hui. Avec régularité durant la semaine, l'esprit devient plus serein et les résultats suivent. Par quoi commencerais-tu ?`,
+        };
+      default:
+        return {
+          title: cleanTopic,
+          description: `L'objectif avec "${cleanTopic}" est d'avancer avec sérénité, mais le plus grand obstacle reste la précipitation. On le surmonte en coupant le superflu pour se concentrer sur l'essentiel. Qu'est-ce qui te freine le plus ?`,
+        };
+    }
+  }
 
   switch (formula.id) {
     case 1:
@@ -605,13 +723,18 @@ function buildVariedOpinionFallbackPost(
   }
 }
 
-function enforceExactNewsSource(description: string, realSource: string): string {
+function enforceExactNewsSource(
+  description: string,
+  realSource: string,
+  language: "pt" | "en" | "fr" = "pt",
+): string {
   const cleaned = description
     .split("\n")
-    .filter((line) => !/^\s*(?:📰|📌)?\s*fonte\s*:/i.test(line))
+    .filter((line) => !/^\s*(?:📰|📌)?\s*(?:fonte|source)\s*:/i.test(line))
     .join("\n")
     .trim();
-  return `${cleaned}\n\n📰 Fonte: ${realSource}`;
+  const label = language === "pt" ? "Fonte" : "Source";
+  return `${cleaned}\n\n📰 ${label}: ${realSource}`;
 }
 
 async function generateEditorialContent(params: {
@@ -650,14 +773,14 @@ async function generateEditorialContent(params: {
         if (title.length >= 4 && rawDesc.length >= 20) {
           return {
             title,
-            description: enforceExactNewsSource(rawDesc, newsItem.source),
+            description: enforceExactNewsSource(rawDesc, newsItem.source, agent.language),
           };
         }
       }
     } catch {
       // Fallback continua estritamente ancorado no RSS real
     }
-    return buildNewsFallbackFromRss(newsItem, formula);
+    return buildNewsFallbackFromRss(newsItem, formula, agent.language);
   }
 
   const prompt = buildOpinionFormulaPrompt({
@@ -767,6 +890,57 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (action === "translate") {
+      const title = String(body?.title ?? "").trim();
+      const text = String(body?.text ?? "").trim();
+      const targetLanguage = String(body?.targetLanguage ?? "Português").trim() || "Português";
+
+      if (!title && !text) {
+        return new Response(
+          JSON.stringify({ ok: false, error: "Sem texto para traduzir." }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
+
+      const translatePrompt = `You are a precise professional translator for the Konexao social and marketplace platform.
+Detect the source language automatically and translate BOTH the title and body text faithfully and naturally into ${targetLanguage}.
+Preserve emojis, formatting line breaks, proper nouns, prices, and source attributions. Do not add commentary or markdown.
+
+INPUT TITLE:
+${title}
+
+INPUT BODY:
+${text}
+
+Respond ONLY with valid JSON:
+{"translatedTitle": "translated title or empty string if input title was empty", "translatedText": "translated body text"}`;
+
+      const aiResp = await callWithFallback("gemini", translatePrompt);
+      const sIdx = aiResp.text.indexOf("{");
+      const eIdx = aiResp.text.lastIndexOf("}");
+      let translatedTitle = title;
+      let translatedText = aiResp.text.trim();
+      if (sIdx >= 0 && eIdx > sIdx) {
+        try {
+          const parsed = JSON.parse(aiResp.text.slice(sIdx, eIdx + 1));
+          translatedTitle = String(parsed?.translatedTitle ?? "").trim();
+          translatedText = String(parsed?.translatedText ?? "").trim() || text;
+        } catch {
+          // keeps trimmed text fallback
+        }
+      }
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          translatedTitle,
+          translatedText,
+          model: aiResp.model,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
     const { url, key } = getSupabaseCreds();
     const nowMs = Date.now();
 
@@ -794,11 +968,18 @@ Deno.serve(async (req: Request) => {
         }
       }
 
+      const defaultTopicHint =
+        agent.language === "fr"
+          ? "Vie quotidienne, relations et concentration au travail"
+          : agent.language === "en"
+          ? "Global technology, innovation and Africa trade"
+          : "Tema atual relevante no quotidiano de Angola";
+
       const generated = await generateEditorialContent({
         agent,
         targetFeed,
         effectiveCategory,
-        topicHint: topic || "Tema atual relevante no quotidiano de Angola",
+        topicHint: topic || defaultTopicHint,
         slot: 1,
         slotLabel: "Publicação imediata",
         rotationSeed: Math.floor(nowMs / 60_000),
@@ -977,9 +1158,9 @@ Deno.serve(async (req: Request) => {
         "Sinais de alerta para evitar burlas em entregas",
       ],
       seed_marta: [
-        "O custo invisível de dizer sim a tudo",
-        "Porque adiamos conversas difíceis com quem amamos",
-        "Como proteger o foco num dia cheio de ruído",
+        "Le coût caché de dire oui à tout",
+        "Pourquoi nous repoussons les conversations importantes",
+        "Comment protéger son attention dans une journée bruyante",
       ],
       seed_nzinga: [
         "Separar o dinheiro da loja do dinheiro de casa hoje",

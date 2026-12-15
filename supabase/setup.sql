@@ -41,6 +41,7 @@ alter table public.sellers add column if not exists connections_count integer no
 alter table public.sellers add column if not exists account_type text not null default 'PERSON';
 alter table public.sellers add column if not exists access_code text not null default '';
 alter table public.sellers add column if not exists pin_hash text not null default '';
+alter table public.sellers add column if not exists marital_status text not null default '';
 create unique index if not exists idx_sellers_account_number_unique on public.sellers (account_number) where account_number <> '';
 
 -- 1b. Tabela privada para PIN de Segurança de Vendedores (nunca exposta via REST)

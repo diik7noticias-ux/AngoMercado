@@ -908,6 +908,7 @@ class SupabaseCloudClient(
                     put("account_type", profile.accountType)
                     put("access_code", profile.accessCode)
                     put("pin_hash", profile.pinHash)
+                    put("marital_status", profile.maritalStatus)
                 }
                 put("company_nif", profile.companyNif)
                 put("name", profile.name)
@@ -1888,6 +1889,7 @@ class SupabaseCloudClient(
             updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
             referredBy = o.optString("referred_by"),
             connectionsCount = o.optInt("connections_count", 0),
+            maritalStatus = o.optString("marital_status"),
         )
     }
 
@@ -3233,6 +3235,47 @@ class SupabaseCloudClient(
             }
         }
 
+    suspend fun invokeTranslateTextCloud(
+        title: String,
+        text: String,
+        targetLanguage: String,
+    ): Result<Pair<String, String>> =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("action", "translate")
+                    put("title", title)
+                    put("text", text)
+                    put("targetLanguage", targetLanguage)
+                }
+                val req = Request.Builder()
+                    .url("$baseUrl/functions/v1/seed-agents-ai")
+                    .withSupabaseHeaders()
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                val raw = edgeFunctionHttpClient().newCall(req).execute().use { resp ->
+                    val bodyStr = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("Edge Function seed-agents-ai HTTP ${resp.code}: ${bodyStr.take(120)}")
+                    }
+                    bodyStr
+                }
+                val root = JSONObject(raw)
+                if (!root.optBoolean("ok", false)) {
+                    throw IllegalStateException(root.optString("error", "Não foi possível traduzir o texto."))
+                }
+                val translatedTitle = root.optString("translatedTitle", "").trim()
+                val translatedText = root.optString("translatedText", "").trim()
+                if (translatedText.isBlank() && translatedTitle.isBlank()) {
+                    throw IllegalStateException("Tradução devolvida vazia pelo servidor.")
+                }
+                translatedTitle to translatedText
+            }.onFailure { err ->
+                Log.w(TAG, "Edge Function seed-agents-ai (translate) indisponível: ${err.message}")
+            }
+        }
+
     // --- SUPABASE EDGE FUNCTION: ANALYZE RECEIPT AI ---
 
     suspend fun invokeAnalyzeReceiptAiCloud(
@@ -3985,6 +4028,56 @@ class SupabaseCloudClient(
                 inactiveDevices30d = inactive30,
                 byProvince = provinces,
             )
+        }
+    }
+
+    /**
+     * Obtém os identificadores reais de utilizadores atualmente online (ativos nos últimos [windowMs] ms)
+     * com base em `device_analytics.last_active_at` cruzado com `sellers`.
+     */
+    suspend fun fetchOnlineAuthorKeys(windowMs: Long = 180_000L): Result<Set<String>> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.success(emptySet())
+        runCatching {
+            val cutoff = System.currentTimeMillis() - windowMs
+            val rawActive = executeSimpleGet(
+                "$baseUrl/rest/v1/device_analytics?select=device_id,last_active_at&last_active_at=gte.$cutoff&limit=200",
+            )
+            val activeArr = JSONArray(rawActive.ifBlank { "[]" })
+            val keys = hashSetOf<String>()
+            val activeSellerIds = mutableListOf<String>()
+            for (i in 0 until activeArr.length()) {
+                val obj = activeArr.optJSONObject(i) ?: continue
+                val devId = obj.optString("device_id").trim()
+                if (devId.isNotBlank()) {
+                    keys.add(devId.lowercase())
+                    if (devId.startsWith("AGO-", ignoreCase = true)) {
+                        activeSellerIds.add(devId)
+                    }
+                }
+            }
+            if (activeSellerIds.isNotEmpty()) {
+                val batchIds = activeSellerIds.take(80).joinToString(",") {
+                    java.net.URLEncoder.encode(it, "UTF-8")
+                }
+                val sellersRaw = runCatching {
+                    executeSimpleGet(
+                        "$baseUrl/rest/v1/sellers?select=device_id,name,contact&device_id=in.($batchIds)",
+                    )
+                }.getOrDefault("[]")
+                val sellersArr = JSONArray(sellersRaw.ifBlank { "[]" })
+                for (i in 0 until sellersArr.length()) {
+                    val sObj = sellersArr.optJSONObject(i) ?: continue
+                    val sId = sObj.optString("device_id").trim().lowercase()
+                    val sName = sObj.optString("name").trim().lowercase()
+                    val sContactDigits = sObj.optString("contact").filter { it.isDigit() }
+                    if (sId.isNotBlank()) keys.add(sId)
+                    if (sName.isNotBlank()) keys.add("name:$sName")
+                    if (sContactDigits.length >= 9) {
+                        keys.add("phone:${sContactDigits.takeLast(9)}")
+                    }
+                }
+            }
+            keys.toSet()
         }
     }
 }

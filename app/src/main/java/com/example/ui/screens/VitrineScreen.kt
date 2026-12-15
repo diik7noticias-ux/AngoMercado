@@ -72,6 +72,7 @@ import com.example.ui.components.KonexaoFeedSkeletonList
 import com.example.ui.components.ProductSocialCard
 import com.example.ui.components.ThreadedCommentsBottomSheet
 import com.example.ui.components.inferAuthorAccountTier
+import com.example.ui.components.isAuthorPresentOnline
 import kotlinx.coroutines.flow.Flow
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -111,9 +112,12 @@ fun VitrineScreen(
     savedTargetIds: Set<String> = emptySet(),
     connectedPeerNames: Set<String> = emptySet(),
     connectionStatusByPeer: Map<String, String> = emptyMap(),
+    onlineAuthorKeys: Set<String> = emptySet(),
+    isOnline: Boolean = true,
     onConnectSeller: (ProductEntity, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
     onAcceptConnection: (String) -> Unit = {},
     onCancelConnectionRequest: (String) -> Unit = {},
+    onDisconnectAuthor: (String) -> Unit = {},
     onToggleSaveProduct: (ProductEntity) -> Unit = {},
     onEditProduct: (ProductEntity) -> Unit = {},
     onDeleteProduct: (ProductEntity) -> Unit = {},
@@ -220,16 +224,22 @@ fun VitrineScreen(
                                     (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(product.sellerName, ignoreCase = true))
                                 )
                         }
+                        val isAuthorOnline = isAuthorPresentOnline(
+                            onlineAuthorKeys = onlineAuthorKeys,
+                            authorName = product.sellerName,
+                            authorContact = product.sellerContact,
+                            isSeed = false,
+                            isSelf = isOwner,
+                            isLocalDeviceOnline = isOnline,
+                        )
                         ProductSocialCard(
                             product = product,
                             repository = repository,
                             isOwner = isOwner,
                             isSaved = savedTargetIds.contains(product.id),
+                            isAuthorOnline = isAuthorOnline,
                             currentInviteCode = sellerProfile?.accountNumber.orEmpty(),
-                            onClick = {
-                                onRecordView(product.id)
-                                onProductClick(product.id)
-                            },
+                            onClick = null,
                             onAuthorClick = {
                                 onRecordView(product.id)
                                 activeAuthorProduct = product
@@ -327,6 +337,7 @@ fun VitrineScreen(
                 isVerified = product.sellerVerified,
                 companyNif = if (isSelf) sellerProfile?.companyNif.orEmpty() else "",
                 bio = if (isSelf) sellerProfile?.bio.orEmpty() else "",
+                maritalStatus = if (isSelf) sellerProfile?.maritalStatus.orEmpty() else "",
                 sourceArea = "Konexão",
                 lookupContact = product.sellerContact,
                 postsCount = authorPosts.size.coerceAtLeast(1),
@@ -339,10 +350,19 @@ fun VitrineScreen(
                 },
                 isConnected = isConnected,
                 connectionStatus = connStatus,
+                isOnline = isAuthorPresentOnline(
+                    onlineAuthorKeys = onlineAuthorKeys,
+                    authorName = product.sellerName,
+                    authorContact = product.sellerContact,
+                    isSeed = false,
+                    isSelf = isSelf,
+                    isLocalDeviceOnline = isOnline,
+                ),
                 isSelf = isSelf,
                 onConnect = { onDone -> onConnectSeller(product, onDone) },
                 onAcceptIncoming = { onAcceptConnection(product.sellerName) },
                 onCancelRequest = { onCancelConnectionRequest(product.sellerName) },
+                onDisconnect = { onDisconnectAuthor(product.sellerName) },
                 onStartChat = { onOpenTextChat(product) },
             ),
             repository = repository,

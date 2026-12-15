@@ -990,7 +990,9 @@ class ExampleUnitTest {
         val mateusPosts = posts.filter { it.authorId == "seed_mateus" }
         assertTrue(mateusPosts.all { it.authorName == "Kwanza Economia News" && it.description.contains("Fonte: Expansão") })
         val afonsoPosts = posts.filter { it.authorId == "seed_afonso" }
-        assertTrue(afonsoPosts.all { it.authorName == "Giro Global Press" && it.description.contains("Fonte: Lusa") })
+        assertTrue(afonsoPosts.all { it.authorName == "Giro Global Press" && it.description.contains("Source: Lusa") })
+        val martaPosts = posts.filter { it.authorId == "seed_marta" }
+        assertTrue(martaPosts.all { it.description.contains("?") && (it.description.contains("pour") || it.description.contains("pas") || it.description.contains("une")) })
 
         // Every agent post has exact 24h duration and expires properly
         posts.forEach { post ->

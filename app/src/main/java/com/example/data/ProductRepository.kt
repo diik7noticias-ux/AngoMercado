@@ -337,6 +337,7 @@ class ProductRepository(
                         id = 1,
                         accountNumber = ensuredAccount,
                         avatarPath = localProfile.avatarPath.ifBlank { remoteProfile.avatarPath },
+                        maritalStatus = remoteProfile.maritalStatus.ifBlank { localProfile.maritalStatus },
                         biPhotoPath = if (keepBiFiles) localProfile.biPhotoPath else "",
                         biBackPhotoPath = if (keepBiFiles) localProfile.biBackPhotoPath else "",
                         selfiePhotoPath = if (keepBiFiles) localProfile.selfiePhotoPath else "",
@@ -369,6 +370,7 @@ class ProductRepository(
                     }
                     val merged = localProfile.copy(
                         accountNumber = ensuredAccount,
+                        maritalStatus = localProfile.maritalStatus.ifBlank { remoteProfile.maritalStatus },
                         walletBalanceKz = remoteProfile.walletBalanceKz,
                         verificationBonusGranted = localProfile.verificationBonusGranted || remoteProfile.verificationBonusGranted,
                         biStatus = resolvedBiStatus,
@@ -557,6 +559,16 @@ class ProductRepository(
         val cleanBi = InputSanitizer.sanitizeBiNumber(profile.biNumber)
         val cleanInvite = InputSanitizer.sanitizeAccountNumber(inviteCode)
 
+        val extraMarital = context?.let { ctx ->
+            runCatching {
+                SellerProfileExtrasStore.loadForSeller(
+                    ctx,
+                    profile.copy(deviceId = deviceId, contact = cleanContact),
+                ).maritalStatus.trim()
+            }.getOrDefault("")
+        }.orEmpty()
+        val resolvedMarital = profile.maritalStatus.ifBlank { existing?.maritalStatus.orEmpty() }.ifBlank { extraMarital }
+
         var normalized = if (existing != null) {
             profile.copy(
                 deviceId = deviceId,
@@ -581,6 +593,7 @@ class ProductRepository(
                 aiVerificationSummary = profile.aiVerificationSummary.ifBlank { existing.aiVerificationSummary },
                 pinHash = computedPinHash,
                 referredBy = profile.referredBy.ifBlank { existing.referredBy },
+                maritalStatus = resolvedMarital,
             )
         } else {
             profile.copy(
@@ -591,6 +604,7 @@ class ProductRepository(
                 contact = cleanContact,
                 biNumber = cleanBi,
                 pinHash = computedPinHash,
+                maritalStatus = resolvedMarital,
             )
         }
 
@@ -680,7 +694,7 @@ class ProductRepository(
         return updated
     }
 
-    suspend fun updateSellerBio(bio: String): SellerProfileEntity {
+    suspend fun updateSellerBio(bio: String, maritalStatus: String? = null): SellerProfileEntity {
         val profile = sellerProfileDao.getProfileSnapshot()
             ?: throw IllegalStateException("Inicie sessão primeiro.")
         val cleanBio = InputSanitizer.requireSafeText(
@@ -690,8 +704,23 @@ class ProductRepository(
             required = false,
             allowNewlines = true,
         )
+        val cleanMarital = maritalStatus?.let { InputSanitizer.sanitizeText(it, 40) }
         val updated = profile.copy(
             bio = cleanBio,
+            maritalStatus = cleanMarital ?: profile.maritalStatus,
+            updatedAt = System.currentTimeMillis(),
+        )
+        sellerProfileDao.saveProfile(updated)
+        cloudClient?.takeIf { it.isConfigured }?.upsertSeller(updated)
+        return updated
+    }
+
+    suspend fun updateSellerMaritalStatus(maritalStatus: String): SellerProfileEntity {
+        val profile = sellerProfileDao.getProfileSnapshot()
+            ?: throw IllegalStateException("Inicie sessão primeiro.")
+        val cleanMarital = InputSanitizer.sanitizeText(maritalStatus, 40)
+        val updated = profile.copy(
+            maritalStatus = cleanMarital,
             updatedAt = System.currentTimeMillis(),
         )
         sellerProfileDao.saveProfile(updated)
@@ -706,6 +735,7 @@ class ProductRepository(
         originMunicipality: String,
         targetProvince: String,
         targetMunicipality: String,
+        maritalStatus: String? = null,
     ): SellerProfileEntity {
         val profile = sellerProfileDao.getProfileSnapshot()
             ?: throw IllegalStateException("Inicie sessão primeiro.")
@@ -717,6 +747,7 @@ class ProductRepository(
         val cleanName = InputSanitizer.requireSafeText(name, "Nome", InputSanitizer.MAX_SELLER_NAME)
         val cleanContact = InputSanitizer.sanitizePhone(contact).trim()
         require(cleanContact.filter { it.isDigit() }.length >= 9) { "Informe um número de telefone válido (mín. 9 dígitos)." }
+        val cleanMarital = maritalStatus?.let { InputSanitizer.sanitizeText(it, 40) }
 
         val updated = profile.copy(
             name = cleanName,
@@ -726,6 +757,7 @@ class ProductRepository(
             targetProvince = targetProvince.ifBlank { originProvince.ifBlank { "Luanda" } },
             targetMunicipality = InputSanitizer.sanitizeText(targetMunicipality, InputSanitizer.MAX_LOCATION)
                 .ifBlank { originMunicipality.ifBlank { "Luanda" } },
+            maritalStatus = cleanMarital ?: profile.maritalStatus,
             lastSensitiveEditAt = now,
             updatedAt = now,
         )
@@ -2824,14 +2856,16 @@ class ProductRepository(
             }
         }
 
+        val extractedAttachments = PublishAttachmentCodec.extract(cleanDesc).attachments
+        val totalFilesCount = request.mediaUris.size + extractedAttachments.size
         val isWanted = request.postMode == ProductPostMode.WANTED
-        if (!isWanted && request.mediaUris.isEmpty() && request.mediaType == ProductMediaType.PHOTOS) {
-            require(request.mediaUris.isNotEmpty()) {
+        if (!isWanted && totalFilesCount == 0) {
+            require(totalFilesCount > 0) {
                 "Adicione pelo menos 1 ficheiro ou foto à publicação."
             }
         }
-        require(request.mediaUris.size <= 4) {
-            "Pode adicionar no máximo 4 ficheiros por publicação."
+        require(totalFilesCount <= 4) {
+            "Pode adicionar no máximo 4 ficheiros por publicação (independentemente do tipo)."
         }
 
         val productId = UUID.randomUUID().toString().take(12)
@@ -3253,12 +3287,31 @@ class ProductRepository(
         }
     }
 
+    suspend fun fetchOnlineAuthorKeys(): Set<String> {
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return emptySet()
+        return cloud.fetchOnlineAuthorKeys().getOrDefault(emptySet())
+    }
+
     suspend fun fetchDeviceAnalyticsStats(): Result<DeviceAnalyticsSummary> {
         val cloud = cloudClient?.takeIf { it.isConfigured }
             ?: return Result.failure(IllegalStateException("Supabase não configurado neste dispositivo."))
         return cloud.fetchDeviceAnalyticsStats(
             adminEmail = activeAdminEmail,
             adminPasswordHash = activeAdminPasswordHash,
+        )
+    }
+
+    suspend fun translatePublicationText(
+        title: String,
+        text: String,
+        targetLanguage: String,
+    ): Result<Pair<String, String>> {
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+            ?: return Result.failure(IllegalStateException("Tradução indisponível sem ligação ao Supabase."))
+        return cloud.invokeTranslateTextCloud(
+            title = title,
+            text = text,
+            targetLanguage = targetLanguage,
         )
     }
 

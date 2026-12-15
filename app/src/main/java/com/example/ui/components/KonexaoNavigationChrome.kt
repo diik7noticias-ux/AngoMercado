@@ -51,6 +51,7 @@ import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Feedback
+import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LocationOn
@@ -729,6 +730,22 @@ fun KonexaoFullscreenSearchOverlay(
             keyboardController?.hide()
         }
 
+        val resetOverlaySearchAndFilters = {
+            executedQuery = ""
+            hasExecutedSearch = false
+            selectedCategoryTab = "TODOS"
+            onClearSearch()
+            onProvinceSelected("Todas")
+            focusManager.clearFocus()
+        }
+
+        val hasAnyOverlayFilter = searchQuery.isNotBlank() ||
+            executedQuery.isNotBlank() ||
+            hasExecutedSearch ||
+            selectedProvince != "Todas" ||
+            selectedMunicipality != "Todos" ||
+            selectedCategoryTab != "TODOS"
+
         val provinces = remember { listOf("Todas") + AngolaGeography.provinces }
         val municipalities = remember(selectedProvince) {
             if (selectedProvince == "Todas" || selectedProvince.isBlank()) {
@@ -1090,11 +1107,38 @@ fun KonexaoFullscreenSearchOverlay(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Filtro em cascata: Província -> Município (preservado)
+                // Filtro em cascata: Limpar filtro (quando ativo) + Província -> Município
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (hasAnyOverlayFilter) {
+                        item(key = "search_clear_filters_chip") {
+                            FilterChip(
+                                selected = true,
+                                onClick = resetOverlaySearchAndFilters,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.FilterAltOff,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = "Limpar filtro",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
+                                ),
+                                modifier = Modifier.testTag("search_overlay_clear_filters_chip"),
+                            )
+                        }
+                    }
                     items(provinces) { province ->
                         val selected = selectedProvince == province
                         FilterChip(
@@ -1330,7 +1374,12 @@ fun KonexaoFullscreenSearchOverlay(
                                         )
                                         .clickable {
                                             onSearchQueryChange(person.name)
+                                            executedQuery = person.name.trim()
+                                            hasExecutedSearch = true
+                                            selectedCategoryTab = "TODOS"
                                             onSubmitSearch()
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
                                         },
                                 ) {
                                     Row(
@@ -1429,11 +1478,7 @@ fun KonexaoFullscreenSearchOverlay(
                                             shape = RoundedCornerShape(12.dp),
                                         )
                                         .clickable {
-                                            executedQuery = ""
-                                            hasExecutedSearch = false
-                                            selectedCategoryTab = "TODOS"
-                                            onClearSearch()
-                                            onProvinceSelected("Todas")
+                                            resetOverlaySearchAndFilters()
                                             onClose()
                                             onProductClick(product.id)
                                         },
@@ -1586,11 +1631,7 @@ fun KonexaoFullscreenSearchOverlay(
                                             shape = RoundedCornerShape(12.dp),
                                         )
                                         .clickable {
-                                            executedQuery = ""
-                                            hasExecutedSearch = false
-                                            selectedCategoryTab = "TODOS"
-                                            onClearSearch()
-                                            onProvinceSelected("Todas")
+                                            resetOverlaySearchAndFilters()
                                             onClose()
                                             onSocialPostClick(post)
                                         },
@@ -1710,11 +1751,11 @@ fun KonexaoFullscreenSearchOverlay(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    if (cleanNeedle.isNotEmpty() || selectedProvince != "Todas") {
-                                        TextButton(onClick = {
-                                            onClearSearch()
-                                            onProvinceSelected("Todas")
-                                        }) {
+                                    if (hasAnyOverlayFilter) {
+                                        TextButton(
+                                            onClick = resetOverlaySearchAndFilters,
+                                            modifier = Modifier.testTag("search_empty_clear_filters_button"),
+                                        ) {
                                             Text("Limpar filtros")
                                         }
                                     }

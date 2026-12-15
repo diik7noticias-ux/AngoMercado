@@ -336,18 +336,26 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
             onStateChange(false, "O texto contém caracteres ou código não permitido.")
             return
         }
+        val totalFilesCount = selectedUris.size + filebinAttachments.size
+        if (totalFilesCount > 4) {
+            onStateChange(false, "Pode adicionar no máximo 4 ficheiros por publicação (independentemente do tipo).")
+            return
+        }
+        val cappedAttachments = filebinAttachments.take(4)
+        val cappedUris = selectedUris.take((4 - cappedAttachments.size).coerceAtLeast(0))
+
         val composedDescription = com.example.util.PublishAttachmentCodec.composeDescription(
             userText = cleanDesc,
-            attachments = filebinAttachments,
+            attachments = cappedAttachments,
         )
 
         viewModelScope.launch {
             onStateChange(true, null)
             runCatching {
-                val savedPhotos = if (selectedUris.isNotEmpty()) {
+                val savedPhotos = if (cappedUris.isNotEmpty()) {
                     mediaStorage.savePhotos(
                         productId = "soc_${System.currentTimeMillis()}",
-                        uris = selectedUris.take(4),
+                        uris = cappedUris,
                     ).filenames
                 } else {
                     emptyList()
@@ -697,6 +705,18 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             socialChatRepository.unfollowAgentByName(agentName)
             container.emitFeedbackSuspend("Deixou de seguir $agentName.")
+        }
+    }
+
+    fun disconnectByPeerName(peerName: String) {
+        val clean = peerName.trim()
+        val match = connectionsState.value.firstOrNull {
+            it.peerName.equals(clean, ignoreCase = true) &&
+                it.status == ConnectionStatus.ACCEPTED
+        } ?: return
+        viewModelScope.launch {
+            socialChatRepository.removeConnection(match.id)
+            container.emitFeedbackSuspend("Desconectado de ${match.peerName}.")
         }
     }
 

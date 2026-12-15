@@ -274,6 +274,7 @@ fun MenuScreen(
     initialSectionKey: String? = null,
     onUpdateBasicAvatar: ((Uri, (Result<Unit>) -> Unit) -> Unit)? = null,
     onUpdateSellerBio: ((String, (Result<Unit>) -> Unit) -> Unit)? = null,
+    onUpdateSellerMaritalStatus: ((String, (Result<Unit>) -> Unit) -> Unit)? = null,
     onSubmitBi: ((biNumber: String, frontUri: Uri, backUri: Uri, selfieUri: Uri, onResult: (Result<Unit>) -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -624,6 +625,7 @@ fun MenuScreen(
                                 onCreateTempCameraImageUri = onCreateTempCameraImageUri,
                                 onUpdateBasicAvatar = onUpdateBasicAvatar,
                                 onUpdateSellerBio = onUpdateSellerBio,
+                                onUpdateSellerMaritalStatus = onUpdateSellerMaritalStatus,
                                 onSubmitBi = onSubmitBi,
                                 onOpenVerifyAccount = onOpenVerifyAccount,
                             )
@@ -682,6 +684,7 @@ fun MenuScreen(
                                 onOpenAvatarViewer = { showAvatarViewer = true },
                                 onOpenVerifyAccount = onOpenVerifyAccount,
                                 onUpdateSellerBio = onUpdateSellerBio,
+                                onUpdateSellerMaritalStatus = onUpdateSellerMaritalStatus,
                                 onUpdateSensitiveProfile = onUpdateSensitiveProfile,
                             )
                         }
@@ -1357,6 +1360,7 @@ private fun MenuProfileSection(
     onOpenAvatarViewer: () -> Unit,
     onOpenVerifyAccount: () -> Unit,
     onUpdateSellerBio: ((String, (Result<Unit>) -> Unit) -> Unit)? = null,
+    onUpdateSellerMaritalStatus: ((String, (Result<Unit>) -> Unit) -> Unit)? = null,
     onUpdateSensitiveProfile: (
         name: String,
         contact: String,
@@ -1373,7 +1377,7 @@ private fun MenuProfileSection(
     val avatarFile = remember(profile.avatarPath) {
         profile.avatarPath.let { repository.resolveMediaFile(it) }?.takeIf { it.exists() }
     }
-    val initialExtras = remember(profile.deviceId, profile.contact) {
+    val initialExtras = remember(profile.deviceId, profile.contact, profile.maritalStatus) {
         SellerProfileExtrasStore.loadForSeller(context, profile)
     }
 
@@ -1382,7 +1386,9 @@ private fun MenuProfileSection(
     var bio by remember(profile.bio) { mutableStateOf(profile.bio) }
     var birthDate by remember(initialExtras.birthDate) { mutableStateOf(initialExtras.birthDate) }
     var gender by remember(initialExtras.gender) { mutableStateOf(initialExtras.gender) }
-    var maritalStatus by remember(initialExtras.maritalStatus) { mutableStateOf(initialExtras.maritalStatus) }
+    var maritalStatus by remember(initialExtras.maritalStatus, profile.maritalStatus) {
+        mutableStateOf(initialExtras.maritalStatus.ifBlank { profile.maritalStatus })
+    }
     var country by remember(initialExtras.country) { mutableStateOf(initialExtras.country) }
     var neighborhood by remember(initialExtras.neighborhood) { mutableStateOf(initialExtras.neighborhood) }
     var originProv by remember(profile.originProvince) { mutableStateOf(profile.originProvince) }
@@ -1888,6 +1894,10 @@ private fun MenuProfileSection(
                                 val trimmedBio = bio.trim()
                                 if (onUpdateSellerBio != null && trimmedBio != profile.bio.trim()) {
                                     onUpdateSellerBio(trimmedBio) {}
+                                }
+                                val trimmedMarital = maritalStatus.trim()
+                                if (onUpdateSellerMaritalStatus != null && trimmedMarital != profile.maritalStatus.trim()) {
+                                    onUpdateSellerMaritalStatus(trimmedMarital) {}
                                 }
                                 Toast.makeText(
                                     context,

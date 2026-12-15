@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -77,6 +79,7 @@ import com.example.ui.components.GuestCommentIdentitySelector
 import com.example.ui.components.KonexaoFeedSkeletonList
 import com.example.ui.components.UnifiedSocialCard
 import com.example.ui.components.inferAuthorAccountTier
+import com.example.ui.components.isAuthorPresentOnline
 import com.example.util.DeviceLocationResolver
 import kotlinx.coroutines.flow.Flow
 
@@ -109,10 +112,13 @@ fun ComunidadeScreen(
     savedTargetIds: Set<String> = emptySet(),
     connectedPeerNames: Set<String> = emptySet(),
     connectionStatusByPeer: Map<String, String> = emptyMap(),
+    onlineAuthorKeys: Set<String> = emptySet(),
+    isOnline: Boolean = true,
     onToggleSavePost: (SocialFeedPostEntity) -> Unit = {},
     onConnectAuthor: (SocialFeedPostEntity, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
     onAcceptConnection: (String) -> Unit = {},
     onCancelConnectionRequest: (String) -> Unit = {},
+    onDisconnectAuthor: (String) -> Unit = {},
     onUnfollowAgent: (SocialFeedPostEntity) -> Unit = {},
     onEditPost: (SocialFeedPostEntity) -> Unit = {},
     onDeletePost: (SocialFeedPostEntity) -> Unit = {},
@@ -301,11 +307,24 @@ fun ComunidadeScreen(
                             (post.authorId.isNotBlank() && post.authorId == sellerProfile.deviceId) ||
                                 (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(post.authorName, ignoreCase = true))
                             )
+                        val isSelfAuthor = !post.isSeed && sellerProfile != null && (
+                            (post.authorId.isNotBlank() && post.authorId == sellerProfile.deviceId) ||
+                                (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(post.authorName, ignoreCase = true))
+                            )
+                        val isAuthorOnline = isAuthorPresentOnline(
+                            onlineAuthorKeys = onlineAuthorKeys,
+                            authorDeviceId = post.authorId,
+                            authorName = post.authorName,
+                            isSeed = post.isSeed,
+                            isSelf = isSelfAuthor,
+                            isLocalDeviceOnline = isOnline,
+                        )
                         UnifiedSocialCard(
                             post = post,
                             repository = repository,
                             isSaved = post.id in savedTargetIds,
                             isOwner = isOwner,
+                            isAuthorOnline = isAuthorOnline,
                             currentInviteCode = sellerProfile?.accountNumber.orEmpty(),
                             onAuthorClick = {
                                 onRecordPostView(post.id)
@@ -387,8 +406,10 @@ fun ComunidadeScreen(
                 isVerified = isVerifiedBadge,
                 companyNif = if (isSelf) sellerProfile?.companyNif.orEmpty() else "",
                 bio = if (isSelf) sellerProfile?.bio.orEmpty() else "",
+                maritalStatus = if (isSelf) sellerProfile?.maritalStatus.orEmpty() else "",
                 sourceArea = "Konexão",
                 lookupDeviceId = post.authorId,
+                lookupContact = if (isSelf) sellerProfile?.contact.orEmpty() else "",
                 postsCount = authorPosts.size.coerceAtLeast(1),
                 totalViews = totalViews,
                 totalReactions = totalReactions,
@@ -399,11 +420,21 @@ fun ComunidadeScreen(
                 },
                 isConnected = isConnected,
                 connectionStatus = connStatus,
+                isOnline = isAuthorPresentOnline(
+                    onlineAuthorKeys = onlineAuthorKeys,
+                    authorDeviceId = post.authorId,
+                    authorName = post.authorName,
+                    authorContact = if (isSelf) sellerProfile?.contact.orEmpty() else "",
+                    isSeed = post.isSeed,
+                    isSelf = isSelf,
+                    isLocalDeviceOnline = isOnline,
+                ),
                 isSeed = post.isSeed,
                 isSelf = isSelf,
                 onConnect = { onDone -> onConnectAuthor(post, onDone) },
                 onAcceptIncoming = { onAcceptConnection(post.authorName) },
                 onCancelRequest = { onCancelConnectionRequest(post.authorName) },
+                onDisconnect = { onDisconnectAuthor(post.authorName) },
                 onUnfollowAgent = { onUnfollowAgent(post) },
                 onStartChat = { onStartTextChat(post) },
             ),
@@ -486,6 +517,8 @@ internal fun SocialPostCommentsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .fillMaxHeight(0.78f)
+                .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -515,17 +548,24 @@ internal fun SocialPostCommentsSheet(
             HorizontalDivider()
 
             if (topLevelComments.isEmpty()) {
-                Text(
-                    text = "Seja o primeiro a comentar nesta publicação.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Seja o primeiro a comentar nesta publicação.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 120.dp, max = 260.dp),
+                        .weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(topLevelComments, key = { it.id }) { parent ->

@@ -69,6 +69,7 @@ data class SellerProfileEntity(
     val updatedAt: Long = System.currentTimeMillis(),
     val referredBy: String = "",
     val connectionsCount: Int = 0,
+    val maritalStatus: String = "",
     val documentExpiresAt: Long = System.currentTimeMillis() + (5L * 365L * 24L * 60L * 60L * 1000L),
 ) {
     fun isDocumentValid(now: Long = System.currentTimeMillis()): Boolean = now < documentExpiresAt

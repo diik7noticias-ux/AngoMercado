@@ -593,10 +593,20 @@ object ChatFileHelper {
                     success = executeDownloadAttempt()
                 }
 
-                if (!success || !tempFile.exists() || tempFile.length() <= 0L) {
+                if (!success || !tempFile.exists() || tempFile.length() <= 0L ||
+                    isCloudflareHtmlInterstitial(tempFile)
+                ) {
                     runCatching { tempFile.delete() }
                     postToMain {
                         onStateChange(false, "Link expirado ou bloqueado pelo servidor.")
+                    }
+                    return@execute
+                }
+
+                if (FilebinUploadHelper.containsDangerousZipContent(tempFile, safeName)) {
+                    runCatching { tempFile.delete() }
+                    postToMain {
+                        onStateChange(false, "Ficheiro .zip bloqueado por conter executáveis proibidos.")
                     }
                     return@execute
                 }

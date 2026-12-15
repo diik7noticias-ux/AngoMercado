@@ -39,8 +39,8 @@ object RealNewsFetcher {
     )
 
     private val globalAfricaFeeds = listOf(
-        "https://news.google.com/rss/search?q=Angola+%C3%81frica+com%C3%A9rcio+tecnologia&hl=pt-PT&gl=AO&ceid=AO:pt",
-        "https://news.google.com/rss/search?q=economia+mundial+tecnologia+%C3%81frica&hl=pt-PT&gl=AO&ceid=AO:pt",
+        "https://news.google.com/rss/search?q=Africa+technology+economy+global&hl=en-US&gl=US&ceid=US:en",
+        "https://news.google.com/rss/search?q=Angola+Africa+trade+innovation&hl=en-US&gl=US&ceid=US:en",
     )
 
     suspend fun fetchLiveAngolaNews(): List<RealNewsArticle> =
@@ -59,8 +59,13 @@ object RealNewsFetcher {
 
         val cleanFilter = topicFilter.trim()
         val targetedFeeds = if (cleanFilter.isNotBlank()) {
-            val encoded = URLEncoder.encode("$cleanFilter Angola", "UTF-8")
-            listOf("https://news.google.com/rss/search?q=$encoded&hl=pt-PT&gl=AO&ceid=AO:pt") + baseFeeds
+            if (agentId == "seed_afonso") {
+                val encoded = URLEncoder.encode(cleanFilter, "UTF-8")
+                listOf("https://news.google.com/rss/search?q=$encoded&hl=en-US&gl=US&ceid=US:en") + baseFeeds
+            } else {
+                val encoded = URLEncoder.encode("$cleanFilter Angola", "UTF-8")
+                listOf("https://news.google.com/rss/search?q=$encoded&hl=pt-PT&gl=AO&ceid=AO:pt") + baseFeeds
+            }
         } else {
             baseFeeds
         }

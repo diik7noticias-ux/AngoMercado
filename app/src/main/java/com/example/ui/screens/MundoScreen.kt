@@ -53,6 +53,7 @@ import com.example.ui.components.AuthorProfileSheetData
 import com.example.ui.components.KonexaoFeedSkeletonList
 import com.example.ui.components.UnifiedSocialCard
 import com.example.ui.components.inferAuthorAccountTier
+import com.example.ui.components.isAuthorPresentOnline
 import kotlinx.coroutines.flow.Flow
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,10 +83,13 @@ fun MundoScreen(
     savedTargetIds: Set<String> = emptySet(),
     connectedPeerNames: Set<String> = emptySet(),
     connectionStatusByPeer: Map<String, String> = emptyMap(),
+    onlineAuthorKeys: Set<String> = emptySet(),
+    isOnline: Boolean = true,
     onToggleSavePost: (SocialFeedPostEntity) -> Unit = {},
     onConnectAuthor: (SocialFeedPostEntity, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
     onAcceptConnection: (String) -> Unit = {},
     onCancelConnectionRequest: (String) -> Unit = {},
+    onDisconnectAuthor: (String) -> Unit = {},
     onUnfollowAgent: (SocialFeedPostEntity) -> Unit = {},
     onEditPost: (SocialFeedPostEntity) -> Unit = {},
     onDeletePost: (SocialFeedPostEntity) -> Unit = {},
@@ -213,11 +217,20 @@ fun MundoScreen(
                             (post.authorId.isNotBlank() && post.authorId == sellerProfile.deviceId) ||
                                 (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(post.authorName, ignoreCase = true))
                             )
+                        val isAuthorOnline = isAuthorPresentOnline(
+                            onlineAuthorKeys = onlineAuthorKeys,
+                            authorDeviceId = post.authorId,
+                            authorName = post.authorName,
+                            isSeed = post.isSeed,
+                            isSelf = isOwner,
+                            isLocalDeviceOnline = isOnline,
+                        )
                         UnifiedSocialCard(
                             post = post,
                             repository = repository,
                             isSaved = post.id in savedTargetIds,
                             isOwner = isOwner,
+                            isAuthorOnline = isAuthorOnline,
                             currentInviteCode = sellerProfile?.accountNumber.orEmpty(),
                             onAuthorClick = {
                                 onRecordPostView(post.id)
@@ -299,8 +312,10 @@ fun MundoScreen(
                 isVerified = isVerifiedBadge,
                 companyNif = if (isSelf) sellerProfile?.companyNif.orEmpty() else "",
                 bio = if (isSelf) sellerProfile?.bio.orEmpty() else "",
+                maritalStatus = if (isSelf) sellerProfile?.maritalStatus.orEmpty() else "",
                 sourceArea = "Konexão",
                 lookupDeviceId = post.authorId,
+                lookupContact = if (isSelf) sellerProfile?.contact.orEmpty() else "",
                 postsCount = authorPosts.size.coerceAtLeast(1),
                 totalViews = totalViews,
                 totalReactions = totalReactions,
@@ -311,11 +326,21 @@ fun MundoScreen(
                 },
                 isConnected = isConnected,
                 connectionStatus = connStatus,
+                isOnline = isAuthorPresentOnline(
+                    onlineAuthorKeys = onlineAuthorKeys,
+                    authorDeviceId = post.authorId,
+                    authorName = post.authorName,
+                    authorContact = if (isSelf) sellerProfile?.contact.orEmpty() else "",
+                    isSeed = post.isSeed,
+                    isSelf = isSelf,
+                    isLocalDeviceOnline = isOnline,
+                ),
                 isSeed = post.isSeed,
                 isSelf = isSelf,
                 onConnect = { onDone -> onConnectAuthor(post, onDone) },
                 onAcceptIncoming = { onAcceptConnection(post.authorName) },
                 onCancelRequest = { onCancelConnectionRequest(post.authorName) },
+                onDisconnect = { onDisconnectAuthor(post.authorName) },
                 onUnfollowAgent = { onUnfollowAgent(post) },
                 onStartChat = { onStartTextChat(post) },
             ),

@@ -102,6 +102,7 @@ fun ProfileOverviewCard(
     onCreateTempCameraImageUri: () -> Pair<File, Uri>,
     onUpdateBasicAvatar: ((Uri, (Result<Unit>) -> Unit) -> Unit)? = null,
     onUpdateSellerBio: ((String, (Result<Unit>) -> Unit) -> Unit)? = null,
+    onUpdateSellerMaritalStatus: ((String, (Result<Unit>) -> Unit) -> Unit)? = null,
     onSubmitBi: ((biNumber: String, frontUri: Uri, backUri: Uri, selfieUri: Uri, onResult: (Result<Unit>) -> Unit) -> Unit)? = null,
     onOpenVerifyAccount: (() -> Unit)? = null,
     expandBiFormSignal: Int = 0,
@@ -110,14 +111,15 @@ fun ProfileOverviewCard(
     val context = LocalContext.current
 
     var extrasRevision by remember { mutableIntStateOf(0) }
-    val profileExtras = remember(sellerProfile?.deviceId, sellerProfile?.contact, extrasRevision) {
+    val profileExtras = remember(sellerProfile?.deviceId, sellerProfile?.contact, sellerProfile?.maritalStatus, extrasRevision) {
         if (sellerProfile != null) SellerProfileExtrasStore.loadForSeller(context, sellerProfile)
         else com.example.data.SellerProfileExtras()
     }
+    val effectiveMaritalStatus = profileExtras.maritalStatus.ifBlank { sellerProfile?.maritalStatus.orEmpty() }.trim()
 
     var showEditBasicDialog by remember { mutableStateOf(false) }
     var bioDraft by remember(sellerProfile?.bio) { mutableStateOf(sellerProfile?.bio ?: "") }
-    var maritalDraft by remember(profileExtras.maritalStatus) { mutableStateOf(profileExtras.maritalStatus) }
+    var maritalDraft by remember(effectiveMaritalStatus) { mutableStateOf(effectiveMaritalStatus) }
     var isSavingBasic by remember { mutableStateOf(false) }
 
     var showBiForm by remember { mutableStateOf(false) }
@@ -320,7 +322,7 @@ fun ProfileOverviewCard(
                         TextButton(
                             onClick = {
                                 bioDraft = sellerProfile.bio
-                                maritalDraft = profileExtras.maritalStatus
+                                maritalDraft = effectiveMaritalStatus
                                 showEditBasicDialog = true
                             },
                             modifier = Modifier.testTag("profile_overview_bio_edit_button"),
@@ -360,8 +362,8 @@ fun ProfileOverviewCard(
             }
 
             // Estado Civil (mostra valor atual ou aviso clicável se ainda não foi preenchido)
-            if (sellerProfile != null) {
-                val currentMarital = profileExtras.maritalStatus.trim()
+            if (sellerProfile != null && sellerProfile.isPersonAccount()) {
+                val currentMarital = effectiveMaritalStatus
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
@@ -369,7 +371,7 @@ fun ProfileOverviewCard(
                         .clip(RoundedCornerShape(999.dp))
                         .clickable {
                             bioDraft = sellerProfile.bio
-                            maritalDraft = profileExtras.maritalStatus
+                            maritalDraft = effectiveMaritalStatus
                             showEditBasicDialog = true
                         }
                         .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -720,6 +722,7 @@ fun ProfileOverviewCard(
                         val trimmedBio = bioDraft.trim()
                         val trimmedMarital = maritalDraft.trim()
                         val bioChanged = trimmedBio != sellerProfile.bio.trim()
+                        val maritalChanged = trimmedMarital != effectiveMaritalStatus
 
                         fun persistExtrasAndClose() {
                             SellerProfileExtrasStore.saveForSeller(
@@ -737,11 +740,20 @@ fun ProfileOverviewCard(
                             isSavingBasic = true
                             onUpdateSellerBio(trimmedBio) { result ->
                                 result.onSuccess {
-                                    persistExtrasAndClose()
+                                    if (maritalChanged && onUpdateSellerMaritalStatus != null) {
+                                        onUpdateSellerMaritalStatus(trimmedMarital) { persistExtrasAndClose() }
+                                    } else {
+                                        persistExtrasAndClose()
+                                    }
                                 }.onFailure { err ->
                                     isSavingBasic = false
                                     Toast.makeText(context, err.message ?: "Erro ao guardar perfil.", Toast.LENGTH_SHORT).show()
                                 }
+                            }
+                        } else if (maritalChanged && onUpdateSellerMaritalStatus != null) {
+                            isSavingBasic = true
+                            onUpdateSellerMaritalStatus(trimmedMarital) {
+                                persistExtrasAndClose()
                             }
                         } else {
                             persistExtrasAndClose()

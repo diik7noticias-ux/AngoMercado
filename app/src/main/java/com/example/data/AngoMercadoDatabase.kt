@@ -29,7 +29,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SavedPostEntity::class,
         FeedbackReportEntity::class,
     ],
-    version = 29,
+    version = 30,
     exportSchema = false,
 )
 abstract class AngoMercadoDatabase : RoomDatabase() {
@@ -117,6 +117,18 @@ abstract class AngoMercadoDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_28_29 = object : Migration(28, 29) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Schema alignment placeholder from v28 to v29
+            }
+        }
+
+        private val MIGRATION_29_30 = object : Migration(29, 30) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                execSqlSafely(db, "ALTER TABLE seller_profile ADD COLUMN maritalStatus TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): AngoMercadoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: buildDatabase(context.applicationContext).also { INSTANCE = it }
@@ -136,6 +148,8 @@ abstract class AngoMercadoDatabase : RoomDatabase() {
                     MIGRATION_25_26,
                     MIGRATION_26_27,
                     MIGRATION_27_28,
+                    MIGRATION_28_29,
+                    MIGRATION_29_30,
                 )
                 .fallbackToDestructiveMigration()
                 .fallbackToDestructiveMigrationOnDowngrade()

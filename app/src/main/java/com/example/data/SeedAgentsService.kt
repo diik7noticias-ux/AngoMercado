@@ -101,13 +101,13 @@ class SeedAgentsService(
             postsCount = 18,
             repliesCount = 0,
         ),
-        // 5. Marta Fernandes (Psicologia & Relações - 5 fórmulas rotativas)
+        // 5. Marta Fernandes (Psicologia & Relações - Francês [FR] - 5 fórmulas rotativas)
         SeedAgentConfigEntity(
             id = "seed_marta",
             fullName = "Marta Fernandes",
             feedScope = FeedType.MUNDO,
             defaultCategory = "",
-            biography = "Psicologia prática, relações saudáveis, desenvolvimento pessoal e reflexões do mundo contemporâneo.",
+            biography = "[Français] Psicologia prática, relações saudáveis, foco e bem-estar publicados em francês.",
             badge = "Verificado",
             isActive = true,
             autoPostEnabled = true,
@@ -116,13 +116,13 @@ class SeedAgentsService(
             postsCount = 18,
             repliesCount = 0,
         ),
-        // 6. Giro Global Press (Empresa - Notícias reais África & Mundo via RSS + fonte obrigatória)
+        // 6. Giro Global Press (Empresa - Notícias reais África & Mundo em Inglês [EN] via RSS + fonte obrigatória)
         SeedAgentConfigEntity(
             id = NEWS_AGENT_GLOBAL_ID,
             fullName = NEWS_AGENT_GLOBAL_NAME,
             feedScope = FeedType.MUNDO,
             defaultCategory = "",
-            biography = "Agência noticiosa de atualidade internacional e tecnológica: Angola, África e Mundo com rigor jornalístico e fonte real.",
+            biography = "[English] International & technology news agency (Africa, Angola & World) published in English with verified sources.",
             badge = "Empresa",
             isActive = true,
             autoPostEnabled = true,
@@ -463,12 +463,16 @@ class SeedAgentsService(
             ),
         )
 
-        // 6. Giro Global Press (Empresa - Apenas notícias reais África/Mundo via RSS + fonte obrigatória)
+        // 6. Giro Global Press (Empresa - Apenas notícias reais África/Mundo em Inglês via RSS + fonte obrigatória)
         val afonsoArticles = realNewsByAgent[NEWS_AGENT_GLOBAL_ID].orEmpty()
         if (afonsoArticles.isNotEmpty()) {
             val article = afonsoArticles[(dayOfYear + slot) % afonsoArticles.size]
             val formula = CopyWritingPsychologyHelper.selectFormula(NEWS_AGENT_GLOBAL_ID, dayOfYear * 3 + slot + 2)
-            val (newsTitle, newsBody) = CopyWritingPsychologyHelper.formatNewsWithFormulaAndSource(article, formula)
+            val (newsTitle, newsBody) = CopyWritingPsychologyHelper.formatNewsWithFormulaAndSource(
+                article = article,
+                formula = formula,
+                language = "en",
+            )
             rawPosts.add(
                 SocialFeedPostEntity(
                     id = "seed_slot_afonso_${ymd}_s${slot}",
@@ -480,8 +484,8 @@ class SeedAgentsService(
                     authorName = NEWS_AGENT_GLOBAL_NAME,
                     authorLocation = when (slot) {
                         1 -> "Luanda, Angola"
-                        2 -> "África • Redação"
-                        else -> "Mundo • Redação"
+                        2 -> "Africa • Desk"
+                        else -> "World • Desk"
                     },
                     authorBadge = "Empresa",
                     accountType = AccountType.STORE,
@@ -636,37 +640,37 @@ class SeedAgentsService(
         ),
     )
 
-    // 3. MARTA FERNANDES (Psicologia Prática, Relações & Bem-Estar)
+    // 3. MARTA FERNANDES (Psychologie Pratique, Relations & Bien-être — Francês [FR])
     private val martaEntriesByFormula: Map<RetentionFormula, List<Pair<String, String>>> = mapOf(
         RetentionFormula.CONTRADICTION to listOf(
-            "Dizer sim demais afasta" to
-                "Quase toda a gente acredita que dizer 'sim' a todos mantém a paz nas relações. A contradição? Quem nunca coloca limites acumula ressentimento silencioso e explode pela coisa mais pequena meses depois. Limites claros no início protegem o respeito e o amor. Já notaste isso?",
-            "Estar ocupado não é avançar" to
-                "Muitos acham que um dia cheio de tarefas significa progresso real. Mas o excesso de correria serve muitas vezes para adiar a única conversa ou decisão difícil que mudaria a semana. Fazer menos, com direção clara, traz mais resultado. O que tens adiado?",
+            "Dire oui à tout nous éloigne" to
+                "Presque tout le monde croit que dire oui à tout maintient la paix. La contradiction ? Celui qui ne pose jamais de limites accumule une frustration silencieuse qui finit par tout casser. Des limites claires protègent le respect. L'as-tu déjà remarqué ?",
+            "Être occupé n'est pas avancer" to
+                "Beaucoup pensent qu'une journée remplie signifie progresser. En réalité, l'agitation sert souvent à repousser l'unique décision difficile qui changerait la semaine. Faire moins, avec une direction claire, donne plus de résultats. Que repousses-tu ?",
         ),
         RetentionFormula.PROBLEM_CONSEQUENCE_SOLUTION to listOf(
-            "Atacar com 'tu nunca' trava" to
-                "Começar uma conversa difícil no casal com 'tu nunca' ou 'tu sempre' ativa logo o modo defesa no outro. A consequência é discutir sobre quem tem razão em vez de resolver o problema. A solução: descreva o facto concreto e como se sentiu sem acusar. Já experimentaste?",
-            "Ecrãs na cama roubam lucidez" to
-                "Rolar notícias e mensagens até adormecer parece descanso, mas mantém o cérebro em estado de alerta constante. No dia seguinte, a paciência cai e a ansiedade dispara. Desligar o telemóvel 30 minutos antes de dormir devolve calma e clareza. Consegues fazer essa pausa?",
+            "Attaquer par 'tu ne' bloque" to
+                "Commencer une discussion difficile par 'tu ne fais jamais' active aussitôt la défense chez l'autre. Résultat : on se dispute sur qui a raison au lieu de résoudre le souci. Solution : décris le fait précis et ton ressenti sans accuser. Tu essaies ?",
+            "Les écrans volent notre calme" to
+                "Faire défiler les messages jusqu'au sommeil semble reposant, mais garde le cerveau en alerte. Le lendemain, la patience baisse et le stress monte. Couper le téléphone 30 minutes avant de dormir redonne de la clarté. Prêt pour cette pause ?",
         ),
         RetentionFormula.TWO_OPTIONS to listOf(
-            "Responder quente ou pausar?" to
-                "Diante de uma provocação em casa ou no trabalho: respondes no calor do segundo ou pedes 15 minutos de pausa para respirar? Quem pausa evita dizer palavras que levam meses para cicatrizar e escolhe a resposta com maturidade. O que costumas escolher?",
-            "Perdoar é igual a confiar?" to
-                "Há duas ideias comuns: ou perdoas e voltas logo ao mesmo nível de proximidade, ou carregas mágoa para sempre. Na prática, o equilíbrio saudável é perdoar para soltar o peso interno, enquanto observas se houve mudança real antes de reabrir portas. Concordas?",
+            "Réagir à chaud ou pauser ?" to
+                "Face à une provocation à la maison ou au travail : réponds-tu sur le coup ou demandes-tu 15 minutes de pause pour respirer ? Celui qui respire évite des mots qui prennent des mois à guérir. Que choisis-tu d'habitude ?",
+            "Pardonner égale faire confiance ?" to
+                "Deux idées s'opposent : soit on pardonne et on rouvre tout aussitôt, soit on garde rancune. L'équilibre sain : pardonner pour libérer son esprit, tout en observant de vrais changements avant de refaire confiance. Qu'en penses-tu ?",
         ),
         RetentionFormula.FIRST_STEP_EVOLUTION_RESULT to listOf(
-            "Manhã calma muda o dia" to
-                "O primeiro passo foi não abrir mensagens nos primeiros 20 minutos ao acordar. Com os dias, a cabeça deixou de começar o dia em modo urgência para resolver problemas dos outros. Resultado final: foco mais firme e decisões com metade da ansiedade. Como são os teus primeiros 20 minutos?",
-            "Finanças claras no casal" to
-                "Começar por sentar 20 minutos por mês com papel e caneta reduz silêncios pesados sobre contas e apoios familiares. À medida que ambos veem o plano inteiro, a culpa vira equipa. Resultado: menos atritos escondidos e metas comuns reais. Conversam abertamente sobre contas em casa?",
+            "Un matin calme change tout" to
+                "Premier pas : ne pas ouvrir de messages durant les 20 premières minutes après le réveil. Avec les jours, l'esprit ne démarre plus en mode urgence pour les autres. Résultat final : plus de concentration et moitié moins d'anxiété. Et tes matins ?",
+            "Clarté financière en couple" to
+                "Prendre 20 minutes par mois avec un cahier réduit les non-dits sur les dépenses. Peu à peu, chacun voit l'objectif commun au lieu de se reprocher l'effort. Résultat : moins de tensions et des projets solides. En parlez-vous ouvertement ?",
         ),
         RetentionFormula.GOAL_OBSTACLE_OVERCOME to listOf(
-            "Proteger a paz emocional" to
-                "O objetivo era atravessar uma fase de pressão no trabalho sem levar irritação para a família. O obstáculo? O ruído constante e cobranças de última hora ao fim do dia. A superação veio ao criar um ritual de transição de 10 minutos antes de entrar em casa. Como desligas do trabalho?",
-            "Sair da paralisia ansiosa" to
-                "A meta era retomar projetos pessoais adiados há meses. O obstáculo era a mente tentar prever dez problemas de uma vez e travar a ação. Superei escrevendo no papel apenas o próximo passo possível para hoje. Que pequeno passo podes dar hoje?",
+            "Protéger sa paix intérieure" to
+                "L'objectif était de traverser une semaine intense sans ramener le stress à la maison. L'obstacle ? Les urgences de fin de journée. La solution a été un rituel de transition calme de 10 minutes avant de rentrer. Comment coupes-tu du travail ?",
+            "Sortir de l'attente anxieuse" to
+                "Le but était de relancer des projets remis depuis des mois. L'obstacle : vouloir tout prévoir à l'avance et rester bloqué. J'ai avancé en notant uniquement la prochaine petite action possible aujourd'hui. Quel petit pas fais-tu aujourd'hui ?",
         ),
     )
 
@@ -784,7 +788,11 @@ class SeedAgentsService(
                 ?: throw IllegalStateException(
                     "Sem notícias reais verificadas no RSS para ${agent.fullName} neste momento. Nenhuma publicação inventada foi criada.",
                 )
-            val (newsTitle, newsBody) = CopyWritingPsychologyHelper.formatNewsWithFormulaAndSource(article, formula)
+            val (newsTitle, newsBody) = CopyWritingPsychologyHelper.formatNewsWithFormulaAndSource(
+                article = article,
+                formula = formula,
+                language = if (agent.id == NEWS_AGENT_GLOBAL_ID) "en" else "pt",
+            )
             return@withContext GeneratedAgentPost(
                 title = clampTitle30(newsTitle),
                 description = newsBody,
@@ -828,6 +836,26 @@ class SeedAgentsService(
         }
 
         val t = clampTitle30(topic)
+        if (agentId == "seed_marta") {
+            val frBody = when (formula) {
+                RetentionFormula.CONTRADICTION ->
+                    "Presque tout le monde croit qu'avec '$t', il suffit de suivre l'habitude. La contradiction ? Répéter la même routine mène aux mêmes blocages. Observer avec recul change tout. L'as-tu déjà remarqué ?"
+
+                RetentionFormula.PROBLEM_CONSEQUENCE_SOLUTION ->
+                    "Ignorer les petits signaux sur '$t' semble anodin, mais la conséquence pèse vite sur le temps et l'énergie. La solution : poser un critère simple dès aujourd'hui. Qu'en penses-tu ?"
+
+                RetentionFormula.TWO_OPTIONS ->
+                    "Concernant '$t', deux choix : décider dans la précipitation ou prendre 5 minutes pour réfléchir calmement. Lequel choisis-tu ? La clarté évite bien des regrets."
+
+                RetentionFormula.FIRST_STEP_EVOLUTION_RESULT ->
+                    "Sur '$t', le premier pas est de simplifier l'essentiel au lieu d'attendre le moment parfait. Avec de petits gestes réguliers, la confiance grandit et le résultat suit. Par quoi commencer ?"
+
+                RetentionFormula.GOAL_OBSTACLE_OVERCOME ->
+                    "L'objectif avec '$t' est de gagner en sérénité — mais le plus grand obstacle reste la hâte. On avance vraiment en coupant le superflu pour agir pas à pas. Qu'est-ce qui te freine le plus ?"
+            }
+            return t to frBody
+        }
+
         val body = when (formula) {
             RetentionFormula.CONTRADICTION ->
                 "Quase toda a gente acredita que em '$t' basta ir no automático para dar certo. A contradição? Quem faz igual à maioria acaba preso nos mesmos bloqueios de sempre — olhar para os factos muda tudo. Já notaste isso por aí?"

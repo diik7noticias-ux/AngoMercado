@@ -231,6 +231,8 @@ fun PublishScreen(
     val walletBalance = sellerProfile.walletBalanceKz
     val minSponsorCost = ProductRepository.SPONSOR_PRICE_1D_DT
     val selectedSponsorCost = ProductRepository.sponsorCostForDays(form.sponsorDays)
+    val totalFilesCount = form.selectedUris.size + form.filebinAttachments.size
+    val remainingFileSlots = (4 - totalFilesCount).coerceAtLeast(0)
 
     LaunchedEffect(isPersonAccount, form.publishDestination) {
         if (isPersonAccount && form.publishDestination != FeedType.COMUNIDADE) {
@@ -328,7 +330,7 @@ fun PublishScreen(
             if (dropped > 0) {
                 Toast.makeText(
                     context,
-                    "Limite de 4 fotos atingido. $dropped foto(s) extra ignorada(s).",
+                    "Limite total de 4 ficheiros atingido. $dropped ficheiro(s) extra ignorado(s).",
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -359,6 +361,14 @@ fun PublishScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        if (form.selectedUris.size + form.filebinAttachments.size >= 4) {
+            Toast.makeText(
+                context,
+                "Limite máximo de 4 ficheiros por publicação atingido.",
+                Toast.LENGTH_SHORT,
+            ).show()
+            return@rememberLauncherForActivityResult
+        }
         val (displayName, mimeType) = ChatFileHelper.resolvePickedFileDetails(context, uri)
         if (FilebinUploadHelper.isDangerousFile(displayName, mimeType)) {
             Toast.makeText(
@@ -471,6 +481,14 @@ fun PublishScreen(
 
     fun launchFilebinPicker(kind: String, mimeTypes: Array<String>) {
         if (isUploadingFilebin || form.isPublishing) return
+        if (remainingFileSlots <= 0) {
+            Toast.makeText(
+                context,
+                "Limite máximo de 4 ficheiros por publicação atingido.",
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
         pendingFilebinKind = kind
         filebinPickerLauncher.launch(mimeTypes)
     }
@@ -664,13 +682,17 @@ fun PublishScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "Fotos (opcional)",
+                                    text = "Mídia e Ficheiros (máx. 4)",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 )
                                 Text(
-                                    text = "${form.selectedUris.size} / 4 fotos",
+                                    text = "$totalFilesCount / 4 ficheiros",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (remainingFileSlots == 0) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                 )
                             }
                             if (form.selectedUris.isNotEmpty()) {
@@ -717,20 +739,19 @@ fun PublishScreen(
                                     }
                                 }
                             }
-                            val socialRemainingSlots = 4 - form.selectedUris.size
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 OutlinedButton(
                                     onClick = {
-                                        if (socialRemainingSlots <= 0) {
-                                            Toast.makeText(context, "Máximo de 4 fotos já atingido.", Toast.LENGTH_SHORT).show()
+                                        if (remainingFileSlots <= 0) {
+                                            Toast.makeText(context, "Limite máximo de 4 ficheiros atingido.", Toast.LENGTH_SHORT).show()
                                         } else {
                                             launchCameraForPhoto()
                                         }
                                     },
-                                    enabled = !form.isPublishing && socialRemainingSlots > 0,
+                                    enabled = !form.isPublishing && remainingFileSlots > 0,
                                     modifier = Modifier
                                         .weight(1f)
                                         .minimumInteractiveComponentSize(),
@@ -741,9 +762,9 @@ fun PublishScreen(
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        if (socialRemainingSlots <= 0) {
-                                            Toast.makeText(context, "Máximo de 4 fotos já atingido.", Toast.LENGTH_SHORT).show()
-                                        } else if (socialRemainingSlots == 1) {
+                                        if (remainingFileSlots <= 0) {
+                                            Toast.makeText(context, "Limite máximo de 4 ficheiros atingido.", Toast.LENGTH_SHORT).show()
+                                        } else if (remainingFileSlots == 1) {
                                             singlePhotoPicker.launch(
                                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                                             )
@@ -753,7 +774,7 @@ fun PublishScreen(
                                             )
                                         }
                                     },
-                                    enabled = !form.isPublishing && socialRemainingSlots > 0,
+                                    enabled = !form.isPublishing && remainingFileSlots > 0,
                                     modifier = Modifier
                                         .weight(1f)
                                         .minimumInteractiveComponentSize(),
@@ -767,6 +788,7 @@ fun PublishScreen(
 
                         PublishFilebinAttachmentsSection(
                             attachments = form.filebinAttachments,
+                            remainingSlots = remainingFileSlots,
                             isUploading = isUploadingFilebin,
                             uploadProgress = filebinUploadProgress,
                             uploadingLabel = filebinUploadLabel,
@@ -1097,16 +1119,16 @@ fun PublishScreen(
                         )
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = if (form.selectedUris.isNotEmpty()) {
+                            color = if (totalFilesCount > 0) {
                                 MaterialTheme.colorScheme.tertiaryContainer
                             } else {
                                 MaterialTheme.colorScheme.secondaryContainer
                             },
                         ) {
                             Text(
-                                text = "${form.selectedUris.size} / 4 ficheiros",
+                                text = "$totalFilesCount / 4 ficheiros",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (form.selectedUris.isNotEmpty()) {
+                                color = if (totalFilesCount > 0) {
                                     MaterialTheme.colorScheme.onTertiaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.onSecondaryContainer
@@ -1213,20 +1235,19 @@ fun PublishScreen(
                             }
                         }
 
-                        val remainingSlots = 4 - form.selectedUris.size
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             OutlinedButton(
                                 onClick = {
-                                    if (remainingSlots <= 0) {
-                                        Toast.makeText(context, "Máximo de 4 fotos já atingido.", Toast.LENGTH_SHORT).show()
+                                    if (remainingFileSlots <= 0) {
+                                        Toast.makeText(context, "Limite máximo de 4 ficheiros atingido.", Toast.LENGTH_SHORT).show()
                                     } else {
                                         launchCameraForPhoto()
                                     }
                                 },
-                                enabled = !form.isPublishing && remainingSlots > 0,
+                                enabled = !form.isPublishing && remainingFileSlots > 0,
                                 modifier = Modifier
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
@@ -1243,9 +1264,9 @@ fun PublishScreen(
 
                             OutlinedButton(
                                 onClick = {
-                                    if (remainingSlots <= 0) {
-                                        Toast.makeText(context, "Máximo de 4 fotos já atingido.", Toast.LENGTH_SHORT).show()
-                                    } else if (remainingSlots == 1) {
+                                    if (remainingFileSlots <= 0) {
+                                        Toast.makeText(context, "Limite máximo de 4 ficheiros atingido.", Toast.LENGTH_SHORT).show()
+                                    } else if (remainingFileSlots == 1) {
                                         singlePhotoPicker.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                                         )
@@ -1255,7 +1276,7 @@ fun PublishScreen(
                                         )
                                     }
                                 },
-                                enabled = !form.isPublishing && remainingSlots > 0,
+                                enabled = !form.isPublishing && remainingFileSlots > 0,
                                 modifier = Modifier
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
@@ -1281,7 +1302,7 @@ fun PublishScreen(
                         )
                         OutlinedButton(
                             onClick = { launchFilebinPicker("AUDIO", arrayOf("audio/*")) },
-                            enabled = !form.isPublishing && !isUploadingFilebin,
+                            enabled = !form.isPublishing && !isUploadingFilebin && remainingFileSlots > 0,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .minimumInteractiveComponentSize()
@@ -1314,7 +1335,7 @@ fun PublishScreen(
                                     ),
                                 )
                             },
-                            enabled = !form.isPublishing && !isUploadingFilebin,
+                            enabled = !form.isPublishing && !isUploadingFilebin && remainingFileSlots > 0,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .minimumInteractiveComponentSize()
@@ -1431,7 +1452,7 @@ fun PublishScreen(
                         ) {
                             OutlinedButton(
                                 onClick = { launchCameraForVideo() },
-                                enabled = !form.isPublishing,
+                                enabled = !form.isPublishing && (remainingFileSlots > 0 || form.selectedUris.isNotEmpty()),
                                 modifier = Modifier
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
@@ -1452,7 +1473,7 @@ fun PublishScreen(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
                                     )
                                 },
-                                enabled = !form.isPublishing,
+                                enabled = !form.isPublishing && (remainingFileSlots > 0 || form.selectedUris.isNotEmpty()),
                                 modifier = Modifier
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
@@ -1473,6 +1494,7 @@ fun PublishScreen(
 
                     PublishFilebinAttachmentsSection(
                         attachments = form.filebinAttachments,
+                        remainingSlots = remainingFileSlots,
                         isUploading = isUploadingFilebin,
                         uploadProgress = filebinUploadProgress,
                         uploadingLabel = filebinUploadLabel,
@@ -1967,6 +1989,7 @@ fun PublishScreen(
 @Composable
 private fun PublishFilebinAttachmentsSection(
     attachments: List<PublishFileAttachment>,
+    remainingSlots: Int,
     isUploading: Boolean,
     uploadProgress: Float,
     uploadingLabel: String,
@@ -1978,12 +2001,17 @@ private fun PublishFilebinAttachmentsSection(
 ) {
     val context = LocalContext.current
     var downloadingUrl by remember { mutableStateOf<String?>(null) }
+    val canAddMore = enabled && remainingSlots > 0
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "Anexar Vídeo, Áudio ou Documentos",
+            text = if (remainingSlots > 0) {
+                "Anexar Vídeo, Áudio ou Documentos ($remainingSlots vaga${if (remainingSlots == 1) "" else "s"} restante${if (remainingSlots == 1) "" else "s"})"
+            } else {
+                "Limite de 4 ficheiros atingido (remova um para anexar outro)"
+            },
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
+            color = if (remainingSlots > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
         )
 
         Row(
@@ -1992,7 +2020,7 @@ private fun PublishFilebinAttachmentsSection(
         ) {
             OutlinedButton(
                 onClick = onAttachVideo,
-                enabled = enabled,
+                enabled = canAddMore,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 modifier = Modifier
                     .weight(1f)
@@ -2010,7 +2038,7 @@ private fun PublishFilebinAttachmentsSection(
 
             OutlinedButton(
                 onClick = onAttachAudio,
-                enabled = enabled,
+                enabled = canAddMore,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 modifier = Modifier
                     .weight(1f)
@@ -2028,7 +2056,7 @@ private fun PublishFilebinAttachmentsSection(
 
             OutlinedButton(
                 onClick = onAttachDocument,
-                enabled = enabled,
+                enabled = canAddMore,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 modifier = Modifier
                     .weight(1f)

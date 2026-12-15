@@ -62,6 +62,7 @@ import com.example.ui.components.AuthorProfileSheetData
 import com.example.ui.components.CommentBubbleCard
 import com.example.ui.components.UnifiedSocialCard
 import com.example.ui.components.inferAuthorAccountTier
+import com.example.ui.components.isAuthorPresentOnline
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -97,9 +98,12 @@ fun SocialPostDetailScreen(
     savedTargetIds: Set<String> = emptySet(),
     connectedPeerNames: Set<String> = emptySet(),
     connectionStatusByPeer: Map<String, String> = emptyMap(),
+    onlineAuthorKeys: Set<String> = emptySet(),
+    isOnline: Boolean = true,
     onConnectAuthor: (SocialFeedPostEntity, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
     onAcceptConnection: (String) -> Unit = {},
     onCancelConnectionRequest: (String) -> Unit = {},
+    onDisconnectAuthor: (String) -> Unit = {},
     onUnfollowAgent: (SocialFeedPostEntity) -> Unit = {},
     onToggleSavePost: (SocialFeedPostEntity) -> Unit = {},
     onEditPost: (SocialFeedPostEntity) -> Unit = {},
@@ -232,11 +236,20 @@ fun SocialPostDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         item(key = "card_${post.id}") {
+                            val isAuthorOnline = isAuthorPresentOnline(
+                                onlineAuthorKeys = onlineAuthorKeys,
+                                authorDeviceId = post.authorId,
+                                authorName = post.authorName,
+                                isSeed = post.isSeed,
+                                isSelf = isOwner,
+                                isLocalDeviceOnline = isOnline,
+                            )
                             UnifiedSocialCard(
                                 post = post,
                                 repository = repository,
                                 isSaved = post.id in savedTargetIds,
                                 isOwner = isOwner,
+                                isAuthorOnline = isAuthorOnline,
                                 currentInviteCode = sellerProfile?.accountNumber.orEmpty(),
                                 onAuthorClick = { showAuthorSheet = true },
                                 onToggleLike = { onToggleLike(post) },
@@ -428,8 +441,10 @@ fun SocialPostDetailScreen(
                             isVerified = isVerifiedBadge,
                             companyNif = if (isOwner) sellerProfile?.companyNif.orEmpty() else "",
                             bio = if (isOwner) sellerProfile?.bio.orEmpty() else "",
+                            maritalStatus = if (isOwner) sellerProfile?.maritalStatus.orEmpty() else "",
                             sourceArea = "Konexão",
                             lookupDeviceId = post.authorId,
+                            lookupContact = if (isOwner) sellerProfile?.contact.orEmpty() else "",
                             postsCount = 1,
                             totalViews = post.viewsCount,
                             totalReactions = post.likesCount + post.dislikesCount,
@@ -440,11 +455,21 @@ fun SocialPostDetailScreen(
                             },
                             isConnected = isConnected,
                             connectionStatus = connStatus,
+                            isOnline = isAuthorPresentOnline(
+                                onlineAuthorKeys = onlineAuthorKeys,
+                                authorDeviceId = post.authorId,
+                                authorName = post.authorName,
+                                authorContact = if (isOwner) sellerProfile?.contact.orEmpty() else "",
+                                isSeed = post.isSeed,
+                                isSelf = isOwner,
+                                isLocalDeviceOnline = isOnline,
+                            ),
                             isSeed = post.isSeed,
                             isSelf = isOwner,
                             onConnect = { onDone -> onConnectAuthor(post, onDone) },
                             onAcceptIncoming = { onAcceptConnection(post.authorName) },
                             onCancelRequest = { onCancelConnectionRequest(post.authorName) },
+                            onDisconnect = { onDisconnectAuthor(post.authorName) },
                             onUnfollowAgent = { onUnfollowAgent(post) },
                             onStartChat = { onOpenTextChat(post) },
                         ),

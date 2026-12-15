@@ -109,6 +109,7 @@ import com.example.ui.components.LinkifiedText
 import com.example.ui.components.PublishAttachmentFeedCard
 import com.example.ui.components.ThreadedCommentsBottomSheet
 import com.example.ui.components.inferAuthorAccountTier
+import com.example.ui.components.isAuthorPresentOnline
 import com.example.util.FormatUtils
 import com.example.util.PublishAttachmentCodec
 import com.example.util.ShareHelper
@@ -148,9 +149,12 @@ fun ProductDetailScreen(
     onRecordView: (String) -> Unit = {},
     connectedPeerNames: Set<String> = emptySet(),
     connectionStatusByPeer: Map<String, String> = emptyMap(),
+    onlineAuthorKeys: Set<String> = emptySet(),
+    isOnline: Boolean = true,
     onConnectSeller: (ProductEntity, (Boolean) -> Unit) -> Unit = { _, onDone -> onDone(false) },
     onAcceptConnection: (String) -> Unit = {},
     onCancelConnectionRequest: (String) -> Unit = {},
+    onDisconnectAuthor: (String) -> Unit = {},
     onOpenTextChat: (ProductEntity) -> Unit = {},
     isLoading: Boolean = false,
     modifier: Modifier = Modifier,
@@ -1003,6 +1007,7 @@ fun ProductDetailScreen(
                 isVerified = product.sellerVerified,
                 companyNif = if (isSelf) sellerProfile?.companyNif.orEmpty() else "",
                 bio = if (isSelf) sellerProfile?.bio.orEmpty() else "",
+                maritalStatus = if (isSelf) sellerProfile?.maritalStatus.orEmpty() else "",
                 sourceArea = "Konexão",
                 lookupContact = product.sellerContact,
                 postsCount = 1,
@@ -1015,10 +1020,19 @@ fun ProductDetailScreen(
                 },
                 isConnected = isConnected,
                 connectionStatus = connStatus,
+                isOnline = isAuthorPresentOnline(
+                    onlineAuthorKeys = onlineAuthorKeys,
+                    authorName = product.sellerName,
+                    authorContact = product.sellerContact,
+                    isSeed = false,
+                    isSelf = isSelf,
+                    isLocalDeviceOnline = isOnline,
+                ),
                 isSelf = isSelf,
                 onConnect = { onDone -> onConnectSeller(product, onDone) },
                 onAcceptIncoming = { onAcceptConnection(product.sellerName) },
                 onCancelRequest = { onCancelConnectionRequest(product.sellerName) },
+                onDisconnect = { onDisconnectAuthor(product.sellerName) },
                 onStartChat = { onOpenTextChat(product) },
             ),
             repository = repository,

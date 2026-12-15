@@ -28,6 +28,7 @@ import com.example.data.ThemeModePreference
 import com.example.util.InputSanitizer
 import com.example.util.LocalNotificationHelper
 import com.example.util.NetworkUtils
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -214,6 +216,9 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     private val _deviceAnalyticsError = MutableStateFlow<String?>(null)
     val deviceAnalyticsError: StateFlow<String?> = _deviceAnalyticsError.asStateFlow()
 
+    private val _onlineAuthorKeys = MutableStateFlow<Set<String>>(emptySet())
+    val onlineAuthorKeysState: StateFlow<Set<String>> = _onlineAuthorKeys.asStateFlow()
+
     init {
         runCatching { LocalNotificationHelper.ensureChannel(application) }
         refreshAppVersionCheck()
@@ -224,7 +229,29 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     refreshAppVersionCheck()
                     refreshAppSettings()
                     launch { runCatching { container.reportDeviceHeartbeat() } }
+                    launch { refreshOnlineAuthorsNow() }
+                } else {
+                    _onlineAuthorKeys.value = emptySet()
                 }
+            }
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                if (isOnlineState.value && repository.isCloudConfigured) {
+                    val prof = sellerProfileState.value
+                    if (prof != null && prof.deviceId.isNotBlank()) {
+                        runCatching {
+                            repository.trackDeviceAnalytics(
+                                deviceId = prof.deviceId,
+                                province = prof.originProvince.ifBlank { "Luanda" },
+                                municipality = prof.originMunicipality.ifBlank { "Luanda" },
+                                appVersion = com.example.BuildConfig.VERSION_NAME,
+                            )
+                        }
+                    }
+                    refreshOnlineAuthorsNow()
+                }
+                delay(45_000L)
             }
         }
         viewModelScope.launch {
@@ -333,6 +360,20 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             }.onFailure { err ->
                 Log.w("AngoMercadoVM", "Falha em trackDeviceInstall: ${err.message}")
             }
+        }
+    }
+
+    private suspend fun refreshOnlineAuthorsNow() {
+        runCatching {
+            val remoteKeys = repository.fetchOnlineAuthorKeys().toMutableSet()
+            val current = sellerProfileState.value
+            if (current != null && isOnlineState.value) {
+                if (current.deviceId.isNotBlank()) remoteKeys.add(current.deviceId.trim().lowercase())
+                if (current.name.isNotBlank()) remoteKeys.add("name:${current.name.trim().lowercase()}")
+                val digits = current.contact.filter { it.isDigit() }
+                if (digits.length >= 9) remoteKeys.add("phone:${digits.takeLast(9)}")
+            }
+            _onlineAuthorKeys.value = remoteKeys
         }
     }
 
@@ -598,10 +639,24 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun updateSellerBio(bio: String, onResult: (Result<Unit>) -> Unit = {}) {
+    fun updateSellerBio(
+        bio: String,
+        maritalStatus: String? = null,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
         viewModelScope.launch {
             val res = runCatching {
-                repository.updateSellerBio(bio)
+                repository.updateSellerBio(bio, maritalStatus)
+                Unit
+            }
+            onResult(res)
+        }
+    }
+
+    fun updateSellerMaritalStatus(maritalStatus: String, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch {
+            val res = runCatching {
+                repository.updateSellerMaritalStatus(maritalStatus)
                 Unit
             }
             onResult(res)

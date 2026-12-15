@@ -74,7 +74,10 @@ object CopyWritingPsychologyHelper {
             .filter { it.isNotEmpty() }
 
         val sourceLineIndex = paragraphs.indexOfLast {
-            it.startsWith("📰 Fonte:", ignoreCase = true) || it.startsWith("Fonte:", ignoreCase = true)
+            it.startsWith("📰 Fonte:", ignoreCase = true) ||
+                it.startsWith("Fonte:", ignoreCase = true) ||
+                it.startsWith("📰 Source:", ignoreCase = true) ||
+                it.startsWith("Source:", ignoreCase = true)
         }
 
         val hasQuestionOrCta = paragraphs.any { p ->
@@ -100,12 +103,36 @@ object CopyWritingPsychologyHelper {
     fun formatNewsWithFormulaAndSource(
         article: RealNewsArticle,
         formula: RetentionFormula,
+        language: String = "pt",
     ): Pair<String, String> {
         val headline = article.title.trim().replace(Regex("\\s+"), " ")
         val summary = article.summary
             .trim()
             .replace(Regex("\\s+"), " ")
             .ifBlank { headline }
+
+        if (language.equals("en", ignoreCase = true)) {
+            val sourceCitation = "📰 Source: ${article.sourceName.trim()}"
+            val body = when (formula) {
+                RetentionFormula.CONTRADICTION ->
+                    "Many assume this topic barely affects their week, yet the facts tell another story.\n\n" +
+                        "$headline. $summary\n\n" +
+                        "How could this shift impact your plans?\n\n" +
+                        sourceCitation
+
+                RetentionFormula.PROBLEM_CONSEQUENCE_SOLUTION ->
+                    "Watch the immediate impact behind this headline: $headline.\n\n" +
+                        "$summary Ignoring early signals often brings higher costs later — following verified reports helps people prepare in advance.\n\n" +
+                        sourceCitation
+
+                else ->
+                    "Facing \"$headline\", there are two paths: react at the last minute or prepare early using verified facts.\n\n" +
+                        "$summary Checking trusted updates before deciding makes all the difference. Which approach fits best?\n\n" +
+                        sourceCitation
+            }
+            return headline to body
+        }
+
         val sourceCitation = "📰 Fonte: ${article.sourceName.trim()}"
 
         val body = when (formula) {

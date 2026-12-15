@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -67,10 +68,7 @@ import com.example.util.FilebinUploadHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
-import java.io.FileOutputStream
 
 enum class SmartMediaType {
     VIDEO, AUDIO, DOCUMENT, PHOTO, UNKNOWN
@@ -147,9 +145,9 @@ private fun resolveEffectiveMimeType(fileName: String, providedMime: String?): S
 
 /**
  * Componente SmartMediaView para lidar com Vídeo, Áudio e Documentos de forma segura e elegante.
- * - Nunca exibe referências a servidores externos; usa apenas mensagens genéricas Konexão.
- * - Bloqueia executáveis (.exe, .apk, .bat) e inspeciona arquivos .zip antes de disponibilizar.
- * - Imagens e capas de vídeo usam contentScale = ContentScale.Crop e alignment = Alignment.TopCenter.
+ * - Reutiliza o mesmo mecanismo de download com CookieJar + retries do Chat.
+ * - Extrai e armazena localmente a capa dos vídeos para exibição no fundo do cartão principal.
+ * - Bloqueia executáveis e inspeciona arquivos .zip antes de disponibilizar.
  */
 @Composable
 fun SmartMediaView(
@@ -190,7 +188,12 @@ fun SmartMediaView(
     }
 
     var isDownloaded by remember(localFile?.absolutePath) {
-        mutableStateOf(localFile != null && localFile.exists() && localFile.length() > 0L)
+        mutableStateOf(
+            localFile != null &&
+                localFile.exists() &&
+                localFile.length() > 0L &&
+                !FilebinUploadHelper.isHtmlInterstitialFile(localFile, effectiveName),
+        )
     }
     var isDownloading by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
@@ -198,6 +201,65 @@ fun SmartMediaView(
     var showVideoPlayerDialog by remember { mutableStateOf(false) }
     var isPlayingAudio by remember { mutableStateOf(false) }
     var activeAudioPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    // Resolução de capa do vídeo (cache local ou download seguro com CookieJar + extração via MediaMetadataRetriever)
+    var resolvedVideoCoverFile by remember(thumbnailPath, localFile?.absolutePath) {
+        mutableStateOf<File?>(null)
+    }
+
+    androidx.compose.runtime.LaunchedEffect(mediaType, thumbnailPath, isDownloaded, localFile?.absolutePath) {
+        if (mediaType != SmartMediaType.VIDEO) return@LaunchedEffect
+        val cleanThumb = thumbnailPath.trim()
+        val isThumbHttp = cleanThumb.startsWith("http://") || cleanThumb.startsWith("https://")
+        val foundCover = withContext(Dispatchers.IO) {
+            when {
+                cleanThumb.isNotBlank() && !isThumbHttp -> {
+                    repository?.resolveMediaFile(cleanThumb)?.takeIf { it.exists() && it.length() > 0L }
+                        ?: File(mediaDir, cleanThumb).takeIf { it.exists() && it.length() > 0L }
+                }
+                cleanThumb.isNotBlank() && isThumbHttp -> {
+                    val coverCacheFile = File(mediaDir, "vid_cover_${cleanThumb.hashCode().toUInt()}.jpg")
+                    if (coverCacheFile.exists() &&
+                        coverCacheFile.length() > 0L &&
+                        !FilebinUploadHelper.isHtmlInterstitialFile(coverCacheFile, "cover.jpg")
+                    ) {
+                        coverCacheFile
+                    } else {
+                        runCatching { coverCacheFile.delete() }
+                        val res = FilebinUploadHelper.downloadFileWithRetry(
+                            url = cleanThumb,
+                            destFile = coverCacheFile,
+                            expectedFileName = "cover.jpg",
+                            expectedMimeType = "image/jpeg",
+                        )
+                        res.getOrNull()?.takeIf { it.exists() && it.length() > 0L }
+                    }
+                }
+                else -> null
+            } ?: run {
+                val targetVideo = localFile
+                if (isDownloaded && targetVideo != null && targetVideo.exists() && targetVideo.length() > 0L) {
+                    val cachedExtracted = File(mediaDir, "vid_frame_${targetVideo.name.hashCode().toUInt()}.jpg")
+                    if (cachedExtracted.exists() && cachedExtracted.length() > 0L) {
+                        cachedExtracted
+                    } else {
+                        ChatFileHelper.extractVideoThumbnailToMediaDir(context, targetVideo)?.let { extracted ->
+                            runCatching {
+                                extracted.copyTo(cachedExtracted, overwrite = true)
+                                extracted.delete()
+                            }
+                            cachedExtracted.takeIf { it.exists() && it.length() > 0L } ?: extracted
+                        }
+                    }
+                } else {
+                    null
+                }
+            }
+        }
+        if (foundCover != null) {
+            resolvedVideoCoverFile = foundCover
+        }
+    }
 
     DisposableEffect(localFile?.absolutePath) {
         onDispose {
@@ -246,62 +308,28 @@ fun SmartMediaView(
         Toast.makeText(context, "A descarregar...", Toast.LENGTH_SHORT).show()
 
         coroutineScope.launch(Dispatchers.IO) {
-            var tempPartFile: File? = null
-            try {
-                val client = OkHttpClient.Builder().build()
-                val request = Request.Builder().url(trimmed).get().build()
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) throw IllegalStateException("Erro ao descarregar (${response.code})")
-                    val body = response.body ?: throw IllegalStateException("Resposta vazia do servidor")
-                    val total = body.contentLength().coerceAtLeast(1L)
-                    val target = localFile ?: File(mediaDir, "downloaded_${System.currentTimeMillis()}")
-                    target.parentFile?.mkdirs()
-                    tempPartFile = File(target.parentFile, "${target.name}.part")
-
-                    FileOutputStream(tempPartFile).use { output ->
-                        val input = body.byteStream()
-                        val buffer = ByteArray(8192)
-                        var bytesRead: Int
-                        var downloaded = 0L
-                        while (input.read(buffer).also { bytesRead = it } != -1) {
-                            output.write(buffer, 0, bytesRead)
-                            downloaded += bytesRead
-                            downloadProgress = (downloaded.toFloat() / total.toFloat()).coerceIn(0.05f, 0.99f)
-                        }
-                        output.flush()
-                    }
-
-                    val checkPart = tempPartFile!!
-                    if (!checkPart.exists() || checkPart.length() <= 0L) {
-                        throw IllegalStateException("Ficheiro descarregado vazio.")
-                    }
-                    if (FilebinUploadHelper.isDangerousFile(effectiveName, mimeType) ||
-                        FilebinUploadHelper.isHtmlInterstitialFile(checkPart, effectiveName) ||
-                        FilebinUploadHelper.containsDangerousZipContent(checkPart, effectiveName)
-                    ) {
-                        checkPart.delete()
-                        throw IllegalStateException("Ficheiro bloqueado por conter conteúdo executável ou inválido.")
-                    }
-
-                    if (target.exists()) target.delete()
-                    if (!checkPart.renameTo(target)) {
-                        checkPart.copyTo(target, overwrite = true)
-                        checkPart.delete()
-                    }
-
-                    withContext(Dispatchers.Main) {
-                        isDownloading = false
-                        isDownloaded = true
-                        downloadProgress = 1f
-                        Toast.makeText(context, "Guardado localmente com sucesso!", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } catch (e: Exception) {
-                tempPartFile?.delete()
-                withContext(Dispatchers.Main) {
+            val target = localFile ?: File(mediaDir, "downloaded_${System.currentTimeMillis()}")
+            val result = FilebinUploadHelper.downloadFileWithRetry(
+                url = trimmed,
+                destFile = target,
+                expectedFileName = effectiveName,
+                expectedMimeType = mimeType,
+                onProgress = { prog -> downloadProgress = prog },
+            )
+            withContext(Dispatchers.Main) {
+                result.onSuccess {
+                    isDownloading = false
+                    isDownloaded = true
+                    downloadProgress = 1f
+                    Toast.makeText(context, "Guardado localmente com sucesso!", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
                     isDownloading = false
                     downloadProgress = 0f
-                    Toast.makeText(context, "Falha ao descarregar: ${e.message ?: "verifique a ligação"}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        "Falha ao descarregar: ${err.message ?: "verifique a ligação"}",
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
             }
         }
@@ -449,35 +477,34 @@ fun SmartMediaView(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black),
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xFF1A2236), Color(0xFF0B0F1A)),
+                            ),
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val isThumbHttp = thumbnailPath.startsWith("http://") || thumbnailPath.startsWith("https://")
-                    val previewModel: Any? = remember(localFile, thumbnailPath, isThumbHttp, mediaDir, repository) {
-                        when {
-                            thumbnailPath.isNotBlank() && isThumbHttp -> thumbnailPath
-                            thumbnailPath.isNotBlank() -> {
-                                repository?.resolveMediaFile(thumbnailPath)?.takeIf { it.exists() }
-                                    ?: File(mediaDir, thumbnailPath).takeIf { it.exists() }
-                                    ?: localFile?.takeIf { it.exists() }
-                            }
-                            localFile != null && localFile.exists() -> localFile
-                            else -> null
-                        }
-                    }
-                    if (previewModel != null) {
+                    val fallbackLocalCover = resolvedVideoCoverFile
+                    if (fallbackLocalCover != null && fallbackLocalCover.exists()) {
                         AsyncImage(
-                            model = ImageRequest.Builder(context).data(previewModel).crossfade(true).build(),
+                            model = ImageRequest.Builder(context).data(fallbackLocalCover).crossfade(true).build(),
                             contentDescription = "Capa do vídeo $effectiveName",
                             contentScale = ContentScale.Crop,
                             alignment = Alignment.TopCenter,
                             modifier = Modifier.fillMaxSize(),
                         )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.08f),
+                            modifier = Modifier.size(120.dp),
+                        )
                     }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.42f)),
+                            .background(Color.Black.copy(alpha = if (fallbackLocalCover != null) 0.28f else 0.15f)),
                     )
 
                     Column(

@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -256,6 +257,7 @@ fun AngoMercadoApp(
     val isInitialFeedsLoading by comunidadeViewModel.isInitialFeedsLoadingState.collectAsStateWithLifecycle()
     val isRefreshingFeeds by comunidadeViewModel.isRefreshingFeedsState.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnlineState.collectAsStateWithLifecycle()
+    val onlineAuthorKeys by viewModel.onlineAuthorKeysState.collectAsStateWithLifecycle()
     val isBluetoothP2pActive by viewModel.isBluetoothP2pActiveState.collectAsStateWithLifecycle()
     val onboardingCompleted by viewModel.onboardingCompletedState.collectAsStateWithLifecycle()
     val latestAppVersion by viewModel.latestAppVersion.collectAsStateWithLifecycle()
@@ -354,12 +356,27 @@ fun AngoMercadoApp(
             requestDeviceProvincePermission()
         }
     }
+    var homeFilterResetNonce by remember { mutableIntStateOf(0) }
+
+    fun resetAllSearchAndFilters() {
+        mercadoViewModel.clearAllFiltersAndSearch()
+        viewModel.setSearchBarOpen(false)
+        homeFilterResetNonce += 1
+    }
+
+    var previousRoute by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(currentRoute) {
+        val wasDetailRoute = previousRoute == AppRoutes.ROUTE_DETAIL_PATTERN ||
+            previousRoute == AppRoutes.ROUTE_SOCIAL_DETAIL_PATTERN
+        previousRoute = currentRoute
         isGlobeMenuExpanded = false
         when (currentRoute) {
             AppRoutes.ROUTE_HOME, AppRoutes.ROUTE_VITRINE -> lastFeedContext = "MERCADO"
             AppRoutes.ROUTE_COMUNIDADE -> lastFeedContext = FeedType.COMUNIDADE
             AppRoutes.ROUTE_MUNDO -> lastFeedContext = FeedType.MUNDO
+        }
+        if (wasDetailRoute && currentRoute == AppRoutes.ROUTE_HOME) {
+            resetAllSearchAndFilters()
         }
     }
     val isDetailRoute = currentRoute == AppRoutes.ROUTE_DETAIL_PATTERN ||
@@ -522,6 +539,7 @@ fun AngoMercadoApp(
                 topBar = {
                     if (showTopKonexaoChrome) {
                         val hasActiveFilter = vitrineState.searchQuery.isNotBlank() ||
+                            searchDraft.isNotBlank() ||
                             selectedProvince != "Todas" ||
                             selectedMunicipality != "Todos"
                         KonexaoTopBar(
@@ -572,6 +590,8 @@ fun AngoMercadoApp(
                                     selectedProvince = selectedProvince,
                                     selectedMunicipality = selectedMunicipality,
                                     searchQuery = vitrineState.searchQuery,
+                                    hasActiveSearchDraft = searchDraft.isNotBlank(),
+                                    filterResetNonce = homeFilterResetNonce,
                                     viewerProvince = if (selectedProvince != "Todas") selectedProvince else communityProvince,
                                     viewerMunicipality = if (selectedMunicipality != "Todos") {
                                         selectedMunicipality
@@ -582,13 +602,11 @@ fun AngoMercadoApp(
                                     isSearchBarOpen = isSearchBarOpen,
                                     onCollapseSearchKeepText = viewModel::collapseSearchBarKeepText,
                                     onProvinceSelected = mercadoViewModel::onProvinceSelected,
-                                    onClearAllFilters = {
-                                        mercadoViewModel.clearSearch()
-                                        mercadoViewModel.onProvinceSelected("Todas")
-                                    },
+                                    onClearAllFilters = { resetAllSearchAndFilters() },
                                     isInitialLoading = isInitialFeedsLoading || vitrineState.isInitialLoading,
                                     isRefreshing = isRefreshingFeeds || vitrineState.isRefreshing,
                                     onRefresh = {
+                                        resetAllSearchAndFilters()
                                         viewModel.refreshAppVersionCheck()
                                         comunidadeViewModel.refreshFeeds()
                                         mercadoViewModel.refreshVitrine { count ->
@@ -717,6 +735,7 @@ fun AngoMercadoApp(
                                     },
                                     onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
                                     onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
+                                    onDisconnectAuthor = comunidadeViewModel::disconnectByPeerName,
                                     onGoToPublish = {
                                         val dest = if (sellerProfile?.isPersonAccount() == true) {
                                             FeedType.COMUNIDADE
@@ -733,6 +752,7 @@ fun AngoMercadoApp(
                                     savedTargetIds = savedTargetIds,
                                     connectedPeerNames = connectedPeerNames,
                                     connectionStatusByPeer = connectionStatusByPeer,
+                                    onlineAuthorKeys = onlineAuthorKeys,
                                     isOnline = isOnline,
                                     isBluetoothP2pActive = isBluetoothP2pActive,
                                     latestAppVersion = latestAppVersion,
@@ -797,6 +817,8 @@ fun AngoMercadoApp(
                                 savedTargetIds = savedTargetIds,
                                 connectedPeerNames = connectedPeerNames,
                                 connectionStatusByPeer = connectionStatusByPeer,
+                                onlineAuthorKeys = onlineAuthorKeys,
+                                isOnline = isOnline,
                                 onConnectSeller = { prod, onDone ->
                                     comunidadeViewModel.connectWithPeer(
                                         peerName = prod.sellerName,
@@ -808,6 +830,7 @@ fun AngoMercadoApp(
                                 },
                                 onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
                                 onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
+                                onDisconnectAuthor = comunidadeViewModel::disconnectByPeerName,
                                 onToggleSaveProduct = { prod ->
                                     comunidadeViewModel.toggleSaveItem(
                                         targetId = prod.id,
@@ -877,6 +900,8 @@ fun AngoMercadoApp(
                                 savedTargetIds = savedTargetIds,
                                 connectedPeerNames = connectedPeerNames,
                                 connectionStatusByPeer = connectionStatusByPeer,
+                                onlineAuthorKeys = onlineAuthorKeys,
+                                isOnline = isOnline,
                                 onToggleSavePost = { post ->
                                     comunidadeViewModel.toggleSaveItem(
                                         targetId = post.id,
@@ -898,6 +923,7 @@ fun AngoMercadoApp(
                                 },
                                 onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
                                 onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
+                                onDisconnectAuthor = comunidadeViewModel::disconnectByPeerName,
                                 onUnfollowAgent = { post ->
                                     comunidadeViewModel.unfollowAgent(post.authorName)
                                 },
@@ -1050,6 +1076,8 @@ fun AngoMercadoApp(
                                 savedTargetIds = savedTargetIds,
                                 connectedPeerNames = connectedPeerNames,
                                 connectionStatusByPeer = connectionStatusByPeer,
+                                onlineAuthorKeys = onlineAuthorKeys,
+                                isOnline = isOnline,
                                 onToggleSavePost = { post ->
                                     comunidadeViewModel.toggleSaveItem(
                                         targetId = post.id,
@@ -1071,6 +1099,7 @@ fun AngoMercadoApp(
                                 },
                                 onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
                                 onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
+                                onDisconnectAuthor = comunidadeViewModel::disconnectByPeerName,
                                 onUnfollowAgent = { post ->
                                     comunidadeViewModel.unfollowAgent(post.authorName)
                                 },
@@ -1327,7 +1356,10 @@ fun AngoMercadoApp(
                                 onOpenAdmin = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
                                 initialFeedContext = lastFeedContext,
                                 onUpdateBasicAvatar = viewModel::updateBasicAvatar,
-                                onUpdateSellerBio = viewModel::updateSellerBio,
+                                onUpdateSellerBio = { bio, onDone ->
+                                    viewModel.updateSellerBio(bio = bio, onResult = onDone)
+                                },
+                                onUpdateSellerMaritalStatus = viewModel::updateSellerMaritalStatus,
                                 onSubmitBi = carteiraViewModel::submitBiVerification,
                             )
                         }
@@ -1379,6 +1411,8 @@ fun AngoMercadoApp(
                                 onRecordView = mercadoViewModel::recordProductView,
                                 connectedPeerNames = connectedPeerNames,
                                 connectionStatusByPeer = connectionStatusByPeer,
+                                onlineAuthorKeys = onlineAuthorKeys,
+                                isOnline = isOnline,
                                 onConnectSeller = { prod, onDone ->
                                     comunidadeViewModel.connectWithPeer(
                                         peerName = prod.sellerName,
@@ -1390,6 +1424,7 @@ fun AngoMercadoApp(
                                 },
                                 onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
                                 onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
+                                onDisconnectAuthor = comunidadeViewModel::disconnectByPeerName,
                                 onOpenTextChat = { targetProduct ->
                                     comunidadeViewModel.openMarketTextChat(
                                         product = targetProduct,
@@ -1465,6 +1500,8 @@ fun AngoMercadoApp(
                                 savedTargetIds = savedTargetIds,
                                 connectedPeerNames = connectedPeerNames,
                                 connectionStatusByPeer = connectionStatusByPeer,
+                                onlineAuthorKeys = onlineAuthorKeys,
+                                isOnline = isOnline,
                                 onConnectAuthor = { targetPost, onDone ->
                                     comunidadeViewModel.connectWithPeer(
                                         peerName = targetPost.authorName,
@@ -1477,6 +1514,7 @@ fun AngoMercadoApp(
                                 },
                                 onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
                                 onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
+                                onDisconnectAuthor = comunidadeViewModel::disconnectByPeerName,
                                 onUnfollowAgent = { targetPost ->
                                     comunidadeViewModel.unfollowAgent(targetPost.authorName)
                                 },
@@ -1525,7 +1563,9 @@ fun AngoMercadoApp(
                                 showBackButton = true,
                                 onSubmitBi = carteiraViewModel::submitBiVerification,
                                 onUpdateBasicAvatar = viewModel::updateBasicAvatar,
-                                onUpdateSellerBio = viewModel::updateSellerBio,
+                                onUpdateSellerBio = { bio, onDone ->
+                                    viewModel.updateSellerBio(bio = bio, onResult = onDone)
+                                },
                                 onSubmitWalletTopUp = carteiraViewModel::submitWalletTopUp,
                                 onTransferDt = carteiraViewModel::transferDtToAccount,
                                 onFindRecipientByAccount = carteiraViewModel::findRecipientByAccount,
@@ -1607,15 +1647,11 @@ fun AngoMercadoApp(
                             socialPosts = (comunidadePosts + mundoPosts).distinctBy { it.id },
                             repository = viewModel.repository,
                             onProductClick = { pid ->
-                                mercadoViewModel.clearSearch()
-                                mercadoViewModel.onProvinceSelected("Todas")
-                                viewModel.setSearchBarOpen(false)
+                                resetAllSearchAndFilters()
                                 navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=false")
                             },
                             onSocialPostClick = { post ->
-                                mercadoViewModel.clearSearch()
-                                mercadoViewModel.onProvinceSelected("Todas")
-                                viewModel.setSearchBarOpen(false)
+                                resetAllSearchAndFilters()
                                 navController.navigate("${AppRoutes.ROUTE_SOCIAL_DETAIL}/${post.id}?openComments=false")
                             },
                             onClose = { viewModel.setSearchBarOpen(false) },
@@ -1630,8 +1666,12 @@ fun AngoMercadoApp(
                 isCommercial = sellerProfile?.isStoreAccount() == true,
                 isExpanded = isGlobeMenuExpanded,
                 onExpandedChange = { isGlobeMenuExpanded = it },
-                onGoHome = { goHomeFast() },
+                onGoHome = {
+                    resetAllSearchAndFilters()
+                    goHomeFast()
+                },
                 onRefreshHome = {
+                    resetAllSearchAndFilters()
                     comunidadeViewModel.refreshFeeds()
                     mercadoViewModel.refreshVitrine { count ->
                         scope.launch {

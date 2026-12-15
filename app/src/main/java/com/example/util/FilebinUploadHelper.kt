@@ -14,6 +14,7 @@ import okio.BufferedSink
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -34,7 +35,10 @@ object FilebinUploadHelper {
     private const val FILEBIN_BASE_URL = "https://filebin.net"
     private const val CHUNK_SIZE_BYTES = 8 * 1024 // 8KB
 
-    private val BLOCKED_EXTENSIONS = setOf("exe", "apk", "bat")
+    private val BLOCKED_EXTENSIONS = setOf(
+        "exe", "apk", "bat", "cmd", "sh", "msi", "vbs",
+        "jar", "dex", "so", "scr", "com", "pif", "ps1", "hta", "cpl",
+    )
     private val BLOCKED_MIME_TYPES = setOf(
         "application/vnd.android.package-archive",
         "application/x-msdownload",
@@ -42,6 +46,10 @@ object FilebinUploadHelper {
         "application/x-msdos-program",
         "application/x-bat",
         "application/bat",
+        "application/x-sh",
+        "application/x-shellscript",
+        "application/java-archive",
+        "application/x-msi",
     )
 
     private val uploadExecutor = Executors.newCachedThreadPool()
@@ -73,6 +81,8 @@ object FilebinUploadHelper {
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .cookieJar(inMemoryCookieJar)
+            .followRedirects(true)
+            .followSslRedirects(true)
             .connectTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(120, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
@@ -80,10 +90,114 @@ object FilebinUploadHelper {
     }
 
     /**
-     * Verifica se o ficheiro possui extensão ou MIME perigoso (.exe, .apk, .bat).
+     * Descarrega um ficheiro usando CookieJar persistente em memória, redirecionamentos S3,
+     * cabeçalhos de navegador e segunda tentativa automática caso o servidor devolva
+     * página HTML intersticial (mesmo mecanismo usado com sucesso no Chat).
+     */
+    fun downloadFileWithRetry(
+        url: String,
+        destFile: File,
+        expectedFileName: String,
+        expectedMimeType: String? = null,
+        onProgress: (Float) -> Unit = {},
+    ): Result<File> {
+        if (isDangerousFile(expectedFileName, expectedMimeType)) {
+            return Result.failure(
+                SecurityException("Ficheiro bloqueado por segurança (extensão não permitida)."),
+            )
+        }
+
+        destFile.parentFile?.mkdirs()
+        val tempFile = File(destFile.parentFile, "${destFile.name}.${System.currentTimeMillis()}.part")
+
+        return try {
+            fun executeAttempt(): Boolean {
+                if (tempFile.exists()) tempFile.delete()
+                val request = Request.Builder()
+                    .url(url)
+                    .header(
+                        "User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                    )
+                    .header("Accept", "application/octet-stream, */*")
+                    .get()
+                    .build()
+
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return false
+                    val contentType = response.header("Content-Type").orEmpty().lowercase()
+                    val expectedExt = expectedFileName.trim().lowercase().substringAfterLast('.', "")
+                    if (contentType.contains("text/html") && expectedExt != "html" && expectedExt != "htm") {
+                        return false
+                    }
+                    val body = response.body ?: return false
+                    val total = body.contentLength().coerceAtLeast(1L)
+                    body.byteStream().use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buffer = ByteArray(8 * 1024)
+                            var bytesRead: Int
+                            var downloaded = 0L
+                            while (input.read(buffer).also { bytesRead = it } != -1) {
+                                output.write(buffer, 0, bytesRead)
+                                downloaded += bytesRead
+                                onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0.05f, 0.99f))
+                            }
+                            output.flush()
+                        }
+                    }
+                    return tempFile.exists() && tempFile.length() > 0L
+                }
+            }
+
+            var success = executeAttempt()
+            if (!success || isHtmlInterstitialFile(tempFile, expectedFileName)) {
+                success = executeAttempt()
+            }
+
+            if (!success || !tempFile.exists() || tempFile.length() <= 0L) {
+                tempFile.delete()
+                return Result.failure(
+                    IllegalStateException("Link expirado ou bloqueado pelo servidor Konexão."),
+                )
+            }
+
+            if (isHtmlInterstitialFile(tempFile, expectedFileName)) {
+                tempFile.delete()
+                return Result.failure(
+                    IllegalStateException("Link expirado ou bloqueado pelo servidor Konexão."),
+                )
+            }
+
+            if (isDangerousFile(expectedFileName, expectedMimeType) ||
+                containsDangerousZipContent(tempFile, expectedFileName)
+            ) {
+                tempFile.delete()
+                return Result.failure(
+                    SecurityException("Ficheiro bloqueado por conter conteúdo executável proibido."),
+                )
+            }
+
+            if (destFile.exists()) destFile.delete()
+            if (!tempFile.renameTo(destFile)) {
+                tempFile.copyTo(destFile, overwrite = true)
+                tempFile.delete()
+            }
+            onProgress(1f)
+            Result.success(destFile)
+        } catch (e: Exception) {
+            tempFile.delete()
+            val safeMsg = (e.message ?: "verifique a ligação")
+                .replace(Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE), "servidor Konexão")
+                .replace(Regex("filebin(\\.net)?", RegexOption.IGNORE_CASE), "servidor Konexão")
+            Result.failure(IllegalStateException(safeMsg))
+        }
+    }
+
+    /**
+     * Verifica se o ficheiro possui extensão ou MIME perigoso (.exe, .apk, .bat, etc.).
      */
     fun isDangerousFile(filename: String, mimeType: String? = null): Boolean {
-        val cleanName = filename.trim().lowercase()
+        val cleanName = filename.trim().substringBefore('?').substringBefore('#').lowercase()
         val ext = cleanName.substringAfterLast('.', "")
         if (ext in BLOCKED_EXTENSIONS) return true
         val cleanMime = mimeType?.trim()?.lowercase().orEmpty()

@@ -1735,6 +1735,18 @@ private fun SellerAuthFlowContent(
                                     neighborhood = neighborhood.trim(),
                                     ownerName = fullName.trim(),
                                 )
+                                SellerProfileExtrasStore.saveForSeller(
+                                    context = context,
+                                    seller = SellerProfileEntity(
+                                        name = effectiveName,
+                                        contact = contact.trim(),
+                                        originProvince = province.trim(),
+                                        originMunicipality = municipality.trim(),
+                                        targetProvince = province.trim(),
+                                        targetMunicipality = municipality.trim(),
+                                    ),
+                                    extras = profileExtras,
+                                )
                                 onRegisterSeller(
                                     effectiveTier,
                                     effectiveName,

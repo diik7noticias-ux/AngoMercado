@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BluetoothConnected
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material3.AlertDialog
@@ -109,6 +110,7 @@ import com.example.ui.components.ProductSocialCard
 import com.example.ui.components.ThreadedCommentsBottomSheet
 import com.example.ui.components.UnifiedSocialCard
 import com.example.ui.components.inferAuthorAccountTier
+import com.example.ui.components.isAuthorPresentOnline
 import com.example.util.PublishAttachmentCodec
 import kotlinx.coroutines.flow.Flow
 import java.text.Normalizer
@@ -631,6 +633,8 @@ fun HomeScreen(
     selectedProvince: String,
     selectedMunicipality: String,
     searchQuery: String,
+    hasActiveSearchDraft: Boolean = false,
+    filterResetNonce: Int = 0,
     viewerProvince: String,
     viewerMunicipality: String,
     isSearchBarOpen: Boolean,
@@ -686,6 +690,7 @@ fun HomeScreen(
     onReportSocial: (SocialFeedPostEntity) -> Unit,
     onAcceptConnection: (String) -> Unit,
     onCancelConnectionRequest: (String) -> Unit,
+    onDisconnectAuthor: (String) -> Unit = {},
     onGoToPublish: () -> Unit,
     guestCommenter: GuestCommenterMemory,
     deviceProvince: String?,
@@ -694,6 +699,7 @@ fun HomeScreen(
     savedTargetIds: Set<String>,
     connectedPeerNames: Set<String>,
     connectionStatusByPeer: Map<String, String>,
+    onlineAuthorKeys: Set<String> = emptySet(),
     isOnline: Boolean = true,
     isBluetoothP2pActive: Boolean = false,
     latestAppVersion: AppVersionInfo? = null,
@@ -750,6 +756,21 @@ fun HomeScreen(
         selectedSubcategory = null
         onClearAllFilters()
     }
+
+    LaunchedEffect(filterResetNonce) {
+        if (filterResetNonce > 0) {
+            selectedCategory = HomeCategoryFilter.ALL
+            selectedSubcategory = null
+            runCatching { listState.scrollToItem(0) }
+        }
+    }
+
+    val hasAnyHomeFilter = selectedProvince != "Todas" ||
+        selectedMunicipality != "Todos" ||
+        searchQuery.isNotBlank() ||
+        hasActiveSearchDraft ||
+        selectedCategory != HomeCategoryFilter.ALL ||
+        selectedSubcategory != null
 
     val unifiedItems = remember(
         products,
@@ -911,6 +932,35 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.testTag("home_category_level1_row"),
                 ) {
+                    if (hasAnyHomeFilter) {
+                        item(key = "home_clear_filters_chip") {
+                            FilterChip(
+                                selected = true,
+                                onClick = resetHomeFiltersAndSearch,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.FilterAltOff,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = "Limpar filtro",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
+                                ),
+                                modifier = Modifier.testTag("home_clear_filters_chip"),
+                            )
+                        }
+                    }
                     items(HomeCategoryFilter.level1Options, key = { it }) { category ->
                         val selected = selectedCategory == category
                         FilterChip(
@@ -1049,11 +1099,7 @@ fun HomeScreen(
                             textAlign = TextAlign.Center,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (selectedProvince != "Todas" ||
-                                selectedCategory != HomeCategoryFilter.ALL ||
-                                selectedSubcategory != null ||
-                                searchQuery.isNotBlank()
-                            ) {
+                            if (hasAnyHomeFilter) {
                                 OutlinedButton(
                                     onClick = resetHomeFiltersAndSearch,
                                     modifier = Modifier.minimumInteractiveComponentSize(),
@@ -1091,17 +1137,22 @@ fun HomeScreen(
                                             (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(product.sellerName, ignoreCase = true))
                                         )
                                 }
+                                val isAuthorOnline = isAuthorPresentOnline(
+                                    onlineAuthorKeys = onlineAuthorKeys,
+                                    authorName = product.sellerName,
+                                    authorContact = product.sellerContact,
+                                    isSeed = false,
+                                    isSelf = isOwner,
+                                    isLocalDeviceOnline = isOnline,
+                                )
                                 ProductSocialCard(
                                     product = product,
                                     repository = repository,
                                     isOwner = isOwner,
                                     isSaved = product.id in savedTargetIds,
+                                    isAuthorOnline = isAuthorOnline,
                                     currentInviteCode = sellerProfile?.accountNumber.orEmpty(),
-                                    onClick = {
-                                        onRecordProductView(product.id)
-                                        resetHomeFiltersAndSearch()
-                                        onProductClick(product.id)
-                                    },
+                                    onClick = null,
                                     onAuthorClick = {
                                         onRecordProductView(product.id)
                                         activeAuthorProduct = product
@@ -1132,11 +1183,20 @@ fun HomeScreen(
                                     (post.authorId.isNotBlank() && post.authorId == sellerProfile.deviceId) ||
                                         (sellerProfile.name.isNotBlank() && sellerProfile.name.equals(post.authorName, ignoreCase = true))
                                     )
+                                val isAuthorOnline = isAuthorPresentOnline(
+                                    onlineAuthorKeys = onlineAuthorKeys,
+                                    authorDeviceId = post.authorId,
+                                    authorName = post.authorName,
+                                    isSeed = post.isSeed,
+                                    isSelf = isOwner,
+                                    isLocalDeviceOnline = isOnline,
+                                )
                                 UnifiedSocialCard(
                                     post = post,
                                     repository = repository,
                                     isSaved = post.id in savedTargetIds,
                                     isOwner = isOwner,
+                                    isAuthorOnline = isAuthorOnline,
                                     currentInviteCode = sellerProfile?.accountNumber.orEmpty(),
                                     onAuthorClick = {
                                         onRecordSocialView(post.id)
@@ -1154,11 +1214,7 @@ fun HomeScreen(
                                     onDeletePost = { onDeleteSocial(post) },
                                     onSponsorPost = { onSponsorSocial(post) },
                                     onReportPost = { onReportSocial(post) },
-                                    onOpenDetails = {
-                                        onRecordSocialView(post.id)
-                                        resetHomeFiltersAndSearch()
-                                        onSocialPostClick(post)
-                                    },
+                                    onOpenDetails = null,
                                 )
                             }
                         }
@@ -1265,6 +1321,7 @@ fun HomeScreen(
                 isVerified = product.sellerVerified,
                 companyNif = if (isSelf) sellerProfile?.companyNif.orEmpty() else "",
                 bio = if (isSelf) sellerProfile?.bio.orEmpty() else "",
+                maritalStatus = if (isSelf) sellerProfile?.maritalStatus.orEmpty() else "",
                 sourceArea = "Negócios",
                 lookupContact = product.sellerContact,
                 postsCount = authorPosts.size.coerceAtLeast(1),
@@ -1277,10 +1334,19 @@ fun HomeScreen(
                 },
                 isConnected = isConnected,
                 connectionStatus = connStatus,
+                isOnline = isAuthorPresentOnline(
+                    onlineAuthorKeys = onlineAuthorKeys,
+                    authorName = product.sellerName,
+                    authorContact = product.sellerContact,
+                    isSeed = false,
+                    isSelf = isSelf,
+                    isLocalDeviceOnline = isOnline,
+                ),
                 isSelf = isSelf,
                 onConnect = { onDone -> onConnectSeller(product, onDone) },
                 onAcceptIncoming = { onAcceptConnection(product.sellerName) },
                 onCancelRequest = { onCancelConnectionRequest(product.sellerName) },
+                onDisconnect = { onDisconnectAuthor(product.sellerName) },
                 onStartChat = {
                     activeAuthorProduct = null
                     resetHomeFiltersAndSearch()
@@ -1350,8 +1416,10 @@ fun HomeScreen(
                 isVerified = isVerifiedBadge,
                 companyNif = if (isSelf) sellerProfile?.companyNif.orEmpty() else "",
                 bio = if (isSelf) sellerProfile?.bio.orEmpty() else "",
+                maritalStatus = if (isSelf) sellerProfile?.maritalStatus.orEmpty() else "",
                 sourceArea = "Konexão",
                 lookupDeviceId = post.authorId,
+                lookupContact = if (isSelf) sellerProfile?.contact.orEmpty() else "",
                 postsCount = authorPosts.size.coerceAtLeast(1),
                 totalViews = totalViews,
                 totalReactions = totalReactions,
@@ -1362,11 +1430,21 @@ fun HomeScreen(
                 },
                 isConnected = isConnected,
                 connectionStatus = connStatus,
+                isOnline = isAuthorPresentOnline(
+                    onlineAuthorKeys = onlineAuthorKeys,
+                    authorDeviceId = post.authorId,
+                    authorName = post.authorName,
+                    authorContact = if (isSelf) sellerProfile?.contact.orEmpty() else "",
+                    isSeed = post.isSeed,
+                    isSelf = isSelf,
+                    isLocalDeviceOnline = isOnline,
+                ),
                 isSeed = post.isSeed,
                 isSelf = isSelf,
                 onConnect = { onDone -> onConnectSocialAuthor(post, onDone) },
                 onAcceptIncoming = { onAcceptConnection(post.authorName) },
                 onCancelRequest = { onCancelConnectionRequest(post.authorName) },
+                onDisconnect = { onDisconnectAuthor(post.authorName) },
                 onUnfollowAgent = { onUnfollowAgent(post) },
                 onStartChat = {
                     activeAuthorPost = null

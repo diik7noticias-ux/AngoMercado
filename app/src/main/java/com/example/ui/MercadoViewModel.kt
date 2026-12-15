@@ -596,6 +596,15 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
         submittedSearchQuery.value = ""
     }
 
+    fun clearAllFiltersAndSearch() {
+        _searchDraft.value = ""
+        submittedSearchQuery.value = ""
+        selectedCategory.value = "Todos"
+        selectedPostMode.value = "ALL"
+        container.selectedProvince.value = "Todas"
+        container.selectedMunicipality.value = "Todos"
+    }
+
     fun prefillPublishTitle(title: String) {
         _publishForm.update {
             it.copy(
@@ -796,8 +805,16 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
 
     fun onMediaTypeChanged(newType: ProductMediaType) {
         _publishForm.update { current ->
-            if (current.mediaType == newType) current
-            else current.copy(mediaType = newType, selectedUris = emptyList(), errorMessage = null)
+            if (current.mediaType == newType) {
+                current
+            } else {
+                val switchingVideo = current.mediaType == ProductMediaType.VIDEO || newType == ProductMediaType.VIDEO
+                current.copy(
+                    mediaType = newType,
+                    selectedUris = if (switchingVideo) emptyList() else current.selectedUris,
+                    errorMessage = null,
+                )
+            }
         }
     }
 
@@ -805,8 +822,9 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
         if (uris.isEmpty()) return 0
         var droppedCount = 0
         _publishForm.update { current ->
+            val maxPhotoSlots = (4 - current.filebinAttachments.size).coerceAtLeast(0)
             val combined = (current.selectedUris + uris).distinct()
-            val capped = combined.take(4)
+            val capped = combined.take(maxPhotoSlots)
             droppedCount = (combined.size - capped.size).coerceAtLeast(0)
             current.copy(
                 mediaType = ProductMediaType.PHOTOS,
@@ -820,32 +838,45 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
     fun onVideoPicked(uri: Uri?) {
         if (uri == null) return
         _publishForm.update { current ->
-            current.copy(
-                mediaType = ProductMediaType.VIDEO,
-                selectedUris = listOf(uri),
-                errorMessage = null,
-            )
+            if (current.filebinAttachments.size >= 4) {
+                current.copy(errorMessage = "Limite máximo de 4 ficheiros por publicação atingido.")
+            } else {
+                current.copy(
+                    mediaType = ProductMediaType.VIDEO,
+                    selectedUris = listOf(uri),
+                    errorMessage = null,
+                )
+            }
         }
     }
 
     fun addCapturedPhoto(uri: Uri) {
         _publishForm.update { current ->
-            val updated = (current.selectedUris + uri).take(4)
+            val maxPhotoSlots = (4 - current.filebinAttachments.size).coerceAtLeast(0)
+            val updated = (current.selectedUris + uri).distinct().take(maxPhotoSlots)
             current.copy(
                 mediaType = ProductMediaType.PHOTOS,
                 selectedUris = updated,
-                errorMessage = null,
+                errorMessage = if (current.selectedUris.size + current.filebinAttachments.size >= 4) {
+                    "Limite máximo de 4 ficheiros por publicação atingido."
+                } else {
+                    null
+                },
             )
         }
     }
 
     fun setCapturedVideo(uri: Uri) {
         _publishForm.update { current ->
-            current.copy(
-                mediaType = ProductMediaType.VIDEO,
-                selectedUris = listOf(uri),
-                errorMessage = null,
-            )
+            if (current.filebinAttachments.size >= 4) {
+                current.copy(errorMessage = "Limite máximo de 4 ficheiros por publicação atingido.")
+            } else {
+                current.copy(
+                    mediaType = ProductMediaType.VIDEO,
+                    selectedUris = listOf(uri),
+                    errorMessage = null,
+                )
+            }
         }
     }
 
@@ -864,8 +895,14 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
 
     fun onAddPublishFilebinAttachment(item: PublishFileAttachment) {
         _publishForm.update { current ->
-            val updated = (current.filebinAttachments.filterNot { it.url == item.url } + item)
-            current.copy(filebinAttachments = updated, errorMessage = null)
+            val existingWithoutUrl = current.filebinAttachments.filterNot { it.url == item.url }
+            val maxFilebinSlots = (4 - current.selectedUris.size).coerceAtLeast(0)
+            if (existingWithoutUrl.size >= maxFilebinSlots) {
+                current.copy(errorMessage = "Limite máximo de 4 ficheiros por publicação atingido.")
+            } else {
+                val updated = existingWithoutUrl + item
+                current.copy(filebinAttachments = updated, errorMessage = null)
+            }
         }
     }
 
@@ -947,13 +984,18 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
             return
         }
 
-        if (!isWanted && form.selectedUris.isEmpty()) {
-            val msg = if (form.mediaType == ProductMediaType.PHOTOS) {
-                "Adicione pelo menos 1 foto (máximo 4 fotos)."
-            } else {
-                "Selecione ou grave 1 vídeo (máx. 30 segundos) para publicar o produto."
+        val totalFilesCount = form.selectedUris.size + form.filebinAttachments.size
+        if (!isWanted && totalFilesCount == 0) {
+            val msg = when {
+                form.mediaType == ProductMediaType.PHOTOS -> "Adicione pelo menos 1 foto ou ficheiro (máximo 4)."
+                form.mediaType == ProductMediaType.VIDEO -> "Selecione ou grave 1 vídeo ou anexe um ficheiro."
+                else -> "Anexe pelo menos 1 ficheiro ou foto para publicar o produto."
             }
             _publishForm.update { it.copy(errorMessage = msg) }
+            return
+        }
+        if (totalFilesCount > 4) {
+            _publishForm.update { it.copy(errorMessage = "Pode adicionar no máximo 4 ficheiros por publicação.") }
             return
         }
 
