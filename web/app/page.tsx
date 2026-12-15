@@ -5,6 +5,7 @@ import { APP_DOWNLOAD_URL, CATEGORY_OPTIONS } from "@/lib/format";
 import { fetchLatestProducts } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 interface HomePageProps {
   searchParams?: {

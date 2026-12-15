@@ -5,6 +5,7 @@ import { CATEGORY_OPTIONS, categoryFromSlug } from "@/lib/format";
 import { fetchLatestProducts } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 interface CategoryPageProps {
   params: {

@@ -14,6 +14,7 @@ import {
 import { fetchProductById, fetchSellerByContact } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 interface ProductPageProps {
   params: {

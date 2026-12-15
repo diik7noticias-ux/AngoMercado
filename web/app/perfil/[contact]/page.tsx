@@ -6,6 +6,7 @@ import { APP_DOWNLOAD_URL, formatLocation, isHttpUrl } from "@/lib/format";
 import { fetchProductsBySellerContact, fetchSellerByContact } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 interface SellerProfilePageProps {
   params: {
