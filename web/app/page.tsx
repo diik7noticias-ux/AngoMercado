@@ -1,8 +1,9 @@
 import Link from "next/link";
 import DownloadBanner from "@/components/DownloadBanner";
 import ProductGrid from "@/components/ProductGrid";
+import FeedPostGrid from "@/components/FeedPostGrid";
 import { APP_DOWNLOAD_URL, CATEGORY_OPTIONS } from "@/lib/format";
-import { fetchLatestProducts } from "@/lib/supabase";
+import { fetchLatestProducts, fetchLatestFeedPosts } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -15,10 +16,13 @@ interface HomePageProps {
 
 export default async function HomePage({ searchParams }: HomePageProps) {
   const activeCategory = searchParams?.categoria?.trim() || "Todas";
-  const products = await fetchLatestProducts({
-    category: activeCategory === "Todas" ? null : activeCategory,
-    limit: 20,
-  });
+  const [products, feedPosts] = await Promise.all([
+    fetchLatestProducts({
+      category: activeCategory === "Todas" ? null : activeCategory,
+      limit: 20,
+    }),
+    fetchLatestFeedPosts(20),
+  ]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
@@ -38,7 +42,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
 
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
             Descubra produtos locais, lojas verificadas e oportunidades perto de si em toda Angola.
-            Consulte os anúncios aqui no navegador ou descarregue a aplicação Android para conversar e publicar.
+            Consulte os anúncios e publicações aqui no navegador ou descarregue a aplicação Android para conversar e publicar.
           </p>
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -57,7 +61,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
       </section>
 
       {/* Filtros por categoria em cima (query params) */}
-      <section id="vitrine" className="mt-8">
+      <section id="vitrine" className="mt-10">
         <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
             <h2 className="text-xl font-extrabold text-white sm:text-2xl">
@@ -106,6 +110,25 @@ export default async function HomePage({ searchParams }: HomePageProps) {
               ? `Nenhum produto encontrado na categoria "${activeCategory}".`
               : "Ainda não há produtos públicos carregados."
           }
+        />
+      </section>
+
+      {/* Secção Comunidade */}
+      <section className="mt-14">
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <h2 className="text-xl font-extrabold text-white sm:text-2xl">
+              Comunidade &amp; Publicações
+            </h2>
+            <p className="text-xs text-slate-400 sm:text-sm">
+              Debates, conversas e publicações dos utilizadores na Konexão
+            </p>
+          </div>
+        </div>
+
+        <FeedPostGrid
+          posts={feedPosts}
+          emptyMessage="Sem publicações ainda"
         />
       </section>
     </div>

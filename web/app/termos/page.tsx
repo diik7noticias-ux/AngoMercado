@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 export const metadata: Metadata = {
   title: "Termos de Utilização",
   description: "Termos e condições de utilização da vitrine pública Konexão.",

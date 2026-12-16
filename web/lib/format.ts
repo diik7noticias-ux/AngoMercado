@@ -45,6 +45,32 @@ export interface PublicSeller {
   updated_at: number;
 }
 
+export interface PublicFeedPost {
+  id: string;
+  feed_type: string;
+  emotional_category: string;
+  title: string;
+  description: string;
+  author_id: string;
+  author_name: string;
+  author_avatar: string;
+  author_location: string;
+  author_badge: string;
+  is_seed: boolean;
+  likes_count: number;
+  dislikes_count: number;
+  comments_count: number;
+  views_count: number;
+  author_connections_count: number;
+  media_paths_json: string;
+  created_at: number;
+  is_featured?: boolean;
+  sponsored_until?: number;
+  sponsor_scope?: string;
+  account_type?: string;
+  expires_at?: number;
+}
+
 export const APP_DOWNLOAD_URL =
   process.env.NEXT_PUBLIC_APP_DOWNLOAD_URL?.trim() || "https://bit.ly/KonexaoOficial";
 

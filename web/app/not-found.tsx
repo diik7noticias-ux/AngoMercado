@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { APP_DOWNLOAD_URL } from "@/lib/format";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 export default function NotFound() {
   return (
     <div className="mx-auto flex max-w-xl flex-col items-center justify-center px-4 py-20 text-center">

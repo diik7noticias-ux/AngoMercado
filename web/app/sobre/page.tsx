@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { APP_DOWNLOAD_URL } from "@/lib/format";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 export const metadata: Metadata = {
   title: "Sobre a Konexão",
   description: "Conheça a missão e o funcionamento da plataforma Konexão em Angola.",

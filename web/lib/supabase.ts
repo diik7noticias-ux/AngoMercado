@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import { PublicProduct, PublicSeller } from "./format";
+import { PublicProduct, PublicSeller, PublicFeedPost } from "./format";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || "";
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || "";
@@ -146,6 +146,56 @@ export async function fetchSitemapProducts(): Promise<Array<{ id: string; create
 
     if (error || !data) return [];
     return data as Array<{ id: string; created_at: number }>;
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchLatestFeedPosts(limit = 20): Promise<PublicFeedPost[]> {
+  if (!supabase) return [];
+  try {
+    const { data, error } = await supabase
+      .from("feed_posts")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (error || !data) return [];
+    return data as PublicFeedPost[];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchFeedPostById(id: string): Promise<PublicFeedPost | null> {
+  if (!supabase || !id.trim()) return null;
+  try {
+    const { data, error } = await supabase
+      .from("feed_posts")
+      .select("*")
+      .eq("id", id.trim())
+      .maybeSingle();
+
+    if (error || !data) return null;
+    return data as PublicFeedPost;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchFeedPostsByAuthor(contact: string, limit = 40): Promise<PublicFeedPost[]> {
+  if (!supabase || !contact.trim()) return [];
+  const cleanContact = decodeURIComponent(contact).trim();
+  try {
+    const { data, error } = await supabase
+      .from("feed_posts")
+      .select("*")
+      .or(`author_id.eq.${cleanContact},author_name.ilike.%${cleanContact}%`)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (error || !data) return [];
+    return data as PublicFeedPost[];
   } catch {
     return [];
   }

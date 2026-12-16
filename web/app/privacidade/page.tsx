@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 export const metadata: Metadata = {
   title: "Política de Privacidade",
   description: "Política de privacidade e proteção de dados da vitrine web Konexão.",

@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import ProductGrid from "@/components/ProductGrid";
+import FeedPostGrid from "@/components/FeedPostGrid";
 import { APP_DOWNLOAD_URL, formatLocation, isHttpUrl } from "@/lib/format";
-import { fetchProductsBySellerContact, fetchSellerByContact } from "@/lib/supabase";
+import { fetchProductsBySellerContact, fetchSellerByContact, fetchFeedPostsByAuthor } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -21,8 +22,8 @@ export async function generateMetadata({
   const seller = await fetchSellerByContact(contact);
   if (!seller) {
     return {
-      title: "Perfil do Vendedor",
-      description: "Veja os anúncios ativos deste vendedor na Konexão.",
+      title: "Perfil do Utilizador — Konexão",
+      description: "Veja os anúncios e publicações deste utilizador na Konexão.",
     };
   }
 
@@ -30,7 +31,7 @@ export async function generateMetadata({
     title: `${seller.name} — Perfil na Konexão`,
     description:
       seller.bio ||
-      `Produtos e anúncios de ${seller.name} em ${formatLocation(
+      `Perfil e publicações de ${seller.name} em ${formatLocation(
         seller.origin_municipality,
         seller.origin_province
       )}.`,
@@ -41,17 +42,18 @@ export default async function SellerProfilePage({
   params,
 }: SellerProfilePageProps) {
   const rawContact = decodeURIComponent(params.contact);
-  const [seller, products] = await Promise.all([
+  const [seller, products, feedPosts] = await Promise.all([
     fetchSellerByContact(rawContact),
     fetchProductsBySellerContact(rawContact),
+    fetchFeedPostsByAuthor(rawContact),
   ]);
 
-  if (!seller && products.length === 0) {
+  if (!seller && products.length === 0 && feedPosts.length === 0) {
     notFound();
   }
 
   const displayName =
-    seller?.name?.trim() || products[0]?.seller_name?.trim() || "Vendedor Konexão";
+    seller?.name?.trim() || products[0]?.seller_name?.trim() || feedPosts[0]?.author_name?.trim() || "Utilizador Konexão";
   const provinceText = formatLocation(
     seller?.origin_municipality ?? products[0]?.origin_municipality,
     seller?.origin_province ?? products[0]?.origin_province
@@ -62,7 +64,9 @@ export default async function SellerProfilePage({
     ? seller?.avatar_path
     : isHttpUrl(products[0]?.seller_avatar_path)
       ? products[0]?.seller_avatar_path
-      : null;
+      : isHttpUrl(feedPosts[0]?.author_avatar)
+        ? feedPosts[0]?.author_avatar
+        : null;
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
@@ -117,16 +121,31 @@ export default async function SellerProfilePage({
         </div>
       </section>
 
+      {/* Produtos e Anúncios */}
       <section className="mt-8">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-xl font-extrabold text-white">
-            Produtos ativos ({products.length})
+            Produtos e Anúncios ({products.length})
           </h2>
         </div>
 
         <ProductGrid
           products={products}
-          emptyMessage="Este vendedor não tem anúncios ativos neste momento."
+          emptyMessage="Este utilizador não tem anúncios ativos neste momento."
+        />
+      </section>
+
+      {/* Publicações da Comunidade */}
+      <section className="mt-12">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-xl font-extrabold text-white">
+            Publicações na Comunidade ({feedPosts.length})
+          </h2>
+        </div>
+
+        <FeedPostGrid
+          posts={feedPosts}
+          emptyMessage="Este utilizador ainda não fez publicações na comunidade."
         />
       </section>
     </div>
