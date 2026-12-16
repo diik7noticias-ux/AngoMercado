@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 import { CATEGORY_OPTIONS } from "@/lib/format";
-import { fetchSitemapProducts } from "@/lib/supabase";
+import { fetchSitemapFeedPosts, fetchSitemapProducts } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +41,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })),
   ];
 
-  const products = await fetchSitemapProducts();
+  const [products, feedPosts] = await Promise.all([
+    fetchSitemapProducts(),
+    fetchSitemapFeedPosts(),
+  ]);
+
   const productRoutes: MetadataRoute.Sitemap = products.map((item) => ({
     url: `${baseUrl}/produto/${encodeURIComponent(item.id)}`,
     lastModified: item.created_at ? new Date(item.created_at) : new Date(),
@@ -49,5 +53,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
-  return [...staticRoutes, ...productRoutes];
+  const postRoutes: MetadataRoute.Sitemap = feedPosts.map((item) => ({
+    url: `${baseUrl}/post/${encodeURIComponent(item.id)}`,
+    lastModified: item.created_at ? new Date(item.created_at) : new Date(),
+    changeFrequency: "daily",
+    priority: 0.7,
+  }));
+
+  return [...staticRoutes, ...productRoutes, ...postRoutes];
 }

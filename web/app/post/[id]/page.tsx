@@ -2,7 +2,14 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { APP_DOWNLOAD_URL, cleanProductDescription, formatLocation, isHttpUrl } from "@/lib/format";
+import ShareButton from "@/components/ShareButton";
+import {
+  APP_DOWNLOAD_URL,
+  cleanProductDescription,
+  extractFeedPostMedia,
+  formatLocation,
+  resolveMediaUrl,
+} from "@/lib/format";
 import { fetchFeedPostById } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -27,17 +34,7 @@ export async function generateMetadata({ params }: PostDetailPageProps): Promise
 
   const cleanDesc = cleanProductDescription(post.description);
   const title = post.title || cleanDesc.slice(0, 60) || "Publicação na Comunidade";
-
-  let ogImage: string | undefined;
-  try {
-    if (post.media_paths_json) {
-      const parsed = JSON.parse(post.media_paths_json);
-      if (Array.isArray(parsed)) {
-        const first = parsed.find((item) => typeof item === "string" && isHttpUrl(item));
-        if (first) ogImage = first;
-      }
-    }
-  } catch {}
+  const { primaryImage } = extractFeedPostMedia(post);
 
   return {
     title: `${title} — ${post.author_name || "Konexão"}`,
@@ -45,7 +42,7 @@ export async function generateMetadata({ params }: PostDetailPageProps): Promise
     openGraph: {
       title: `${title} — ${post.author_name || "Konexão"}`,
       description: cleanDesc.slice(0, 160),
-      images: ogImage ? [{ url: ogImage }] : undefined,
+      images: primaryImage ? [{ url: primaryImage }] : undefined,
     },
   };
 }
@@ -59,23 +56,30 @@ export default async function PostDetailPage({ params }: PostDetailPageProps) {
   }
 
   const authorName = post.author_name || "Membro Konexão";
-  const authorAvatar = isHttpUrl(post.author_avatar) ? post.author_avatar : null;
+  const authorAvatar = resolveMediaUrl(post.author_avatar, "avatars");
   const locationText = formatLocation(null, null, post.author_location || "Luanda, AO");
   const cleanDesc = cleanProductDescription(post.description);
+  const { images } = extractFeedPostMedia(post);
+  const authorProfileHref =
+    !post.is_seed && post.author_id?.trim()
+      ? `/perfil/${encodeURIComponent(post.author_id.trim())}`
+      : null;
 
-  let images: string[] = [];
-  try {
-    if (post.media_paths_json) {
-      const parsed = JSON.parse(post.media_paths_json);
-      if (Array.isArray(parsed)) {
-        for (const item of parsed) {
-          if (typeof item === "string" && isHttpUrl(item)) {
-            images.push(item.trim());
-          }
-        }
-      }
-    }
-  } catch {}
+  const authorBlock = (
+    <div className="flex items-center gap-3.5">
+      <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-konexao-primary/50 bg-konexao-primary/20 text-lg font-black text-white">
+        {authorAvatar ? (
+          <Image src={authorAvatar} alt={authorName} fill unoptimized sizes="48px" className="object-cover" />
+        ) : (
+          <span>{authorName.charAt(0).toUpperCase()}</span>
+        )}
+      </div>
+      <div>
+        <h2 className="text-base font-extrabold text-white sm:text-lg">{authorName}</h2>
+        <p className="text-xs text-slate-400">📍 {locationText}</p>
+      </div>
+    </div>
+  );
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
@@ -90,19 +94,17 @@ export default async function PostDetailPage({ params }: PostDetailPageProps) {
 
       <article className="overflow-hidden rounded-3xl border border-white/10 bg-konexao-surface/75 p-6 shadow-2xl sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
-          <div className="flex items-center gap-3.5">
-            <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-konexao-primary/50 bg-konexao-primary/20 text-lg font-black text-white">
-              {authorAvatar ? (
-                <Image src={authorAvatar} alt={authorName} fill unoptimized sizes="48px" className="object-cover" />
-              ) : (
-                <span>{authorName.charAt(0).toUpperCase()}</span>
-              )}
-            </div>
-            <div>
-              <h2 className="text-base font-extrabold text-white sm:text-lg">{authorName}</h2>
-              <p className="text-xs text-slate-400">📍 {locationText}</p>
-            </div>
-          </div>
+          {authorProfileHref ? (
+            <Link
+              href={authorProfileHref}
+              className="transition hover:opacity-85"
+              title={`Ver perfil de ${authorName}`}
+            >
+              {authorBlock}
+            </Link>
+          ) : (
+            authorBlock
+          )}
 
           {(post.is_seed || post.author_badge) && (
             <span className="rounded-full border border-indigo-500/40 bg-indigo-500/15 px-3 py-1 text-xs font-semibold text-indigo-300">
@@ -145,14 +147,20 @@ export default async function PostDetailPage({ params }: PostDetailPageProps) {
             <span className="flex items-center gap-1 font-semibold text-white">👁️ {post.views_count} visualizações</span>
           </div>
 
-          <a
-            href={APP_DOWNLOAD_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-konexao-primary px-5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-konexao-primary/25 transition hover:brightness-110 sm:text-sm"
-          >
-            Ver no app Konexão
-          </a>
+          <div className="flex flex-wrap items-center gap-3">
+            <ShareButton
+              title={post.title || `Publicação de ${authorName}`}
+              text={cleanDesc.slice(0, 120)}
+            />
+            <a
+              href={APP_DOWNLOAD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-konexao-primary px-5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-konexao-primary/25 transition hover:brightness-110 sm:text-sm"
+            >
+              Ver no app Konexão
+            </a>
+          </div>
         </div>
       </article>
     </div>

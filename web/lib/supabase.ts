@@ -1,8 +1,23 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import { PublicProduct, PublicSeller, PublicFeedPost } from "./format";
+import {
+  PublicProduct,
+  PublicSeller,
+  PublicFeedPost,
+  isCommercialAccount,
+} from "./format";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || "";
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || "";
+// Leituras executadas exclusivamente no servidor (Server Components).
+// Suporta fallback temporário para NEXT_PUBLIC_* até as variáveis serem renomeadas na Vercel.
+const supabaseUrl = (
+  process.env.SUPABASE_URL ||
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||
+  ""
+).trim();
+const supabaseAnonKey = (
+  process.env.SUPABASE_ANON_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  ""
+).trim();
 
 const hasValidConfig =
   supabaseUrl.startsWith("https://") &&
@@ -16,7 +31,7 @@ export const supabase: SupabaseClient | null = hasValidConfig
         autoRefreshToken: false,
       },
       global: {
-        fetch: (url, options) => fetch(url, { ...options, cache: 'no-store' }),
+        fetch: (url, options) => fetch(url, { ...options, cache: "no-store" }),
       },
     })
   : null;
@@ -27,6 +42,10 @@ const PUBLIC_PRODUCT_COLUMNS =
 const PUBLIC_SELLER_COLUMNS =
   "device_id,name,bio,contact,origin_province,origin_municipality,avatar_path,bi_status,seller_tier,account_type,connections_count,updated_at";
 
+function activeExpirationFilter(now: number): string {
+  return `expires_at.is.null,expires_at.eq.0,expires_at.gt.${now}`;
+}
+
 export async function fetchLatestProducts(options?: {
   category?: string | null;
   limit?: number;
@@ -35,11 +54,13 @@ export async function fetchLatestProducts(options?: {
 
   const limit = options?.limit ?? 20;
   const category = options?.category?.trim();
+  const now = Date.now();
 
   try {
     let query = supabase
-      .from("products")
+      .from("public_products")
       .select(PUBLIC_PRODUCT_COLUMNS)
+      .or(activeExpirationFilter(now))
       .order("created_at", { ascending: false })
       .limit(limit);
 
@@ -60,7 +81,7 @@ export async function fetchProductById(id: string): Promise<PublicProduct | null
 
   try {
     const { data, error } = await supabase
-      .from("products")
+      .from("public_products")
       .select(PUBLIC_PRODUCT_COLUMNS)
       .eq("id", id.trim())
       .maybeSingle();
@@ -78,7 +99,7 @@ export async function fetchSellerByContact(contact: string): Promise<PublicSelle
 
   try {
     const { data: exactData, error: exactErr } = await supabase
-      .from("sellers")
+      .from("public_sellers")
       .select(PUBLIC_SELLER_COLUMNS)
       .eq("contact", cleanContact)
       .limit(1)
@@ -92,7 +113,7 @@ export async function fetchSellerByContact(contact: string): Promise<PublicSelle
     if (digits.length >= 9) {
       const lastNine = digits.slice(-9);
       const { data: fuzzyData, error: fuzzyErr } = await supabase
-        .from("sellers")
+        .from("public_sellers")
         .select(PUBLIC_SELLER_COLUMNS)
         .ilike("contact", `%${lastNine}%`)
         .limit(1)
@@ -109,6 +130,81 @@ export async function fetchSellerByContact(contact: string): Promise<PublicSelle
   }
 }
 
+export interface SellerLookupResult {
+  seller: PublicSeller | null;
+  matchedBy: "device_id" | "contact" | null;
+}
+
+/**
+ * Resolve perfis públicos por device_id (para qualquer conta, especialmente PERSON)
+ * ou por contact (exclusivamente para contas comerciais STORE/COMPANY).
+ */
+export async function fetchSellerByIdentifier(
+  identifier: string
+): Promise<SellerLookupResult> {
+  if (!supabase || !identifier.trim()) {
+    return { seller: null, matchedBy: null };
+  }
+
+  const cleanId = decodeURIComponent(identifier).trim();
+
+  try {
+    // 1. Procurar primeiro por device_id (identificador público não sensível)
+    const { data: byDevice, error: deviceErr } = await supabase
+      .from("public_sellers")
+      .select(PUBLIC_SELLER_COLUMNS)
+      .eq("device_id", cleanId)
+      .limit(1)
+      .maybeSingle();
+
+    if (!deviceErr && byDevice) {
+      return {
+        seller: byDevice as PublicSeller,
+        matchedBy: "device_id",
+      };
+    }
+
+    // 2. Procurar por contacto APENAS para contas comerciais (STORE / COMPANY)
+    const { data: exactCommercial, error: exactErr } = await supabase
+      .from("public_sellers")
+      .select(PUBLIC_SELLER_COLUMNS)
+      .eq("contact", cleanId)
+      .in("account_type", ["STORE", "COMPANY"])
+      .limit(1)
+      .maybeSingle();
+
+    if (!exactErr && exactCommercial && isCommercialAccount(exactCommercial.account_type)) {
+      return {
+        seller: exactCommercial as PublicSeller,
+        matchedBy: "contact",
+      };
+    }
+
+    const digits = cleanId.replace(/\D/g, "");
+    if (digits.length >= 9) {
+      const lastNine = digits.slice(-9);
+      const { data: fuzzyCommercial, error: fuzzyErr } = await supabase
+        .from("public_sellers")
+        .select(PUBLIC_SELLER_COLUMNS)
+        .ilike("contact", `%${lastNine}%`)
+        .in("account_type", ["STORE", "COMPANY"])
+        .limit(1)
+        .maybeSingle();
+
+      if (!fuzzyErr && fuzzyCommercial && isCommercialAccount(fuzzyCommercial.account_type)) {
+        return {
+          seller: fuzzyCommercial as PublicSeller,
+          matchedBy: "contact",
+        };
+      }
+    }
+
+    return { seller: null, matchedBy: null };
+  } catch {
+    return { seller: null, matchedBy: null };
+  }
+}
+
 export async function fetchProductsBySellerContact(
   contact: string,
   limit = 40
@@ -119,16 +215,15 @@ export async function fetchProductsBySellerContact(
 
   try {
     const { data, error } = await supabase
-      .from("products")
+      .from("public_products")
       .select(PUBLIC_PRODUCT_COLUMNS)
       .eq("seller_contact", cleanContact)
+      .or(activeExpirationFilter(now))
       .order("created_at", { ascending: false })
       .limit(limit);
 
     if (error || !data) return [];
-    const products = data as PublicProduct[];
-    const active = products.filter((p) => !p.expires_at || p.expires_at > now);
-    return active.length > 0 ? active : products;
+    return data as PublicProduct[];
   } catch {
     return [];
   }
@@ -136,11 +231,13 @@ export async function fetchProductsBySellerContact(
 
 export async function fetchSitemapProducts(): Promise<Array<{ id: string; created_at: number }>> {
   if (!supabase) return [];
+  const now = Date.now();
 
   try {
     const { data, error } = await supabase
-      .from("products")
+      .from("public_products")
       .select("id,created_at")
+      .or(activeExpirationFilter(now))
       .order("created_at", { ascending: false })
       .limit(500);
 
@@ -153,10 +250,13 @@ export async function fetchSitemapProducts(): Promise<Array<{ id: string; create
 
 export async function fetchLatestFeedPosts(limit = 20): Promise<PublicFeedPost[]> {
   if (!supabase) return [];
+  const now = Date.now();
+
   try {
     const { data, error } = await supabase
-      .from("feed_posts")
+      .from("public_feed_posts")
       .select("*")
+      .or(activeExpirationFilter(now))
       .order("created_at", { ascending: false })
       .limit(limit);
 
@@ -169,9 +269,10 @@ export async function fetchLatestFeedPosts(limit = 20): Promise<PublicFeedPost[]
 
 export async function fetchFeedPostById(id: string): Promise<PublicFeedPost | null> {
   if (!supabase || !id.trim()) return null;
+
   try {
     const { data, error } = await supabase
-      .from("feed_posts")
+      .from("public_feed_posts")
       .select("*")
       .eq("id", id.trim())
       .maybeSingle();
@@ -183,19 +284,44 @@ export async function fetchFeedPostById(id: string): Promise<PublicFeedPost | nu
   }
 }
 
-export async function fetchFeedPostsByAuthor(contact: string, limit = 40): Promise<PublicFeedPost[]> {
-  if (!supabase || !contact.trim()) return [];
-  const cleanContact = decodeURIComponent(contact).trim();
+export async function fetchFeedPostsByAuthor(
+  authorDeviceId: string,
+  limit = 40
+): Promise<PublicFeedPost[]> {
+  if (!supabase || !authorDeviceId.trim()) return [];
+  const cleanId = decodeURIComponent(authorDeviceId).trim();
+  const now = Date.now();
+
   try {
     const { data, error } = await supabase
-      .from("feed_posts")
+      .from("public_feed_posts")
       .select("*")
-      .or(`author_id.eq.${cleanContact},author_name.ilike.%${cleanContact}%`)
+      .eq("author_id", cleanId)
+      .or(activeExpirationFilter(now))
       .order("created_at", { ascending: false })
       .limit(limit);
 
     if (error || !data) return [];
     return data as PublicFeedPost[];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchSitemapFeedPosts(): Promise<Array<{ id: string; created_at: number }>> {
+  if (!supabase) return [];
+  const now = Date.now();
+
+  try {
+    const { data, error } = await supabase
+      .from("public_feed_posts")
+      .select("id,created_at")
+      .or(activeExpirationFilter(now))
+      .order("created_at", { ascending: false })
+      .limit(500);
+
+    if (error || !data) return [];
+    return data as Array<{ id: string; created_at: number }>;
   } catch {
     return [];
   }

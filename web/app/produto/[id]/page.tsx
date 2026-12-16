@@ -2,13 +2,17 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import ShareButton from "@/components/ShareButton";
 import {
   APP_DOWNLOAD_URL,
+  buildTelHref,
+  buildWhatsAppUrl,
   cleanProductDescription,
   extractProductMedia,
   formatKwanza,
   formatLocation,
-  isHttpUrl,
+  isCommercialAccount,
+  resolveMediaUrl,
   slugFromCategory,
 } from "@/lib/format";
 import { fetchProductById, fetchSellerByContact } from "@/lib/supabase";
@@ -75,14 +79,28 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
   const cleanDesc = cleanProductDescription(product.description);
   const sellerDisplayName =
     seller?.name?.trim() || product.seller_name?.trim() || "Vendedor Konexão";
-  const sellerContact = seller?.contact?.trim() || product.seller_contact?.trim() || "";
+
+  // Privacidade: apenas contas comerciais (STORE/COMPANY) expõem contacto direto e rota por contacto
+  const isCommercial = isCommercialAccount(seller?.account_type || product.account_type);
+  const commercialContact = isCommercial
+    ? seller?.contact?.trim() || product.seller_contact?.trim() || ""
+    : "";
+  const telHref = isCommercial ? buildTelHref(commercialContact) : null;
+  const whatsappUrl = isCommercial
+    ? buildWhatsAppUrl(
+        commercialContact,
+        `Olá! Vi "${product.title}" (${priceText}) na Konexão.`
+      )
+    : null;
+  const profileIdentifier = isCommercial
+    ? commercialContact || seller?.device_id?.trim() || ""
+    : seller?.device_id?.trim() || "";
+
   const isSellerVerified =
     seller?.bi_status === "VERIFIED" || Boolean(product.seller_verified);
-  const sellerAvatar = isHttpUrl(seller?.avatar_path)
-    ? seller?.avatar_path
-    : isHttpUrl(product.seller_avatar_path)
-      ? product.seller_avatar_path
-      : null;
+  const sellerAvatar =
+    resolveMediaUrl(seller?.avatar_path, "avatars") ||
+    resolveMediaUrl(product.seller_avatar_path, "avatars");
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
@@ -212,16 +230,47 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
               </p>
             </div>
 
-            <div className="mt-6">
-              <a
-                href={APP_DOWNLOAD_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-konexao-accent px-6 py-3.5 text-base font-extrabold text-slate-950 shadow-lg shadow-konexao-accent/25 transition hover:brightness-110"
-              >
-                Contactar
-              </a>
-              <p className="mt-2 text-center text-xs text-slate-400">
+            <div className="mt-6 space-y-3">
+              {isCommercial && (telHref || whatsappUrl) && (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {telHref && (
+                    <a
+                      href={telHref}
+                      className="inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-konexao-accent/50 bg-konexao-accent/15 px-4 py-3 text-sm font-extrabold text-konexao-accent transition hover:bg-konexao-accent/25"
+                    >
+                      📞 Ligar
+                    </a>
+                  )}
+                  {whatsappUrl && (
+                    <a
+                      href={whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[48px] items-center justify-center rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-extrabold text-slate-950 transition hover:brightness-110"
+                    >
+                      💬 WhatsApp
+                    </a>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2.5 sm:flex-row">
+                <a
+                  href={APP_DOWNLOAD_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[48px] flex-1 items-center justify-center rounded-2xl bg-konexao-accent px-6 py-3.5 text-base font-extrabold text-slate-950 shadow-lg shadow-konexao-accent/25 transition hover:brightness-110"
+                >
+                  Contactar via app
+                </a>
+                <ShareButton
+                  title={`${product.title} — ${priceText}`}
+                  text={cleanDesc.slice(0, 120)}
+                  className="min-h-[48px] rounded-2xl px-5"
+                />
+              </div>
+
+              <p className="text-center text-xs text-slate-400">
                 Converse com o anunciante diretamente no aplicativo Konexão Android.
               </p>
             </div>
@@ -278,12 +327,12 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
               </div>
             </div>
 
-            {sellerContact && (
+            {profileIdentifier && (
               <Link
-                href={`/perfil/${encodeURIComponent(sellerContact)}`}
+                href={`/perfil/${encodeURIComponent(profileIdentifier)}`}
                 className="mt-5 inline-flex min-h-[42px] w-full items-center justify-center rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-sm font-semibold text-white transition hover:border-konexao-primary hover:bg-konexao-primary/15"
               >
-                Ver perfil e anúncios do vendedor
+                Ver perfil e publicações
               </Link>
             )}
           </div>

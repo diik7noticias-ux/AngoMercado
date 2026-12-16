@@ -103,6 +103,114 @@ export function isHttpUrl(value?: string | null): value is string {
   return trimmed.startsWith("https://") || trimmed.startsWith("http://");
 }
 
+function encodeStoragePath(path: string): string {
+  return path
+    .split("/")
+    .filter((segment) => segment.length > 0 && segment !== "." && segment !== "..")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+}
+
+const NON_IMAGE_EXT_REGEX = /\.(mp4|mov|avi|mkv|webm|mp3|wav|m4a|ogg|aac|pdf|docx?|xlsx?|pptx?|zip|rar|txt|apk)(\?.*)?$/i;
+
+export function isLikelyImageUrl(url?: string | null): url is string {
+  if (!isHttpUrl(url)) return false;
+  return !NON_IMAGE_EXT_REGEX.test(url.trim());
+}
+
+/**
+ * Resolve URLs completas ou nomes de ficheiros gravados pelo app Android
+ * no bucket público `product-media` do Supabase Storage.
+ */
+export function resolveMediaUrl(
+  path?: string | null,
+  context: string = ""
+): string | null {
+  if (!path || typeof path !== "string") return null;
+  const trimmed = path.trim();
+  if (
+    !trimmed ||
+    trimmed === "null" ||
+    trimmed === "undefined"
+  ) {
+    return null;
+  }
+
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith("javascript:") ||
+    lower.startsWith("vbscript:") ||
+    lower.startsWith("data:") ||
+    lower.startsWith("content:") ||
+    lower.startsWith("file:") ||
+    lower.startsWith("/data/") ||
+    lower.startsWith("/storage/")
+  ) {
+    return null;
+  }
+
+  if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+    return trimmed;
+  }
+
+  const baseUrl = (
+    process.env.SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+
+  if (!baseUrl || (!baseUrl.startsWith("https://") && !baseUrl.startsWith("http://"))) {
+    return null;
+  }
+
+  const cleanPath = trimmed.replace(/^\/+/, "");
+  if (!cleanPath || cleanPath.includes("..")) return null;
+
+  const cleanContext = context.trim().replace(/^\/+|\/+$/g, "");
+  const encodedFile = encodeStoragePath(cleanPath);
+  if (!encodedFile) return null;
+
+  if (cleanPath.startsWith("product-media/")) {
+    return `${baseUrl}/storage/v1/object/public/${encodedFile}`;
+  }
+  if (cleanContext && cleanPath.startsWith(`${cleanContext}/`)) {
+    return `${baseUrl}/storage/v1/object/public/product-media/${encodedFile}`;
+  }
+  if (cleanContext) {
+    return `${baseUrl}/storage/v1/object/public/product-media/${encodeStoragePath(cleanContext)}/${encodedFile}`;
+  }
+  return `${baseUrl}/storage/v1/object/public/product-media/${encodedFile}`;
+}
+
+export function isCommercialAccount(accountType?: string | null): boolean {
+  const normalized = (accountType || "").trim().toUpperCase();
+  return normalized === "STORE" || normalized === "COMPANY";
+}
+
+export function buildTelHref(phone?: string | null): string | null {
+  if (!phone) return null;
+  const cleaned = phone.trim().replace(/[^\d+]/g, "");
+  const digitsOnly = cleaned.replace(/\D/g, "");
+  if (digitsOnly.length < 7) return null;
+  return `tel:${cleaned}`;
+}
+
+export function buildWhatsAppUrl(
+  phone?: string | null,
+  message?: string
+): string | null {
+  if (!phone) return null;
+  let digits = phone.replace(/\D/g, "");
+  if (digits.length < 9) return null;
+  if (digits.length === 9 && digits.startsWith("9")) {
+    digits = `244${digits}`;
+  }
+  const query = message ? `?text=${encodeURIComponent(message)}` : "";
+  return `https://wa.me/${digits}${query}`;
+}
+
 const KNX_TOKEN_REGEX = /\[\[KNX_PUB_FILE\|([^\]]+)\]\]/g;
 const LEGACY_ATTACH_REGEX = /^(?:🎬\s*Vídeo|🎵\s*Áudio|📄\s*Documento):.+https?:\/\/\S+$/gm;
 
@@ -126,17 +234,21 @@ export interface ExtractedProductMedia {
   specialAction: MediaSpecialAction | null;
 }
 
-export function extractProductMedia(product: Pick<PublicProduct, "media_type" | "media_paths_json" | "thumbnail_path" | "description">): ExtractedProductMedia {
+export function extractProductMedia(
+  product: Pick<
+    PublicProduct,
+    "id" | "media_type" | "media_paths_json" | "thumbnail_path" | "description"
+  >
+): ExtractedProductMedia {
   const urls: string[] = [];
   const seen = new Set<string>();
+  const context = `products/${product.id}`;
 
   const pushUrl = (candidate?: string | null) => {
-    if (isHttpUrl(candidate)) {
-      const clean = candidate.trim();
-      if (!seen.has(clean)) {
-        seen.add(clean);
-        urls.push(clean);
-      }
+    const resolved = resolveMediaUrl(candidate, context);
+    if (resolved && !seen.has(resolved)) {
+      seen.add(resolved);
+      urls.push(resolved);
     }
   };
 
@@ -153,7 +265,11 @@ export function extractProductMedia(product: Pick<PublicProduct, "media_type" | 
     }
   }
 
-  pushUrl(product.thumbnail_path);
+  const resolvedThumbnail = resolveMediaUrl(product.thumbnail_path, context);
+  if (resolvedThumbnail && !seen.has(resolvedThumbnail)) {
+    seen.add(resolvedThumbnail);
+    urls.push(resolvedThumbnail);
+  }
 
   if (product.description) {
     const tokenRe = /\[\[KNX_PUB_FILE\|([^\]]+)\]\]/g;
@@ -180,8 +296,11 @@ export function extractProductMedia(product: Pick<PublicProduct, "media_type" | 
   // Para vídeos/áudios/ficheiros, usar apenas thumbnails ou URLs de imagem reconhecidas no gallery preview
   const imageCandidates =
     normalizedType === "PHOTOS"
-      ? urls
-      : [product.thumbnail_path, ...urls.filter((u) => /\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(u))].filter(
+      ? urls.filter((u) => isLikelyImageUrl(u))
+      : [
+          resolvedThumbnail,
+          ...urls.filter((u) => /\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(u)),
+        ].filter(
           (v, idx, arr): v is string => isHttpUrl(v) && arr.indexOf(v) === idx
         );
 
@@ -189,6 +308,57 @@ export function extractProductMedia(product: Pick<PublicProduct, "media_type" | 
     images: imageCandidates,
     primaryImage: imageCandidates[0] ?? null,
     specialAction,
+  };
+}
+
+export interface ExtractedFeedPostMedia {
+  images: string[];
+  primaryImage: string | null;
+}
+
+export function extractFeedPostMedia(
+  post: Pick<PublicFeedPost, "id" | "media_paths_json" | "description">
+): ExtractedFeedPostMedia {
+  const images: string[] = [];
+  const seen = new Set<string>();
+  const context = `social/${post.id}`;
+
+  const pushImage = (candidate?: string | null) => {
+    const resolved = resolveMediaUrl(candidate, context);
+    if (resolved && isLikelyImageUrl(resolved) && !seen.has(resolved)) {
+      seen.add(resolved);
+      images.push(resolved);
+    }
+  };
+
+  if (post.media_paths_json) {
+    try {
+      const parsed = JSON.parse(post.media_paths_json);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (typeof item === "string") pushImage(item);
+        }
+      }
+    } catch {
+      // Ignora JSON inválido de media_paths_json
+    }
+  }
+
+  if (post.description) {
+    const tokenRe = /\[\[KNX_PUB_FILE\|([^\]]+)\]\]/g;
+    let match: RegExpExecArray | null;
+    while ((match = tokenRe.exec(post.description)) !== null) {
+      const parts = match[1].split("|");
+      const thumbPart = parts.find((part: string) => part.trim().startsWith("thumb="));
+      if (thumbPart) {
+        pushImage(thumbPart.trim().slice("thumb=".length));
+      }
+    }
+  }
+
+  return {
+    images,
+    primaryImage: images[0] ?? null,
   };
 }
 
