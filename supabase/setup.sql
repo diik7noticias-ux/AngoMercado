@@ -3282,4 +3282,228 @@ $$;
 
 grant execute on function public.check_rate_limit(text, integer, integer) to anon, authenticated;
 
+-- ============================================================================
+-- 23. Views Públicas para o Site Web & Feed Unificado
+-- ============================================================================
+drop view if exists public.unified_feed;
+drop view if exists public.public_feed_posts;
+drop view if exists public.public_products;
+drop view if exists public.public_sellers;
+
+create or replace view public.public_sellers as
+select
+    s.device_id,
+    s.account_number,
+    s.seller_tier,
+    s.name,
+    s.bio,
+    case
+        when upper(coalesce(s.account_type, 'PERSON')) in ('STORE', 'COMPANY') then s.contact
+        else ''
+    end as contact,
+    s.origin_province,
+    s.origin_municipality,
+    s.target_province,
+    s.target_municipality,
+    s.avatar_path,
+    s.plan_type,
+    s.plan_started_at,
+    s.plan_expires_at,
+    s.bi_status,
+    s.connections_count,
+    s.account_type,
+    s.marital_status,
+    s.company_nif,
+    s.updated_at
+from public.sellers s;
+
+create or replace view public.public_products as
+select
+    p.id,
+    p.title,
+    p.description,
+    p.price_kwanza,
+    p.price_on_request,
+    p.is_negotiable,
+    p.category,
+    p.location,
+    p.seller_name,
+    case
+        when upper(coalesce(p.account_type, 'STORE')) in ('STORE', 'COMPANY') then p.seller_contact
+        else ''
+    end as seller_contact,
+    case
+        when upper(coalesce(p.account_type, 'STORE')) in ('STORE', 'COMPANY') then p.alternative_contact
+        else ''
+    end as alternative_contact,
+    p.seller_avatar_path,
+    p.seller_verified,
+    p.origin_province,
+    p.origin_municipality,
+    p.target_province,
+    p.target_municipality,
+    p.is_featured,
+    p.sponsored_until,
+    p.sponsor_scope,
+    p.media_type,
+    p.media_paths_json,
+    p.thumbnail_path,
+    p.video_duration_ms,
+    p.total_media_bytes,
+    p.created_at,
+    p.expires_at,
+    p.likes_count,
+    p.fires_count,
+    p.comments_count,
+    p.views_count,
+    p.author_connections_count,
+    p.account_type,
+    p.post_mode
+from public.products p;
+
+create or replace view public.public_feed_posts as
+select *
+from public.feed_posts;
+
+create or replace view public.unified_feed as
+select
+    p.id::text as id,
+    'product'::text as kind,
+    p.title::text as title,
+    p.description::text as description,
+    p.price_kwanza::bigint as price,
+    p.price_kwanza::bigint as price_kwanza,
+    p.price_on_request::boolean as price_on_request,
+    p.is_negotiable::boolean as is_negotiable,
+    p.category::text as category,
+    p.location::text as location,
+    coalesce(seller_ref.device_id, '')::text as author_id,
+    p.seller_name::text as author_name,
+    p.seller_avatar_path::text as author_avatar,
+    p.seller_verified::boolean as author_verified,
+    ''::text as author_badge,
+    case
+        when upper(coalesce(p.account_type, 'STORE')) in ('STORE', 'COMPANY') then p.seller_contact
+        else ''
+    end::text as author_contact,
+    case
+        when upper(coalesce(p.account_type, 'STORE')) in ('STORE', 'COMPANY') then p.seller_contact
+        else ''
+    end::text as seller_contact,
+    case
+        when upper(coalesce(p.account_type, 'STORE')) in ('STORE', 'COMPANY') then p.alternative_contact
+        else ''
+    end::text as alternative_contact,
+    p.seller_avatar_path::text as seller_avatar_path,
+    p.seller_verified::boolean as seller_verified,
+    p.origin_province::text as origin_province,
+    p.origin_municipality::text as origin_municipality,
+    p.media_type::text as media_type,
+    p.media_paths_json::text as media_paths_json,
+    p.thumbnail_path::text as thumbnail_path,
+    p.created_at::bigint as created_at,
+    p.expires_at::bigint as expires_at,
+    p.likes_count::integer as likes_count,
+    0::integer as dislikes_count,
+    p.fires_count::integer as fires_count,
+    p.comments_count::integer as comments_count,
+    p.views_count::integer as views_count,
+    p.post_mode::text as post_mode,
+    p.account_type::text as account_type,
+    p.is_featured::boolean as is_featured,
+    p.sponsored_until::bigint as sponsored_until,
+    false::boolean as is_seed,
+    'MERCADO'::text as feed_type
+from public.products p
+left join lateral (
+    select s.device_id
+    from public.sellers s
+    where s.contact <> ''
+      and p.seller_contact <> ''
+      and s.contact = p.seller_contact
+    order by s.updated_at desc
+    limit 1
+) seller_ref on true
+
+union all
+
+select
+    fp.id::text as id,
+    'post'::text as kind,
+    fp.title::text as title,
+    fp.description::text as description,
+    0::bigint as price,
+    0::bigint as price_kwanza,
+    false::boolean as price_on_request,
+    false::boolean as is_negotiable,
+    case
+        when upper(coalesce(fp.feed_type, '')) = 'MUNDO' then 'Notícias'
+        when lower(coalesce(fp.emotional_category, '')) = 'humor' then 'Humor'
+        when lower(coalesce(fp.emotional_category, '')) = 'alerta' then 'Alerta'
+        when lower(coalesce(fp.emotional_category, '')) = 'debate' then 'Debate'
+        when lower(coalesce(fp.emotional_category, '')) in ('noticias', 'notícias') then 'Notícias'
+        when lower(coalesce(fp.emotional_category, '')) in ('motivacoes', 'motivações') then 'Motivações'
+        when lower(coalesce(fp.emotional_category, '')) in ('relacionamento', 'relacionamentos') then 'Relacionamentos'
+        when trim(coalesce(fp.emotional_category, '')) <> '' then fp.emotional_category
+        else 'Debate'
+    end::text as category,
+    fp.author_location::text as location,
+    fp.author_id::text as author_id,
+    fp.author_name::text as author_name,
+    coalesce(nullif(fp.author_avatar, ''), fp_seller.avatar_path, '')::text as author_avatar,
+    (coalesce(fp_seller.bi_status, 'NONE') = 'VERIFIED')::boolean as author_verified,
+    fp.author_badge::text as author_badge,
+    case
+        when upper(coalesce(nullif(fp.account_type, ''), fp_seller.account_type, 'PERSON')) in ('STORE', 'COMPANY')
+            then coalesce(fp_seller.contact, '')
+        else ''
+    end::text as author_contact,
+    case
+        when upper(coalesce(nullif(fp.account_type, ''), fp_seller.account_type, 'PERSON')) in ('STORE', 'COMPANY')
+            then coalesce(fp_seller.contact, '')
+        else ''
+    end::text as seller_contact,
+    ''::text as alternative_contact,
+    coalesce(nullif(fp.author_avatar, ''), fp_seller.avatar_path, '')::text as seller_avatar_path,
+    (coalesce(fp_seller.bi_status, 'NONE') = 'VERIFIED')::boolean as seller_verified,
+    coalesce(
+        nullif(fp_seller.origin_province, ''),
+        case
+            when upper(trim(split_part(fp.author_location, ',', 2))) in ('', 'AO', 'ANGOLA')
+                then nullif(trim(split_part(fp.author_location, ',', 1)), '')
+            else trim(split_part(fp.author_location, ',', 2))
+        end,
+        'Luanda'
+    )::text as origin_province,
+    coalesce(
+        nullif(fp_seller.origin_municipality, ''),
+        nullif(trim(split_part(fp.author_location, ',', 1)), ''),
+        'Luanda'
+    )::text as origin_municipality,
+    'PHOTOS'::text as media_type,
+    fp.media_paths_json::text as media_paths_json,
+    ''::text as thumbnail_path,
+    fp.created_at::bigint as created_at,
+    fp.expires_at::bigint as expires_at,
+    fp.likes_count::integer as likes_count,
+    fp.dislikes_count::integer as dislikes_count,
+    0::integer as fires_count,
+    fp.comments_count::integer as comments_count,
+    fp.views_count::integer as views_count,
+    'POST'::text as post_mode,
+    coalesce(nullif(fp.account_type, ''), fp_seller.account_type, 'PERSON')::text as account_type,
+    fp.is_featured::boolean as is_featured,
+    fp.sponsored_until::bigint as sponsored_until,
+    fp.is_seed::boolean as is_seed,
+    fp.feed_type::text as feed_type
+from public.feed_posts fp
+left join public.sellers fp_seller
+    on fp.author_id <> ''
+   and fp_seller.device_id = fp.author_id;
+
+grant select on public.public_sellers to anon, authenticated;
+grant select on public.public_products to anon, authenticated;
+grant select on public.public_feed_posts to anon, authenticated;
+grant select on public.unified_feed to anon, authenticated;
+
 notify pgrst, 'reload schema';
