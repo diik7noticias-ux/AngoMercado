@@ -71,18 +71,106 @@ export interface PublicFeedPost {
   expires_at?: number;
 }
 
+export type UnifiedItemKind = "product" | "post";
+
+export interface UnifiedFeedItem {
+  id: string;
+  kind: UnifiedItemKind | string;
+  title: string;
+  description: string;
+  price?: number | null;
+  price_kwanza?: number | null;
+  price_on_request?: boolean | null;
+  is_negotiable?: boolean | null;
+  category?: string | null;
+  location?: string | null;
+  author_id?: string | null;
+  author_name?: string | null;
+  author_avatar?: string | null;
+  author_verified?: boolean | null;
+  author_badge?: string | null;
+  seller_contact?: string | null;
+  alternative_contact?: string | null;
+  seller_avatar_path?: string | null;
+  seller_verified?: boolean | null;
+  origin_province?: string | null;
+  origin_municipality?: string | null;
+  media_type?: string | null;
+  media_paths_json?: string | null;
+  thumbnail_path?: string | null;
+  created_at: number;
+  expires_at?: number | null;
+  likes_count?: number | null;
+  dislikes_count?: number | null;
+  fires_count?: number | null;
+  comments_count?: number | null;
+  views_count?: number | null;
+  post_mode?: string | null;
+  account_type?: string | null;
+  is_featured?: boolean | null;
+  sponsored_until?: number | null;
+  is_seed?: boolean | null;
+  feed_type?: string | null;
+}
+
+export interface PublicComment {
+  id: string;
+  author_name: string;
+  author_location: string;
+  text: string;
+  parent_comment_id?: string | null;
+  is_reply?: boolean;
+  created_at: number;
+}
+
 export const APP_DOWNLOAD_URL =
   process.env.NEXT_PUBLIC_APP_DOWNLOAD_URL?.trim() || "https://bit.ly/KonexaoOficial";
 
-export const CATEGORY_OPTIONS: ReadonlyArray<{ label: string; slug: string }> = [
-  { label: "Todas", slug: "todas" },
-  { label: "Eletrónica", slug: "eletronica" },
-  { label: "Moda", slug: "moda" },
-  { label: "Casa", slug: "casa" },
-  { label: "Veículos", slug: "veiculos" },
-  { label: "Serviços", slug: "servicos" },
-  { label: "Alimentação", slug: "alimentacao" },
-  { label: "Outros", slug: "outros" },
+export const UNIFIED_CATEGORY_OPTIONS: ReadonlyArray<{
+  label: string;
+  slug: string;
+  group: "all" | "commercial" | "emotional";
+}> = [
+  { label: "Tudo", slug: "tudo", group: "all" },
+  { label: "Eletrónica", slug: "eletronica", group: "commercial" },
+  { label: "Moda", slug: "moda", group: "commercial" },
+  { label: "Casa", slug: "casa", group: "commercial" },
+  { label: "Negócios", slug: "negocios", group: "commercial" },
+  { label: "Veículos", slug: "veiculos", group: "commercial" },
+  { label: "Serviços", slug: "servicos", group: "commercial" },
+  { label: "Humor", slug: "humor", group: "emotional" },
+  { label: "Debate", slug: "debate", group: "emotional" },
+  { label: "Alerta", slug: "alerta", group: "emotional" },
+  { label: "Notícias", slug: "noticias", group: "emotional" },
+  { label: "Motivações", slug: "motivacoes", group: "emotional" },
+  { label: "Relacionamentos", slug: "relacionamentos", group: "emotional" },
+];
+
+export const CATEGORY_OPTIONS = UNIFIED_CATEGORY_OPTIONS;
+
+export const PROVINCE_OPTIONS: ReadonlyArray<string> = [
+  "Todas",
+  "Luanda",
+  "Benguela",
+  "Huambo",
+  "Huíla",
+  "Icolo e Bengo",
+  "Cabinda",
+  "Cuanza Sul",
+  "Cuanza Norte",
+  "Bengo",
+  "Bié",
+  "Cuando",
+  "Cubango",
+  "Cunene",
+  "Lunda Norte",
+  "Lunda Sul",
+  "Malanje",
+  "Moxico",
+  "Moxico Leste",
+  "Namibe",
+  "Uíge",
+  "Zaire",
 ];
 
 export function formatKwanza(
@@ -189,6 +277,43 @@ export function isCommercialAccount(accountType?: string | null): boolean {
   return normalized === "STORE" || normalized === "COMPANY";
 }
 
+export function isProductItem(item: Pick<UnifiedFeedItem, "kind">): boolean {
+  return (item.kind || "").trim().toLowerCase() === "product";
+}
+
+export function getUnifiedItemPrice(item: Pick<UnifiedFeedItem, "price" | "price_kwanza">): number {
+  const raw = item.price ?? item.price_kwanza ?? 0;
+  return Number.isFinite(Number(raw)) ? Number(raw) : 0;
+}
+
+export function getUnifiedItemLocation(
+  item: Pick<UnifiedFeedItem, "origin_municipality" | "origin_province" | "location">
+): string {
+  return formatLocation(item.origin_municipality, item.origin_province, item.location);
+}
+
+export function getUnifiedItemAuthorAvatar(
+  item: Pick<UnifiedFeedItem, "author_avatar" | "seller_avatar_path">
+): string | null {
+  return (
+    resolveMediaUrl(item.author_avatar, "avatars") ||
+    resolveMediaUrl(item.seller_avatar_path, "avatars")
+  );
+}
+
+export function getUnifiedItemVerified(
+  item: Pick<UnifiedFeedItem, "author_verified" | "seller_verified">
+): boolean {
+  return Boolean(item.author_verified ?? item.seller_verified);
+}
+
+export function isItemSponsoredOrFeatured(
+  item: Pick<UnifiedFeedItem, "is_featured" | "sponsored_until">,
+  now: number = Date.now()
+): boolean {
+  return Boolean(item.is_featured) || Boolean(item.sponsored_until && item.sponsored_until > now);
+}
+
 export function buildTelHref(phone?: string | null): string | null {
   if (!phone) return null;
   const cleaned = phone.trim().replace(/[^\d+]/g, "");
@@ -234,15 +359,16 @@ export interface ExtractedProductMedia {
   specialAction: MediaSpecialAction | null;
 }
 
-export function extractProductMedia(
-  product: Pick<
-    PublicProduct,
-    "id" | "media_type" | "media_paths_json" | "thumbnail_path" | "description"
+export function extractUnifiedItemMedia(
+  item: Pick<
+    UnifiedFeedItem,
+    "id" | "kind" | "media_type" | "media_paths_json" | "thumbnail_path" | "description"
   >
 ): ExtractedProductMedia {
+  const isProduct = isProductItem(item);
+  const context = isProduct ? `products/${item.id}` : `social/${item.id}`;
   const urls: string[] = [];
   const seen = new Set<string>();
-  const context = `products/${product.id}`;
 
   const pushUrl = (candidate?: string | null) => {
     const resolved = resolveMediaUrl(candidate, context);
@@ -252,12 +378,12 @@ export function extractProductMedia(
     }
   };
 
-  if (product.media_paths_json) {
+  if (item.media_paths_json) {
     try {
-      const parsed = JSON.parse(product.media_paths_json);
+      const parsed = JSON.parse(item.media_paths_json);
       if (Array.isArray(parsed)) {
-        for (const item of parsed) {
-          if (typeof item === "string") pushUrl(item);
+        for (const entry of parsed) {
+          if (typeof entry === "string") pushUrl(entry);
         }
       }
     } catch {
@@ -265,16 +391,16 @@ export function extractProductMedia(
     }
   }
 
-  const resolvedThumbnail = resolveMediaUrl(product.thumbnail_path, context);
+  const resolvedThumbnail = resolveMediaUrl(item.thumbnail_path, context);
   if (resolvedThumbnail && !seen.has(resolvedThumbnail)) {
     seen.add(resolvedThumbnail);
     urls.push(resolvedThumbnail);
   }
 
-  if (product.description) {
+  if (item.description) {
     const tokenRe = /\[\[KNX_PUB_FILE\|([^\]]+)\]\]/g;
     let match: RegExpExecArray | null;
-    while ((match = tokenRe.exec(product.description)) !== null) {
+    while ((match = tokenRe.exec(item.description)) !== null) {
       const parts = match[1].split("|");
       const thumbPart = parts.find((part: string) => part.trim().startsWith("thumb="));
       if (thumbPart) {
@@ -283,7 +409,7 @@ export function extractProductMedia(
     }
   }
 
-  const normalizedType = (product.media_type || "PHOTOS").trim().toUpperCase();
+  const normalizedType = (item.media_type || "PHOTOS").trim().toUpperCase();
   let specialAction: MediaSpecialAction | null = null;
   if (normalizedType === "VIDEO") {
     specialAction = { kind: "VIDEO", label: "Ver vídeo no app" };
@@ -293,9 +419,8 @@ export function extractProductMedia(
     specialAction = { kind: "FILE", label: "Baixar no app" };
   }
 
-  // Para vídeos/áudios/ficheiros, usar apenas thumbnails ou URLs de imagem reconhecidas no gallery preview
   const imageCandidates =
-    normalizedType === "PHOTOS"
+    normalizedType === "PHOTOS" || !isProduct
       ? urls.filter((u) => isLikelyImageUrl(u))
       : [
           resolvedThumbnail,
@@ -311,6 +436,15 @@ export function extractProductMedia(
   };
 }
 
+export function extractProductMedia(
+  product: Pick<
+    PublicProduct,
+    "id" | "media_type" | "media_paths_json" | "thumbnail_path" | "description"
+  >
+): ExtractedProductMedia {
+  return extractUnifiedItemMedia({ ...product, kind: "product" });
+}
+
 export interface ExtractedFeedPostMedia {
   images: string[];
   primaryImage: string | null;
@@ -319,47 +453,13 @@ export interface ExtractedFeedPostMedia {
 export function extractFeedPostMedia(
   post: Pick<PublicFeedPost, "id" | "media_paths_json" | "description">
 ): ExtractedFeedPostMedia {
-  const images: string[] = [];
-  const seen = new Set<string>();
-  const context = `social/${post.id}`;
-
-  const pushImage = (candidate?: string | null) => {
-    const resolved = resolveMediaUrl(candidate, context);
-    if (resolved && isLikelyImageUrl(resolved) && !seen.has(resolved)) {
-      seen.add(resolved);
-      images.push(resolved);
-    }
-  };
-
-  if (post.media_paths_json) {
-    try {
-      const parsed = JSON.parse(post.media_paths_json);
-      if (Array.isArray(parsed)) {
-        for (const item of parsed) {
-          if (typeof item === "string") pushImage(item);
-        }
-      }
-    } catch {
-      // Ignora JSON inválido de media_paths_json
-    }
-  }
-
-  if (post.description) {
-    const tokenRe = /\[\[KNX_PUB_FILE\|([^\]]+)\]\]/g;
-    let match: RegExpExecArray | null;
-    while ((match = tokenRe.exec(post.description)) !== null) {
-      const parts = match[1].split("|");
-      const thumbPart = parts.find((part: string) => part.trim().startsWith("thumb="));
-      if (thumbPart) {
-        pushImage(thumbPart.trim().slice("thumb=".length));
-      }
-    }
-  }
-
-  return {
-    images,
-    primaryImage: images[0] ?? null,
-  };
+  const { images, primaryImage } = extractUnifiedItemMedia({
+    ...post,
+    kind: "post",
+    media_type: "PHOTOS",
+    thumbnail_path: null,
+  });
+  return { images, primaryImage };
 }
 
 export function formatLocation(
@@ -376,6 +476,19 @@ export function formatLocation(
   return fallback?.trim() || "Angola";
 }
 
+export function formatDateLabel(timestampMs?: number | null): string {
+  if (!timestampMs || timestampMs <= 0) return "";
+  try {
+    return new Intl.DateTimeFormat("pt-AO", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    }).format(new Date(timestampMs));
+  } catch {
+    return "";
+  }
+}
+
 export function normalizeSlug(value: string): string {
   return value
     .normalize("NFD")
@@ -388,8 +501,8 @@ export function categoryFromSlug(slug?: string | null): string | null {
   if (!slug) return null;
   const decoded = decodeURIComponent(slug);
   const norm = normalizeSlug(decoded);
-  if (!norm || norm === "todas" || norm === "all") return null;
-  const match = CATEGORY_OPTIONS.find(
+  if (!norm || norm === "tudo" || norm === "todas" || norm === "all") return null;
+  const match = UNIFIED_CATEGORY_OPTIONS.find(
     (c) => normalizeSlug(c.slug) === norm || normalizeSlug(c.label) === norm
   );
   return match ? match.label : decoded.trim();
@@ -397,7 +510,7 @@ export function categoryFromSlug(slug?: string | null): string | null {
 
 export function slugFromCategory(category: string): string {
   const norm = normalizeSlug(category);
-  const match = CATEGORY_OPTIONS.find(
+  const match = UNIFIED_CATEGORY_OPTIONS.find(
     (c) => normalizeSlug(c.label) === norm || normalizeSlug(c.slug) === norm
   );
   return match ? match.slug : encodeURIComponent(norm);

@@ -1,8 +1,11 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import {
+  PublicComment,
+  PublicFeedPost,
   PublicProduct,
   PublicSeller,
-  PublicFeedPost,
+  UnifiedFeedItem,
+  UnifiedItemKind,
   isCommercialAccount,
 } from "./format";
 
@@ -46,6 +49,192 @@ function activeExpirationFilter(now: number): string {
   return `expires_at.is.null,expires_at.eq.0,expires_at.gt.${now}`;
 }
 
+function isItemActive(item: Pick<UnifiedFeedItem, "expires_at">, now: number): boolean {
+  return !item.expires_at || item.expires_at === 0 || item.expires_at > now;
+}
+
+function escapePostgrestQuoted(value: string): string {
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+export async function fetchUnifiedFeed(options?: {
+  category?: string | null;
+  province?: string | null;
+  limit?: number;
+}): Promise<UnifiedFeedItem[]> {
+  if (!supabase) return [];
+
+  const limit = options?.limit ?? 30;
+  const category = options?.category?.trim();
+  const province = options?.province?.trim();
+  const now = Date.now();
+
+  try {
+    let query = supabase
+      .from("unified_feed")
+      .select("*")
+      .or(activeExpirationFilter(now))
+      .order("is_featured", { ascending: false, nullsFirst: false })
+      .order("sponsored_until", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (
+      category &&
+      category.toLowerCase() !== "tudo" &&
+      category.toLowerCase() !== "todas" &&
+      category.toLowerCase() !== "all"
+    ) {
+      query = query.ilike("category", category);
+    }
+
+    if (
+      province &&
+      province.toLowerCase() !== "todas" &&
+      province.toLowerCase() !== "tudo" &&
+      province.toLowerCase() !== "angola"
+    ) {
+      query = query.ilike("origin_province", province);
+    }
+
+    const { data, error } = await query;
+    if (error || !data) return [];
+    return data as UnifiedFeedItem[];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchUnifiedItemById(id: string): Promise<UnifiedFeedItem | null> {
+  if (!supabase || !id.trim()) return null;
+
+  try {
+    const { data, error } = await supabase
+      .from("unified_feed")
+      .select("*")
+      .eq("id", id.trim())
+      .maybeSingle();
+
+    if (error || !data) return null;
+    return data as UnifiedFeedItem;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchUnifiedFeedByAuthor(options: {
+  deviceId?: string | null;
+  contact?: string | null;
+  limit?: number;
+}): Promise<UnifiedFeedItem[]> {
+  if (!supabase) return [];
+
+  const cleanDeviceId = options.deviceId?.trim() || "";
+  const cleanContact = options.contact?.trim() || "";
+  if (!cleanDeviceId && !cleanContact) return [];
+
+  const limit = options.limit ?? 40;
+  const now = Date.now();
+
+  const orParts: string[] = [];
+  if (cleanDeviceId) {
+    orParts.push(`author_id.eq.${escapePostgrestQuoted(cleanDeviceId)}`);
+  }
+  if (cleanContact) {
+    orParts.push(`seller_contact.eq.${escapePostgrestQuoted(cleanContact)}`);
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("unified_feed")
+      .select("*")
+      .or(orParts.join(","))
+      .order("is_featured", { ascending: false, nullsFirst: false })
+      .order("sponsored_until", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .limit(limit * 2);
+
+    if (error || !data) return [];
+    return (data as UnifiedFeedItem[])
+      .filter((item) => isItemActive(item, now))
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchCommentsForItem(
+  itemId: string,
+  kind: UnifiedItemKind,
+  limit = 50
+): Promise<PublicComment[]> {
+  if (!supabase || !itemId.trim()) return [];
+  const cleanId = itemId.trim();
+
+  try {
+    if (kind === "product") {
+      const { data, error } = await supabase
+        .from("product_comments")
+        .select("id,author_name,author_location,text,parent_comment_id,is_seller_reply,created_at")
+        .eq("product_id", cleanId)
+        .order("created_at", { ascending: true })
+        .limit(limit);
+
+      if (error || !data) return [];
+      return data.map((row) => ({
+        id: String(row.id ?? ""),
+        author_name: String(row.author_name ?? "Utilizador"),
+        author_location: String(row.author_location ?? ""),
+        text: String(row.text ?? ""),
+        parent_comment_id: row.parent_comment_id ? String(row.parent_comment_id) : null,
+        is_reply: Boolean(row.is_seller_reply),
+        created_at: Number(row.created_at ?? 0),
+      }));
+    }
+
+    const { data, error } = await supabase
+      .from("feed_comments")
+      .select("id,author_name,author_location,text,parent_comment_id,is_seed_reply,created_at")
+      .eq("post_id", cleanId)
+      .order("created_at", { ascending: true })
+      .limit(limit);
+
+    if (error || !data) return [];
+    return data.map((row) => ({
+      id: String(row.id ?? ""),
+      author_name: String(row.author_name ?? "Utilizador"),
+      author_location: String(row.author_location ?? ""),
+      text: String(row.text ?? ""),
+      parent_comment_id: row.parent_comment_id ? String(row.parent_comment_id) : null,
+      is_reply: Boolean(row.is_seed_reply),
+      created_at: Number(row.created_at ?? 0),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchSitemapUnifiedItems(): Promise<
+  Array<{ id: string; created_at: number }>
+> {
+  if (!supabase) return [];
+  const now = Date.now();
+
+  try {
+    const { data, error } = await supabase
+      .from("unified_feed")
+      .select("id,created_at")
+      .or(activeExpirationFilter(now))
+      .order("created_at", { ascending: false })
+      .limit(500);
+
+    if (error || !data) return [];
+    return data as Array<{ id: string; created_at: number }>;
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchLatestProducts(options?: {
   category?: string | null;
   limit?: number;
@@ -64,7 +253,7 @@ export async function fetchLatestProducts(options?: {
       .order("created_at", { ascending: false })
       .limit(limit);
 
-    if (category && category.toLowerCase() !== "todas") {
+    if (category && category.toLowerCase() !== "todas" && category.toLowerCase() !== "tudo") {
       query = query.ilike("category", category);
     }
 

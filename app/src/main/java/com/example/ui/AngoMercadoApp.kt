@@ -93,11 +93,9 @@ import com.example.ui.components.KonexaoGlobeSpeedDial
 import com.example.ui.components.KonexaoTopBar
 import com.example.ui.components.SellerAuthDialog
 import com.example.ui.screens.AdminScreen
-import com.example.ui.screens.ComunidadeScreen
 import com.example.ui.screens.ConversasScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MenuScreen
-import com.example.ui.screens.MundoScreen
 import com.example.ui.screens.MyPublicationsScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.PermissionsOnboardingScreen
@@ -105,7 +103,6 @@ import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.PublishScreen
 import com.example.ui.screens.SellerPlanScreen
 import com.example.ui.screens.SocialPostDetailScreen
-import com.example.ui.screens.VitrineScreen
 import com.example.util.DeviceLocationResolver
 import com.example.util.PublishAttachmentCodec
 import kotlinx.coroutines.flow.catch
@@ -151,10 +148,7 @@ object NotificationNavigationHelper {
 
 object AppRoutes {
     const val ROUTE_HOME = "home"
-    const val ROUTE_VITRINE = "vitrine"
-    const val ROUTE_COMUNIDADE = "comunidade"
     const val ROUTE_PUBLISH = "publish"
-    const val ROUTE_MUNDO = "mundo"
     const val ROUTE_CONVERSAS = "conversas"
     const val ROUTE_NOTIFICATIONS = "notifications"
     const val ROUTE_MY_POSTS = "my_posts"
@@ -350,7 +344,7 @@ fun AngoMercadoApp(
     val currentRoute = currentDestination?.route
     LaunchedEffect(currentRoute, sellerProfile == null, onboardingCompleted) {
         if (onboardingCompleted == true &&
-            (currentRoute == AppRoutes.ROUTE_HOME || currentRoute == AppRoutes.ROUTE_COMUNIDADE) &&
+            currentRoute == AppRoutes.ROUTE_HOME &&
             sellerProfile == null
         ) {
             requestDeviceProvincePermission()
@@ -370,10 +364,8 @@ fun AngoMercadoApp(
             previousRoute == AppRoutes.ROUTE_SOCIAL_DETAIL_PATTERN
         previousRoute = currentRoute
         isGlobeMenuExpanded = false
-        when (currentRoute) {
-            AppRoutes.ROUTE_HOME, AppRoutes.ROUTE_VITRINE -> lastFeedContext = "MERCADO"
-            AppRoutes.ROUTE_COMUNIDADE -> lastFeedContext = FeedType.COMUNIDADE
-            AppRoutes.ROUTE_MUNDO -> lastFeedContext = FeedType.MUNDO
+        if (currentRoute == AppRoutes.ROUTE_HOME) {
+            lastFeedContext = "MERCADO"
         }
         if (wasDetailRoute && currentRoute == AppRoutes.ROUTE_HOME) {
             resetAllSearchAndFilters()
@@ -382,12 +374,7 @@ fun AngoMercadoApp(
     val isDetailRoute = currentRoute == AppRoutes.ROUTE_DETAIL_PATTERN ||
         currentRoute == AppRoutes.ROUTE_SOCIAL_DETAIL_PATTERN
     val isActiveChatThread = currentRoute == AppRoutes.ROUTE_CONVERSAS && selectedConversationId != null
-    val showTopKonexaoChrome = currentRoute in setOf(
-        AppRoutes.ROUTE_HOME,
-        AppRoutes.ROUTE_VITRINE,
-        AppRoutes.ROUTE_COMUNIDADE,
-        AppRoutes.ROUTE_MUNDO,
-    )
+    val showTopKonexaoChrome = currentRoute == AppRoutes.ROUTE_HOME
     val hideNavChrome = currentRoute in setOf(
         AppRoutes.ROUTE_DETAIL_PATTERN,
         AppRoutes.ROUTE_SOCIAL_DETAIL_PATTERN,
@@ -764,190 +751,6 @@ fun AngoMercadoApp(
                                 )
                             }
 
-                        composable(AppRoutes.ROUTE_VITRINE) {
-                            VitrineScreen(
-                                uiState = vitrineState,
-                                repository = viewModel.repository,
-                                isSearchBarOpen = isSearchBarOpen,
-                                onCollapseSearchKeepText = viewModel::collapseSearchBarKeepText,
-                                onClearSearch = {
-                                    mercadoViewModel.clearSearch()
-                                    viewModel.setSearchBarOpen(false)
-                                },
-                                onProvinceSelected = mercadoViewModel::onProvinceSelected,
-                                onOpenTextChat = { product ->
-                                    comunidadeViewModel.openMarketTextChat(
-                                        product = product,
-                                        onAuthRequired = { showAuthDialog = true },
-                                    ) { conv ->
-                                        selectedConversationId = conv.id
-                                        navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
-                                    }
-                                },
-                                onProductClick = { productId ->
-                                    navController.navigate("${AppRoutes.ROUTE_DETAIL}/$productId?openComments=false")
-                                },
-                                onToggleLike = mercadoViewModel::toggleLike,
-                                onToggleFire = mercadoViewModel::toggleFire,
-                                onRenewProduct = mercadoViewModel::renewProduct,
-                                onAddComment = { prodId, name, loc, text, parentId, gProv, gMun, onResult ->
-                                    mercadoViewModel.addComment(prodId, name, loc, text, parentId, gProv, gMun, onResult)
-                                },
-                                onObserveComments = mercadoViewModel::observeComments,
-                                sellerProfile = sellerProfile,
-                                guestCommenter = guestCommenter,
-                                deviceProvince = detectedDeviceProvince,
-                                onDeviceProvinceResolved = comunidadeViewModel::setDetectedDeviceProvince,
-                                onRequestDeviceProvincePermission = requestDeviceProvincePermission,
-                                onRefresh = {
-                                    mercadoViewModel.refreshVitrine { count ->
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar(
-                                                "Vitrine atualizada ($count produto${if (count == 1) "" else "s"} ativos)",
-                                            )
-                                        }
-                                    }
-                                },
-                                onSyncComments = mercadoViewModel::syncCommentsForProduct,
-                                onRecordView = mercadoViewModel::recordProductView,
-                                onGoToPublish = {
-                                    mercadoViewModel.onPublishDestinationChanged("MERCADO")
-                                    navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
-                                },
-                                savedTargetIds = savedTargetIds,
-                                connectedPeerNames = connectedPeerNames,
-                                connectionStatusByPeer = connectionStatusByPeer,
-                                onlineAuthorKeys = onlineAuthorKeys,
-                                isOnline = isOnline,
-                                onConnectSeller = { prod, onDone ->
-                                    comunidadeViewModel.connectWithPeer(
-                                        peerName = prod.sellerName,
-                                        peerPhone = prod.sellerContact,
-                                        peerLocation = "${prod.originMunicipality}, ${prod.originProvince}",
-                                        peerBadge = if (prod.sellerVerified) "Verificado" else "Mercado",
-                                        onResult = onDone,
-                                    )
-                                },
-                                onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
-                                onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
-                                onDisconnectAuthor = comunidadeViewModel::disconnectByPeerName,
-                                onToggleSaveProduct = { prod ->
-                                    comunidadeViewModel.toggleSaveItem(
-                                        targetId = prod.id,
-                                        targetType = SavedTargetType.MERCADO,
-                                        title = prod.title,
-                                        subtitle = if (prod.priceKwanza > 0) "${prod.priceKwanza} Kz • ${prod.originProvince}" else prod.originProvince,
-                                        authorName = prod.sellerName,
-                                    )
-                                },
-                                onEditProduct = { prod -> pendingEditProduct = prod },
-                                onDeleteProduct = { prod ->
-                                    mercadoViewModel.deleteProduct(prod) {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Publicação eliminada.")
-                                        }
-                                    }
-                                },
-                                onSponsorProduct = { prod ->
-                                    pendingBoostTarget = BoostPublicationTarget(
-                                        id = prod.id,
-                                        title = prod.title,
-                                        isProduct = true,
-                                    )
-                                },
-                                onReportProduct = { prod ->
-                                    pendingReportTarget = Triple(prod.id, prod.title, prod.sellerName)
-                                },
-                            )
-                        }
-
-                        composable(AppRoutes.ROUTE_COMUNIDADE) {
-                            ComunidadeScreen(
-                                posts = comunidadePosts,
-                                repository = viewModel.repository,
-                                sellerProfile = sellerProfile,
-                                isSearchBarOpen = isSearchBarOpen,
-                                onCollapseSearchKeepText = viewModel::collapseSearchBarKeepText,
-                                onRefresh = comunidadeViewModel::refreshFeeds,
-                                onRecordPostView = comunidadeViewModel::recordSocialPostView,
-                                onToggleLike = comunidadeViewModel::toggleSocialPostLike,
-                                onToggleDislike = comunidadeViewModel::toggleSocialPostDislike,
-                                onObserveComments = comunidadeViewModel::observeSocialComments,
-                                onAddComment = comunidadeViewModel::addSocialComment,
-                                onStartTextChat = { post ->
-                                    comunidadeViewModel.openCommunityTextChat(
-                                        post = post,
-                                        onAuthRequired = { showAuthDialog = true },
-                                    ) { conv ->
-                                        selectedConversationId = conv.id
-                                        navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
-                                    }
-                                },
-                                onGoToPublishComunidade = {
-                                    mercadoViewModel.onPublishDestinationChanged(FeedType.COMUNIDADE)
-                                    navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
-                                },
-                                searchQuery = socialSearchQuery,
-                                selectedProvince = communityProvince,
-                                selectedMunicipality = communityMunicipality,
-                                onSelectMunicipality = comunidadeViewModel::onCommunityMunicipalityChanged,
-                                guestCommenter = guestCommenter,
-                                deviceProvince = detectedDeviceProvince,
-                                onDeviceProvinceResolved = comunidadeViewModel::setDetectedDeviceProvince,
-                                onRequestDeviceProvincePermission = requestDeviceProvincePermission,
-                                isLoading = isInitialFeedsLoading,
-                                isRefreshing = isRefreshingFeeds,
-                                savedTargetIds = savedTargetIds,
-                                connectedPeerNames = connectedPeerNames,
-                                connectionStatusByPeer = connectionStatusByPeer,
-                                onlineAuthorKeys = onlineAuthorKeys,
-                                isOnline = isOnline,
-                                onToggleSavePost = { post ->
-                                    comunidadeViewModel.toggleSaveItem(
-                                        targetId = post.id,
-                                        targetType = SavedTargetType.COMUNIDADE,
-                                        title = post.title,
-                                        subtitle = PublishAttachmentCodec.friendlyPreviewText(post.description).take(90),
-                                        authorName = post.authorName,
-                                    )
-                                },
-                                onConnectAuthor = { post, onDone ->
-                                    comunidadeViewModel.connectWithPeer(
-                                        peerName = post.authorName,
-                                        peerLocation = post.authorLocation,
-                                        peerBadge = post.authorBadge,
-                                        targetDeviceId = if (!post.isSeed) post.authorId else "",
-                                        isAgentFollow = post.isSeed,
-                                        onResult = onDone,
-                                    )
-                                },
-                                onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
-                                onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
-                                onDisconnectAuthor = comunidadeViewModel::disconnectByPeerName,
-                                onUnfollowAgent = { post ->
-                                    comunidadeViewModel.unfollowAgent(post.authorName)
-                                },
-                                onEditPost = { post -> pendingEditSocialPost = post },
-                                onDeletePost = { post ->
-                                    comunidadeViewModel.deleteSocialPost(post) {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Publicação eliminada.")
-                                        }
-                                    }
-                                },
-                                onSponsorPost = { post ->
-                                    pendingBoostTarget = BoostPublicationTarget(
-                                        id = post.id,
-                                        title = post.title,
-                                        isProduct = false,
-                                    )
-                                },
-                                onReportPost = { post ->
-                                    pendingReportTarget = Triple(post.id, post.title, post.authorName)
-                                },
-                            )
-                        }
-
                         composable(AppRoutes.ROUTE_PUBLISH) {
                             PublishScreen(
                                 form = publishForm,
@@ -1036,91 +839,6 @@ fun AngoMercadoApp(
                                 onLoginSeller = viewModel::loginSeller,
                                 onCompleteAccountRecovery = viewModel::completeAccountRecovery,
                                 onBack = { navController.popBackStack() },
-                            )
-                        }
-
-                        composable(AppRoutes.ROUTE_MUNDO) {
-                            MundoScreen(
-                                posts = mundoPosts,
-                                repository = viewModel.repository,
-                                sellerProfile = sellerProfile,
-                                isSearchBarOpen = isSearchBarOpen,
-                                onCollapseSearchKeepText = viewModel::collapseSearchBarKeepText,
-                                onRefresh = comunidadeViewModel::refreshFeeds,
-                                onRecordPostView = comunidadeViewModel::recordSocialPostView,
-                                onToggleLike = comunidadeViewModel::toggleSocialPostLike,
-                                onToggleDislike = comunidadeViewModel::toggleSocialPostDislike,
-                                onObserveComments = comunidadeViewModel::observeSocialComments,
-                                onAddComment = comunidadeViewModel::addSocialComment,
-                                onStartTextChat = { post ->
-                                    comunidadeViewModel.openCommunityTextChat(
-                                        post = post,
-                                        onAuthRequired = { showAuthDialog = true },
-                                    ) { conv ->
-                                        selectedConversationId = conv.id
-                                        navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
-                                    }
-                                },
-                                onGoToPublishMundo = {
-                                    mercadoViewModel.onPublishDestinationChanged(FeedType.COMUNIDADE)
-                                    navigateTopLevel(AppRoutes.ROUTE_PUBLISH)
-                                },
-                                searchQuery = socialSearchQuery,
-                                selectedProvince = selectedProvince,
-                                guestCommenter = guestCommenter,
-                                deviceProvince = detectedDeviceProvince,
-                                onDeviceProvinceResolved = comunidadeViewModel::setDetectedDeviceProvince,
-                                onRequestDeviceProvincePermission = requestDeviceProvincePermission,
-                                isLoading = isInitialFeedsLoading,
-                                isRefreshing = isRefreshingFeeds,
-                                savedTargetIds = savedTargetIds,
-                                connectedPeerNames = connectedPeerNames,
-                                connectionStatusByPeer = connectionStatusByPeer,
-                                onlineAuthorKeys = onlineAuthorKeys,
-                                isOnline = isOnline,
-                                onToggleSavePost = { post ->
-                                    comunidadeViewModel.toggleSaveItem(
-                                        targetId = post.id,
-                                        targetType = SavedTargetType.MUNDO,
-                                        title = post.title,
-                                        subtitle = PublishAttachmentCodec.friendlyPreviewText(post.description).take(90),
-                                        authorName = post.authorName,
-                                    )
-                                },
-                                onConnectAuthor = { post, onDone ->
-                                    comunidadeViewModel.connectWithPeer(
-                                        peerName = post.authorName,
-                                        peerLocation = post.authorLocation,
-                                        peerBadge = post.authorBadge,
-                                        targetDeviceId = if (!post.isSeed) post.authorId else "",
-                                        isAgentFollow = post.isSeed,
-                                        onResult = onDone,
-                                    )
-                                },
-                                onAcceptConnection = comunidadeViewModel::acceptConnectionByPeerName,
-                                onCancelConnectionRequest = comunidadeViewModel::cancelConnectionRequestByPeerName,
-                                onDisconnectAuthor = comunidadeViewModel::disconnectByPeerName,
-                                onUnfollowAgent = { post ->
-                                    comunidadeViewModel.unfollowAgent(post.authorName)
-                                },
-                                onEditPost = { post -> pendingEditSocialPost = post },
-                                onDeletePost = { post ->
-                                    comunidadeViewModel.deleteSocialPost(post) {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Publicação eliminada.")
-                                        }
-                                    }
-                                },
-                                onSponsorPost = { post ->
-                                    pendingBoostTarget = BoostPublicationTarget(
-                                        id = post.id,
-                                        title = post.title,
-                                        isProduct = false,
-                                    )
-                                },
-                                onReportPost = { post ->
-                                    pendingReportTarget = Triple(post.id, post.title, post.authorName)
-                                },
                             )
                         }
 

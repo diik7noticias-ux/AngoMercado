@@ -1,9 +1,9 @@
 import Link from "next/link";
 import DownloadBanner from "@/components/DownloadBanner";
-import ProductGrid from "@/components/ProductGrid";
-import FeedPostGrid from "@/components/FeedPostGrid";
-import { APP_DOWNLOAD_URL, CATEGORY_OPTIONS } from "@/lib/format";
-import { fetchLatestProducts, fetchLatestFeedPosts } from "@/lib/supabase";
+import ProvinceSelect from "@/components/ProvinceSelect";
+import UnifiedFeedGrid from "@/components/UnifiedFeedGrid";
+import { APP_DOWNLOAD_URL, UNIFIED_CATEGORY_OPTIONS } from "@/lib/format";
+import { fetchUnifiedFeed } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -11,18 +11,32 @@ export const revalidate = 0;
 interface HomePageProps {
   searchParams?: {
     categoria?: string;
+    provincia?: string;
   };
 }
 
 export default async function HomePage({ searchParams }: HomePageProps) {
-  const activeCategory = searchParams?.categoria?.trim() || "Todas";
-  const [products, feedPosts] = await Promise.all([
-    fetchLatestProducts({
-      category: activeCategory === "Todas" ? null : activeCategory,
-      limit: 20,
-    }),
-    fetchLatestFeedPosts(20),
-  ]);
+  const rawCategory = searchParams?.categoria?.trim() || "Tudo";
+  const activeCategory = rawCategory.toLowerCase() === "todas" ? "Tudo" : rawCategory;
+  const activeProvince = searchParams?.provincia?.trim() || "Todas";
+
+  const items = await fetchUnifiedFeed({
+    category: activeCategory === "Tudo" ? null : activeCategory,
+    province: activeProvince === "Todas" ? null : activeProvince,
+    limit: 30,
+  });
+
+  const buildFilterHref = (categoryLabel: string) => {
+    const params = new URLSearchParams();
+    if (categoryLabel !== "Tudo") {
+      params.set("categoria", categoryLabel);
+    }
+    if (activeProvince !== "Todas") {
+      params.set("provincia", activeProvince);
+    }
+    const qs = params.toString();
+    return qs ? `/?${qs}` : "/";
+  };
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
@@ -41,8 +55,8 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           </h1>
 
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
-            Descubra produtos locais, lojas verificadas e oportunidades perto de si em toda Angola.
-            Consulte os anúncios e publicações aqui no navegador ou descarregue a aplicação Android para conversar e publicar.
+            Produtos, lojas verificadas, debates e publicações num só lugar em toda Angola.
+            Explore o feed em tempo real no navegador ou descarregue a aplicação Android para publicar e conversar.
           </p>
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -56,41 +70,42 @@ export default async function HomePage({ searchParams }: HomePageProps) {
             </a>
           </div>
 
-          <DownloadBanner downloadUrl={APP_DOWNLOAD_URL} browseTargetId="vitrine" />
+          <DownloadBanner downloadUrl={APP_DOWNLOAD_URL} browseTargetId="feed" />
         </div>
       </section>
 
-      {/* Filtros por categoria em cima (query params) */}
-      <section id="vitrine" className="mt-10">
+      {/* Feed Unificado */}
+      <section id="feed" className="mt-10">
         <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
             <h2 className="text-xl font-extrabold text-white sm:text-2xl">
-              Últimos Produtos {activeCategory !== "Todas" ? `· ${activeCategory}` : ""}
+              Feed Konexão
+              {activeCategory !== "Tudo" ? ` · ${activeCategory}` : ""}
+              {activeProvince !== "Todas" ? ` · ${activeProvince}` : ""}
             </h2>
             <p className="text-xs text-slate-400 sm:text-sm">
-              {products.length} {products.length === 1 ? "anúncio recente" : "anúncios recentes"} na vitrine pública
+              {items.length}{" "}
+              {items.length === 1 ? "publicação disponível" : "publicações disponíveis"} no feed unificado
             </p>
           </div>
-          <Link
-            href={`/categoria/${activeCategory === "Todas" ? "todas" : encodeURIComponent(activeCategory.toLowerCase())}`}
-            className="text-xs font-semibold text-konexao-primary transition hover:underline sm:text-sm"
-          >
-            Explorar por categoria →
-          </Link>
+
+          <ProvinceSelect
+            activeProvince={activeProvince}
+            activeCategory={activeCategory}
+            basePath="/"
+          />
         </div>
 
         <nav
-          aria-label="Filtrar por categoria"
+          aria-label="Filtrar feed por categoria"
           className="mb-6 flex items-center gap-2 overflow-x-auto pb-2"
         >
-          {CATEGORY_OPTIONS.map((cat) => {
+          {UNIFIED_CATEGORY_OPTIONS.map((cat) => {
             const isSelected = activeCategory.toLowerCase() === cat.label.toLowerCase();
-            const href =
-              cat.label === "Todas" ? "/" : `/?categoria=${encodeURIComponent(cat.label)}`;
             return (
               <Link
                 key={cat.slug}
-                href={href}
+                href={buildFilterHref(cat.label)}
                 className={`shrink-0 rounded-full border px-4 py-2 text-xs font-semibold transition sm:text-sm ${
                   isSelected
                     ? "border-konexao-primary bg-konexao-primary text-white shadow-sm shadow-konexao-primary/30"
@@ -103,32 +118,13 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           })}
         </nav>
 
-        <ProductGrid
-          products={products}
+        <UnifiedFeedGrid
+          items={items}
           emptyMessage={
-            activeCategory !== "Todas"
-              ? `Nenhum produto encontrado na categoria "${activeCategory}".`
-              : "Ainda não há produtos públicos carregados."
+            activeCategory !== "Tudo" || activeProvince !== "Todas"
+              ? "Nenhuma publicação encontrada com os filtros selecionados."
+              : "Ainda não há publicações carregadas no feed."
           }
-        />
-      </section>
-
-      {/* Secção Comunidade */}
-      <section className="mt-14">
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <h2 className="text-xl font-extrabold text-white sm:text-2xl">
-              Comunidade &amp; Publicações
-            </h2>
-            <p className="text-xs text-slate-400 sm:text-sm">
-              Debates, conversas e publicações dos utilizadores na Konexão
-            </p>
-          </div>
-        </div>
-
-        <FeedPostGrid
-          posts={feedPosts}
-          emptyMessage="Sem publicações ainda"
         />
       </section>
     </div>

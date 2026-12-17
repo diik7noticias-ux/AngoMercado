@@ -1,20 +1,21 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import ProductGrid from "@/components/ProductGrid";
-import FeedPostGrid from "@/components/FeedPostGrid";
+import UnifiedFeedGrid from "@/components/UnifiedFeedGrid";
 import {
   APP_DOWNLOAD_URL,
   buildTelHref,
   buildWhatsAppUrl,
   formatLocation,
+  getUnifiedItemAuthorAvatar,
+  getUnifiedItemLocation,
+  getUnifiedItemVerified,
   isCommercialAccount,
   resolveMediaUrl,
 } from "@/lib/format";
 import {
-  fetchFeedPostsByAuthor,
-  fetchProductsBySellerContact,
   fetchSellerByIdentifier,
+  fetchUnifiedFeedByAuthor,
 } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -55,45 +56,43 @@ export default async function SellerProfilePage({
   const rawIdentifier = decodeURIComponent(params.identifier);
   const { seller, matchedBy } = await fetchSellerByIdentifier(rawIdentifier);
 
-  // Só pesquisamos publicações por device_id (nunca por telefone pessoal na URL)
+  // Privacidade: apenas usamos seller_contact na consulta quando a conta é comercial (STORE/COMPANY).
+  // Contas PERSON são pesquisadas exclusivamente por author_id (device_id).
   const targetDeviceId = seller?.device_id?.trim() || rawIdentifier;
+  const isCommercial = isCommercialAccount(seller?.account_type);
   const commercialSellerContact =
-    seller && isCommercialAccount(seller.account_type) && seller.contact?.trim()
-      ? seller.contact.trim()
-      : seller?.contact?.trim() || "";
+    isCommercial && seller?.contact?.trim() ? seller.contact.trim() : "";
 
-  const [products, feedPosts] = await Promise.all([
-    commercialSellerContact
-      ? fetchProductsBySellerContact(commercialSellerContact)
-      : Promise.resolve([]),
-    fetchFeedPostsByAuthor(targetDeviceId),
-  ]);
+  const items = await fetchUnifiedFeedByAuthor({
+    deviceId: targetDeviceId,
+    contact: commercialSellerContact || null,
+    limit: 40,
+  });
 
-  if (!seller && feedPosts.length === 0) {
+  if (!seller && items.length === 0) {
     notFound();
   }
 
+  const firstItem = items[0];
   const displayName =
     seller?.name?.trim() ||
-    products[0]?.seller_name?.trim() ||
-    feedPosts[0]?.author_name?.trim() ||
+    firstItem?.author_name?.trim() ||
     "Utilizador Konexão";
   const provinceText = formatLocation(
-    seller?.origin_municipality ?? products[0]?.origin_municipality,
-    seller?.origin_province ?? products[0]?.origin_province,
-    feedPosts[0]?.author_location
+    seller?.origin_municipality ?? firstItem?.origin_municipality,
+    seller?.origin_province ?? firstItem?.origin_province,
+    firstItem ? getUnifiedItemLocation(firstItem) : null
   );
   const isVerified =
-    seller?.bi_status === "VERIFIED" || Boolean(products[0]?.seller_verified);
+    seller?.bi_status === "VERIFIED" ||
+    (firstItem ? getUnifiedItemVerified(firstItem) : false);
   const avatarUrl =
     resolveMediaUrl(seller?.avatar_path, "avatars") ||
-    resolveMediaUrl(products[0]?.seller_avatar_path, "avatars") ||
-    resolveMediaUrl(feedPosts[0]?.author_avatar, "avatars");
+    (firstItem ? getUnifiedItemAuthorAvatar(firstItem) : null);
 
   // Regra de privacidade:
-  // - Quando identificado por device_id (ou conta PERSON), ESCONDER telefone na UI
-  // - Quando identificado por contact e for STORE/COMPANY, mostrar telefone + WhatsApp
-  const isCommercial = isCommercialAccount(seller?.account_type);
+  // - Quando identificado por device_id ou conta PERSON, ESCONDER telefone na UI
+  // - Quando identificado por contact e for STORE/COMPANY, mostrar telefone + Ligar + WhatsApp
   const canShowCommercialPhone =
     matchedBy === "contact" && isCommercial && Boolean(seller?.contact?.trim());
   const publicPhone = canShowCommercialPhone ? seller!.contact.trim() : "";
@@ -181,33 +180,17 @@ export default async function SellerProfilePage({
         </div>
       </section>
 
-      {/* Produtos e Anúncios */}
-      {(isCommercial || products.length > 0) && (
-        <section className="mt-8">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-xl font-extrabold text-white">
-              Produtos e Anúncios ({products.length})
-            </h2>
-          </div>
-
-          <ProductGrid
-            products={products}
-            emptyMessage="Este utilizador não tem anúncios ativos neste momento."
-          />
-        </section>
-      )}
-
-      {/* Publicações da Comunidade */}
-      <section className="mt-12">
+      {/* Feed Unificado do Utilizador */}
+      <section className="mt-10">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-xl font-extrabold text-white">
-            Publicações na Comunidade ({feedPosts.length})
+            Publicações ({items.length})
           </h2>
         </div>
 
-        <FeedPostGrid
-          posts={feedPosts}
-          emptyMessage="Este utilizador ainda não fez publicações na comunidade."
+        <UnifiedFeedGrid
+          items={items}
+          emptyMessage="Este utilizador ainda não tem publicações ativas."
         />
       </section>
     </div>

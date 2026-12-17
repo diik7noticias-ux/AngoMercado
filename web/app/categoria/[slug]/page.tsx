@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import ProductGrid from "@/components/ProductGrid";
-import { CATEGORY_OPTIONS, categoryFromSlug } from "@/lib/format";
-import { fetchLatestProducts } from "@/lib/supabase";
+import ProvinceSelect from "@/components/ProvinceSelect";
+import UnifiedFeedGrid from "@/components/UnifiedFeedGrid";
+import { UNIFIED_CATEGORY_OPTIONS, categoryFromSlug } from "@/lib/format";
+import { fetchUnifiedFeed } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -13,6 +14,7 @@ interface CategoryPageProps {
   };
   searchParams?: {
     categoria?: string;
+    provincia?: string;
   };
 }
 
@@ -21,10 +23,10 @@ export async function generateMetadata({
   searchParams,
 }: CategoryPageProps): Promise<Metadata> {
   const resolvedCategory =
-    searchParams?.categoria?.trim() || categoryFromSlug(params.slug) || "Todas";
+    searchParams?.categoria?.trim() || categoryFromSlug(params.slug) || "Tudo";
   return {
-    title: `${resolvedCategory} — Produtos na Konexão`,
-    description: `Explore anúncios da categoria ${resolvedCategory} em Angola na vitrine pública da Konexão.`,
+    title: `${resolvedCategory} — Feed Konexão`,
+    description: `Explore anúncios e publicações da categoria ${resolvedCategory} em Angola na Konexão.`,
   };
 }
 
@@ -33,43 +35,58 @@ export default async function CategoryPage({
   searchParams,
 }: CategoryPageProps) {
   const categoryFromQuery = searchParams?.categoria?.trim();
-  const resolvedCategory =
-    categoryFromQuery || categoryFromSlug(params.slug);
+  const resolvedCategory = categoryFromQuery || categoryFromSlug(params.slug);
+  const activeProvince = searchParams?.provincia?.trim() || "Todas";
 
-  const products = await fetchLatestProducts({
+  const items = await fetchUnifiedFeed({
     category: resolvedCategory,
+    province: activeProvince === "Todas" ? null : activeProvince,
     limit: 40,
   });
 
-  const activeLabel = resolvedCategory || "Todas";
+  const activeLabel = resolvedCategory || "Tudo";
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
-      <div className="mb-6">
-        <Link
-          href="/"
-          className="text-xs font-semibold text-slate-400 transition hover:text-white sm:text-sm"
-        >
-          ← Voltar ao início
-        </Link>
-        <h1 className="mt-2 text-2xl font-extrabold text-white sm:text-3xl">
-          Categoria: {activeLabel}
-        </h1>
-        <p className="mt-1 text-sm text-slate-400">
-          {products.length} {products.length === 1 ? "produto encontrado" : "produtos encontrados"}
-        </p>
+      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <Link
+            href="/"
+            className="text-xs font-semibold text-slate-400 transition hover:text-white sm:text-sm"
+          >
+            ← Voltar ao feed unificado
+          </Link>
+          <h1 className="mt-2 text-2xl font-extrabold text-white sm:text-3xl">
+            Categoria: {activeLabel}
+            {activeProvince !== "Todas" ? ` · ${activeProvince}` : ""}
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            {items.length}{" "}
+            {items.length === 1 ? "publicação encontrada" : "publicações encontradas"}
+          </p>
+        </div>
+
+        <ProvinceSelect
+          activeProvince={activeProvince}
+          activeCategory={activeLabel}
+          basePath={`/categoria/${encodeURIComponent(params.slug)}`}
+        />
       </div>
 
       <nav
         aria-label="Categorias"
         className="mb-6 flex items-center gap-2 overflow-x-auto pb-2"
       >
-        {CATEGORY_OPTIONS.map((cat) => {
+        {UNIFIED_CATEGORY_OPTIONS.map((cat) => {
           const isSelected = activeLabel.toLowerCase() === cat.label.toLowerCase();
+          const href =
+            activeProvince !== "Todas"
+              ? `/categoria/${cat.slug}?provincia=${encodeURIComponent(activeProvince)}`
+              : `/categoria/${cat.slug}`;
           return (
             <Link
               key={cat.slug}
-              href={`/categoria/${cat.slug}`}
+              href={href}
               className={`shrink-0 rounded-full border px-4 py-2 text-xs font-semibold transition sm:text-sm ${
                 isSelected
                   ? "border-konexao-primary bg-konexao-primary text-white"
@@ -82,9 +99,9 @@ export default async function CategoryPage({
         })}
       </nav>
 
-      <ProductGrid
-        products={products}
-        emptyMessage={`Sem produtos publicados na categoria "${activeLabel}" por agora.`}
+      <UnifiedFeedGrid
+        items={items}
+        emptyMessage={`Sem publicações na categoria "${activeLabel}" por agora.`}
       />
     </div>
   );
