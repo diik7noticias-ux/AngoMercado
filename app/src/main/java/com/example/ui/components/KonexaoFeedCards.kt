@@ -303,7 +303,7 @@ fun KonexaoPhotoMosaic(
 
     when (filenames.size) {
         1 -> {
-            Box(modifier = mosaicModifier.height(185.dp)) {
+            Box(modifier = mosaicModifier.height(245.dp)) {
                 MosaicTile(
                     filename = filenames[0],
                     repository = repository,
@@ -317,7 +317,7 @@ fun KonexaoPhotoMosaic(
 
         2 -> {
             Row(
-                modifier = mosaicModifier.height(175.dp),
+                modifier = mosaicModifier.height(230.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
@@ -348,7 +348,7 @@ fun KonexaoPhotoMosaic(
 
         3 -> {
             Row(
-                modifier = mosaicModifier.height(185.dp),
+                modifier = mosaicModifier.height(245.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
@@ -396,7 +396,7 @@ fun KonexaoPhotoMosaic(
         else -> {
             val extraCount = filenames.size - 4
             Row(
-                modifier = mosaicModifier.height(190.dp),
+                modifier = mosaicModifier.height(250.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
@@ -3070,6 +3070,65 @@ fun FullScreenImageViewer(
     }
 }
 
+private data class TranslationLanguageOption(
+    val code: String,
+    val label: String,
+)
+
+private fun detectPublicationLanguage(text: String): String {
+    val sample = text.lowercase(Locale.ROOT)
+    if (sample.isBlank()) return "pt"
+    val words = Regex("[\\p{L}']+").findAll(sample).map { it.value }.toList()
+    val wordSet = words.groupingBy { it }.eachCount()
+
+    val ptWords = setOf(
+        "não", "para", "com", "uma", "que", "está", "você", "mais", "como", "por", "dos", "das",
+        "seu", "sua", "seus", "suas", "também", "quando", "sobre", "entre", "muito", "pelo", "pela",
+        "isso", "este", "esta", "aqui", "onde", "todos", "pode", "fazer", "tem", "são", "foi",
+    )
+    val frWords = setOf(
+        "les", "des", "une", "est", "dans", "pour", "pas", "vous", "être", "avec", "sur", "plus",
+        "nous", "tout", "mais", "sont", "cette", "ces", "par", "qui", "que", "aux", "son", "ses",
+        "peut", "faire", "comment", "très", "souvent", "sans", "donne", "aussi", "leur", "quand",
+    )
+    val enWords = setOf(
+        "the", "and", "is", "are", "this", "that", "with", "from", "how", "could", "your", "have",
+        "for", "not", "you", "will", "about", "what", "when", "they", "their", "more", "than", "into",
+        "has", "was", "were", "can", "many", "yet", "would", "shift", "story", "facts", "plans",
+    )
+
+    var ptScore = ptWords.sumOf { wordSet[it] ?: 0 } * 2
+    var frScore = frWords.sumOf { wordSet[it] ?: 0 } * 2
+    var enScore = enWords.sumOf { wordSet[it] ?: 0 } * 2
+
+    if (Regex("[ãõç]").containsMatchIn(sample)) ptScore += 4
+    if (Regex("[èêàùœîôëï]").containsMatchIn(sample)) frScore += 4
+    if (sample.contains("l'") || sample.contains("d'") || sample.contains("n'") || sample.contains("qu'")) frScore += 3
+    if (sample.contains("ção") || sample.contains("ções") || sample.contains("inho")) ptScore += 4
+    if (sample.contains("the ") || sample.contains("'s ")) enScore += 3
+
+    return when {
+        frScore > ptScore && frScore >= enScore && frScore > 0 -> "fr"
+        enScore > ptScore && enScore > frScore -> "en"
+        else -> "pt"
+    }
+}
+
+private fun targetTranslationLanguages(detectedCode: String): List<TranslationLanguageOption> = when (detectedCode) {
+    "fr" -> listOf(
+        TranslationLanguageOption("pt", "Português"),
+        TranslationLanguageOption("en", "Inglês"),
+    )
+    "en" -> listOf(
+        TranslationLanguageOption("pt", "Português"),
+        TranslationLanguageOption("fr", "Francês"),
+    )
+    else -> listOf(
+        TranslationLanguageOption("fr", "Francês"),
+        TranslationLanguageOption("en", "Inglês"),
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PublicationOptionsDialog(
@@ -3082,14 +3141,61 @@ private fun PublicationOptionsDialog(
     val clipboardManager = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val detectedLangCode = remember(title, text) { detectPublicationLanguage("$title $text") }
+    val detectedLangLabel = remember(detectedLangCode) {
+        when (detectedLangCode) {
+            "fr" -> "Francês"
+            "en" -> "Inglês"
+            else -> "Português"
+        }
+    }
+    val targetOptions = remember(detectedLangCode) { targetTranslationLanguages(detectedLangCode) }
     var translatedTitle by remember { mutableStateOf<String?>(null) }
     var translatedText by remember { mutableStateOf<String?>(null) }
+    var translatedLangLabel by remember { mutableStateOf<String?>(null) }
+    var showLanguagePicker by remember { mutableStateOf(false) }
     var isTranslating by remember { mutableStateOf(false) }
     var translationError by remember { mutableStateOf<String?>(null) }
     var isSpeaking by remember { mutableStateOf(false) }
     var ttsReady by remember { mutableStateOf(false) }
     var ttsInitFailed by remember { mutableStateOf(false) }
     var pendingSpeak by remember { mutableStateOf(false) }
+
+    fun requestTranslation(option: TranslationLanguageOption) {
+        val repo = repository
+        if (repo == null) {
+            translationError = "Serviço de tradução indisponível neste ecrã."
+            return
+        }
+        isTranslating = true
+        showLanguagePicker = false
+        translationError = null
+        coroutineScope.launch {
+            val res = repo.translatePublicationText(
+                title = title,
+                text = text,
+                targetLanguage = option.label,
+            )
+            isTranslating = false
+            res.onSuccess { (tTitle, tBody) ->
+                translatedTitle = tTitle.takeIf { it.isNotBlank() }
+                translatedText = tBody.ifBlank { text }
+                translatedLangLabel = option.label
+                translationError = null
+            }.onFailure { err ->
+                val rawMsg = err.message.orEmpty()
+                translationError = when {
+                    rawMsg.contains("Failed to connect", ignoreCase = true) ||
+                        rawMsg.contains("Unable to resolve host", ignoreCase = true) ||
+                        rawMsg.contains("timeout", ignoreCase = true) ||
+                        rawMsg.contains("supabase.co", ignoreCase = true) ->
+                        "Sem ligação ao servidor de tradução. Verifique a sua internet e tente novamente."
+                    rawMsg.isNotBlank() -> rawMsg
+                    else -> "Não foi possível traduzir agora."
+                }
+            }
+        }
+    }
 
     fun currentSpeechText(): String {
         val spokenTitle = (translatedTitle ?: title).trim()
@@ -3226,10 +3332,54 @@ private fun PublicationOptionsDialog(
                 }
                 if (translatedText != null) {
                     Text(
-                        text = "Traduzido automaticamente via Konexão IA",
+                        text = if (!translatedLangLabel.isNullOrBlank()) {
+                            "Traduzido de $detectedLangLabel para $translatedLangLabel"
+                        } else {
+                            "Traduzido automaticamente via Konexão IA"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                }
+                if (showLanguagePicker && !isTranslating) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Idioma detetado: $detectedLangLabel. Traduzir para:",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                targetOptions.forEach { opt ->
+                                    OutlinedButton(
+                                        onClick = { requestTranslation(opt) },
+                                        shape = RoundedCornerShape(999.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("post_options_translate_${opt.code}"),
+                                    ) {
+                                        Text(
+                                            text = opt.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 if (!translationError.isNullOrBlank()) {
                     Text(
@@ -3264,34 +3414,12 @@ private fun PublicationOptionsDialog(
                             if (translatedText != null) {
                                 translatedTitle = null
                                 translatedText = null
+                                translatedLangLabel = null
+                                showLanguagePicker = false
                                 translationError = null
-                                return@TextButton
-                            }
-                            val repo = repository
-                            if (repo == null) {
-                                translationError = "Serviço de tradução indisponível neste ecrã."
-                                return@TextButton
-                            }
-                            isTranslating = true
-                            translationError = null
-                            val systemLocale = Locale.getDefault()
-                            val targetLang = systemLocale.displayLanguage
-                                .takeIf { it.isNotBlank() && !systemLocale.language.equals("pt", ignoreCase = true) }
-                                ?: "Português"
-                            coroutineScope.launch {
-                                val res = repo.translatePublicationText(
-                                    title = title,
-                                    text = text,
-                                    targetLanguage = targetLang,
-                                )
-                                isTranslating = false
-                                res.onSuccess { (tTitle, tBody) ->
-                                    translatedTitle = tTitle.takeIf { it.isNotBlank() }
-                                    translatedText = tBody.ifBlank { text }
-                                    translationError = null
-                                }.onFailure { err ->
-                                    translationError = err.message ?: "Não foi possível traduzir agora."
-                                }
+                            } else {
+                                translationError = null
+                                showLanguagePicker = !showLanguagePicker
                             }
                         },
                         modifier = Modifier.testTag("post_options_translate"),

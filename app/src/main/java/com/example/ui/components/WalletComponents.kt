@@ -437,7 +437,7 @@ fun UnifiedWalletBody(
     val biStatus = profile?.biStatus ?: BiVerificationStatus.NONE
 
     var isBalanceUnlocked by remember(biometricTxRequired) { mutableStateOf(!biometricTxRequired) }
-    var showInlineTopUp by remember { mutableStateOf(false) }
+    var activeWalletPanel by remember { mutableStateOf<String?>(null) }
     var showAllTransactions by remember { mutableStateOf(false) }
 
     // Transfer state
@@ -500,28 +500,59 @@ fun UnifiedWalletBody(
             )
         }
 
-        // 1. SALDO & Nº DE CONTA
+        // 1. CARTÃO PRINCIPAL — SALDO & Nº DE CONTA
         Card(
-            shape = MaterialTheme.shapes.large,
+            shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(
-                    text = "Saldo da Carteira (1 DT = 1 Kz)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                )
-                if (!biometricTxRequired || isBalanceUnlocked) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = FormatUtils.formatDt(profile?.walletBalanceKz ?: 0L),
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.testTag("wallet_balance_value"),
+                        text = "Saldo disponível",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                     )
+                    val (statusLabel, statusBg, statusTint) = when {
+                        canTopUpAndTransfer -> Triple("Verificada ✓", Color(0xFF15803D).copy(alpha = 0.16f), Color(0xFF14532D))
+                        !isStore -> Triple("Membro", MaterialTheme.colorScheme.surface.copy(alpha = 0.72f), MaterialTheme.colorScheme.onSurface)
+                        biStatus == BiVerificationStatus.PENDING -> Triple("BI em análise", Color(0xFFF59E0B).copy(alpha = 0.22f), Color(0xFF92400E))
+                        else -> Triple("Por verificar", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = statusBg,
+                    ) {
+                        Text(
+                            text = statusLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = statusTint,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                if (!biometricTxRequired || isBalanceUnlocked) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = FormatUtils.formatDt(profile?.walletBalanceKz ?: 0L),
+                            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.testTag("wallet_balance_value"),
+                        )
+                        Text(
+                            text = "Equivalência: 1 DT = 1 Kz",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                        )
+                    }
                 } else {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -530,7 +561,7 @@ fun UnifiedWalletBody(
                     ) {
                         Text(
                             text = "••••• DT",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         OutlinedButton(
@@ -552,13 +583,13 @@ fun UnifiedWalletBody(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Ver Saldo")
+                            Text("Mostrar")
                         }
                     }
                 }
 
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -569,7 +600,7 @@ fun UnifiedWalletBody(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Nº de Conta / Registo Pessoal",
+                                text = "Nº da Conta",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -595,106 +626,114 @@ fun UnifiedWalletBody(
                         }
                     }
                 }
+            }
+        }
 
-                when {
-                    canTopUpAndTransfer -> {
-                        Text(
-                            text = "Loja Oficial Verificada ✓ • Pode carregar, transferir DT e patrocinar anúncios.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
-                        )
-                        Button(
-                            onClick = {
-                                if (onOpenTopUp != null) {
-                                    onOpenTopUp()
-                                } else {
-                                    showInlineTopUp = !showInlineTopUp
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .testTag("wallet_open_topup_button"),
-                        ) {
-                            Icon(Icons.Outlined.AddCard, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (onOpenTopUp == null && showInlineTopUp) "Fechar Carregamento" else "Carregar a Carteira",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            )
-                        }
-                    }
-                    !isStore -> {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = "Conta Pessoa (Membro): receba DT no Nº de Conta ($displayAccount), ganhe +${ProductRepository.REFERRAL_BONUS_DT} DT convidando amigos e impulsione publicações. Carregamentos por comprovativo e transferências P2P são exclusivos de Lojas verificadas.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(10.dp),
-                            )
-                        }
-                    }
-                    biStatus == BiVerificationStatus.PENDING -> {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = Color(0xFFFFF3E0),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(Icons.Outlined.Schedule, contentDescription = null, tint = Color(0xFFE65100), modifier = Modifier.size(18.dp))
-                                Text(
-                                    text = "Verificação do BI em análise. Carregamentos e transferências serão desbloqueados após aprovação.",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = Color(0xFFE65100),
-                                )
+        // 2. AÇÕES RÁPIDAS
+        if (profile != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (canTopUpAndTransfer) {
+                    WalletQuickActionTile(
+                        icon = Icons.Outlined.AddCard,
+                        label = "Carregar",
+                        isActive = activeWalletPanel == "TOPUP" && onOpenTopUp == null,
+                        testTag = "wallet_open_topup_button",
+                        onClick = {
+                            if (onOpenTopUp != null) {
+                                onOpenTopUp()
+                            } else {
+                                activeWalletPanel = if (activeWalletPanel == "TOPUP") null else "TOPUP"
                             }
-                        }
-                    }
-                    else -> {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = "Verifique o BI da sua Loja para desbloquear carregamentos, transferências P2P e ganhar +${ProductRepository.VERIFIED_WELCOME_BONUS_DT} DT de bónus.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(10.dp),
-                            )
-                        }
-                        if (onRequestInlineBiForm != null || onOpenVerifyAccount != null) {
-                            Button(
-                                onClick = {
-                                    onRequestInlineBiForm?.invoke() ?: onOpenVerifyAccount?.invoke()
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("wallet_verify_for_bonus_button"),
-                            ) {
-                                Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Verificar BI (+300 DT Bónus)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                            }
-                        }
-                    }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    WalletQuickActionTile(
+                        icon = Icons.AutoMirrored.Outlined.Send,
+                        label = "Transferir",
+                        isActive = activeWalletPanel == "TRANSFER",
+                        testTag = "wallet_quick_transfer_button",
+                        onClick = {
+                            activeWalletPanel = if (activeWalletPanel == "TRANSFER") null else "TRANSFER"
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                } else if (isStore && biStatus != BiVerificationStatus.PENDING &&
+                    (onRequestInlineBiForm != null || onOpenVerifyAccount != null)
+                ) {
+                    WalletQuickActionTile(
+                        icon = Icons.Outlined.Badge,
+                        label = "Verificar BI",
+                        isActive = false,
+                        testTag = "wallet_verify_for_bonus_button",
+                        onClick = {
+                            onRequestInlineBiForm?.invoke() ?: onOpenVerifyAccount?.invoke()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                WalletQuickActionTile(
+                    icon = Icons.Outlined.CardGiftcard,
+                    label = "Convidar",
+                    isActive = activeWalletPanel == "INVITE",
+                    testTag = "wallet_quick_invite_button",
+                    onClick = {
+                        activeWalletPanel = if (activeWalletPanel == "INVITE") null else "INVITE"
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        // Mensagem contextual discreta para contas que não podem carregar/transferir ainda
+        if (profile != null && !canTopUpAndTransfer) {
+            val infoText = when {
+                !isStore -> "Receba DT no Nº $displayAccount, ganhe +${ProductRepository.REFERRAL_BONUS_DT} DT por convite e impulsione publicações. Carregamentos e transferências são exclusivos de Lojas verificadas."
+                biStatus == BiVerificationStatus.PENDING -> "A verificação do BI está em análise. Carregamentos e transferências serão ativados após aprovação."
+                else -> "Verifique o BI no seu Perfil para desbloquear carregamentos, transferências P2P e +${ProductRepository.VERIFIED_WELCOME_BONUS_DT} DT de bónus."
+            }
+            val infoColor = if (isStore && biStatus == BiVerificationStatus.PENDING) {
+                Color(0xFFE65100)
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            val infoBg = if (isStore && biStatus == BiVerificationStatus.PENDING) {
+                Color(0xFFFFF3E0)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = infoBg,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = if (biStatus == BiVerificationStatus.PENDING) Icons.Outlined.Schedule else Icons.Outlined.Lock,
+                        contentDescription = null,
+                        tint = infoColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = infoText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = infoColor,
+                    )
                 }
             }
         }
 
-        // 2. CARREGAMENTO INLINE (quando aberto em ecrã único sem subsecção separada)
+        // 3. PAINEL EXPANSÍVEL — CARREGAMENTO
         if (canTopUpAndTransfer && profile != null && onOpenTopUp == null) {
             AnimatedVisibility(
-                visible = showInlineTopUp,
+                visible = activeWalletPanel == "TOPUP",
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut(),
             ) {
@@ -708,300 +747,308 @@ fun UnifiedWalletBody(
             }
         }
 
-        // 3. TRANSFERÊNCIA P2P (Lojas Verificadas)
+        // 4. PAINEL EXPANSÍVEL — TRANSFERÊNCIA P2P
         if (canTopUpAndTransfer && profile != null) {
-            Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+            AnimatedVisibility(
+                visible = activeWalletPanel == "TRANSFER",
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            text = "Transferir DT para Outra Conta",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        )
-                    }
-                    Text(
-                        text = "Envie DT para qualquer membro ou loja usando o Nº de Conta pessoal.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    val isDeviceSecure = remember { SecurityUtils.isDeviceSecure() }
-                    if (!isDeviceSecure) {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("device_not_secure_warning"),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Text(
-                                text = "⚠️ Dispositivo com Root detetado. As transferências de DT estão desativadas por motivos de segurança.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(12.dp),
+                                text = "Transferir DT",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             )
                         }
-                    }
+                        Text(
+                            text = "Envie DT para qualquer conta usando o Nº de Conta pessoal.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                        val isDeviceSecure = remember { SecurityUtils.isDeviceSecure() }
+                        if (!isDeviceSecure) {
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("device_not_secure_warning"),
+                            ) {
+                                Text(
+                                    text = "⚠️ Dispositivo com Root detetado. As transferências de DT estão desativadas por motivos de segurança.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(12.dp),
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = recipientAccountInput,
+                                onValueChange = {
+                                    recipientAccountInput = it.uppercase().trim()
+                                    checkedRecipient = null
+                                    recipientLookupMessage = null
+                                },
+                                label = { Text("Nº Conta Destino") },
+                                placeholder = { Text("Ex: AM-123456") },
+                                singleLine = true,
+                                enabled = isDeviceSecure,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("wallet_transfer_account_input"),
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    val acct = recipientAccountInput.trim()
+                                    if (acct.length < 4 || onFindRecipientByAccount == null) {
+                                        Toast.makeText(context, "Informe o Nº de conta completo.", Toast.LENGTH_SHORT).show()
+                                        return@OutlinedButton
+                                    }
+                                    isLookingUpRecipient = true
+                                    onFindRecipientByAccount(acct) { res ->
+                                        isLookingUpRecipient = false
+                                        res.onSuccess { found ->
+                                            checkedRecipient = found
+                                            recipientLookupMessage = if (found != null) {
+                                                "Destinatário: ${found.name} (${if (found.isVerifiedSeller()) "Verificado ✓" else "Membro"})"
+                                            } else {
+                                                "Nenhuma conta encontrada com o nº $acct."
+                                            }
+                                        }.onFailure { err ->
+                                            checkedRecipient = null
+                                            recipientLookupMessage = err.message ?: "Erro ao verificar conta."
+                                        }
+                                    }
+                                },
+                                enabled = isDeviceSecure && !isLookingUpRecipient && !isTransferring,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("wallet_verify_recipient_button"),
+                            ) {
+                                Text(if (isLookingUpRecipient) "..." else "Verificar")
+                            }
+                        }
+
+                        if (!recipientLookupMessage.isNullOrBlank()) {
+                            Text(
+                                text = recipientLookupMessage ?: "",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = if (checkedRecipient != null) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                            )
+                        }
+
                         OutlinedTextField(
-                            value = recipientAccountInput,
-                            onValueChange = {
-                                recipientAccountInput = it.uppercase().trim()
-                                checkedRecipient = null
-                                recipientLookupMessage = null
-                            },
-                            label = { Text("Nº Conta Destino") },
-                            placeholder = { Text("Ex: AM-123456") },
+                            value = transferAmountInput,
+                            onValueChange = { raw -> transferAmountInput = raw.filter { it.isDigit() }.take(8) },
+                            label = { Text("Valor em DT (mín. ${ProductRepository.MIN_TRANSFER_DT} DT)") },
+                            placeholder = { Text("Ex: 100") },
+                            singleLine = true,
+                            enabled = isDeviceSecure,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("wallet_transfer_amount_input"),
+                        )
+
+                        OutlinedTextField(
+                            value = transferNoteInput,
+                            onValueChange = { transferNoteInput = it.take(80) },
+                            label = { Text("Motivo / Nota (opcional)") },
                             singleLine = true,
                             enabled = isDeviceSecure,
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("wallet_transfer_account_input"),
+                                .fillMaxWidth()
+                                .testTag("wallet_transfer_note_input"),
                         )
-                        OutlinedButton(
-                            onClick = {
-                                val acct = recipientAccountInput.trim()
-                                if (acct.length < 4 || onFindRecipientByAccount == null) {
-                                    Toast.makeText(context, "Informe o Nº de conta completo.", Toast.LENGTH_SHORT).show()
-                                    return@OutlinedButton
-                                }
-                                isLookingUpRecipient = true
-                                onFindRecipientByAccount(acct) { res ->
-                                    isLookingUpRecipient = false
-                                    res.onSuccess { found ->
-                                        checkedRecipient = found
-                                        recipientLookupMessage = if (found != null) {
-                                            "Destinatário: ${found.name} (${if (found.isVerifiedSeller()) "Verificado ✓" else "Membro"})"
-                                        } else {
-                                            "Nenhuma conta encontrada com o nº $acct."
-                                        }
-                                    }.onFailure { err ->
-                                        checkedRecipient = null
-                                        recipientLookupMessage = err.message ?: "Erro ao verificar conta."
-                                    }
-                                }
-                            },
-                            enabled = isDeviceSecure && !isLookingUpRecipient && !isTransferring,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("wallet_verify_recipient_button"),
-                        ) {
-                            Text(if (isLookingUpRecipient) "..." else "Verificar")
-                        }
-                    }
-
-                    if (!recipientLookupMessage.isNullOrBlank()) {
-                        Text(
-                            text = recipientLookupMessage ?: "",
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = if (checkedRecipient != null) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = transferAmountInput,
-                        onValueChange = { raw -> transferAmountInput = raw.filter { it.isDigit() }.take(8) },
-                        label = { Text("Valor em DT (mín. ${ProductRepository.MIN_TRANSFER_DT} DT)") },
-                        placeholder = { Text("Ex: 100") },
-                        singleLine = true,
-                        enabled = isDeviceSecure,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("wallet_transfer_amount_input"),
-                    )
-
-                    OutlinedTextField(
-                        value = transferNoteInput,
-                        onValueChange = { transferNoteInput = it.take(80) },
-                        label = { Text("Motivo / Nota (opcional)") },
-                        singleLine = true,
-                        enabled = isDeviceSecure,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("wallet_transfer_note_input"),
-                    )
-
-                    Button(
-                        onClick = {
-                            if (!isDeviceSecure) {
-                                Toast.makeText(
-                                    context,
-                                    "Transferências desativadas em dispositivos com Root.",
-                                    Toast.LENGTH_LONG,
-                                ).show()
-                                return@Button
-                            }
-                            val amt = transferAmountInput.toLongOrNull() ?: 0L
-                            val acct = recipientAccountInput.trim().uppercase()
-                            if (acct.length < 4 || onTransferDt == null) {
-                                Toast.makeText(context, "Informe o Nº de conta de destino.", Toast.LENGTH_SHORT).show()
-                                return@Button
-                            }
-                            if (amt < ProductRepository.MIN_TRANSFER_DT) {
-                                Toast.makeText(context, "O valor mínimo é ${ProductRepository.MIN_TRANSFER_DT} DT.", Toast.LENGTH_SHORT).show()
-                                return@Button
-                            }
-                            val executeTransfer = {
-                                isTransferring = true
-                                onTransferDt(acct, amt, transferNoteInput.trim()) { res ->
-                                    isTransferring = false
-                                    res.onSuccess { result ->
-                                        recipientAccountInput = ""
-                                        checkedRecipient = null
-                                        recipientLookupMessage = null
-                                        transferAmountInput = ""
-                                        transferNoteInput = ""
-                                        Toast.makeText(
-                                            context,
-                                            "Enviou ${FormatUtils.formatDt(amt)} para ${result.recipientName.ifBlank { acct }}!",
-                                            Toast.LENGTH_LONG,
-                                        ).show()
-                                    }.onFailure { err ->
-                                        Toast.makeText(context, err.message ?: "Erro ao transferir DT.", Toast.LENGTH_LONG).show()
-                                    }
-                                }
-                            }
-                            if (biometricTxRequired) {
-                                autenticarBiometria(
-                                    title = "Confirmar Transferência P2P",
-                                    subtitle = "Autorize o envio de ${FormatUtils.formatDt(amt)} para $acct",
-                                ) {
-                                    isBalanceUnlocked = true
-                                    executeTransfer()
-                                }
-                            } else {
-                                executeTransfer()
-                            }
-                        },
-                        enabled = isDeviceSecure && !isTransferring && profile.walletBalanceKz >= ProductRepository.MIN_TRANSFER_DT,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("wallet_send_transfer_button"),
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (isTransferring) "A transferir..." else "Transferir DT")
-                    }
-                }
-            }
-        }
-
-
-
-        // 4. CONVIDAR AMIGOS (+100 DT)
-        if (profile != null) {
-            Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(Icons.Outlined.CardGiftcard, contentDescription = null, tint = Color(0xFF2E7D32))
-                        Text(
-                            text = "Convidar Amigos (+100 DT)",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        )
-                    }
-                    Text(
-                        text = "Partilhe o seu código pessoal. Quando um amigo criar conta com o seu código, recebe +${ProductRepository.REFERRAL_BONUS_DT} DT na carteira!",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = Color(0xFF2E7D32).copy(alpha = 0.10f),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = "Seu Código: $displayAccount",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF1B5E20),
-                            )
-                            Text(
-                                text = "${referralStats.totalInvites} amigo(s) convidado(s) • Total ganho: +${FormatUtils.formatDt(referralStats.totalBonusDt)}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                color = Color(0xFF2E7D32),
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                clipboardManager.setText(AnnotatedString(displayAccount))
-                                Toast.makeText(context, "Código copiado: $displayAccount", Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .testTag("wallet_copy_invite_button"),
-                        ) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Copiar Código")
-                        }
 
                         Button(
                             onClick = {
-                                ShareHelper.shareInviteCode(context, profile.name, displayAccount)
+                                if (!isDeviceSecure) {
+                                    Toast.makeText(
+                                        context,
+                                        "Transferências desativadas em dispositivos com Root.",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                    return@Button
+                                }
+                                val amt = transferAmountInput.toLongOrNull() ?: 0L
+                                val acct = recipientAccountInput.trim().uppercase()
+                                if (acct.length < 4 || onTransferDt == null) {
+                                    Toast.makeText(context, "Informe o Nº de conta de destino.", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                if (amt < ProductRepository.MIN_TRANSFER_DT) {
+                                    Toast.makeText(context, "O valor mínimo é ${ProductRepository.MIN_TRANSFER_DT} DT.", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                val executeTransfer = {
+                                    isTransferring = true
+                                    onTransferDt(acct, amt, transferNoteInput.trim()) { res ->
+                                        isTransferring = false
+                                        res.onSuccess { result ->
+                                            recipientAccountInput = ""
+                                            checkedRecipient = null
+                                            recipientLookupMessage = null
+                                            transferAmountInput = ""
+                                            transferNoteInput = ""
+                                            activeWalletPanel = null
+                                            Toast.makeText(
+                                                context,
+                                                "Enviou ${FormatUtils.formatDt(amt)} para ${result.recipientName.ifBlank { acct }}!",
+                                                Toast.LENGTH_LONG,
+                                            ).show()
+                                        }.onFailure { err ->
+                                            Toast.makeText(context, err.message ?: "Erro ao transferir DT.", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                }
+                                if (biometricTxRequired) {
+                                    autenticarBiometria(
+                                        title = "Confirmar Transferência P2P",
+                                        subtitle = "Autorize o envio de ${FormatUtils.formatDt(amt)} para $acct",
+                                    ) {
+                                        isBalanceUnlocked = true
+                                        executeTransfer()
+                                    }
+                                } else {
+                                    executeTransfer()
+                                }
                             },
+                            enabled = isDeviceSecure && !isTransferring && profile.walletBalanceKz >= ProductRepository.MIN_TRANSFER_DT,
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .minimumInteractiveComponentSize()
-                                .testTag("wallet_share_invite_button"),
+                                .testTag("wallet_send_transfer_button"),
                         ) {
-                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Convidar")
+                            Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(if (isTransferring) "A transferir..." else "Confirmar Transferência")
                         }
                     }
                 }
             }
         }
 
-        // 5. EXTRATO DE MOVIMENTOS
+        // 5. PAINEL EXPANSÍVEL — CONVIDAR AMIGOS (+100 DT)
+        if (profile != null) {
+            AnimatedVisibility(
+                visible = activeWalletPanel == "INVITE",
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Outlined.CardGiftcard, contentDescription = null, tint = Color(0xFF2E7D32))
+                            Text(
+                                text = "Convidar Amigos (+${ProductRepository.REFERRAL_BONUS_DT} DT)",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
+                        Text(
+                            text = "Partilhe o seu código. Quando um amigo criar conta com ele, ganha +${ProductRepository.REFERRAL_BONUS_DT} DT!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF2E7D32).copy(alpha = 0.10f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Código: $displayAccount",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFF1B5E20),
+                                )
+                                Text(
+                                    text = "${referralStats.totalInvites} convidado(s) • Ganho: +${FormatUtils.formatDt(referralStats.totalBonusDt)}",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = Color(0xFF2E7D32),
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    clipboardManager.setText(AnnotatedString(displayAccount))
+                                    Toast.makeText(context, "Código copiado: $displayAccount", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("wallet_copy_invite_button"),
+                            ) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Copiar")
+                            }
+                            Button(
+                                onClick = {
+                                    ShareHelper.shareInviteCode(context, profile.name, displayAccount)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("wallet_share_invite_button"),
+                            ) {
+                                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Partilhar")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. EXTRATO DE MOVIMENTOS
         Card(
-            shape = MaterialTheme.shapes.large,
+            shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                 .testTag("wallet_transactions_card"),
         ) {
             Column(
@@ -1019,16 +1066,16 @@ fun UnifiedWalletBody(
                     ) {
                         Icon(Icons.Outlined.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            text = "Extrato de Movimentos",
+                            text = "Movimentos",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
                     }
-                    if (walletTransactions.size > 4) {
+                    if (walletTransactions.size > 5) {
                         TextButton(
                             onClick = { showAllTransactions = !showAllTransactions },
                             modifier = Modifier.testTag("wallet_toggle_transactions_button"),
                         ) {
-                            Text(if (showAllTransactions) "Mostrar menos" else "Ver todos (${walletTransactions.size})")
+                            Text(if (showAllTransactions) "Menos" else "Ver todos (${walletTransactions.size})")
                             Icon(
                                 imageVector = if (showAllTransactions) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
                                 contentDescription = null,
@@ -1040,12 +1087,12 @@ fun UnifiedWalletBody(
 
                 if (walletTransactions.isEmpty()) {
                     Text(
-                        text = "Ainda não existem movimentos registados nesta carteira.",
+                        text = "Sem movimentos registados ainda.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    val visibleTxs = if (showAllTransactions) walletTransactions else walletTransactions.take(4)
+                    val visibleTxs = if (showAllTransactions) walletTransactions else walletTransactions.take(5)
                     visibleTxs.forEachIndexed { idx, tx ->
                         val isCredit = tx.amountKz >= 0L
                         val amountColor = if (isCredit) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error
@@ -1065,7 +1112,7 @@ fun UnifiedWalletBody(
                             Surface(
                                 shape = CircleShape,
                                 color = amountColor.copy(alpha = 0.12f),
-                                modifier = Modifier.size(34.dp),
+                                modifier = Modifier.size(36.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
@@ -1115,34 +1162,87 @@ fun UnifiedWalletBody(
             }
         }
 
-        // 6. PATROCÍNIO & PUBLICAÇÃO ILIMITADA
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f), MaterialTheme.shapes.large),
+        // 7. NOTA COMPACTA SOBRE PATROCÍNIOS
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Outlined.LocalFireDepartment, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                    Text(
-                        text = "Patrocínio de Publicações (DT)",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Outlined.LocalFireDepartment,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(18.dp),
+                )
                 Text(
-                    text = "A publicação é 100% gratuita e ilimitada. O saldo DT serve para impulsionar publicações (desde ${ProductRepository.SPONSOR_PRICE_12H_DT} DT Local / ${ProductRepository.SPONSOR_PRICE_1D_DT} DT Nacional) e transferir para outras contas.",
+                    text = "Publicar é gratuito e ilimitado. Use DT para impulsionar publicações desde ${ProductRepository.SPONSOR_PRICE_12H_DT} DT (Local) ou ${ProductRepository.SPONSOR_PRICE_1D_DT} DT (Nacional).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun WalletQuickActionTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    isActive: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bgColor = if (isActive) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val fgColor = if (isActive) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+    val borderColor = if (isActive) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        modifier = modifier
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .minimumInteractiveComponentSize()
+            .testTag(testTag),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = fgColor,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = if (isActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

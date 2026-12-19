@@ -22,14 +22,25 @@ import android.os.Build
 import android.os.ParcelUuid
 import android.util.Log
 import androidx.core.content.ContextCompat
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
- * Monitoriza o estado real de conectividade via [ConnectivityManager] e ativa
+ * Monitoriza o estado real de conectividade via [ConnectivityManager] + sondagem HTTP leve
+ * (para evitar falsos positivos quando os dados móveis estão ligados sem tráfego real) e ativa
  * automaticamente o modo Bluetooth P2P (BLE Advertise + Scan) sempre que o dispositivo
  * fica sem ligação à internet, desativando-o ao recuperar a ligação.
  */
@@ -63,6 +74,9 @@ class NetworkMonitor(context: Context) {
 
     private val discoveredAddresses = LinkedHashSet<String>()
     private val isStarted = AtomicBoolean(false)
+    private val isProbing = AtomicBoolean(false)
+    private var monitorScope: CoroutineScope? = null
+    private var periodicJob: Job? = null
     private var activeAdvertiser: BluetoothLeAdvertiser? = null
     private var activeScanner: BluetoothLeScanner? = null
     private var advertiseRunning = false
@@ -70,11 +84,20 @@ class NetworkMonitor(context: Context) {
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            handleConnectivityChanged(online = true)
+            val caps = runCatching { connectivityManager?.getNetworkCapabilities(network) }.getOrNull()
+            val validated = caps != null &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            if (!validated) {
+                handleConnectivityChanged(online = false)
+            }
+            verifyRealInternetAsync()
         }
 
         override fun onLost(network: Network) {
-            handleConnectivityChanged(online = checkCurrentConnectivity())
+            val stillValidated = checkCurrentConnectivity()
+            handleConnectivityChanged(online = stillValidated)
+            if (stillValidated) verifyRealInternetAsync()
         }
 
         override fun onUnavailable() {
@@ -82,8 +105,13 @@ class NetworkMonitor(context: Context) {
         }
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-            val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            handleConnectivityChanged(online = hasInternet)
+            val hasValidated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            if (!hasValidated) {
+                handleConnectivityChanged(online = false)
+            } else {
+                verifyRealInternetAsync()
+            }
         }
     }
 
@@ -116,6 +144,9 @@ class NetworkMonitor(context: Context) {
 
     fun start() {
         if (!isStarted.compareAndSet(false, true)) return
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        monitorScope = scope
+
         val initialOnline = checkCurrentConnectivity()
         _isOnline.value = initialOnline
 
@@ -130,10 +161,22 @@ class NetworkMonitor(context: Context) {
         } else {
             deactivateBluetoothP2pMode()
         }
+
+        verifyRealInternetAsync()
+        periodicJob = scope.launch {
+            while (isActive) {
+                delay(PERIODIC_PROBE_INTERVAL_MS)
+                verifyRealInternetNow()
+            }
+        }
     }
 
     fun stop() {
         if (!isStarted.compareAndSet(true, false)) return
+        periodicJob?.cancel()
+        periodicJob = null
+        monitorScope?.cancel()
+        monitorScope = null
         runCatching {
             connectivityManager?.unregisterNetworkCallback(networkCallback)
         }
@@ -141,20 +184,79 @@ class NetworkMonitor(context: Context) {
     }
 
     /**
-     * Reavalia o estado de rede e Bluetooth (útil logo após o utilizador conceder permissões).
+     * Reavalia o estado real de rede e Bluetooth (útil ao voltar à app ou após permissões).
      */
     fun refreshState() {
-        val online = checkCurrentConnectivity()
-        handleConnectivityChanged(online)
+        if (!checkCurrentConnectivity()) {
+            handleConnectivityChanged(online = false)
+            return
+        }
+        verifyRealInternetAsync()
+    }
+
+    private fun verifyRealInternetAsync() {
+        val scope = monitorScope ?: return
+        scope.launch {
+            verifyRealInternetNow()
+        }
+    }
+
+    private fun verifyRealInternetNow() {
+        if (!isProbing.compareAndSet(false, true)) return
+        try {
+            val hasNetworkTransport = hasRawInternetTransport()
+            if (!hasNetworkTransport) {
+                handleConnectivityChanged(online = false)
+                return
+            }
+            val reachable = probeHttpReachability("https://connectivitycheck.gstatic.com/generate_204") ||
+                probeHttpReachability("https://clients3.google.com/generate_204") ||
+                probeHttpReachability("https://ihemburcstvgrufrigzo.supabase.co/auth/v1/health")
+            handleConnectivityChanged(online = reachable)
+        } finally {
+            isProbing.set(false)
+        }
+    }
+
+    private fun probeHttpReachability(urlString: String): Boolean {
+        return runCatching {
+            val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+                requestMethod = "HEAD"
+                connectTimeout = PROBE_TIMEOUT_MS
+                readTimeout = PROBE_TIMEOUT_MS
+                instanceFollowRedirects = false
+                useCaches = false
+            }
+            try {
+                val code = conn.responseCode
+                code in 200..399
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrDefault(false)
     }
 
     internal fun handleConnectivityChanged(online: Boolean) {
+        val changed = _isOnline.value != online
         _isOnline.value = online
         if (!online) {
-            activateBluetoothP2pMode()
+            if (changed || !_isBluetoothP2pActive.value) {
+                activateBluetoothP2pMode()
+            }
         } else {
-            deactivateBluetoothP2pMode()
+            if (changed || _isBluetoothP2pActive.value) {
+                deactivateBluetoothP2pMode()
+            }
         }
+    }
+
+    private fun hasRawInternetTransport(): Boolean {
+        val cm = connectivityManager ?: return false
+        return runCatching {
+            val activeNetwork = cm.activeNetwork ?: return@runCatching false
+            val capabilities = cm.getNetworkCapabilities(activeNetwork) ?: return@runCatching false
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(false)
     }
 
     private fun checkCurrentConnectivity(): Boolean {
@@ -162,7 +264,8 @@ class NetworkMonitor(context: Context) {
         return runCatching {
             val activeNetwork = cm.activeNetwork ?: return@runCatching false
             val capabilities = cm.getNetworkCapabilities(activeNetwork) ?: return@runCatching false
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         }.getOrDefault(false)
     }
 
@@ -268,6 +371,8 @@ class NetworkMonitor(context: Context) {
 
     companion object {
         private const val TAG = "NetworkMonitor"
+        private const val PROBE_TIMEOUT_MS = 3500
+        private const val PERIODIC_PROBE_INTERVAL_MS = 25_000L
         val KONEXAO_P2P_SERVICE_UUID: UUID = UUID.fromString("0000FE9A-0000-1000-8000-00805F9B34FB")
     }
 }

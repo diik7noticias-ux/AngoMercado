@@ -58,6 +58,14 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name=".worker.MessageReplyReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.action.REPLY_MESSAGE" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

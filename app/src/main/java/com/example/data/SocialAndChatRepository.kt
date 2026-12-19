@@ -1975,6 +1975,34 @@ class SocialAndChatRepository(
                         if (nextConv != conv) {
                             chatDao.upsertConversation(nextConv)
                         }
+
+                        val ctx = context
+                        val store = notifStateStore
+                        val isFreshIncoming = latestMsg != null &&
+                            convId != activeConversationId &&
+                            actualUnread > 0 &&
+                            !isChatMessageFromMe(latestMsg, myDeviceId, myPhoneKey, myName) &&
+                            (System.currentTimeMillis() - latestMsg.createdAt) <= 24L * 60L * 60L * 1000L
+                        if (ctx != null && store != null && isFreshIncoming && !store.isMessageNotified(latestMsg!!.id)) {
+                            val senderName = nextConv.peerName
+                                .takeIf { it.isNotBlank() && it != "Contacto Konexão" }
+                                ?: latestMsg.senderName.ifBlank { "Contacto Konexão" }
+                            val avatarFile = nextConv.peerAvatar
+                                .takeIf { it.isNotBlank() }
+                                ?.let { mediaStorage?.getMediaFile(it) }
+                                ?.takeIf { it.exists() }
+                            com.example.util.LocalNotificationHelper.notifyIncomingMessage(
+                                context = ctx,
+                                conversationId = convId,
+                                senderName = senderName,
+                                messageText = latestMsg.text,
+                                timestampMs = latestMsg.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                                senderAvatarFile = avatarFile,
+                                contextTitle = nextConv.contextTitle,
+                                unreadCount = actualUnread,
+                            )
+                            store.markMessageNotified(latestMsg.id)
+                        }
                     }
 
                     // Enviar recibos de entrega (DELIVERED) ou leitura (READ) para mensagens recebidas

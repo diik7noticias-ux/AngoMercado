@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import Image from "next/image";
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import APKActionButton from "@/components/APKActionButton";
+import { SmartAvatar } from "@/components/SmartImage";
 import UnifiedFeedGrid from "@/components/UnifiedFeedGrid";
 import {
-  APP_DOWNLOAD_URL,
   buildWhatsAppUrl,
   formatLocation,
   getUnifiedItemAuthorAvatar,
@@ -12,6 +13,7 @@ import {
   isCommercialAccount,
   resolveMediaUrl,
 } from "@/lib/format";
+import { getSessionUser } from "@/lib/session";
 import {
   fetchSellerByIdentifier,
   fetchUnifiedFeedByAuthor,
@@ -53,7 +55,10 @@ export default async function SellerProfilePage({
   params,
 }: SellerProfilePageProps) {
   const rawIdentifier = decodeURIComponent(params.identifier);
-  const { seller, matchedBy } = await fetchSellerByIdentifier(rawIdentifier);
+  const [{ seller, matchedBy }, sessionUser] = await Promise.all([
+    fetchSellerByIdentifier(rawIdentifier),
+    getSessionUser(),
+  ]);
 
   // Privacidade: apenas usamos seller_contact na consulta quando a conta é comercial (STORE/COMPANY).
   // Contas PERSON são pesquisadas exclusivamente por author_id (device_id).
@@ -99,24 +104,19 @@ export default async function SellerProfilePage({
     ? buildWhatsAppUrl(publicPhone, `Olá ${displayName}! Encontrei o seu perfil na Konexão.`)
     : null;
 
+  const isOwner = Boolean(
+    sessionUser &&
+      ((seller?.device_id && sessionUser.sellerId === seller.device_id) ||
+        (!seller && sessionUser.sellerId === rawIdentifier))
+  );
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
       <section className="rounded-3xl border border-white/10 bg-konexao-surface/75 p-6 sm:p-8">
         <div className="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center">
           <div className="flex items-center gap-4 sm:gap-5">
             <div className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-konexao-primary bg-konexao-primary/20 text-2xl font-black text-white">
-              {avatarUrl ? (
-                <Image
-                  src={avatarUrl}
-                  alt={displayName}
-                  fill
-                  unoptimized
-                  sizes="80px"
-                  className="object-cover"
-                />
-              ) : (
-                <span>{displayName.charAt(0).toUpperCase()}</span>
-              )}
+              <SmartAvatar src={avatarUrl} name={displayName} />
             </div>
 
             <div className="space-y-1.5">
@@ -148,6 +148,14 @@ export default async function SellerProfilePage({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {isOwner && (
+              <Link
+                href="/perfil/editar"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-konexao-primary/50 bg-konexao-primary/20 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-konexao-primary/35"
+              >
+                Editar perfil
+              </Link>
+            )}
             {canShowCommercialPhone && whatsappUrl && (
               <a
                 href={whatsappUrl}
@@ -158,14 +166,14 @@ export default async function SellerProfilePage({
                 💬 WhatsApp
               </a>
             )}
-            <a
-              href={APP_DOWNLOAD_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-konexao-accent px-5 py-2.5 text-sm font-extrabold text-slate-950 transition hover:brightness-110"
-            >
-              Contactar via app
-            </a>
+            {!isOwner && (
+              <APKActionButton
+                context="chat"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-konexao-accent px-5 py-2.5 text-sm font-extrabold text-slate-950 transition hover:brightness-110"
+              >
+                Contactar via app
+              </APKActionButton>
+            )}
           </div>
         </div>
       </section>

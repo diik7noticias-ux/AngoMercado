@@ -87,4 +87,30 @@ class SyncQueueManager(private val context: Context) {
             Log.w("SyncQueueManager", "Falha ao agendar limpeza periódica: ${err.message}")
         }
     }
+
+    fun scheduleNotificationSync() {
+        val wm = workManager ?: return
+        runCatching {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+
+            val request = androidx.work.PeriodicWorkRequestBuilder<NotificationSyncWorker>(
+                15,
+                TimeUnit.MINUTES,
+            )
+                .setConstraints(constraints)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
+                .addTag("konexao_notification_sync")
+                .build()
+
+            wm.enqueueUniquePeriodicWork(
+                "konexao_notification_sync",
+                androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+                request,
+            )
+        }.onFailure { err ->
+            Log.w("SyncQueueManager", "Falha ao agendar sincronização de notificações: ${err.message}")
+        }
+    }
 }

@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import APKActionButton from "@/components/APKActionButton";
 import ShareButton from "@/components/ShareButton";
+import { SmartAvatar, SmartImage } from "@/components/SmartImage";
 import {
-  APP_DOWNLOAD_URL,
   buildWhatsAppUrl,
   cleanProductDescription,
   extractUnifiedItemMedia,
@@ -168,44 +168,29 @@ export default async function UnifiedItemDetailPage({
         <div className="grid gap-8 lg:grid-cols-12">
           {/* Coluna Esquerda: Imagem principal + Galeria */}
           <div className="space-y-4 lg:col-span-7">
-            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-3xl border border-white/10 bg-konexao-surface/70">
-              {primaryImage ? (
-                <Image
-                  src={primaryImage}
-                  alt={item.title}
-                  fill
-                  unoptimized
-                  priority
-                  sizes="(max-width: 1024px) 100vw, 60vw"
-                  className="object-cover object-center"
-                />
-              ) : (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-konexao-surface via-slate-900 to-konexao-bg p-6 text-center">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-white/15 bg-white/5 text-konexao-primary">
-                    <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                      <rect x="3" y="5" width="18" height="14" rx="2" />
-                      <circle cx="8.5" cy="10.5" r="1.5" />
-                      <path d="M21 15l-5-5L5 19" />
-                    </svg>
-                  </div>
-                  <p className="text-sm font-semibold text-slate-300">
-                    {specialAction
-                      ? "Conteúdo multimédia disponível no aplicativo"
-                      : "Sem imagem pré-visualizável"}
-                  </p>
-                </div>
-              )}
+            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-3xl border border-white/10 bg-slate-800">
+              <SmartImage
+                src={primaryImage}
+                alt={item.title}
+                category={item.category}
+                specialKind={specialAction?.kind ?? null}
+                placeholderLabel={
+                  specialAction
+                    ? "Conteúdo multimédia disponível no aplicativo"
+                    : item.category || "Sem imagem"
+                }
+                priority
+                className="h-full w-full object-cover object-center"
+              />
             </div>
 
             {specialAction && (
-              <a
-                href={APP_DOWNLOAD_URL}
-                target="_blank"
-                rel="noopener noreferrer"
+              <APKActionButton
+                context="publish"
                 className="flex w-full items-center justify-center gap-2 rounded-2xl border border-konexao-primary/50 bg-konexao-primary/20 px-5 py-3.5 text-sm font-bold text-white transition hover:bg-konexao-primary/35"
               >
                 {specialAction.label}
-              </a>
+              </APKActionButton>
             )}
 
             {images.length > 1 && (
@@ -216,15 +201,13 @@ export default async function UnifiedItemDetailPage({
                     href={imgUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="relative aspect-square overflow-hidden rounded-xl border border-white/10 bg-konexao-surface/60 transition hover:border-konexao-primary"
+                    className="relative aspect-square overflow-hidden rounded-xl border border-white/10 bg-slate-800 transition hover:border-konexao-primary"
                   >
-                    <Image
+                    <SmartImage
                       src={imgUrl}
                       alt={`${item.title} — foto ${index + 1}`}
-                      fill
-                      unoptimized
-                      sizes="120px"
-                      className="object-cover"
+                      category={item.category}
+                      className="h-full w-full object-cover"
                     />
                   </a>
                 ))}
@@ -297,14 +280,12 @@ export default async function UnifiedItemDetailPage({
                 )}
 
                 <div className="flex flex-col gap-2.5 sm:flex-row">
-                  <a
-                    href={APP_DOWNLOAD_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <APKActionButton
+                    context="chat"
                     className="inline-flex min-h-[48px] flex-1 items-center justify-center rounded-2xl bg-konexao-accent px-6 py-3.5 text-base font-extrabold text-slate-950 shadow-lg shadow-konexao-accent/25 transition hover:brightness-110"
                   >
-                    {isWanted ? "Responder no app" : "Comprar / Contactar via app"}
-                  </a>
+                    {isWanted ? "Responder no app" : "Conversar com vendedor"}
+                  </APKActionButton>
                   <ShareButton
                     title={`${item.title} — ${priceText}`}
                     text={cleanDesc.slice(0, 120)}
@@ -326,18 +307,7 @@ export default async function UnifiedItemDetailPage({
 
               <div className="mt-4 flex items-center gap-4">
                 <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border border-konexao-primary/50 bg-konexao-primary/20 text-lg font-extrabold text-white">
-                  {authorAvatar ? (
-                    <Image
-                      src={authorAvatar}
-                      alt={authorName}
-                      fill
-                      unoptimized
-                      sizes="56px"
-                      className="object-cover"
-                    />
-                  ) : (
-                    <span>{authorName.charAt(0).toUpperCase()}</span>
-                  )}
+                  <SmartAvatar src={authorAvatar} name={authorName} />
                 </div>
 
                 <div className="min-w-0 flex-1">
@@ -380,14 +350,12 @@ export default async function UnifiedItemDetailPage({
             <h2 className="text-lg font-extrabold text-white">
               Comentários ({comments.length})
             </h2>
-            <a
-              href={APP_DOWNLOAD_URL}
-              target="_blank"
-              rel="noopener noreferrer"
+            <APKActionButton
+              context="chat"
               className="text-xs font-semibold text-konexao-primary transition hover:underline"
             >
               Comentar no app Konexão →
-            </a>
+            </APKActionButton>
           </div>
 
           {comments.length === 0 ? (
@@ -435,11 +403,7 @@ export default async function UnifiedItemDetailPage({
   const authorBlock = (
     <div className="flex items-center gap-3.5">
       <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-konexao-primary/50 bg-konexao-primary/20 text-lg font-black text-white">
-        {authorAvatar ? (
-          <Image src={authorAvatar} alt={authorName} fill unoptimized sizes="48px" className="object-cover" />
-        ) : (
-          <span>{authorName.charAt(0).toUpperCase()}</span>
-        )}
+        <SmartAvatar src={authorAvatar} name={authorName} />
       </div>
       <div>
         <div className="flex items-center gap-1.5">
@@ -513,15 +477,13 @@ export default async function UnifiedItemDetailPage({
             {images.map((imgUrl, idx) => (
               <div
                 key={`${imgUrl}-${idx}`}
-                className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-white/10 bg-black/50"
+                className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-white/10 bg-slate-800"
               >
-                <Image
+                <SmartImage
                   src={imgUrl}
                   alt={`${item.title || "Publicação"} - Imagem ${idx + 1}`}
-                  fill
-                  unoptimized
-                  sizes="(max-width: 768px) 100vw, 50vw"
-                  className="object-cover"
+                  category={item.category}
+                  className="h-full w-full object-cover"
                 />
               </div>
             ))}
@@ -550,14 +512,12 @@ export default async function UnifiedItemDetailPage({
               title={item.title || `Publicação de ${authorName}`}
               text={cleanDesc.slice(0, 120)}
             />
-            <a
-              href={APP_DOWNLOAD_URL}
-              target="_blank"
-              rel="noopener noreferrer"
+            <APKActionButton
+              context="chat"
               className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-konexao-primary px-5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-konexao-primary/25 transition hover:brightness-110 sm:text-sm"
             >
               Ver no app Konexão
-            </a>
+            </APKActionButton>
           </div>
         </div>
       </article>
@@ -568,14 +528,12 @@ export default async function UnifiedItemDetailPage({
           <h2 className="text-lg font-extrabold text-white">
             Comentários ({comments.length})
           </h2>
-          <a
-            href={APP_DOWNLOAD_URL}
-            target="_blank"
-            rel="noopener noreferrer"
+          <APKActionButton
+            context="chat"
             className="text-xs font-semibold text-konexao-primary transition hover:underline"
           >
             Comentar no app Konexão →
-          </a>
+          </APKActionButton>
         </div>
 
         {comments.length === 0 ? (

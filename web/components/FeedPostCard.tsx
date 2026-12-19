@@ -1,4 +1,3 @@
-import Image from "next/image";
 import Link from "next/link";
 import {
   PublicFeedPost,
@@ -7,6 +6,7 @@ import {
   formatLocation,
   resolveMediaUrl,
 } from "@/lib/format";
+import { SmartAvatar, SmartImage } from "./SmartImage";
 
 interface FeedPostCardProps {
   post: PublicFeedPost;
@@ -26,11 +26,7 @@ export default function FeedPostCard({ post }: FeedPostCardProps) {
   const authorHeaderContent = (
     <div className="flex min-w-0 items-center gap-2.5">
       <div className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-konexao-primary/40 bg-konexao-primary/25 text-sm font-bold text-white">
-        {authorAvatar ? (
-          <Image src={authorAvatar} alt={authorName} fill unoptimized sizes="36px" className="object-cover" />
-        ) : (
-          <span>{authorName.charAt(0).toUpperCase()}</span>
-        )}
+        <SmartAvatar src={authorAvatar} name={authorName} />
       </div>
       <div className="min-w-0">
         <p className="truncate text-xs font-bold text-white">{authorName}</p>
@@ -64,14 +60,13 @@ export default function FeedPostCard({ post }: FeedPostCardProps) {
 
         {primaryImage && (
           <Link href={`/post/${encodeURIComponent(post.id)}`} className="block">
-            <div className="relative mt-3 aspect-[16/9] w-full overflow-hidden rounded-xl bg-black/40">
-              <Image
+            <div className="relative mt-3 aspect-[16/9] w-full overflow-hidden rounded-xl bg-slate-800">
+              <SmartImage
                 src={primaryImage}
                 alt={post.title || "Publicação"}
-                fill
-                unoptimized
-                sizes="(max-width: 768px) 100vw, 33vw"
-                className="object-cover transition duration-300 group-hover:scale-105"
+                category={post.emotional_category}
+                placeholderLabel={post.emotional_category || "Sem imagem"}
+                className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
               />
             </div>
           </Link>

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { APP_DOWNLOAD_URL } from "@/lib/format";
+import APKActionButton from "./APKActionButton";
 
 export default function Footer() {
   return (
@@ -25,14 +25,12 @@ export default function Footer() {
           <Link href="/privacidade" className="transition hover:text-white">
             Privacidade
           </Link>
-          <a
-            href={APP_DOWNLOAD_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-semibold text-konexao-accent transition hover:brightness-110"
+          <APKActionButton
+            context="publish"
+            className="text-sm font-semibold text-konexao-accent transition hover:brightness-110"
           >
-            Baixar Android
-          </a>
+            Obter App
+          </APKActionButton>
         </nav>
       </div>
     </footer>

@@ -375,23 +375,36 @@ function getWatDateParts(utcMs: number): {
   return { year, month, day, ymd, midnightUtcMs: midnightWatInUtc, watHour };
 }
 
+interface ProviderCallOptions {
+  maxTokens?: number;
+  jsonMode?: boolean;
+  timeoutMs?: number;
+}
+
 async function callProviderPrompt(
   provider: ProviderKey,
   prompt: string,
+  options: ProviderCallOptions = {},
 ): Promise<{ text: string; model: string }> {
+  const maxTokens = options.maxTokens ?? 460;
+  const timeoutMs = options.timeoutMs ?? 12_000;
+  const jsonMode = options.jsonMode === true;
+
   if (provider === "mistral") {
     const key = getSecret("MISTRAL_API_KEY");
     if (!key) throw new Error("MISTRAL_API_KEY em falta");
+    const bodyObj: Record<string, unknown> = {
+      model: "mistral-small-latest",
+      messages: [{ role: "user", content: prompt }],
+      temperature: jsonMode ? 0.2 : 0.65,
+      max_tokens: maxTokens,
+    };
+    if (jsonMode) bodyObj.response_format = { type: "json_object" };
     const resp = await fetch("https://api.mistral.ai/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      signal: AbortSignal.timeout(12_000),
-      body: JSON.stringify({
-        model: "mistral-small-latest",
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.65,
-        max_tokens: 460,
-      }),
+      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify(bodyObj),
     });
     if (!resp.ok) {
       const errTxt = await resp.text();
@@ -406,16 +419,18 @@ async function callProviderPrompt(
   if (provider === "groq") {
     const key = getSecret("GROQ_API_KEY");
     if (!key) throw new Error("GROQ_API_KEY em falta");
+    const bodyObj: Record<string, unknown> = {
+      model: "llama-3.3-70b-versatile",
+      messages: [{ role: "user", content: prompt }],
+      temperature: jsonMode ? 0.2 : 0.65,
+      max_tokens: maxTokens,
+    };
+    if (jsonMode) bodyObj.response_format = { type: "json_object" };
     const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      signal: AbortSignal.timeout(12_000),
-      body: JSON.stringify({
-        model: "llama-3.3-70b-versatile",
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.65,
-        max_tokens: 460,
-      }),
+      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify(bodyObj),
     });
     if (!resp.ok) {
       const errTxt = await resp.text();
@@ -430,15 +445,23 @@ async function callProviderPrompt(
   if (provider === "gemini") {
     const key = getSecret("GEMINI_API_KEY");
     if (!key) throw new Error("GEMINI_API_KEY em falta");
+    const generationConfig: Record<string, unknown> = {
+      temperature: jsonMode ? 0.2 : 0.65,
+      maxOutputTokens: Math.max(maxTokens, 512),
+    };
+    if (jsonMode) {
+      generationConfig.responseMimeType = "application/json";
+      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
     const resp = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(12_000),
+        signal: AbortSignal.timeout(timeoutMs),
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.65 },
+          generationConfig,
         }),
       },
     );
@@ -447,13 +470,27 @@ async function callProviderPrompt(
       throw new Error(`Gemini HTTP ${resp.status}: ${errTxt.slice(0, 80)}`);
     }
     const data = await resp.json();
-    const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "").trim();
+    const parts = Array.isArray(data?.candidates?.[0]?.content?.parts)
+      ? data.candidates[0].content.parts
+      : [];
+    const text = parts
+      .filter((p: Record<string, unknown>) => !p?.thought && typeof p?.text === "string")
+      .map((p: Record<string, unknown>) => String(p.text))
+      .join("")
+      .trim();
     if (!text) throw new Error("Gemini respondeu vazio");
     return { text, model: "gemini-2.5-flash" };
   }
 
   const key = getSecret("OPENROUTER_API_KEY");
   if (!key) throw new Error("OPENROUTER_API_KEY em falta");
+  const bodyObj: Record<string, unknown> = {
+    model: "google/gemini-2.0-flash-001",
+    messages: [{ role: "user", content: prompt }],
+    temperature: jsonMode ? 0.2 : 0.65,
+    max_tokens: maxTokens,
+  };
+  if (jsonMode) bodyObj.response_format = { type: "json_object" };
   const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -462,13 +499,8 @@ async function callProviderPrompt(
       "HTTP-Referer": "https://konexao.ao",
       "X-Title": "Konexao Angola",
     },
-    signal: AbortSignal.timeout(12_000),
-    body: JSON.stringify({
-      model: "google/gemini-2.0-flash-001",
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.65,
-      max_tokens: 460,
-    }),
+    signal: AbortSignal.timeout(timeoutMs),
+    body: JSON.stringify(bodyObj),
   });
   if (!resp.ok) {
     const errTxt = await resp.text();
@@ -483,6 +515,7 @@ async function callProviderPrompt(
 async function callWithFallback(
   preferred: ProviderKey,
   prompt: string,
+  options: ProviderCallOptions = {},
 ): Promise<{ text: string; model: string }> {
   const order: ProviderKey[] = [
     preferred,
@@ -492,7 +525,7 @@ async function callWithFallback(
   let lastErr: Error | null = null;
   for (const provider of order) {
     try {
-      return await callProviderPrompt(provider, prompt);
+      return await callProviderPrompt(provider, prompt, options);
     } catch (err) {
       lastErr = err instanceof Error ? err : new Error(String(err));
     }
@@ -919,26 +952,55 @@ ${text}
 Respond ONLY with valid JSON:
 {"translatedTitle": "translated title or empty string if input title was empty", "translatedText": "translated body text"}`;
 
-      const aiResp = await callWithFallback("gemini", translatePrompt);
-      const sIdx = aiResp.text.indexOf("{");
-      const eIdx = aiResp.text.lastIndexOf("}");
-      let translatedTitle = title;
-      let translatedText = aiResp.text.trim();
+      const aiResp = await callWithFallback("gemini", translatePrompt, {
+        maxTokens: 1400,
+        jsonMode: true,
+        timeoutMs: 20_000,
+      });
+      const cleanedRaw = aiResp.text
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+      const sIdx = cleanedRaw.indexOf("{");
+      const eIdx = cleanedRaw.lastIndexOf("}");
+      let translatedTitle = "";
+      let translatedText = "";
       if (sIdx >= 0 && eIdx > sIdx) {
         try {
-          const parsed = JSON.parse(aiResp.text.slice(sIdx, eIdx + 1));
-          translatedTitle = String(parsed?.translatedTitle ?? "").trim();
-          translatedText = String(parsed?.translatedText ?? "").trim() || text;
+          const parsed = JSON.parse(cleanedRaw.slice(sIdx, eIdx + 1)) as Record<string, unknown>;
+          translatedTitle = String(
+            parsed?.translatedTitle ?? parsed?.translated_title ?? parsed?.title ?? "",
+          ).trim();
+          translatedText = String(
+            parsed?.translatedText ??
+              parsed?.translated_text ??
+              parsed?.text ??
+              parsed?.translation ??
+              "",
+          ).trim();
         } catch {
-          // keeps trimmed text fallback
+          translatedText = "";
         }
+      }
+      if (!translatedText && cleanedRaw && !cleanedRaw.startsWith("{")) {
+        translatedText = cleanedRaw;
+      }
+      if (!translatedTitle && !translatedText) {
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            error: "O modelo de IA devolveu uma tradução vazia. Tente novamente.",
+            model: aiResp.model,
+          }),
+          { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
       }
 
       return new Response(
         JSON.stringify({
           ok: true,
-          translatedTitle,
-          translatedText,
+          translatedTitle: translatedTitle || (title ? "" : ""),
+          translatedText: translatedText || text,
           model: aiResp.model,
         }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },

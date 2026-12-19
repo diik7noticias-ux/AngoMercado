@@ -3313,10 +3313,25 @@ class SupabaseCloudClient(
                 if (!root.optBoolean("ok", false)) {
                     throw IllegalStateException(root.optString("error", "Não foi possível traduzir o texto."))
                 }
-                val translatedTitle = root.optString("translatedTitle", "").trim()
-                val translatedText = root.optString("translatedText", "").trim()
+                val hasTranslateKeys = root.has("translatedTitle") ||
+                    root.has("translatedText") ||
+                    root.has("translated_title") ||
+                    root.has("translated_text") ||
+                    root.has("translation")
+                if (!hasTranslateKeys) {
+                    throw IllegalStateException(
+                        "A função de tradução no Supabase está desatualizada. Reimplante a Edge Function seed-agents-ai.",
+                    )
+                }
+                val translatedTitle = root.optString("translatedTitle", "")
+                    .ifBlank { root.optString("translated_title", "") }
+                    .trim()
+                val translatedText = root.optString("translatedText", "")
+                    .ifBlank { root.optString("translated_text", "") }
+                    .ifBlank { root.optString("translation", "") }
+                    .trim()
                 if (translatedText.isBlank() && translatedTitle.isBlank()) {
-                    throw IllegalStateException("Tradução devolvida vazia pelo servidor.")
+                    throw IllegalStateException("O servidor devolveu uma tradução vazia. Tente novamente.")
                 }
                 translatedTitle to translatedText
             }.onFailure { err ->

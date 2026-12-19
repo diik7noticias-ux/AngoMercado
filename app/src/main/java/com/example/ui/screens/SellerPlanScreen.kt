@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,13 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -29,18 +26,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,7 +43,6 @@ import com.example.data.ProductRepository
 import com.example.data.ReferralStatsOutcome
 import com.example.data.SellerProfileEntity
 import com.example.data.WalletTransactionEntity
-import com.example.ui.components.ProfileOverviewCard
 import com.example.ui.components.UnifiedWalletBody
 import java.io.File
 
@@ -76,20 +66,23 @@ fun SellerPlanScreen(
     onTransferDt: ((String, Long, String, (Result<DtTransferCloudResult>) -> Unit) -> Unit)? = null,
     onFindRecipientByAccount: ((String, (Result<SellerProfileEntity?>) -> Unit) -> Unit)? = null,
     onGetReferralStats: (suspend () -> ReferralStatsOutcome)? = null,
+    onOpenVerifyAccount: (() -> Unit)? = null,
     onLogoutSeller: (() -> Unit)? = null,
     onOpenAuth: (() -> Unit)? = null,
     biometricTxRequired: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     BackHandler(enabled = showBackButton, onBack = onBack)
-
-    var expandBiFormSignal by remember { mutableIntStateOf(0) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("A Carteira") },
+                title = {
+                    Text(
+                        text = "Carteira DT",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                },
                 navigationIcon = {
                     if (showBackButton) {
                         IconButton(
@@ -100,27 +93,6 @@ fun SellerPlanScreen(
                                 imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                                 contentDescription = "Voltar",
                             )
-                        }
-                    }
-                },
-                actions = {
-                    if (sellerProfile != null && onLogoutSeller != null) {
-                        TextButton(
-                            onClick = {
-                                onLogoutSeller.invoke()
-                                onBack()
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("plan_logout_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.Logout,
-                                contentDescription = "Sair da conta",
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Sair")
                         }
                     }
                 },
@@ -169,7 +141,7 @@ fun SellerPlanScreen(
                                 textAlign = TextAlign.Center,
                             )
                             Text(
-                                text = "Entre ou crie a sua conta para ver saldo em DT, carregar comprovativos, transferir entre contas e verificar o BI.",
+                                text = "Entre ou crie a sua conta para ver saldo em DT, carregar comprovativos, transferir entre contas e acompanhar o extrato.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
                                 textAlign = TextAlign.Center,
@@ -196,8 +168,8 @@ fun SellerPlanScreen(
                     .widthIn(max = 680.dp)
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 UnifiedWalletBody(
                     profile = sellerProfile,
@@ -211,24 +183,10 @@ fun SellerPlanScreen(
                     onFindRecipientByAccount = onFindRecipientByAccount,
                     onTransferDt = onTransferDt,
                     onGetReferralStats = onGetReferralStats,
-                    onRequestInlineBiForm = {
-                        expandBiFormSignal++
-                        Toast.makeText(context, "Preencha o formulário do BI abaixo para verificar a conta.", Toast.LENGTH_SHORT).show()
-                    },
+                    onOpenVerifyAccount = onOpenVerifyAccount,
                 )
 
-                // 6. PROFILE & BI VERIFICATION CARD
-                ProfileOverviewCard(
-                    sellerProfile = sellerProfile,
-                    repository = repository,
-                    onCreateTempCameraImageUri = onCreateTempCameraImageUri,
-                    onUpdateBasicAvatar = onUpdateBasicAvatar,
-                    onUpdateSellerBio = onUpdateSellerBio,
-                    onSubmitBi = onSubmitBi,
-                    expandBiFormSignal = expandBiFormSignal,
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(20.dp))
             }
         }
     }

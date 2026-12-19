@@ -110,6 +110,7 @@ import kotlinx.coroutines.launch
 
 sealed class NotificationRouteTarget {
     data object Connections : NotificationRouteTarget()
+    data class Conversation(val conversationId: String) : NotificationRouteTarget()
     data class SocialPost(val postId: String, val openComments: Boolean) : NotificationRouteTarget()
     data class MarketProduct(val productId: String, val openComments: Boolean) : NotificationRouteTarget()
     data class SuggestedPublish(val title: String) : NotificationRouteTarget()
@@ -137,6 +138,10 @@ object NotificationNavigationHelper {
         val pid = targetProductId?.trim()?.takeIf { it.isNotBlank() } ?: return null
         return when {
             pid == "MENU:CONNECTIONS" -> NotificationRouteTarget.Connections
+            pid.startsWith("CONVERSATION:") -> {
+                val convId = pid.removePrefix("CONVERSATION:").trim()
+                if (convId.isNotBlank()) NotificationRouteTarget.Conversation(convId) else null
+            }
             pid.startsWith("SOCIAL:") -> {
                 val postId = pid.substringAfterLast(":").trim()
                 if (postId.isNotBlank()) NotificationRouteTarget.SocialPost(postId, openComments) else null
@@ -457,6 +462,10 @@ fun AngoMercadoApp(
                 requestedMenuSection = "CONNECTIONS"
                 navController.navigate(AppRoutes.ROUTE_MENU)
             }
+            is NotificationRouteTarget.Conversation -> {
+                selectedConversationId = resolved.conversationId
+                navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
+            }
             is NotificationRouteTarget.SocialPost -> {
                 navController.navigate("${AppRoutes.ROUTE_SOCIAL_DETAIL}/${resolved.postId}?openComments=${resolved.openComments}")
             }
@@ -487,11 +496,9 @@ fun AngoMercadoApp(
             selectedConversationId = null
         }
     }
-    val topBarScrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
     var homeBottomBarVisibleFraction by remember { mutableFloatStateOf(1f) }
 
     LaunchedEffect(currentRoute, isSearchBarOpen) {
-        topBarScrollBehavior.state.heightOffset = 0f
         if (currentRoute == AppRoutes.ROUTE_HOME) {
             homeBottomBarVisibleFraction = 1f
         }
@@ -518,11 +525,6 @@ fun AngoMercadoApp(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
-                modifier = if (showTopKonexaoChrome && !isSearchBarOpen) {
-                    Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection)
-                } else {
-                    Modifier
-                },
                 topBar = {
                     if (showTopKonexaoChrome) {
                         val hasActiveFilter = vitrineState.searchQuery.isNotBlank() ||
@@ -538,7 +540,7 @@ fun AngoMercadoApp(
                             unreadNotificationsCount = unreadNotificationsCount,
                             isOnline = isOnline,
                             isBluetoothP2pActive = isBluetoothP2pActive,
-                            scrollBehavior = topBarScrollBehavior,
+                            scrollBehavior = null,
                             onAdminEasterEggTriggered = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
                             onProfileClick = {
                                 requestedMenuSection = "PROFILE"
@@ -744,7 +746,7 @@ fun AngoMercadoApp(
                                     isBluetoothP2pActive = isBluetoothP2pActive,
                                     latestAppVersion = latestAppVersion,
                                     appSettings = appSettings,
-                                    onEnsureTopBarVisible = { topBarScrollBehavior.state.heightOffset = 0f },
+                                    onEnsureTopBarVisible = {},
                                     onBottomBarVisibilityFractionChanged = { frac ->
                                         homeBottomBarVisibleFraction = frac
                                     },
@@ -1010,7 +1012,10 @@ fun AngoMercadoApp(
                                 onPurchasePlanWithWallet = carteiraViewModel::purchasePlanWithWallet,
                                 onSponsorProductWithWallet = carteiraViewModel::sponsorProductWithWallet,
                                 onBoostItemWithWallet = carteiraViewModel::boostItemWithWallet,
-                                onOpenVerifyAccount = { navController.navigate(AppRoutes.ROUTE_PLAN) },
+                                onOpenVerifyAccount = {
+                                    requestedMenuSection = "PROFILE"
+                                    navController.navigate(AppRoutes.ROUTE_MENU)
+                                },
                                 onRenewProduct = mercadoViewModel::renewProduct,
                                 onRenewSocialPost = { post -> comunidadeViewModel.renewSocialPost(post) },
                                 onProductClick = { productId ->
@@ -1288,7 +1293,10 @@ fun AngoMercadoApp(
                                 onTransferDt = carteiraViewModel::transferDtToAccount,
                                 onFindRecipientByAccount = carteiraViewModel::findRecipientByAccount,
                                 onGetReferralStats = carteiraViewModel::getReferralStats,
-                                onLogoutSeller = { viewModel.logoutSeller() },
+                                onOpenVerifyAccount = {
+                                    requestedMenuSection = "PROFILE"
+                                    navController.navigate(AppRoutes.ROUTE_MENU)
+                                },
                                 biometricTxRequired = biometricTxRequired,
                             )
                         }

@@ -259,7 +259,7 @@ fun KonexaoTopBar(
                                         .background(statusColor),
                                 )
                                 Text(
-                                    text = if (isOnline) "Com Internet" else "Sem Internet",
+                                    text = if (isOnline) "Online" else "Offline",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 9.5.sp,
                                         lineHeight = 11.sp,

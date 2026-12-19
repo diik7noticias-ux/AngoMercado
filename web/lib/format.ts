@@ -111,6 +111,7 @@ export interface UnifiedFeedItem {
   sponsored_until?: number | null;
   is_seed?: boolean | null;
   feed_type?: string | null;
+  author_connections_count?: number | null;
 }
 
 export interface PublicComment {
@@ -209,26 +210,30 @@ export function isLikelyImageUrl(url?: string | null): url is string {
 /**
  * Resolve URLs completas ou nomes de ficheiros gravados pelo app Android
  * no bucket público `product-media` do Supabase Storage.
+ *
+ * Aceita:
+ * - resolveMediaUrl(path, 'product', itemId)
+ * - resolveMediaUrl(path, 'post', itemId)
+ * - resolveMediaUrl(path, 'avatars') / resolveMediaUrl(path, 'avatar')
+ * - resolveMediaUrl(path, 'products/{id}') (compatibilidade)
  */
 export function resolveMediaUrl(
   path?: string | null,
-  context: string = ""
+  kind: string = "",
+  itemId?: string | null
 ): string | null {
   if (!path || typeof path !== "string") return null;
   const trimmed = path.trim();
-  if (
-    !trimmed ||
-    trimmed === "null" ||
-    trimmed === "undefined"
-  ) {
+  if (!trimmed || trimmed === "null" || trimmed === "undefined") {
     return null;
   }
 
   const lower = trimmed.toLowerCase();
+
+  // Bloqueia esquemas perigosos e caminhos locais de dispositivos Android
   if (
     lower.startsWith("javascript:") ||
     lower.startsWith("vbscript:") ||
-    lower.startsWith("data:") ||
     lower.startsWith("content:") ||
     lower.startsWith("file:") ||
     lower.startsWith("/data/") ||
@@ -237,39 +242,86 @@ export function resolveMediaUrl(
     return null;
   }
 
+  // Permite apenas imagens raster seguras em data URL (bloqueia text/html e svg+xml)
+  if (lower.startsWith("data:")) {
+    return /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmed)
+      ? trimmed
+      : null;
+  }
+
+  // Placeholders de seed agents não existem no Storage — devolver null para renderizar placeholder visual
+  if (
+    lower.startsWith("seed_") ||
+    lower.includes("seed_slot") ||
+    lower.includes("/seed_")
+  ) {
+    return null;
+  }
+
   if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
     return trimmed;
   }
 
-  const baseUrl = (
-    process.env.SUPABASE_URL ||
+  const supabaseBaseUrl = (
     process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
     ""
   )
     .trim()
     .replace(/\/+$/, "");
 
-  if (!baseUrl || (!baseUrl.startsWith("https://") && !baseUrl.startsWith("http://"))) {
+  if (
+    !supabaseBaseUrl ||
+    (!supabaseBaseUrl.startsWith("https://") &&
+      !supabaseBaseUrl.startsWith("http://"))
+  ) {
     return null;
   }
 
   const cleanPath = trimmed.replace(/^\/+/, "");
   if (!cleanPath || cleanPath.includes("..")) return null;
 
-  const cleanContext = context.trim().replace(/^\/+|\/+$/g, "");
   const encodedFile = encodeStoragePath(cleanPath);
   if (!encodedFile) return null;
 
+  const storageBase = `${supabaseBaseUrl}/storage/v1/object/public/product-media`;
+
   if (cleanPath.startsWith("product-media/")) {
-    return `${baseUrl}/storage/v1/object/public/${encodedFile}`;
+    return `${supabaseBaseUrl}/storage/v1/object/public/${encodedFile}`;
   }
-  if (cleanContext && cleanPath.startsWith(`${cleanContext}/`)) {
-    return `${baseUrl}/storage/v1/object/public/product-media/${encodedFile}`;
+
+  const cleanKind = kind.trim().replace(/^\/+|\/+$/g, "").toLowerCase();
+  const cleanItemId = itemId?.trim().replace(/^\/+|\/+$/g, "") || "";
+  const encodedItemId = cleanItemId ? encodeStoragePath(cleanItemId) : "";
+
+  if (cleanKind === "product") {
+    if (encodedItemId) {
+      return `${storageBase}/products/${encodedItemId}/${encodedFile}`;
+    }
+    return `${storageBase}/products/${encodedFile}`;
   }
-  if (cleanContext) {
-    return `${baseUrl}/storage/v1/object/public/product-media/${encodeStoragePath(cleanContext)}/${encodedFile}`;
+
+  if (cleanKind === "post" || cleanKind === "social") {
+    if (encodedItemId) {
+      return `${storageBase}/social/${encodedItemId}/${encodedFile}`;
+    }
+    return `${storageBase}/social/${encodedFile}`;
   }
-  return `${baseUrl}/storage/v1/object/public/product-media/${encodedFile}`;
+
+  if (cleanKind === "avatar" || cleanKind === "avatars") {
+    if (cleanPath.startsWith("avatars/")) {
+      return `${storageBase}/${encodedFile}`;
+    }
+    return `${storageBase}/avatars/${encodedFile}`;
+  }
+
+  if (cleanKind && cleanPath.startsWith(`${cleanKind}/`)) {
+    return `${storageBase}/${encodedFile}`;
+  }
+  if (cleanKind) {
+    return `${storageBase}/${encodeStoragePath(cleanKind)}/${encodedFile}`;
+  }
+  return `${storageBase}/${encodedFile}`;
 }
 
 export function isCommercialAccount(accountType?: string | null): boolean {
@@ -366,12 +418,12 @@ export function extractUnifiedItemMedia(
   >
 ): ExtractedProductMedia {
   const isProduct = isProductItem(item);
-  const context = isProduct ? `products/${item.id}` : `social/${item.id}`;
+  const mediaKind = isProduct ? "product" : "post";
   const urls: string[] = [];
   const seen = new Set<string>();
 
   const pushUrl = (candidate?: string | null) => {
-    const resolved = resolveMediaUrl(candidate, context);
+    const resolved = resolveMediaUrl(candidate, mediaKind, item.id);
     if (resolved && !seen.has(resolved)) {
       seen.add(resolved);
       urls.push(resolved);
@@ -391,7 +443,7 @@ export function extractUnifiedItemMedia(
     }
   }
 
-  const resolvedThumbnail = resolveMediaUrl(item.thumbnail_path, context);
+  const resolvedThumbnail = resolveMediaUrl(item.thumbnail_path, mediaKind, item.id);
   if (resolvedThumbnail && !seen.has(resolvedThumbnail)) {
     seen.add(resolvedThumbnail);
     urls.push(resolvedThumbnail);

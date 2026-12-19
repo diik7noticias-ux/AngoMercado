@@ -373,6 +373,15 @@ fun ConversasScreen(
         "COMMERCIAL" to "Comerciais",
     )
 
+    val filterCounts = remember(conversations) {
+        mapOf(
+            "ALL" to conversations.size,
+            "UNREAD" to conversations.count { it.unreadCount > 0 },
+            "FAVORITES" to conversations.count { it.isFavorite },
+            "COMMERCIAL" to conversations.count { it.isCommercialPeer() },
+        )
+    }
+
     val filteredConversations = remember(conversations, filterTab, searchQuery, sellerProfile, connections) {
         val byTab = when (filterTab) {
             "UNREAD" -> conversations.filter { it.unreadCount > 0 }
@@ -445,10 +454,45 @@ fun ConversasScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(filterOptions) { (key, label) ->
+                val count = filterCounts[key] ?: 0
+                val isSelected = filterTab == key
+                val isUnreadAlert = key == "UNREAD" && count > 0
                 FilterChip(
-                    selected = filterTab == key,
+                    selected = isSelected,
                     onClick = { filterTab = key },
-                    label = { Text(label) },
+                    label = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(label)
+                            if (count > 0 || key == "ALL") {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = when {
+                                        isUnreadAlert -> Color(0xFFEF4444)
+                                        isSelected -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    modifier = Modifier.testTag("conversas_filter_badge_$key"),
+                                ) {
+                                    Text(
+                                        text = if (count > 99) "99+" else "$count",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                        color = when {
+                                            isUnreadAlert -> Color.White
+                                            isSelected -> MaterialTheme.colorScheme.onPrimary
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                        }
+                    },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,

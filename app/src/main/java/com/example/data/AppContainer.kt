@@ -173,6 +173,11 @@ class AppContainer private constructor(application: Application) {
         }.onFailure { err ->
             Log.w("AppContainer", "Sweep periódico indisponível no arranque: ${err.message}")
         }
+        runCatching {
+            syncQueueManager.scheduleNotificationSync()
+        }.onFailure { err ->
+            Log.w("AppContainer", "Sincronização de notificações indisponível no arranque: ${err.message}")
+        }
         backgroundScope.launch {
             try {
                 runCatching { reportDeviceHeartbeat() }

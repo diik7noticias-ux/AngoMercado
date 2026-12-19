@@ -860,6 +860,9 @@ fun HomeScreen(
         )
     }
 
+    var isCategoryRowVisible by remember { mutableStateOf(true) }
+    var categoryScrollAccumPx by remember { mutableFloatStateOf(0f) }
+
     val bottomBarNestedScroll = remember {
         object : NestedScrollConnection {
             override fun onPostScroll(
@@ -867,12 +870,25 @@ fun HomeScreen(
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                if (bottomBarMaxHeightPx <= 0) return Offset.Zero
-                val maxH = bottomBarMaxHeightPx.toFloat()
-                if (consumed.y != 0f) {
+                if (bottomBarMaxHeightPx > 0 && consumed.y != 0f) {
+                    val maxH = bottomBarMaxHeightPx.toFloat()
                     // Ao rolar para baixo no feed (consumed.y < 0): barra inferior esconde (hiddenPx -> maxH).
                     // Ao rolar para cima no feed (consumed.y > 0): barra inferior aparece (hiddenPx -> 0f).
                     bottomBarHiddenPx = (bottomBarHiddenPx - consumed.y).coerceIn(0f, maxH)
+                }
+                if (consumed.y != 0f) {
+                    val sameDirection = (categoryScrollAccumPx >= 0f && consumed.y >= 0f) ||
+                        (categoryScrollAccumPx <= 0f && consumed.y <= 0f)
+                    categoryScrollAccumPx = if (sameDirection) {
+                        categoryScrollAccumPx + consumed.y
+                    } else {
+                        consumed.y
+                    }
+                    if (categoryScrollAccumPx < -28f) {
+                        isCategoryRowVisible = false
+                    } else if (categoryScrollAccumPx > 18f) {
+                        isCategoryRowVisible = true
+                    }
                 }
                 return Offset.Zero
             }
@@ -887,6 +903,13 @@ fun HomeScreen(
 
     LaunchedEffect(bottomBarVisibleFraction) {
         onBottomBarVisibilityFractionChanged(bottomBarVisibleFraction)
+    }
+
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 24) {
+            isCategoryRowVisible = true
+            categoryScrollAccumPx = 0f
+        }
     }
 
     LaunchedEffect(listState.isScrollInProgress) {
@@ -906,10 +929,14 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(unifiedItems.isEmpty()) {
+    LaunchedEffect(unifiedItems.isEmpty(), hasAnyHomeFilter) {
         if (unifiedItems.isEmpty()) {
             onEnsureTopBarVisible()
             bottomBarHiddenPx = 0f
+            isCategoryRowVisible = true
+            categoryScrollAccumPx = 0f
+        } else if (hasAnyHomeFilter && !isCategoryRowVisible) {
+            isCategoryRowVisible = true
         }
     }
 
@@ -918,20 +945,25 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Barra fixa de filtros hierárquicos (Nível 1 sempre visível abaixo da TopAppBar; Nível 2 animado quando há subcategorias)
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("home_fixed_filters_header"),
+        // Barra de filtros hierárquicos: esconde suavemente ao rolar para baixo e reaparece ao rolar para cima/topo
+        AnimatedVisibility(
+            visible = isCategoryRowVisible || isSearchBarOpen,
+            enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                LazyRow(
-                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.testTag("home_category_level1_row"),
-                ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_fixed_filters_header"),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    LazyRow(
+                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.testTag("home_category_level1_row"),
+                    ) {
                     if (hasAnyHomeFilter) {
                         item(key = "home_clear_filters_chip") {
                             FilterChip(
@@ -1031,6 +1063,7 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
             }
+        }
         }
 
         PullToRefreshBox(

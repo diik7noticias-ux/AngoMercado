@@ -35,7 +35,11 @@ object NetworkUtils {
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                trySend(true)
+                val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
+                val validated = caps != null &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                trySend(validated)
             }
 
             override fun onLost(network: Network) {
@@ -47,7 +51,8 @@ object NetworkUtils {
             }
 
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                 trySend(hasInternet)
             }
         }
@@ -72,7 +77,9 @@ object NetworkUtils {
             val activeNetwork = connectivityManager.activeNetwork ?: return@runCatching NetworkQuality.OFFLINE
             val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
                 ?: return@runCatching NetworkQuality.OFFLINE
-            if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+            if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            ) {
                 return@runCatching NetworkQuality.OFFLINE
             }
             val downstreamKbps = capabilities.linkDownstreamBandwidthKbps

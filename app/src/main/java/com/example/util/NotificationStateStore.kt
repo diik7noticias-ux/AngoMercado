@@ -76,6 +76,22 @@ class NotificationStateStore(context: Context) {
         return norm in readSet(KEY_SELF_DEMAND_TERMS)
     }
 
+    @Synchronized
+    fun isMessageNotified(messageId: String): Boolean {
+        val clean = messageId.trim()
+        if (clean.isBlank()) return true
+        return clean in readSet(KEY_NOTIFIED_MSG_IDS)
+    }
+
+    @Synchronized
+    fun markMessageNotified(messageId: String) {
+        val clean = messageId.trim()
+        if (clean.isBlank()) return
+        val current = readSet(KEY_NOTIFIED_MSG_IDS)
+        current.add(clean)
+        writeSet(KEY_NOTIFIED_MSG_IDS, current)
+    }
+
     private fun collectDismissKeys(n: AppNotificationEntity): Set<String> {
         val keys = linkedSetOf<String>()
         val cleanId = n.id.trim()
@@ -127,6 +143,7 @@ class NotificationStateStore(context: Context) {
         private const val KEY_READ_IDS = "read_ids"
         private const val KEY_DISMISSED_IDS = "dismissed_ids"
         private const val KEY_SELF_DEMAND_TERMS = "self_demand_terms"
+        private const val KEY_NOTIFIED_MSG_IDS = "notified_msg_ids"
         private const val MAX_ENTRIES = 600
     }
 }

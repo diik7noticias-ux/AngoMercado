@@ -1,8 +1,9 @@
 import Link from "next/link";
-import DownloadBanner from "@/components/DownloadBanner";
+import GlobeMenuFab from "@/components/GlobeMenuFab";
 import ProvinceSelect from "@/components/ProvinceSelect";
+import PWAInstallButton from "@/components/PWAInstallButton";
 import UnifiedFeedGrid from "@/components/UnifiedFeedGrid";
-import { APP_DOWNLOAD_URL, UNIFIED_CATEGORY_OPTIONS } from "@/lib/format";
+import { UNIFIED_CATEGORY_OPTIONS } from "@/lib/format";
 import { fetchUnifiedFeed } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -39,44 +40,28 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
-      {/* Hero */}
-      <section className="relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-konexao-surface via-[#15152b] to-konexao-bg p-6 shadow-2xl sm:p-10">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-konexao-primary/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-konexao-accent/15 blur-3xl" />
+    <div className="mx-auto max-w-7xl px-0 py-4 pb-24 sm:px-6 sm:py-8 sm:pb-24">
+      {/* Hero compacto */}
+      <section className="relative mx-3 overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-konexao-surface via-[#15152b] to-konexao-bg px-5 py-5 shadow-xl sm:mx-0 sm:px-8 sm:py-7">
+        <div className="pointer-events-none absolute -right-20 -top-20 h-48 w-48 rounded-full bg-konexao-primary/20 blur-3xl" />
 
-        <div className="relative max-w-3xl">
-          <span className="inline-flex items-center gap-2 rounded-full border border-konexao-primary/40 bg-konexao-primary/15 px-3 py-1 text-xs font-bold text-indigo-200">
-            Marketplace &amp; Comunidade em Angola
-          </span>
-
-          <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
-            Konexão — onde tudo é mais fácil
-          </h1>
-
-          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
-            Produtos, lojas verificadas, debates e publicações num só lugar em toda Angola.
-            Explore o feed em tempo real no navegador ou descarregue a aplicação Android para publicar e conversar.
-          </p>
-
-          <div className="mt-6 flex flex-wrap items-center gap-3">
-            <a
-              href={APP_DOWNLOAD_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-[46px] items-center justify-center rounded-xl bg-konexao-primary px-5 py-3 text-sm font-extrabold text-white shadow-lg shadow-konexao-primary/25 transition hover:brightness-110"
-            >
-              Baixar Android
-            </a>
+        <div className="relative flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="max-w-2xl">
+            <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+              Konexão — onde tudo é mais fácil
+            </h1>
+            <p className="mt-1.5 text-sm text-slate-300">
+              Marketplace &amp; comunidade em tempo real em toda Angola.
+            </p>
           </div>
 
-          <DownloadBanner downloadUrl={APP_DOWNLOAD_URL} browseTargetId="feed" />
+          <PWAInstallButton className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-konexao-accent px-5 py-2.5 text-sm font-extrabold text-slate-950 shadow-lg shadow-konexao-accent/20 transition hover:brightness-110" />
         </div>
       </section>
 
       {/* Feed Unificado */}
-      <section id="feed" className="mt-10">
-        <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+      <section id="feed" className="mt-6 sm:mt-8">
+        <div className="mb-3 flex flex-col justify-between gap-3 px-3 sm:mb-4 sm:flex-row sm:items-center sm:px-0">
           <div>
             <h2 className="text-xl font-extrabold text-white sm:text-2xl">
               Feed Konexão
@@ -98,7 +83,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
 
         <nav
           aria-label="Filtrar feed por categoria"
-          className="mb-6 flex items-center gap-2 overflow-x-auto pb-2"
+          className="mb-4 flex items-center gap-2 overflow-x-auto px-3 pb-2 sm:mb-6 sm:px-0"
         >
           {UNIFIED_CATEGORY_OPTIONS.map((cat) => {
             const isSelected = activeCategory.toLowerCase() === cat.label.toLowerCase();
@@ -127,6 +112,9 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           }
         />
       </section>
+
+      {/* Menu Globo flutuante igual ao app */}
+      <GlobeMenuFab />
     </div>
   );
 }
