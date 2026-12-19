@@ -385,6 +385,7 @@ async function callProviderPrompt(
     const resp = await fetch("https://api.mistral.ai/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(12_000),
       body: JSON.stringify({
         model: "mistral-small-latest",
         messages: [{ role: "user", content: prompt }],
@@ -408,6 +409,7 @@ async function callProviderPrompt(
     const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(12_000),
       body: JSON.stringify({
         model: "llama-3.3-70b-versatile",
         messages: [{ role: "user", content: prompt }],
@@ -433,6 +435,7 @@ async function callProviderPrompt(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(12_000),
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: { temperature: 0.65 },
@@ -459,6 +462,7 @@ async function callProviderPrompt(
       "HTTP-Referer": "https://konexao.ao",
       "X-Title": "Konexao Angola",
     },
+    signal: AbortSignal.timeout(12_000),
     body: JSON.stringify({
       model: "google/gemini-2.0-flash-001",
       messages: [{ role: "user", content: prompt }],

@@ -4,14 +4,17 @@ import android.util.Log
 import com.example.BuildConfig
 import com.example.util.RateLimitHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import okhttp3.CertificatePinner
+import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -22,6 +25,8 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLPeerUnverifiedException
 
@@ -169,6 +174,11 @@ data class DeviceAnalyticsSummary(
     val generatedAt: Long = System.currentTimeMillis(),
 )
 
+data class RemoteConversationRecord(
+    val conversation: ChatConversationEntity,
+    val lastSenderId: String = "",
+)
+
 class SupabaseCloudClient(
     private val mediaStorage: LocalMediaStorage,
 ) {
@@ -219,12 +229,32 @@ class SupabaseCloudClient(
         }
     }
 
+    private val ipv4FirstDns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            val all = Dns.SYSTEM.lookup(hostname)
+            val v4 = all.filterIsInstance<Inet4Address>()
+            val other = all.filter { it !is Inet4Address }
+            return (v4 + other).ifEmpty { all }
+        }
+    }
+
+    private val fallbackRotatedDns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            val all = Dns.SYSTEM.lookup(hostname)
+            val v4 = all.filterIsInstance<Inet4Address>().reversed()
+            val other = all.filter { it !is Inet4Address }
+            return (v4 + other).ifEmpty { all }
+        }
+    }
+
     private val client: OkHttpClient by lazy {
         val certificatePinner = CertificatePinner.Builder()
             .add("ihemburcstvgrufrigzo.supabase.co", "sha256/B9zUXavotYYIs217h2OZnCqCTp2vB/2pNC1zDijcIAo=")
             .build()
 
         val builder = OkHttpClient.Builder()
+            .dns(ipv4FirstDns)
+            .retryOnConnectionFailure(true)
             .addInterceptor { chain ->
                 try {
                     chain.proceed(chain.request())
@@ -234,7 +264,7 @@ class SupabaseCloudClient(
                     throw IOException(SSL_PINNING_ERROR_MESSAGE, e)
                 }
             }
-            .connectTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(25, TimeUnit.SECONDS)
 
@@ -2660,6 +2690,9 @@ class SupabaseCloudClient(
         }
 
     suspend fun fetchConversationsCloud(limit: Int = 60): Result<List<ChatConversationEntity>> =
+        fetchConversationsWithMetaCloud(limit).map { rows -> rows.map { it.conversation } }
+
+    suspend fun fetchConversationsWithMetaCloud(limit: Int = 60): Result<List<RemoteConversationRecord>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
             runCatching {
@@ -2676,32 +2709,35 @@ class SupabaseCloudClient(
                 buildList {
                     for (i in 0 until arr.length()) {
                         val o = arr.getJSONObject(i)
-                        add(
-                            ChatConversationEntity(
-                                id = o.getString("id"),
-                                contextType = o.optString("context_type", ChatContextType.PERSONAL),
-                                contextTitle = o.optString("context_title"),
-                                peerId = o.optString("peer_id"),
-                                peerName = o.optString("peer_name", "Contacto Konexão"),
-                                peerPhone = o.optString("peer_phone"),
-                                peerAvatar = o.optString("peer_avatar"),
-                                peerAccountType = o.optString("peer_account_type", AccountType.PERSON),
-                                peerBadge = o.optString("peer_badge"),
-                                initiatorId = o.optString("initiator_id"),
-                                initiatorName = o.optString("initiator_name"),
-                                initiatorPhone = o.optString("initiator_phone"),
-                                initiatorAccountType = o.optString("initiator_account_type", AccountType.PERSON),
-                                initiatorBadge = o.optString("initiator_badge"),
-                                lastMessageText = o.optString("last_message_text"),
-                                lastMessageAt = o.optLong("last_message_at", System.currentTimeMillis()),
-                            ),
+                        val conv = ChatConversationEntity(
+                            id = o.getString("id"),
+                            contextType = o.optString("context_type", ChatContextType.PERSONAL),
+                            contextTitle = o.optString("context_title"),
+                            peerId = o.optString("peer_id"),
+                            peerName = o.optString("peer_name", "Contacto Konexão"),
+                            peerPhone = o.optString("peer_phone"),
+                            peerAvatar = o.optString("peer_avatar"),
+                            peerAccountType = o.optString("peer_account_type", AccountType.PERSON),
+                            peerBadge = o.optString("peer_badge"),
+                            initiatorId = o.optString("initiator_id"),
+                            initiatorName = o.optString("initiator_name"),
+                            initiatorPhone = o.optString("initiator_phone"),
+                            initiatorAccountType = o.optString("initiator_account_type", AccountType.PERSON),
+                            initiatorBadge = o.optString("initiator_badge"),
+                            lastMessageText = o.optString("last_message_text"),
+                            lastMessageAt = o.optLong("last_message_at", System.currentTimeMillis()),
                         )
+                        val lastSenderId = o.optString("last_sender_id").takeIf { it != "null" }.orEmpty().trim()
+                        add(RemoteConversationRecord(conversation = conv, lastSenderId = lastSenderId))
                     }
                 }
             }
         }
 
-    suspend fun upsertConversationCloud(conv: ChatConversationEntity): Result<Unit> =
+    suspend fun upsertConversationCloud(
+        conv: ChatConversationEntity,
+        lastSenderId: String = "",
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.success(Unit)
             runCatching {
@@ -2723,6 +2759,9 @@ class SupabaseCloudClient(
                         put("initiator_phone", conv.initiatorPhone)
                         put("initiator_account_type", conv.initiatorAccountType)
                         put("initiator_badge", conv.initiatorBadge)
+                        if (lastSenderId.isNotBlank()) {
+                            put("last_sender_id", lastSenderId)
+                        }
                     }
                 }
                 val req = Request.Builder()
@@ -3119,28 +3158,70 @@ class SupabaseCloudClient(
 
     // --- SUPABASE EDGE FUNCTION: SEED AGENTS AI (Mistral, Groq, Gemini, OpenRouter) ---
 
-    private fun edgeFunctionHttpClient(): OkHttpClient = client.newBuilder()
-        .readTimeout(55, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private fun edgeFunctionHttpClient(useRotatedHttp1Fallback: Boolean = false): OkHttpClient {
+        val builder = client.newBuilder()
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(55, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+        if (useRotatedHttp1Fallback) {
+            builder
+                .dns(fallbackRotatedDns)
+                .protocols(listOf(Protocol.HTTP_1_1))
+        }
+        return builder.build()
+    }
+
+    private suspend fun postEdgeFunctionWithRetry(
+        functionName: String,
+        payloadJson: String,
+    ): String {
+        val url = "$baseUrl/functions/v1/$functionName"
+        fun executeOnce(useFallback: Boolean): String {
+            val req = Request.Builder()
+                .url(url)
+                .withSupabaseHeaders()
+                .post(payloadJson.toRequestBody(jsonMediaType))
+                .build()
+            return edgeFunctionHttpClient(useRotatedHttp1Fallback = useFallback).newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val serverError = runCatching { JSONObject(text).optString("error") }
+                        .getOrDefault("")
+                        .trim()
+                    val msg = serverError.ifBlank {
+                        "Edge Function $functionName HTTP ${resp.code}: ${text.take(120)}"
+                    }
+                    throw IllegalStateException(msg)
+                }
+                text
+            }
+        }
+
+        return try {
+            executeOnce(useFallback = false)
+        } catch (firstErr: IOException) {
+            Log.w(TAG, "Edge Function $functionName falhou na 1.ª tentativa (${firstErr.message}); a tentar via IPv4 HTTP/1.1")
+            runCatching { client.connectionPool.evictAll() }
+            delay(400L)
+            try {
+                executeOnce(useFallback = true)
+            } catch (secondErr: IOException) {
+                Log.w(TAG, "Edge Function $functionName falhou na 2.ª tentativa: ${secondErr.message}")
+                throw IOException(
+                    "Sem ligação ao servidor de tradução/IA. Verifique a sua internet e tente novamente.",
+                    secondErr,
+                )
+            }
+        }
+    }
 
     suspend fun invokePublishDueAgentSlotsCloud(): Result<List<SocialFeedPostEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
             runCatching {
                 val body = JSONObject().put("action", "publish_due_slots").toString()
-                val req = Request.Builder()
-                    .url("$baseUrl/functions/v1/seed-agents-ai")
-                    .withSupabaseHeaders()
-                    .post(body.toRequestBody(jsonMediaType))
-                    .build()
-                val raw = edgeFunctionHttpClient().newCall(req).execute().use { resp ->
-                    val text = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) {
-                        throw IllegalStateException("Edge Function seed-agents-ai HTTP ${resp.code}: ${text.take(120)}")
-                    }
-                    text
-                }
+                val raw = postEdgeFunctionWithRetry("seed-agents-ai", body)
                 val root = JSONObject(raw)
                 if (!root.optBoolean("ok", false)) {
                     throw IllegalStateException(root.optString("error", "Falha na Edge Function"))
@@ -3170,18 +3251,7 @@ class SupabaseCloudClient(
                     put("topic", topic)
                     put("category", category)
                 }
-                val req = Request.Builder()
-                    .url("$baseUrl/functions/v1/seed-agents-ai")
-                    .withSupabaseHeaders()
-                    .post(payload.toString().toRequestBody(jsonMediaType))
-                    .build()
-                val raw = edgeFunctionHttpClient().newCall(req).execute().use { resp ->
-                    val text = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) {
-                        throw IllegalStateException("Edge Function seed-agents-ai HTTP ${resp.code}: ${text.take(120)}")
-                    }
-                    text
-                }
+                val raw = postEdgeFunctionWithRetry("seed-agents-ai", payload.toString())
                 val root = JSONObject(raw)
                 if (!root.optBoolean("ok", false)) {
                     throw IllegalStateException(root.optString("error", "Falha na Edge Function"))
@@ -3199,18 +3269,7 @@ class SupabaseCloudClient(
             if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
             runCatching {
                 val body = JSONObject().put("action", "test_models").toString()
-                val req = Request.Builder()
-                    .url("$baseUrl/functions/v1/seed-agents-ai")
-                    .withSupabaseHeaders()
-                    .post(body.toRequestBody(jsonMediaType))
-                    .build()
-                val raw = edgeFunctionHttpClient().newCall(req).execute().use { resp ->
-                    val text = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) {
-                        throw IllegalStateException("Edge Function seed-agents-ai HTTP ${resp.code}: ${text.take(120)}")
-                    }
-                    text
-                }
+                val raw = postEdgeFunctionWithRetry("seed-agents-ai", body)
                 val root = JSONObject(raw)
                 if (!root.optBoolean("ok", false)) {
                     throw IllegalStateException(root.optString("error", "Erro ao testar chaves no Supabase"))
@@ -3249,18 +3308,7 @@ class SupabaseCloudClient(
                     put("text", text)
                     put("targetLanguage", targetLanguage)
                 }
-                val req = Request.Builder()
-                    .url("$baseUrl/functions/v1/seed-agents-ai")
-                    .withSupabaseHeaders()
-                    .post(payload.toString().toRequestBody(jsonMediaType))
-                    .build()
-                val raw = edgeFunctionHttpClient().newCall(req).execute().use { resp ->
-                    val bodyStr = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) {
-                        throw IllegalStateException("Edge Function seed-agents-ai HTTP ${resp.code}: ${bodyStr.take(120)}")
-                    }
-                    bodyStr
-                }
+                val raw = postEdgeFunctionWithRetry("seed-agents-ai", payload.toString())
                 val root = JSONObject(raw)
                 if (!root.optBoolean("ok", false)) {
                     throw IllegalStateException(root.optString("error", "Não foi possível traduzir o texto."))
@@ -3297,18 +3345,7 @@ class SupabaseCloudClient(
                     put("expectedIban", expectedIban)
                     put("expectedBeneficiary", expectedBeneficiary)
                 }
-                val req = Request.Builder()
-                    .url("$baseUrl/functions/v1/analyze-receipt-ai")
-                    .withSupabaseHeaders()
-                    .post(payload.toString().toRequestBody(jsonMediaType))
-                    .build()
-                val raw = edgeFunctionHttpClient().newCall(req).execute().use { resp ->
-                    val text = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) {
-                        throw IllegalStateException("Edge Function analyze-receipt-ai HTTP ${resp.code}: ${text.take(120)}")
-                    }
-                    text
-                }
+                val raw = postEdgeFunctionWithRetry("analyze-receipt-ai", payload.toString())
                 val root = JSONObject(raw)
                 if (!root.optBoolean("ok", false)) {
                     throw IllegalStateException(root.optString("error", "Falha na análise de comprovativo via Supabase."))

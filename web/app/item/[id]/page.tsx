@@ -5,7 +5,6 @@ import { notFound } from "next/navigation";
 import ShareButton from "@/components/ShareButton";
 import {
   APP_DOWNLOAD_URL,
-  buildTelHref,
   buildWhatsAppUrl,
   cleanProductDescription,
   extractUnifiedItemMedia,
@@ -138,7 +137,6 @@ export default async function UnifiedItemDetailPage({
     const priceValue = getUnifiedItemPrice(item);
     const priceText = formatKwanza(priceValue, item.price_on_request);
     const isWanted = (item.post_mode || "").trim().toUpperCase() === "WANTED";
-    const telHref = isCommercial ? buildTelHref(commercialContact) : null;
     const whatsappUrl = isCommercial
       ? buildWhatsAppUrl(
           commercialContact,
@@ -287,27 +285,15 @@ export default async function UnifiedItemDetailPage({
               </div>
 
               <div className="mt-6 space-y-3">
-                {isCommercial && (telHref || whatsappUrl) && (
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {telHref && (
-                      <a
-                        href={telHref}
-                        className="inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-konexao-accent/50 bg-konexao-accent/15 px-4 py-3 text-sm font-extrabold text-konexao-accent transition hover:bg-konexao-accent/25"
-                      >
-                        📞 Ligar
-                      </a>
-                    )}
-                    {whatsappUrl && (
-                      <a
-                        href={whatsappUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-[48px] items-center justify-center rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-extrabold text-slate-950 transition hover:brightness-110"
-                      >
-                        💬 WhatsApp
-                      </a>
-                    )}
-                  </div>
+                {isCommercial && whatsappUrl && (
+                  <a
+                    href={whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-extrabold text-slate-950 transition hover:brightness-110"
+                  >
+                    💬 WhatsApp
+                  </a>
                 )}
 
                 <div className="flex flex-col gap-2.5 sm:flex-row">

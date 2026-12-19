@@ -4,7 +4,6 @@ import { notFound } from "next/navigation";
 import UnifiedFeedGrid from "@/components/UnifiedFeedGrid";
 import {
   APP_DOWNLOAD_URL,
-  buildTelHref,
   buildWhatsAppUrl,
   formatLocation,
   getUnifiedItemAuthorAvatar,
@@ -92,11 +91,10 @@ export default async function SellerProfilePage({
 
   // Regra de privacidade:
   // - Quando identificado por device_id ou conta PERSON, ESCONDER telefone na UI
-  // - Quando identificado por contact e for STORE/COMPANY, mostrar telefone + Ligar + WhatsApp
+  // - Quando identificado por contact e for STORE/COMPANY, mostrar telefone + WhatsApp
   const canShowCommercialPhone =
     matchedBy === "contact" && isCommercial && Boolean(seller?.contact?.trim());
   const publicPhone = canShowCommercialPhone ? seller!.contact.trim() : "";
-  const telHref = canShowCommercialPhone ? buildTelHref(publicPhone) : null;
   const whatsappUrl = canShowCommercialPhone
     ? buildWhatsAppUrl(publicPhone, `Olá ${displayName}! Encontrei o seu perfil na Konexão.`)
     : null;
@@ -150,14 +148,6 @@ export default async function SellerProfilePage({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {canShowCommercialPhone && telHref && (
-              <a
-                href={telHref}
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-konexao-accent/50 bg-konexao-accent/15 px-4 py-2.5 text-sm font-extrabold text-konexao-accent transition hover:bg-konexao-accent/25"
-              >
-                📞 Ligar
-              </a>
-            )}
             {canShowCommercialPhone && whatsappUrl && (
               <a
                 href={whatsappUrl}

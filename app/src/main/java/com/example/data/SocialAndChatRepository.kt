@@ -1411,13 +1411,32 @@ class SocialAndChatRepository(
         }
     }
 
+    private fun isChatMessageFromMe(
+        msg: ChatMessageEntity,
+        myDeviceId: String,
+        myPhone: String,
+        myName: String,
+    ): Boolean {
+        val cleanMyId = myDeviceId.trim()
+        val cleanMsgId = msg.senderId.trim()
+        if (cleanMyId.isNotBlank() && cleanMsgId.isNotBlank()) {
+            return cleanMsgId.equals(cleanMyId, ignoreCase = true)
+        }
+        return msg.senderName == "Eu" ||
+            ChatIdentityHelper.isParticipantMe(cleanMyId, myPhone, myName, cleanMsgId, "", msg.senderName)
+    }
+
     suspend fun markConversationRead(conversationId: String) {
         chatDao.markConversationRead(conversationId)
         val profile = sellerProfileDao.getProfileSnapshot()
         val myDeviceId = profile?.deviceId?.trim().orEmpty()
+        val myPhone = profile?.contact?.trim().orEmpty()
+        val myName = profile?.name?.trim().orEmpty()
         val msgs = chatDao.getMessagesSnapshot(conversationId)
         val incomingUnread = msgs.filter { msg ->
-            msg.senderId != myDeviceId && msg.deliveryStatus != MessageDeliveryStatus.READ
+            !isChatMessageFromMe(msg, myDeviceId, myPhone, myName) &&
+                msg.senderId.isNotBlank() &&
+                msg.deliveryStatus != MessageDeliveryStatus.READ
         }
         if (incomingUnread.isNotEmpty()) {
             val bySender = incomingUnread.groupBy { it.senderId }
@@ -1534,8 +1553,7 @@ class SocialAndChatRepository(
 
         if (hasCloud) {
             val cloud = cloudClient!!
-            cloud.upsertConversationCloud(updatedConv)
-            return createdMessages.map { msg ->
+            val syncedMessages = createdMessages.map { msg ->
                 val sentMsg = msg.copy(deliveryStatus = MessageDeliveryStatus.SENT)
                 val cloudResult = cloud.upsertTextMessageCloud(sentMsg)
                 if (cloudResult.isSuccess) {
@@ -1545,6 +1563,8 @@ class SocialAndChatRepository(
                     msg
                 }
             }
+            cloud.upsertConversationCloud(updatedConv, lastSenderId = myDeviceId)
+            return syncedMessages
         }
         return createdMessages
     }
@@ -1577,6 +1597,23 @@ class SocialAndChatRepository(
 
     suspend fun deleteTextMessage(message: ChatMessageEntity) {
         chatDao.deleteMessage(message.id)
+        val remaining = chatDao.getMessagesSnapshot(message.conversationId)
+        val conv = chatDao.getConversationById(message.conversationId)
+        if (conv != null) {
+            val latest = remaining.maxByOrNull { it.createdAt }
+            val updatedConv = if (latest != null) {
+                conv.copy(
+                    lastMessageText = ChatAttachmentCodec.friendlyPreviewText(latest.text),
+                    lastMessageAt = latest.createdAt,
+                )
+            } else {
+                conv.copy(
+                    lastMessageText = "Conversa iniciada",
+                    unreadCount = 0,
+                )
+            }
+            chatDao.upsertConversation(updatedConv)
+        }
         cloudClient?.takeIf { it.isConfigured }?.deleteMessageCloud(message.id)
     }
 
@@ -1600,7 +1637,7 @@ class SocialAndChatRepository(
         val peerPhones = accepted.map { ChatIdentityHelper.normalizePhoneKey(it.peerPhone) }.filter { it.length >= 6 }.toSet()
         val peerNames = accepted.map { it.peerName.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
 
-        cloud.fetchConversationsCloud().onSuccess { remoteConvs ->
+        cloud.fetchConversationsWithMetaCloud().onSuccess { remoteRecords ->
             val updatedIds = linkedSetOf<String>()
             val sellerCache = mutableMapOf<String, SellerProfileEntity?>()
             suspend fun cachedSellerLookup(peerId: String, peerPhone: String): SellerProfileEntity? {
@@ -1619,7 +1656,9 @@ class SocialAndChatRepository(
                 return fetched
             }
 
-            for (rc in remoteConvs) {
+            for (record in remoteRecords) {
+                val rc = record.conversation
+                val lastSenderId = record.lastSenderId
                 val local = chatDao.getConversationById(rc.id)
                 val peerPhoneKey = ChatIdentityHelper.normalizePhoneKey(rc.peerPhone)
                 val initPhoneKey = ChatIdentityHelper.normalizePhoneKey(rc.initiatorPhone)
@@ -1652,13 +1691,13 @@ class SocialAndChatRepository(
                     rc.peerName.trim().lowercase() in peerNames
                 if (!belongsToUser) continue
 
-                val hasNewRemoteMsg = local != null && rc.lastMessageAt > local.lastMessageAt &&
-                    rc.id != activeConversationId
-                val nextUnread = when {
+                val lastSenderIsMe = lastSenderId.isNotBlank() &&
+                    myDeviceId.isNotBlank() &&
+                    lastSenderId.equals(myDeviceId, ignoreCase = true)
+                val initialUnread = when {
                     rc.id == activeConversationId -> 0
-                    local == null -> 1
-                    hasNewRemoteMsg -> local.unreadCount + 1
-                    else -> local.unreadCount
+                    lastSenderIsMe -> 0
+                    else -> local?.unreadCount ?: 0
                 }
 
                 val safeLocal = local?.takeIf {
@@ -1795,26 +1834,39 @@ class SocialAndChatRepository(
                         initiatorAccountType = if (myName.isNotBlank()) myAccountType else rc.initiatorAccountType,
                         initiatorBadge = if (myName.isNotBlank()) myBadge else rc.initiatorBadge,
                         lastMessageText = ChatAttachmentCodec.friendlyPreviewText(rc.lastMessageText),
-                        unreadCount = nextUnread,
+                        unreadCount = initialUnread,
                         isFavorite = local?.isFavorite ?: false,
                     ),
                 )
                 val needsMessageInspection = displayPeerName == "Contacto Konexão" ||
                     displayPeerPhone.isBlank() ||
                     displayPeerAvatar.isBlank()
-                if (local == null || rc.lastMessageAt > local.lastMessageAt || rc.id == activeConversationId || needsMessageInspection) {
+                if (
+                    local == null ||
+                    rc.lastMessageAt > local.lastMessageAt ||
+                    rc.id == activeConversationId ||
+                    needsMessageInspection ||
+                    initialUnread > 0 ||
+                    (rc.lastMessageAt > 0L && !lastSenderIsMe)
+                ) {
                     updatedIds.add(rc.id)
                 }
             }
             if (!activeConversationId.isNullOrBlank()) {
                 updatedIds.add(activeConversationId)
             }
-            for (convId in updatedIds.take(15)) {
+            for (convId in updatedIds.take(30)) {
                 cloud.fetchMessagesForConversationCloud(convId).onSuccess { remoteMsgs ->
-                    if (remoteMsgs.isEmpty()) return@onSuccess
+                    if (remoteMsgs.isEmpty()) {
+                        val existingConv = chatDao.getConversationById(convId)
+                        if (existingConv != null && existingConv.unreadCount != 0) {
+                            chatDao.upsertConversation(existingConv.copy(unreadCount = 0))
+                        }
+                        return@onSuccess
+                    }
                     val existingLocal = chatDao.getMessagesSnapshot(convId).associateBy { it.id }
                     val latestPeerMsgTs = remoteMsgs
-                        .filter { msg -> msg.senderId != myDeviceId && msg.senderId.isNotBlank() }
+                        .filter { msg -> !isChatMessageFromMe(msg, myDeviceId, myPhoneKey, myName) }
                         .maxOfOrNull { it.createdAt } ?: 0L
 
                     val merged = remoteMsgs.map { remote ->
@@ -1824,76 +1876,104 @@ class SocialAndChatRepository(
                             remote.deliveryStatus,
                         )
                         // Se o destinatário já respondeu depois desta mensagem minha, ela foi lida
-                        if (remote.senderId == myDeviceId && latestPeerMsgTs >= remote.createdAt && latestPeerMsgTs > 0L) {
+                        if (isChatMessageFromMe(remote, myDeviceId, myPhoneKey, myName) &&
+                            latestPeerMsgTs >= remote.createdAt &&
+                            latestPeerMsgTs > 0L
+                        ) {
                             bestStatus = MessageDeliveryStatus.READ
                         }
                         remote.copy(deliveryStatus = bestStatus)
                     }
                     chatDao.upsertMessages(merged)
 
-                    // Se a conversa tinha um peer provisório ou colapsado, corrigir com base no outro remetente, conexões e perfil
+                    // Calcular contagem exata de não lidas com base no remetente real da mensagem mais recente
+                    val latestMsg = merged.maxByOrNull { it.createdAt }
+                    val actualUnread = when {
+                        convId == activeConversationId -> 0
+                        latestMsg == null -> 0
+                        isChatMessageFromMe(latestMsg, myDeviceId, myPhoneKey, myName) -> 0
+                        else -> {
+                            val lastMyMsgTs = merged
+                                .filter { isChatMessageFromMe(it, myDeviceId, myPhoneKey, myName) }
+                                .maxOfOrNull { it.createdAt } ?: 0L
+                            merged.count { msg ->
+                                !isChatMessageFromMe(msg, myDeviceId, myPhoneKey, myName) &&
+                                    msg.createdAt > lastMyMsgTs &&
+                                    msg.deliveryStatus != MessageDeliveryStatus.READ
+                            }
+                        }
+                    }
+
+                    // Se a conversa tinha um peer provisório ou colapsado, ou unread desatualizado, corrigir agora
                     val firstPeerMsg = merged.firstOrNull { msg ->
-                        !ChatIdentityHelper.isParticipantMe(myDeviceId, myPhoneKey, myName, msg.senderId, "", msg.senderName) &&
+                        !isChatMessageFromMe(msg, myDeviceId, myPhoneKey, myName) &&
                             msg.senderName.isNotBlank() && msg.senderName != "Eu"
                     }
-                    if (firstPeerMsg != null) {
-                        val conv = chatDao.getConversationById(convId)
-                        val convPeerIsMe = conv != null && (
-                            ChatIdentityHelper.isParticipantMe(
+                    val conv = chatDao.getConversationById(convId)
+                    if (conv != null) {
+                        var nextConv = conv.copy(
+                            unreadCount = actualUnread,
+                            lastMessageText = latestMsg?.let { ChatAttachmentCodec.friendlyPreviewText(it.text) }
+                                ?: conv.lastMessageText,
+                            lastMessageAt = latestMsg?.createdAt?.coerceAtLeast(conv.lastMessageAt)
+                                ?: conv.lastMessageAt,
+                        )
+                        if (firstPeerMsg != null) {
+                            val convPeerIsMe = ChatIdentityHelper.isParticipantMe(
                                 myDeviceId, myPhoneKey, myName, conv.peerId, conv.peerPhone, conv.peerName,
                             ) || (myName.isNotBlank() && conv.peerName.trim().equals(myName, ignoreCase = true))
-                            )
-                        if (conv != null && (convPeerIsMe || conv.peerName == "Contacto Konexão" || conv.peerPhone.isBlank() || conv.peerAvatar.isBlank())) {
-                            val matchedConn = accepted.firstOrNull { conn ->
-                                val connPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, myDeviceId).orEmpty()
-                                !ChatIdentityHelper.isParticipantMe(myDeviceId, myPhoneKey, myName, connPeerId, conn.peerPhone, conn.peerName) && (
-                                    (firstPeerMsg.senderId.isNotBlank() && connPeerId.equals(firstPeerMsg.senderId, ignoreCase = true)) ||
-                                        conn.peerName.trim().equals(firstPeerMsg.senderName.trim(), ignoreCase = true)
-                                    )
+                            if (convPeerIsMe || conv.peerName == "Contacto Konexão" || conv.peerPhone.isBlank() || conv.peerAvatar.isBlank()) {
+                                val matchedConn = accepted.firstOrNull { conn ->
+                                    val connPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, myDeviceId).orEmpty()
+                                    !ChatIdentityHelper.isParticipantMe(myDeviceId, myPhoneKey, myName, connPeerId, conn.peerPhone, conn.peerName) && (
+                                        (firstPeerMsg.senderId.isNotBlank() && connPeerId.equals(firstPeerMsg.senderId, ignoreCase = true)) ||
+                                            conn.peerName.trim().equals(firstPeerMsg.senderName.trim(), ignoreCase = true)
+                                        )
+                                }
+                                val seller = cachedSellerLookup(
+                                    firstPeerMsg.senderId.ifBlank { if (convPeerIsMe) "" else conv.peerId },
+                                    matchedConn?.peerPhone?.ifBlank { "" } ?: if (convPeerIsMe) "" else conv.peerPhone,
+                                )
+                                nextConv = nextConv.copy(
+                                    peerId = if (convPeerIsMe) {
+                                        seller?.deviceId?.ifBlank { firstPeerMsg.senderId } ?: firstPeerMsg.senderId
+                                    } else {
+                                        conv.peerId.ifBlank { seller?.deviceId.orEmpty().ifBlank { firstPeerMsg.senderId } }
+                                    },
+                                    peerName = if (convPeerIsMe || conv.peerName == "Contacto Konexão") {
+                                        seller?.name?.ifBlank { matchedConn?.peerName }?.ifBlank { firstPeerMsg.senderName }
+                                            ?: matchedConn?.peerName?.ifBlank { firstPeerMsg.senderName }
+                                            ?: firstPeerMsg.senderName
+                                    } else {
+                                        conv.peerName
+                                    },
+                                    peerPhone = if (convPeerIsMe) {
+                                        seller?.contact?.ifBlank { matchedConn?.peerPhone.orEmpty() } ?: matchedConn?.peerPhone.orEmpty()
+                                    } else {
+                                        conv.peerPhone.ifBlank { seller?.contact?.ifBlank { matchedConn?.peerPhone.orEmpty() } ?: matchedConn?.peerPhone.orEmpty() }
+                                    },
+                                    peerAvatar = if (convPeerIsMe) {
+                                        seller?.avatarPath.orEmpty()
+                                    } else {
+                                        conv.peerAvatar.ifBlank { seller?.avatarPath.orEmpty() }
+                                    },
+                                    peerAccountType = if (seller?.isStoreAccount() == true ||
+                                        ChatIdentityHelper.isCommercialAccount("", matchedConn?.peerBadge.orEmpty())
+                                    ) {
+                                        AccountType.STORE
+                                    } else {
+                                        conv.peerAccountType
+                                    },
+                                    peerBadge = if (convPeerIsMe) {
+                                        seller?.publicRoleBadge()?.ifBlank { matchedConn?.peerBadge.orEmpty() } ?: matchedConn?.peerBadge.orEmpty()
+                                    } else {
+                                        conv.peerBadge.ifBlank { seller?.publicRoleBadge()?.ifBlank { matchedConn?.peerBadge.orEmpty() } ?: matchedConn?.peerBadge.orEmpty() }
+                                    },
+                                )
                             }
-                            val seller = cachedSellerLookup(
-                                firstPeerMsg.senderId.ifBlank { if (convPeerIsMe) "" else conv.peerId },
-                                matchedConn?.peerPhone?.ifBlank { "" } ?: if (convPeerIsMe) "" else conv.peerPhone,
-                            )
-                            val repaired = conv.copy(
-                                peerId = if (convPeerIsMe) {
-                                    seller?.deviceId?.ifBlank { firstPeerMsg.senderId } ?: firstPeerMsg.senderId
-                                } else {
-                                    conv.peerId.ifBlank { seller?.deviceId.orEmpty().ifBlank { firstPeerMsg.senderId } }
-                                },
-                                peerName = if (convPeerIsMe || conv.peerName == "Contacto Konexão") {
-                                    seller?.name?.ifBlank { matchedConn?.peerName }?.ifBlank { firstPeerMsg.senderName }
-                                        ?: matchedConn?.peerName?.ifBlank { firstPeerMsg.senderName }
-                                        ?: firstPeerMsg.senderName
-                                } else {
-                                    conv.peerName
-                                },
-                                peerPhone = if (convPeerIsMe) {
-                                    seller?.contact?.ifBlank { matchedConn?.peerPhone.orEmpty() } ?: matchedConn?.peerPhone.orEmpty()
-                                } else {
-                                    conv.peerPhone.ifBlank { seller?.contact?.ifBlank { matchedConn?.peerPhone.orEmpty() } ?: matchedConn?.peerPhone.orEmpty() }
-                                },
-                                peerAvatar = if (convPeerIsMe) {
-                                    seller?.avatarPath.orEmpty()
-                                } else {
-                                    conv.peerAvatar.ifBlank { seller?.avatarPath.orEmpty() }
-                                },
-                                peerAccountType = if (seller?.isStoreAccount() == true ||
-                                    ChatIdentityHelper.isCommercialAccount("", matchedConn?.peerBadge.orEmpty())
-                                ) {
-                                    AccountType.STORE
-                                } else {
-                                    conv.peerAccountType
-                                },
-                                peerBadge = if (convPeerIsMe) {
-                                    seller?.publicRoleBadge()?.ifBlank { matchedConn?.peerBadge.orEmpty() } ?: matchedConn?.peerBadge.orEmpty()
-                                } else {
-                                    conv.peerBadge.ifBlank { seller?.publicRoleBadge()?.ifBlank { matchedConn?.peerBadge.orEmpty() } ?: matchedConn?.peerBadge.orEmpty() }
-                                },
-                            )
-                            if (repaired != conv) {
-                                chatDao.upsertConversation(repaired)
-                            }
+                        }
+                        if (nextConv != conv) {
+                            chatDao.upsertConversation(nextConv)
                         }
                     }
 
@@ -1905,7 +1985,7 @@ class SocialAndChatRepository(
                     }
                     merged
                         .filter { msg ->
-                            msg.senderId != myDeviceId &&
+                            !isChatMessageFromMe(msg, myDeviceId, myPhoneKey, myName) &&
                                 msg.senderId.isNotBlank() &&
                                 MessageDeliveryStatus.rank(msg.deliveryStatus) < MessageDeliveryStatus.rank(targetReceiptStatus)
                         }

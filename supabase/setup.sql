@@ -2312,7 +2312,8 @@ create table if not exists public.conversations (
     initiator_account_type text not null default 'PERSON',
     initiator_badge text not null default '',
     last_message_text text not null default '',
-    last_message_at bigint not null default 0
+    last_message_at bigint not null default 0,
+    last_sender_id text not null default ''
 );
 alter table public.conversations add column if not exists peer_account_type text not null default 'PERSON';
 alter table public.conversations add column if not exists peer_badge text not null default '';
@@ -2321,6 +2322,7 @@ alter table public.conversations add column if not exists initiator_name text no
 alter table public.conversations add column if not exists initiator_phone text not null default '';
 alter table public.conversations add column if not exists initiator_account_type text not null default 'PERSON';
 alter table public.conversations add column if not exists initiator_badge text not null default '';
+alter table public.conversations add column if not exists last_sender_id text not null default '';
 create index if not exists idx_conversations_last_msg on public.conversations(last_message_at desc);
 
 -- Chat estritamente baseado em texto (sem áudio, vídeo ou chamadas)

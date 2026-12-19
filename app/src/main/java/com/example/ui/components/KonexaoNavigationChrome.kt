@@ -40,23 +40,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.CircleNotifications
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.BluetoothConnected
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.CircleNotifications
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material.icons.outlined.FilterAltOff
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
@@ -394,9 +395,9 @@ fun KonexaoTopBar(
                     ) {
                         Icon(
                             imageVector = if (unreadChatsCount > 0) {
-                                Icons.Filled.ChatBubble
+                                Icons.Filled.Forum
                             } else {
-                                Icons.Outlined.ChatBubbleOutline
+                                Icons.Outlined.Forum
                             },
                             contentDescription = "Conversas",
                             tint = if (unreadChatsCount > 0) {
@@ -432,9 +433,9 @@ fun KonexaoTopBar(
                     ) {
                         Icon(
                             imageVector = if (unreadNotificationsCount > 0) {
-                                Icons.Filled.Notifications
+                                Icons.Filled.CircleNotifications
                             } else {
-                                Icons.Outlined.Notifications
+                                Icons.Outlined.CircleNotifications
                             },
                             contentDescription = "Notificações",
                             tint = if (unreadNotificationsCount > 0) {
@@ -466,8 +467,8 @@ fun KonexaoTopBar(
                     Icon(
                         imageVector = when {
                             isSearchOpen -> Icons.Outlined.Close
-                            hasActiveFilter -> Icons.Filled.Search
-                            else -> Icons.Outlined.Search
+                            hasActiveFilter -> Icons.Filled.ManageSearch
+                            else -> Icons.Outlined.ManageSearch
                         },
                         contentDescription = if (isSearchOpen) "Fechar pesquisa" else "Pesquisar",
                         tint = if (isSearchOpen || hasActiveFilter) {

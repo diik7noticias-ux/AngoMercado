@@ -53,6 +53,7 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -61,6 +62,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -363,6 +365,7 @@ fun ConversasScreen(
 
     var filterTab by remember { mutableStateOf("ALL") }
     var showNewChatDialog by remember { mutableStateOf(false) }
+    var conversationPendingDelete by remember { mutableStateOf<ChatConversationEntity?>(null) }
     val filterOptions = listOf(
         "ALL" to "Todas",
         "UNREAD" to "Não lidas",
@@ -410,23 +413,23 @@ fun ConversasScreen(
                         )
                     }
                 },
-                actions = {
-                    IconButton(
-                        onClick = { showNewChatDialog = true },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("conversas_new_chat_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.AddComment,
-                            contentDescription = "Nova conversa",
-                        )
-                    }
-                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                 ),
             )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showNewChatDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("conversas_new_chat_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AddComment,
+                    contentDescription = "Nova conversa",
+                )
+            }
         },
         containerColor = MaterialTheme.colorScheme.background,
         modifier = modifier,
@@ -528,12 +531,47 @@ fun ConversasScreen(
                         onResolveMediaFile = onResolveMediaFile,
                         onClick = { onSelectConversation(conv.id) },
                         onToggleFavorite = { onToggleFavorite(conv) },
-                        onDelete = { onDeleteConversation(conv.id) },
+                        onDelete = { conversationPendingDelete = conv },
                     )
                 }
             }
         }
         }
+    }
+
+    conversationPendingDelete?.let { convToDelete ->
+        val peerName = remember(convToDelete, sellerProfile, connections) {
+            resolveSafePeerDisplay(
+                conversation = convToDelete,
+                sellerProfile = sellerProfile,
+                connections = connections,
+            ).name
+        }
+        AlertDialog(
+            onDismissRequest = { conversationPendingDelete = null },
+            title = { Text("Eliminar conversa?") },
+            text = {
+                Text("Tem a certeza que deseja eliminar a conversa com \"$peerName\" e todas as mensagens associadas?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val id = convToDelete.id
+                        conversationPendingDelete = null
+                        onDeleteConversation(id)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_delete_conversation_button"),
+                ) {
+                    Text("Eliminar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { conversationPendingDelete = null }) {
+                    Text("Cancelar")
+                }
+            },
+        )
     }
 
     if (showNewChatDialog) {
@@ -933,6 +971,7 @@ private fun TextChatThreadPane(
     var draftText by remember { mutableStateOf("") }
     var replyTarget by remember { mutableStateOf<ChatMessageEntity?>(null) }
     var editingMessage by remember { mutableStateOf<ChatMessageEntity?>(null) }
+    var messagePendingDelete by remember { mutableStateOf<ChatMessageEntity?>(null) }
     val myName = sellerProfile?.name?.ifBlank { "Eu" } ?: "Eu"
     val myDeviceId = sellerProfile?.deviceId.orEmpty()
     val safePeer = remember(conversation, sellerProfile, messages, connections) {
@@ -1291,9 +1330,15 @@ private fun TextChatThreadPane(
                         .fillMaxWidth(),
                 ) {
                     items(messages, key = { it.id }) { msg ->
-                        val isMine = (myDeviceId.isNotBlank() && msg.senderId == myDeviceId) ||
-                            msg.senderName.equals(myName, ignoreCase = true) ||
-                            msg.senderName == "Eu"
+                        val cleanMyId = myDeviceId.trim()
+                        val cleanSenderId = msg.senderId.trim()
+                        val isMine = when {
+                            cleanMyId.isNotBlank() && cleanSenderId.isNotBlank() ->
+                                cleanSenderId.equals(cleanMyId, ignoreCase = true)
+                            else ->
+                                msg.senderName.trim().equals(myName.trim(), ignoreCase = true) ||
+                                    msg.senderName.trim() == "Eu"
+                        }
                         val attachment = remember(msg.text) { ChatAttachmentCodec.decode(msg.text) }
                         var menuOpen by remember { mutableStateOf(false) }
                         var lastMenuDismissMs by remember { mutableStateOf(0L) }
@@ -1482,8 +1527,7 @@ private fun TextChatThreadPane(
                                             leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
                                             onClick = {
                                                 menuOpen = false
-                                                if (playingMessageId == msg.id) stopAudioPlayback()
-                                                onDeleteMessage(msg)
+                                                messagePendingDelete = msg
                                             },
                                         )
                                     }
@@ -1838,6 +1882,43 @@ private fun TextChatThreadPane(
             },
             dismissButton = {
                 TextButton(onClick = { editingMessage = null }) {
+                    Text("Cancelar")
+                }
+            },
+        )
+    }
+
+    messagePendingDelete?.let { msgToDelete ->
+        val preview = remember(msgToDelete.text) {
+            ChatAttachmentCodec.friendlyPreviewText(msgToDelete.text).take(80)
+        }
+        AlertDialog(
+            onDismissRequest = { messagePendingDelete = null },
+            title = { Text("Eliminar mensagem?") },
+            text = {
+                Text(
+                    if (preview.isNotBlank()) {
+                        "Tem a certeza que deseja eliminar \"$preview\"?"
+                    } else {
+                        "Tem a certeza que deseja eliminar esta mensagem?"
+                    },
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        messagePendingDelete = null
+                        if (playingMessageId == msgToDelete.id) stopAudioPlayback()
+                        onDeleteMessage(msgToDelete)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_delete_message_button"),
+                ) {
+                    Text("Eliminar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { messagePendingDelete = null }) {
                     Text("Cancelar")
                 }
             },

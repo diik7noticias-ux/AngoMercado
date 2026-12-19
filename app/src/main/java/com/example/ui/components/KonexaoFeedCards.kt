@@ -1,7 +1,5 @@
 package com.example.ui.components
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -1168,42 +1166,6 @@ fun ProductSocialCard(
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    }
-
-                    if (product.isStoreAuthor()) {
-                        val callContact = product.alternativeContact.trim().ifBlank { product.sellerContact.trim() }
-                        val callDigits = callContact.filter { it.isDigit() || it == '+' }
-                        Button(
-                            onClick = {
-                                if (callDigits.isNotBlank()) {
-                                    val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$callDigits"))
-                                    context.startActivity(dialIntent)
-                                } else {
-                                    Toast.makeText(context, "Número telefónico indisponível", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFFC8E6C9),
-                                contentColor = Color(0xFF1B5E20),
-                            ),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .height(34.dp)
-                                .testTag("call_button_${product.id}"),
-                        ) {
-                            Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(12.dp))
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Text(
-                                text = "Ligar",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.5.sp,
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
                     }
 
                     Button(
