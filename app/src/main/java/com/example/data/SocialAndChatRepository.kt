@@ -1564,6 +1564,12 @@ class SocialAndChatRepository(
         if (hasCloud) {
             val cloud = cloudClient!!
             val myPinHash = profile?.pinHash.orEmpty()
+            cloud.upsertConversationCloud(
+                conv = updatedConv,
+                lastSenderId = myDeviceId,
+                deviceId = myDeviceId,
+                pinHash = myPinHash,
+            )
             val syncedMessages = createdMessages.map { msg ->
                 val sentMsg = msg.copy(deliveryStatus = MessageDeliveryStatus.SENT)
                 val cloudResult = cloud.upsertTextMessageCloud(sentMsg, pinHash = myPinHash)
@@ -1574,12 +1580,6 @@ class SocialAndChatRepository(
                     msg
                 }
             }
-            cloud.upsertConversationCloud(
-                conv = updatedConv,
-                lastSenderId = myDeviceId,
-                deviceId = myDeviceId,
-                pinHash = myPinHash,
-            )
             return syncedMessages
         }
         return createdMessages
@@ -1668,6 +1668,21 @@ class SocialAndChatRepository(
         val peerNames = accepted.map { it.peerName.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
 
         val myPinHash = profile?.pinHash.orEmpty()
+        if (myPinHash.isNotBlank() && myDeviceId.isNotBlank()) {
+            runCatching {
+                val pendingSending = chatDao.getPendingSendingMessages()
+                for (msg in pendingSending) {
+                    val conv = chatDao.getConversationById(msg.conversationId)
+                    if (conv != null) {
+                        cloud.upsertConversationCloud(conv, lastSenderId = myDeviceId, deviceId = myDeviceId, pinHash = myPinHash)
+                    }
+                    val res = cloud.upsertTextMessageCloud(msg, pinHash = myPinHash)
+                    if (res.isSuccess) {
+                        chatDao.updateMessageDeliveryStatus(msg.id, MessageDeliveryStatus.SENT)
+                    }
+                }
+            }
+        }
         cloud.fetchConversationsWithMetaCloud(
             deviceId = myDeviceId,
             pinHash = myPinHash,

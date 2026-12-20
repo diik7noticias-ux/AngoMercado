@@ -404,6 +404,9 @@ interface ChatDao {
 
     @Query("DELETE FROM chat_messages")
     suspend fun clearAllMessages()
+
+    @Query("SELECT * FROM chat_messages WHERE deliveryStatus = 'SENDING' ORDER BY createdAt ASC")
+    suspend fun getPendingSendingMessages(): List<ChatMessageEntity>
 }
 
 @Dao

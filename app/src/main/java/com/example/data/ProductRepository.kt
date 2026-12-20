@@ -346,6 +346,7 @@ class ProductRepository(
                         } else {
                             remoteProfile.walletBalanceKz
                         },
+                        pinHash = remoteProfile.pinHash.ifBlank { localProfile.pinHash },
                     )
                     sellerProfileDao.saveProfile(cleaned)
                     dao.updateAllSellerVerified(cleaned.isVerifiedSeller())
@@ -380,6 +381,7 @@ class ProductRepository(
                         } else {
                             localProfile.sellerTier
                         },
+                        pinHash = localProfile.pinHash.ifBlank { remoteProfile.pinHash },
                     )
                     if (merged != localProfile) {
                         sellerProfileDao.saveProfile(merged)
