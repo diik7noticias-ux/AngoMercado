@@ -164,6 +164,7 @@ import com.example.data.ReactionEmojis
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedPostEntity
 import com.example.data.SponsorScope
+import com.example.ui.theme.iosTabular
 import com.example.util.FormatUtils
 import com.example.util.PublishAttachmentCodec
 import com.example.util.PublishFileAttachment
@@ -882,7 +883,7 @@ fun ProductSocialCard(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 10.sp,
-                            ),
+                            ).iosTabular(),
                             color = Color.White,
                         )
                     }
@@ -912,7 +913,7 @@ fun ProductSocialCard(
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 17.sp,
-                            ),
+                            ).iosTabular(),
                             color = Color(0xFFFBBF24),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1012,7 +1013,7 @@ fun ProductSocialCard(
                     ) {
                         Text(
                             text = formattedPrice,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold).iosTabular(),
                             color = warmGoldBorder,
                         )
                         if (product.isNegotiable) {
@@ -1046,7 +1047,7 @@ fun ProductSocialCard(
                         ) {
                             Text(
                                 text = formattedTime,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.iosTabular(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
@@ -1130,7 +1131,7 @@ fun ProductSocialCard(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 11.sp,
-                        ),
+                        ).iosTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
@@ -1790,7 +1791,7 @@ fun UnifiedSocialCard(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 10.sp,
-                            ),
+                            ).iosTabular(),
                             color = Color.White,
                         )
                     }
@@ -1916,7 +1917,7 @@ fun UnifiedSocialCard(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 11.sp,
-                        ),
+                        ).iosTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
@@ -2658,7 +2659,7 @@ fun AuthorProfileBottomSheet(
                     ) {
                         Text(
                             text = "${author.postsCount}",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold).iosTabular(),
                         )
                         Text(
                             text = "Publicações",
@@ -2679,7 +2680,7 @@ fun AuthorProfileBottomSheet(
                     ) {
                         Text(
                             text = "$effectiveConnectionsCount",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold).iosTabular(),
                         )
                         Text(
                             text = "Conexões",
@@ -2700,7 +2701,7 @@ fun AuthorProfileBottomSheet(
                     ) {
                         Text(
                             text = "${author.totalViews}",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold).iosTabular(),
                         )
                         Text(
                             text = "Alcances",
@@ -2721,7 +2722,7 @@ fun AuthorProfileBottomSheet(
                     ) {
                         Text(
                             text = "${author.totalReactions}",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold).iosTabular(),
                         )
                         Text(
                             text = "Reações",

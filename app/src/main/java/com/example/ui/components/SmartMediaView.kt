@@ -261,6 +261,27 @@ fun SmartMediaView(
         }
     }
 
+    androidx.compose.runtime.LaunchedEffect(mediaType, trimmed, isHttp, isDownloaded, localFile?.absolutePath) {
+        val isPhotoOrUnknown = mediaType != SmartMediaType.VIDEO &&
+            mediaType != SmartMediaType.AUDIO &&
+            mediaType != SmartMediaType.DOCUMENT
+        if (!isPhotoOrUnknown || !isHttp || isDownloaded || !FilebinUploadHelper.isTempShDownloadUrl(trimmed)) {
+            return@LaunchedEffect
+        }
+        val target = localFile ?: return@LaunchedEffect
+        val success = withContext(Dispatchers.IO) {
+            FilebinUploadHelper.downloadFileWithRetry(
+                url = trimmed,
+                destFile = target,
+                expectedFileName = effectiveName,
+                expectedMimeType = mimeType,
+            ).isSuccess
+        }
+        if (success && target.exists() && target.length() > 0L) {
+            isDownloaded = true
+        }
+    }
+
     DisposableEffect(localFile?.absolutePath) {
         onDispose {
             runCatching {
@@ -709,7 +730,11 @@ fun SmartMediaView(
         }
 
         else -> {
-            val modelData = if (isHttp) trimmed else localFile
+            val modelData = when {
+                !isHttp -> localFile
+                FilebinUploadHelper.isTempShDownloadUrl(trimmed) -> if (isDownloaded) localFile else null
+                else -> trimmed
+            }
             Box(
                 modifier = modifier
                     .fillMaxWidth()

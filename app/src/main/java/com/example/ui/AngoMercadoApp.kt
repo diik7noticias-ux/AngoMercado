@@ -83,6 +83,8 @@ import com.example.data.ProductEntity
 import com.example.data.SavedTargetType
 import com.example.data.SocialFeedPostEntity
 import com.example.data.SupabaseCloudClient
+import com.example.ui.components.AuthorProfileBottomSheet
+import com.example.ui.components.AuthorProfileSheetData
 import com.example.ui.components.BoostPublicationTarget
 import com.example.ui.components.KonexaoBoostSponsorDialog
 import com.example.ui.components.KonexaoDrawerContent
@@ -91,7 +93,10 @@ import com.example.ui.components.KonexaoEditSocialPostDialog
 import com.example.ui.components.KonexaoFullscreenSearchOverlay
 import com.example.ui.components.KonexaoGlobeSpeedDial
 import com.example.ui.components.KonexaoTopBar
+import com.example.ui.components.SearchPersonResult
 import com.example.ui.components.SellerAuthDialog
+import com.example.ui.components.inferAuthorAccountTier
+import com.example.ui.components.isAuthorPresentOnline
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.ConversasScreen
 import com.example.ui.screens.HomeScreen
@@ -339,6 +344,7 @@ fun AngoMercadoApp(
     var pendingEditProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var pendingEditSocialPost by remember { mutableStateOf<SocialFeedPostEntity?>(null) }
     var pendingBoostTarget by remember { mutableStateOf<BoostPublicationTarget?>(null) }
+    var activeSearchPerson by remember { mutableStateOf<SearchPersonResult?>(null) }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     BackHandler(enabled = drawerState.isOpen) {
@@ -1373,6 +1379,9 @@ fun AngoMercadoApp(
                             products = allProducts,
                             socialPosts = (comunidadePosts + mundoPosts).distinctBy { it.id },
                             repository = viewModel.repository,
+                            onPersonClick = { person ->
+                                activeSearchPerson = person
+                            },
                             onProductClick = { pid ->
                                 resetAllSearchAndFilters()
                                 navController.navigate("${AppRoutes.ROUTE_DETAIL}/$pid?openComments=false")
@@ -1381,7 +1390,10 @@ fun AngoMercadoApp(
                                 resetAllSearchAndFilters()
                                 navController.navigate("${AppRoutes.ROUTE_SOCIAL_DETAIL}/${post.id}?openComments=false")
                             },
-                            onClose = { viewModel.setSearchBarOpen(false) },
+                            onClose = {
+                                activeSearchPerson = null
+                                viewModel.setSearchBarOpen(false)
+                            },
                         )
                     }
                 }
@@ -1425,6 +1437,114 @@ fun AngoMercadoApp(
                     }
                 },
                 homeBottomBarVisibleFraction = homeBottomBarVisibleFraction,
+            )
+        }
+
+        activeSearchPerson?.let { person ->
+            val allSocialCombined = remember(comunidadePosts, mundoPosts) {
+                (comunidadePosts + mundoPosts).distinctBy { it.id }
+            }
+            val personMarketPosts = remember(allProducts, person.name) {
+                allProducts.filter { it.sellerName.equals(person.name, ignoreCase = true) }
+            }
+            val personSocialPosts = remember(allSocialCombined, person.name, person.deviceId) {
+                allSocialCombined.filter { post ->
+                    (person.deviceId.isNotBlank() && post.authorId == person.deviceId) ||
+                        post.authorName.equals(person.name, ignoreCase = true)
+                }
+            }
+            val totalViews = personMarketPosts.sumOf { it.viewsCount } + personSocialPosts.sumOf { it.viewsCount }
+            val totalReactions = personMarketPosts.sumOf { it.likesCount + it.firesCount } +
+                personSocialPosts.sumOf { it.likesCount + it.dislikesCount }
+            val peerKey = person.name.trim().lowercase()
+            val isConnected = peerKey in connectedPeerNames
+            val connStatus = connectionStatusByPeer[peerKey]
+                ?: if (isConnected) ConnectionStatus.ACCEPTED else null
+            val currentProfile = sellerProfile
+            val isSelf = !person.isSeed && currentProfile != null && (
+                (person.deviceId.isNotBlank() && person.deviceId == currentProfile.deviceId) ||
+                    (currentProfile.name.isNotBlank() && currentProfile.name.equals(person.name, ignoreCase = true))
+                )
+            val initialTier = inferAuthorAccountTier(
+                badge = person.badge,
+                isVerified = person.isVerified,
+                isSeed = person.isSeed,
+                remoteProfile = if (isSelf) currentProfile else null,
+            )
+            AuthorProfileBottomSheet(
+                author = AuthorProfileSheetData(
+                    name = person.name,
+                    location = person.location,
+                    badge = person.badge,
+                    avatarPath = person.avatarPath,
+                    accountTier = initialTier,
+                    isVerified = person.isVerified,
+                    companyNif = if (isSelf) sellerProfile?.companyNif.orEmpty() else person.companyNif,
+                    bio = if (isSelf) sellerProfile?.bio.orEmpty() else person.bio,
+                    maritalStatus = if (isSelf) sellerProfile?.maritalStatus.orEmpty() else person.maritalStatus,
+                    sourceArea = if (person.isStore || person.isCompany) "Negócios" else "Konexão",
+                    lookupDeviceId = person.deviceId,
+                    lookupContact = if (isSelf) sellerProfile?.contact.orEmpty() else person.contact,
+                    postsCount = personMarketPosts.size + personSocialPosts.size,
+                    totalViews = totalViews,
+                    totalReactions = totalReactions,
+                    connectionsCount = if (isSelf) {
+                        maxOf(person.connectionsCount, sellerProfile?.connectionsCount ?: 0)
+                    } else {
+                        person.connectionsCount
+                    },
+                    isConnected = isConnected,
+                    connectionStatus = connStatus,
+                    isOnline = isAuthorPresentOnline(
+                        onlineAuthorKeys = onlineAuthorKeys,
+                        authorDeviceId = person.deviceId,
+                        authorName = person.name,
+                        authorContact = person.contact,
+                        isSeed = person.isSeed,
+                        isSelf = isSelf,
+                        isLocalDeviceOnline = isOnline,
+                    ),
+                    isSeed = person.isSeed,
+                    isSelf = isSelf,
+                    onConnect = { onDone ->
+                        comunidadeViewModel.connectWithPeer(
+                            peerName = person.name,
+                            peerPhone = person.contact,
+                            peerLocation = person.location,
+                            peerBadge = person.badge,
+                            targetDeviceId = if (!person.isSeed) person.deviceId else "",
+                            isAgentFollow = person.isSeed,
+                            onAuthRequired = {
+                                activeSearchPerson = null
+                                showAuthDialog = true
+                            },
+                            onResult = onDone,
+                        )
+                    },
+                    onAcceptIncoming = { comunidadeViewModel.acceptConnectionByPeerName(person.name) },
+                    onCancelRequest = { comunidadeViewModel.cancelConnectionRequestByPeerName(person.name) },
+                    onDisconnect = { comunidadeViewModel.disconnectByPeerName(person.name) },
+                    onUnfollowAgent = { comunidadeViewModel.unfollowAgent(person.name) },
+                    onStartChat = {
+                        activeSearchPerson = null
+                        comunidadeViewModel.openDirectChatWithAuthor(
+                            peerId = person.deviceId,
+                            peerName = person.name,
+                            peerPhone = person.contact,
+                            peerAvatar = person.avatarPath,
+                            peerBadge = person.badge,
+                            isCommercial = person.isStore || person.isCompany,
+                            isSeed = person.isSeed,
+                            onAuthRequired = { showAuthDialog = true },
+                        ) { conv ->
+                            viewModel.setSearchBarOpen(false)
+                            selectedConversationId = conv.id
+                            navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
+                        }
+                    },
+                ),
+                repository = viewModel.repository,
+                onDismiss = { activeSearchPerson = null },
             )
         }
 

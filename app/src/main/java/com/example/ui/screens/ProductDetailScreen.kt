@@ -110,6 +110,7 @@ import com.example.ui.components.PublishAttachmentFeedCard
 import com.example.ui.components.ThreadedCommentsBottomSheet
 import com.example.ui.components.inferAuthorAccountTier
 import com.example.ui.components.isAuthorPresentOnline
+import com.example.ui.theme.iosTabular
 import com.example.util.FormatUtils
 import com.example.util.PublishAttachmentCodec
 import com.example.util.ShareHelper
@@ -499,7 +500,7 @@ fun ProductDetailScreen(
                                 )
                                 Text(
                                     text = "${product.viewsCount} alcances",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium).iosTabular(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -510,7 +511,7 @@ fun ProductDetailScreen(
                         ) {
                             Text(
                                 text = FormatUtils.formatPublicationDateTime(product.createdAt),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.iosTabular(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             )
@@ -530,7 +531,7 @@ fun ProductDetailScreen(
                     ) {
                         Text(
                             text = FormatUtils.formatPrice(product.priceKwanza, product.priceOnRequest),
-                            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold).iosTabular(),
                             color = MaterialTheme.colorScheme.primary,
                         )
                         if (product.isNegotiable) {

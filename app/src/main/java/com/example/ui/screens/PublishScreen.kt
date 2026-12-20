@@ -118,6 +118,7 @@ import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.ui.PublishFormState
 import com.example.ui.components.SellerRegistrationGate
+import com.example.ui.theme.iosTabular
 import com.example.util.ChatAttachmentCodec
 import com.example.util.ChatFileHelper
 import com.example.util.FilebinUploadHelper
@@ -1771,7 +1772,7 @@ fun PublishScreen(
                                         )
                                         Text(
                                             text = FormatUtils.formatDt(walletBalance),
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold).iosTabular(),
                                         )
                                     }
                                     Row(
@@ -1785,7 +1786,7 @@ fun PublishScreen(
                                         )
                                         Text(
                                             text = "-${FormatUtils.formatDt(selectedSponsorCost)}",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold).iosTabular(),
                                             color = MaterialTheme.colorScheme.secondary,
                                         )
                                     }
@@ -1801,7 +1802,7 @@ fun PublishScreen(
                                             )
                                             Text(
                                                 text = FormatUtils.formatDt(walletBalance - selectedSponsorCost),
-                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold).iosTabular(),
                                                 color = MaterialTheme.colorScheme.primary,
                                             )
                                         }

@@ -65,6 +65,7 @@ import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -120,14 +121,18 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.data.AccountType
 import com.example.data.AngolaGeography
+import com.example.data.BiVerificationStatus
 import com.example.data.EmotionalCategory
 import com.example.data.FeedType
 import com.example.data.ProductEntity
 import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
+import com.example.data.SellerTier
 import com.example.data.SocialFeedPostEntity
+import com.example.ui.theme.iosMono
 import com.example.util.FormatUtils
 import com.example.util.PublishAttachmentCodec
+import com.example.util.SearchMatchingUtils
 
 /**
  * TopAppBar da tela inicial (Feed) da Konexão:
@@ -483,15 +488,25 @@ fun KonexaoTopBar(
     )
 }
 
-private data class SearchPersonItem(
+data class SearchPersonResult(
+    val deviceId: String = "",
+    val accountNumber: String = "",
     val name: String,
     val location: String,
+    val bio: String = "",
+    val contact: String = "",
+    val avatarPath: String = "",
     val badge: String,
     val isStore: Boolean,
     val isCompany: Boolean = false,
+    val isVerified: Boolean = false,
     val isSponsored: Boolean = false,
+    val isSeed: Boolean = false,
     val originProvince: String = "",
     val originMunicipality: String = "",
+    val connectionsCount: Int = 0,
+    val maritalStatus: String = "",
+    val companyNif: String = "",
 )
 
 @Composable
@@ -502,63 +517,25 @@ private fun rememberHighlightedText(
     highlightWeight: FontWeight = FontWeight.Bold,
 ): AnnotatedString {
     return remember(text, query, highlightColor, highlightWeight) {
-        val cleanQ = query.trim()
-        if (cleanQ.isBlank() || text.isBlank()) {
+        val merged = SearchMatchingUtils.findHighlightRanges(text, query)
+        if (merged.isEmpty()) {
             AnnotatedString(text)
         } else {
             val builder = AnnotatedString.Builder()
-            val lowerText = text.lowercase()
-            val tokens = if (cleanQ.length == 1) {
-                listOf(cleanQ.lowercase())
-            } else {
-                cleanQ.lowercase().split("\\s+".toRegex()).filter { it.isNotBlank() }
-            }
-            if (tokens.isEmpty()) {
-                AnnotatedString(text)
-            } else {
-                val ranges = mutableListOf<IntRange>()
-                tokens.forEach { token ->
-                    var start = 0
-                    while (start < lowerText.length) {
-                        val idx = lowerText.indexOf(token, start)
-                        if (idx == -1) break
-                        ranges.add(idx until (idx + token.length))
-                        start = idx + token.length
-                    }
+            var curr = 0
+            for (r in merged) {
+                if (r.first > curr) {
+                    builder.append(text.substring(curr, r.first))
                 }
-                if (ranges.isEmpty()) {
-                    AnnotatedString(text)
-                } else {
-                    ranges.sortBy { it.first }
-                    val merged = mutableListOf<IntRange>()
-                    for (r in ranges) {
-                        if (merged.isEmpty()) {
-                            merged.add(r)
-                        } else {
-                            val last = merged.last()
-                            if (r.first <= last.last + 1) {
-                                merged[merged.lastIndex] = last.first..maxOf(last.last, r.last)
-                            } else {
-                                merged.add(r)
-                            }
-                        }
-                    }
-                    var curr = 0
-                    for (r in merged) {
-                        if (r.first > curr) {
-                            builder.append(text.substring(curr, r.first))
-                        }
-                        builder.pushStyle(SpanStyle(fontWeight = highlightWeight, color = highlightColor))
-                        builder.append(text.substring(r.first, minOf(r.last + 1, text.length)))
-                        builder.pop()
-                        curr = r.last + 1
-                    }
-                    if (curr < text.length) {
-                        builder.append(text.substring(curr))
-                    }
-                    builder.toAnnotatedString()
-                }
+                builder.pushStyle(SpanStyle(fontWeight = highlightWeight, color = highlightColor))
+                builder.append(text.substring(r.first, minOf(r.last + 1, text.length)))
+                builder.pop()
+                curr = r.last + 1
             }
+            if (curr < text.length) {
+                builder.append(text.substring(curr))
+            }
+            builder.toAnnotatedString()
         }
     }
 }
@@ -570,15 +547,7 @@ private fun extractSearchSnippet(
 ): String {
     val text = PublishAttachmentCodec.friendlyPreviewText(rawText)
     if (text.length <= maxChars) return text
-    val cleanQ = query.trim().lowercase()
-    val tokens = if (cleanQ.length == 1) {
-        listOf(cleanQ)
-    } else {
-        cleanQ.split("\\s+".toRegex()).filter { it.isNotBlank() }
-    }
-    if (tokens.isEmpty()) return text.take(maxChars).trimEnd() + "..."
-    val lower = text.lowercase()
-    val firstMatch = tokens.map { lower.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: -1
+    val firstMatch = SearchMatchingUtils.findHighlightRanges(text, query).firstOrNull()?.first ?: -1
     if (firstMatch < 0 || firstMatch <= 25) {
         return text.take(maxChars).trimEnd() + "..."
     }
@@ -685,6 +654,7 @@ fun KonexaoFullscreenSearchOverlay(
     products: List<ProductEntity>,
     socialPosts: List<SocialFeedPostEntity>,
     repository: ProductRepository,
+    onPersonClick: (SearchPersonResult) -> Unit = {},
     onProductClick: (String) -> Unit,
     onSocialPostClick: (SocialFeedPostEntity) -> Unit,
     onClose: () -> Unit,
@@ -705,12 +675,19 @@ fun KonexaoFullscreenSearchOverlay(
         var executedQuery by remember { mutableStateOf("") }
         var hasExecutedSearch by remember { mutableStateOf(false) }
         var selectedCategoryTab by remember { mutableStateOf("TODOS") }
+        var overlayProvince by remember { mutableStateOf("Todas") }
+        var overlayMunicipality by remember { mutableStateOf("Todos") }
+        var remoteSellers by remember { mutableStateOf<List<SellerProfileEntity>>(emptyList()) }
+        var isSearchingRemoteUsers by remember { mutableStateOf(false) }
+        var avatarRefreshNonce by remember { mutableIntStateOf(0) }
 
         LaunchedEffect(visible) {
             if (visible) {
                 hasExecutedSearch = false
                 executedQuery = ""
                 selectedCategoryTab = "TODOS"
+                overlayProvince = "Todas"
+                overlayMunicipality = "Todos"
                 delay(120L)
                 focusRequester.requestFocus()
                 keyboardController?.show()
@@ -718,6 +695,27 @@ fun KonexaoFullscreenSearchOverlay(
                 hasExecutedSearch = false
                 executedQuery = ""
                 selectedCategoryTab = "TODOS"
+                isSearchingRemoteUsers = false
+            }
+        }
+
+        LaunchedEffect(visible) {
+            if (visible) {
+                val warm = runCatching { repository.searchPublicSellers("") }.getOrDefault(emptyList())
+                if (warm.isNotEmpty()) {
+                    remoteSellers = warm
+                }
+            }
+        }
+
+        LaunchedEffect(hasExecutedSearch, executedQuery) {
+            if (hasExecutedSearch) {
+                isSearchingRemoteUsers = true
+                val fetched = runCatching { repository.searchPublicSellers(executedQuery) }.getOrDefault(emptyList())
+                if (fetched.isNotEmpty()) {
+                    remoteSellers = fetched
+                }
+                isSearchingRemoteUsers = false
             }
         }
 
@@ -735,45 +733,46 @@ fun KonexaoFullscreenSearchOverlay(
             executedQuery = ""
             hasExecutedSearch = false
             selectedCategoryTab = "TODOS"
+            overlayProvince = "Todas"
+            overlayMunicipality = "Todos"
             onClearSearch()
-            onProvinceSelected("Todas")
             focusManager.clearFocus()
         }
 
         val hasAnyOverlayFilter = searchQuery.isNotBlank() ||
             executedQuery.isNotBlank() ||
             hasExecutedSearch ||
-            selectedProvince != "Todas" ||
-            selectedMunicipality != "Todos" ||
+            overlayProvince != "Todas" ||
+            overlayMunicipality != "Todos" ||
             selectedCategoryTab != "TODOS"
 
         val provinces = remember { listOf("Todas") + AngolaGeography.provinces }
-        val municipalities = remember(selectedProvince) {
-            if (selectedProvince == "Todas" || selectedProvince.isBlank()) {
+        val municipalities = remember(overlayProvince) {
+            if (overlayProvince == "Todas" || overlayProvince.isBlank()) {
                 emptyList()
             } else {
-                listOf("Todos") + AngolaGeography.getMunicipalities(selectedProvince)
+                listOf("Todos") + AngolaGeography.getMunicipalities(overlayProvince)
             }
         }
-        val cleanNeedle = executedQuery.trim().lowercase()
+        val cleanNeedle = SearchMatchingUtils.normalizeForSearch(executedQuery)
 
-        val matchedProducts = remember(products, cleanNeedle, selectedProvince, selectedMunicipality, hasExecutedSearch) {
+        val matchedProducts = remember(products, cleanNeedle, overlayProvince, overlayMunicipality, hasExecutedSearch) {
             if (!hasExecutedSearch) return@remember emptyList()
             val filtered = products.filter { item ->
                 if (item.isExpired()) return@filter false
-                val matchesProv = selectedProvince == "Todas" ||
-                    item.originProvince.equals(selectedProvince, ignoreCase = true) ||
-                    item.targetProvince.equals(selectedProvince, ignoreCase = true)
-                val matchesMun = selectedMunicipality == "Todos" ||
-                    item.originMunicipality.equals(selectedMunicipality, ignoreCase = true) ||
-                    item.targetMunicipality.equals(selectedMunicipality, ignoreCase = true)
-                val matchesQuery = cleanNeedle.isEmpty() ||
-                    item.title.lowercase().contains(cleanNeedle) ||
-                    item.description.lowercase().contains(cleanNeedle) ||
-                    item.sellerName.lowercase().contains(cleanNeedle) ||
-                    item.category.lowercase().contains(cleanNeedle) ||
-                    item.originProvince.lowercase().contains(cleanNeedle) ||
-                    item.originMunicipality.lowercase().contains(cleanNeedle)
+                val matchesProv = overlayProvince == "Todas" ||
+                    SearchMatchingUtils.matchesRegion(overlayProvince, item.originProvince, item.targetProvince)
+                val matchesMun = overlayMunicipality == "Todos" ||
+                    SearchMatchingUtils.matchesRegion(overlayMunicipality, item.originMunicipality, item.targetMunicipality)
+                val matchesQuery = SearchMatchingUtils.matchesQueryTokens(
+                    cleanNeedle,
+                    item.title,
+                    item.description,
+                    item.sellerName,
+                    item.category,
+                    item.originProvince,
+                    item.originMunicipality,
+                )
                 matchesProv && matchesMun && matchesQuery
             }
 
@@ -795,21 +794,20 @@ fun KonexaoFullscreenSearchOverlay(
                         }
                     },
                     { prod ->
-                        // Proximidade geográfica (mesmo município primeiro, depois mesma província)
                         when {
-                            selectedMunicipality != "Todos" && selectedMunicipality.isNotBlank() &&
-                                (prod.originMunicipality.equals(selectedMunicipality, ignoreCase = true) || prod.targetMunicipality.equals(selectedMunicipality, ignoreCase = true)) -> 0
-                            selectedProvince != "Todas" && selectedProvince.isNotBlank() &&
-                                (prod.originProvince.equals(selectedProvince, ignoreCase = true) || prod.targetProvince.equals(selectedProvince, ignoreCase = true)) -> 1
+                            overlayMunicipality != "Todos" && overlayMunicipality.isNotBlank() &&
+                                SearchMatchingUtils.matchesRegion(overlayMunicipality, prod.originMunicipality, prod.targetMunicipality) -> 0
+                            overlayProvince != "Todas" && overlayProvince.isNotBlank() &&
+                                SearchMatchingUtils.matchesRegion(overlayProvince, prod.originProvince, prod.targetProvince) -> 1
                             else -> 2
                         }
                     },
                     { prod ->
-                        val titleLower = prod.title.lowercase()
+                        val titleNorm = SearchMatchingUtils.normalizeForSearch(prod.title)
                         when {
-                            titleLower == cleanNeedle -> 0
-                            titleLower.startsWith(cleanNeedle) -> 1
-                            titleLower.contains(cleanNeedle) -> 2
+                            titleNorm == cleanNeedle -> 0
+                            titleNorm.startsWith(cleanNeedle) -> 1
+                            titleNorm.contains(cleanNeedle) -> 2
                             else -> 3
                         }
                     },
@@ -818,20 +816,22 @@ fun KonexaoFullscreenSearchOverlay(
             ).take(25)
         }
 
-        val matchedPosts = remember(socialPosts, cleanNeedle, selectedProvince, selectedMunicipality, hasExecutedSearch) {
+        val matchedPosts = remember(socialPosts, cleanNeedle, overlayProvince, overlayMunicipality, hasExecutedSearch) {
             if (!hasExecutedSearch) return@remember emptyList()
             val filtered = socialPosts.filter { post ->
                 if (post.isExpired()) return@filter false
-                val matchesProv = selectedProvince == "Todas" ||
-                    post.authorLocation.contains(selectedProvince, ignoreCase = true)
-                val matchesMun = selectedMunicipality == "Todos" ||
-                    post.authorLocation.contains(selectedMunicipality, ignoreCase = true)
-                val matchesQuery = cleanNeedle.isEmpty() ||
-                    post.title.lowercase().contains(cleanNeedle) ||
-                    post.description.lowercase().contains(cleanNeedle) ||
-                    post.authorName.lowercase().contains(cleanNeedle) ||
-                    post.authorLocation.lowercase().contains(cleanNeedle) ||
-                    post.emotionalCategory.lowercase().contains(cleanNeedle)
+                val matchesProv = overlayProvince == "Todas" ||
+                    SearchMatchingUtils.matchesRegion(overlayProvince, post.authorLocation)
+                val matchesMun = overlayMunicipality == "Todos" ||
+                    SearchMatchingUtils.matchesRegion(overlayMunicipality, post.authorLocation)
+                val matchesQuery = SearchMatchingUtils.matchesQueryTokens(
+                    cleanNeedle,
+                    post.title,
+                    post.description,
+                    post.authorName,
+                    post.authorLocation,
+                    post.emotionalCategory,
+                )
                 matchesProv && matchesMun && matchesQuery
             }
 
@@ -854,19 +854,19 @@ fun KonexaoFullscreenSearchOverlay(
                     },
                     { post ->
                         when {
-                            selectedMunicipality != "Todos" && selectedMunicipality.isNotBlank() &&
-                                post.authorLocation.contains(selectedMunicipality, ignoreCase = true) -> 0
-                            selectedProvince != "Todas" && selectedProvince.isNotBlank() &&
-                                post.authorLocation.contains(selectedProvince, ignoreCase = true) -> 1
+                            overlayMunicipality != "Todos" && overlayMunicipality.isNotBlank() &&
+                                SearchMatchingUtils.matchesRegion(overlayMunicipality, post.authorLocation) -> 0
+                            overlayProvince != "Todas" && overlayProvince.isNotBlank() &&
+                                SearchMatchingUtils.matchesRegion(overlayProvince, post.authorLocation) -> 1
                             else -> 2
                         }
                     },
                     { post ->
-                        val titleLower = post.title.lowercase()
+                        val titleNorm = SearchMatchingUtils.normalizeForSearch(post.title)
                         when {
-                            titleLower == cleanNeedle -> 0
-                            titleLower.startsWith(cleanNeedle) -> 1
-                            titleLower.contains(cleanNeedle) -> 2
+                            titleNorm == cleanNeedle -> 0
+                            titleNorm.startsWith(cleanNeedle) -> 1
+                            titleNorm.contains(cleanNeedle) -> 2
                             else -> 3
                         }
                     },
@@ -875,81 +875,173 @@ fun KonexaoFullscreenSearchOverlay(
             ).take(25)
         }
 
-        val matchedPeople = remember(products, socialPosts, cleanNeedle, selectedProvince, selectedMunicipality, hasExecutedSearch) {
+        val matchedPeople = remember(remoteSellers, products, socialPosts, cleanNeedle, overlayProvince, overlayMunicipality, hasExecutedSearch) {
             if (!hasExecutedSearch) return@remember emptyList()
-            val map = linkedMapOf<String, SearchPersonItem>()
+            val map = linkedMapOf<String, SearchPersonResult>()
+            val keyByNormName = hashMapOf<String, String>()
 
-            products.forEach { prod ->
-                val key = prod.sellerName.trim().lowercase()
-                if (key.isNotBlank()) {
-                    val isSponsor = prod.isSponsorActive()
-                    val existing = map[key]
-                    val isCompany = existing?.isCompany == true
-                    val isStore = existing?.isStore == true || prod.isStoreAuthor()
-                    val isSponsored = existing?.isSponsored == true || isSponsor
+            fun upsertPerson(item: SearchPersonResult) {
+                val normName = SearchMatchingUtils.normalizeForSearch(item.name)
+                if (normName.isBlank()) return
+                val devKey = item.deviceId.trim().takeIf { it.isNotBlank() }?.let { "id:$it" }
+                val existingKey = when {
+                    devKey != null && map.containsKey(devKey) -> devKey
+                    devKey != null && keyByNormName[normName]?.startsWith("name:") == true -> keyByNormName[normName]
+                    devKey == null && keyByNormName.containsKey(normName) -> keyByNormName[normName]
+                    else -> null
+                }
+                val finalKey = devKey ?: existingKey ?: "name:$normName"
+                val prev = existingKey?.let { map.remove(it) }
+                if (prev == null) {
+                    map[finalKey] = item
+                    keyByNormName.putIfAbsent(normName, finalKey)
+                } else {
+                    val mergedCompany = prev.isCompany || item.isCompany
+                    val mergedStore = prev.isStore || item.isStore
+                    val mergedVerified = prev.isVerified || item.isVerified
+                    val mergedSponsored = prev.isSponsored || item.isSponsored
+                    val mergedBadge = when {
+                        mergedCompany -> "Empresa"
+                        mergedStore -> "Loja Oficial"
+                        mergedVerified -> "Verificado"
+                        else -> prev.badge.takeIf { it != "Básico" && it != "Membro" } ?: item.badge
+                    }
+                    map[finalKey] = SearchPersonResult(
+                        deviceId = item.deviceId.ifBlank { prev.deviceId },
+                        accountNumber = item.accountNumber.ifBlank { prev.accountNumber },
+                        name = if (item.deviceId.isNotBlank()) item.name else prev.name,
+                        location = prev.location.takeIf { it.isNotBlank() && it != "Angola" } ?: item.location,
+                        bio = item.bio.ifBlank { prev.bio },
+                        contact = item.contact.ifBlank { prev.contact },
+                        avatarPath = item.avatarPath.ifBlank { prev.avatarPath },
+                        badge = mergedBadge,
+                        isStore = mergedStore,
+                        isCompany = mergedCompany,
+                        isVerified = mergedVerified,
+                        isSponsored = mergedSponsored,
+                        isSeed = prev.isSeed && item.isSeed,
+                        originProvince = item.originProvince.ifBlank { prev.originProvince },
+                        originMunicipality = item.originMunicipality.ifBlank { prev.originMunicipality },
+                        connectionsCount = maxOf(prev.connectionsCount, item.connectionsCount),
+                        maritalStatus = item.maritalStatus.ifBlank { prev.maritalStatus },
+                        companyNif = item.companyNif.ifBlank { prev.companyNif },
+                    )
+                    keyByNormName[normName] = finalKey
+                }
+            }
+
+            remoteSellers.forEach { seller ->
+                if (seller.name.isNotBlank()) {
+                    val isCompany = seller.isCompanyAccount() || seller.sellerTier == SellerTier.COMPANY
+                    val isStore = seller.isStoreAccount()
+                    val isVerified = seller.isVerifiedSeller()
                     val badge = when {
                         isCompany -> "Empresa"
                         isStore -> "Loja Oficial"
-                        prod.sellerVerified || existing?.badge == "Verificado" -> "Verificado"
-                        else -> "Básico"
+                        isVerified -> "Verificado"
+                        else -> "Membro"
                     }
-                    map[key] = SearchPersonItem(
-                        name = prod.sellerName,
-                        location = "${prod.originMunicipality}, ${prod.originProvince}",
-                        badge = badge,
-                        isStore = isStore,
-                        isCompany = isCompany,
-                        isSponsored = isSponsored,
-                        originProvince = prod.originProvince,
-                        originMunicipality = prod.originMunicipality,
+                    val loc = listOf(seller.originMunicipality, seller.originProvince)
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .joinToString(", ")
+                        .ifBlank { "Angola" }
+                    upsertPerson(
+                        SearchPersonResult(
+                            deviceId = seller.deviceId,
+                            accountNumber = seller.accountNumber,
+                            name = seller.name,
+                            location = loc,
+                            bio = seller.bio,
+                            contact = seller.contact,
+                            avatarPath = seller.avatarPath,
+                            badge = badge,
+                            isStore = isStore,
+                            isCompany = isCompany,
+                            isVerified = isVerified,
+                            originProvince = seller.originProvince,
+                            originMunicipality = seller.originMunicipality,
+                            connectionsCount = seller.connectionsCount,
+                            maritalStatus = seller.maritalStatus,
+                            companyNif = seller.companyNif,
+                        )
+                    )
+                }
+            }
+
+            products.forEach { prod ->
+                if (prod.sellerName.isNotBlank()) {
+                    val isStore = prod.isStoreAuthor()
+                    val badge = when {
+                        isStore -> "Loja Oficial"
+                        prod.sellerVerified -> "Verificado"
+                        else -> "Membro"
+                    }
+                    val loc = listOf(prod.originMunicipality, prod.originProvince)
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .joinToString(", ")
+                        .ifBlank { "Angola" }
+                    upsertPerson(
+                        SearchPersonResult(
+                            name = prod.sellerName,
+                            location = loc,
+                            contact = prod.sellerContact,
+                            avatarPath = prod.sellerAvatarPath,
+                            badge = badge,
+                            isStore = isStore,
+                            isVerified = prod.sellerVerified,
+                            isSponsored = prod.isSponsorActive(),
+                            originProvince = prod.originProvince,
+                            originMunicipality = prod.originMunicipality,
+                            connectionsCount = prod.authorConnectionsCount,
+                        )
                     )
                 }
             }
 
             socialPosts.forEach { post ->
-                val key = post.authorName.trim().lowercase()
-                if (key.isNotBlank()) {
-                    val isSponsor = post.isSponsorActive()
+                if (post.authorName.isNotBlank()) {
                     val isCompanyPost = post.authorBadge.contains("Empresa", ignoreCase = true)
                     val isStorePost = !isCompanyPost && (post.isStoreAuthor() || post.authorBadge.contains("Loja", ignoreCase = true))
-                    val isVerifiedPost = !isCompanyPost && !isStorePost && (post.authorBadge.contains("Verificad", ignoreCase = true) || post.isSeed)
-
-                    val existing = map[key]
-                    val isCompany = existing?.isCompany == true || isCompanyPost
-                    val isStore = existing?.isStore == true || isStorePost
-                    val isSponsored = existing?.isSponsored == true || isSponsor
-
+                    val isVerifiedPost = post.authorBadge.contains("Verificad", ignoreCase = true) || post.isSeed
                     val badge = when {
-                        isCompany -> "Empresa"
-                        isStore -> "Loja Oficial"
-                        isVerifiedPost || existing?.badge == "Verificado" -> "Verificado"
-                        else -> existing?.badge ?: "Básico"
+                        isCompanyPost -> "Empresa"
+                        isStorePost -> "Loja Oficial"
+                        isVerifiedPost -> "Verificado"
+                        else -> post.authorBadge.ifBlank { "Membro" }
                     }
-                    val loc = if (post.authorLocation.isNotBlank()) post.authorLocation else existing?.location ?: "Angola"
-                    map[key] = SearchPersonItem(
-                        name = post.authorName,
-                        location = loc,
-                        badge = badge,
-                        isStore = isStore,
-                        isCompany = isCompany,
-                        isSponsored = isSponsored,
-                        originProvince = existing?.originProvince ?: "",
-                        originMunicipality = existing?.originMunicipality ?: "",
+                    upsertPerson(
+                        SearchPersonResult(
+                            deviceId = if (!post.isSeed) post.authorId else "",
+                            name = post.authorName,
+                            location = post.authorLocation.ifBlank { "Angola" },
+                            avatarPath = post.authorAvatar,
+                            badge = badge,
+                            isStore = isStorePost,
+                            isCompany = isCompanyPost,
+                            isVerified = isVerifiedPost,
+                            isSponsored = post.isSponsorActive(),
+                            isSeed = post.isSeed,
+                            connectionsCount = post.authorConnectionsCount,
+                        )
                     )
                 }
             }
 
             val filtered = map.values.filter { person ->
-                val matchesProv = selectedProvince == "Todas" ||
-                    person.location.contains(selectedProvince, ignoreCase = true) ||
-                    person.originProvince.contains(selectedProvince, ignoreCase = true)
-                val matchesMun = selectedMunicipality == "Todos" ||
-                    person.location.contains(selectedMunicipality, ignoreCase = true) ||
-                    person.originMunicipality.contains(selectedMunicipality, ignoreCase = true)
-                val matchesQuery = cleanNeedle.isEmpty() ||
-                    person.name.lowercase().contains(cleanNeedle) ||
-                    person.location.lowercase().contains(cleanNeedle) ||
-                    person.badge.lowercase().contains(cleanNeedle)
+                val matchesProv = overlayProvince == "Todas" ||
+                    SearchMatchingUtils.matchesRegion(overlayProvince, person.location, person.originProvince)
+                val matchesMun = overlayMunicipality == "Todos" ||
+                    SearchMatchingUtils.matchesRegion(overlayMunicipality, person.location, person.originMunicipality)
+                val matchesQuery = SearchMatchingUtils.matchesQueryTokens(
+                    cleanNeedle,
+                    person.name,
+                    person.accountNumber,
+                    person.location,
+                    person.badge,
+                    person.bio,
+                )
                 matchesProv && matchesMun && matchesQuery
             }
 
@@ -958,37 +1050,52 @@ fun KonexaoFullscreenSearchOverlay(
             // 1: Empresa
             // 2: Loja Oficial
             // 3: Verificado
-            // 4: Básico
+            // 4: Básico / Membro
             filtered.sortedWith(
                 compareBy(
                     { person ->
                         when {
                             person.isSponsored -> 0
-                            person.badge.contains("Empresa", ignoreCase = true) || person.isCompany -> 1
-                            person.badge.contains("Loja", ignoreCase = true) || person.isStore -> 2
-                            person.badge.contains("Verificad", ignoreCase = true) -> 3
+                            person.isCompany || person.badge.contains("Empresa", ignoreCase = true) -> 1
+                            person.isStore || person.badge.contains("Loja", ignoreCase = true) -> 2
+                            person.isVerified || person.badge.contains("Verificad", ignoreCase = true) -> 3
                             else -> 4
                         }
                     },
                     { person ->
                         when {
-                            selectedMunicipality != "Todos" && selectedMunicipality.isNotBlank() &&
-                                person.location.contains(selectedMunicipality, ignoreCase = true) -> 0
-                            selectedProvince != "Todas" && selectedProvince.isNotBlank() &&
-                                person.location.contains(selectedProvince, ignoreCase = true) -> 1
+                            overlayMunicipality != "Todos" && overlayMunicipality.isNotBlank() &&
+                                SearchMatchingUtils.matchesRegion(overlayMunicipality, person.location, person.originMunicipality) -> 0
+                            overlayProvince != "Todas" && overlayProvince.isNotBlank() &&
+                                SearchMatchingUtils.matchesRegion(overlayProvince, person.location, person.originProvince) -> 1
                             else -> 2
                         }
                     },
                     { person ->
-                        val nameLower = person.name.lowercase()
+                        val nameNorm = SearchMatchingUtils.normalizeForSearch(person.name)
                         when {
-                            nameLower == cleanNeedle -> 0
-                            nameLower.startsWith(cleanNeedle) -> 1
-                            else -> 2
+                            nameNorm == cleanNeedle -> 0
+                            nameNorm.startsWith(cleanNeedle) -> 1
+                            nameNorm.contains(cleanNeedle) -> 2
+                            else -> 3
                         }
                     }
                 )
-            ).take(12)
+            ).take(30)
+        }
+
+        LaunchedEffect(matchedPeople) {
+            val missingPaths = matchedPeople
+                .map { it.avatarPath.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(15)
+            if (missingPaths.isNotEmpty()) {
+                missingPaths.forEach { path ->
+                    runCatching { repository.ensureSellerAvatarCached(path) }
+                }
+                avatarRefreshNonce += 1
+            }
         }
 
         Surface(
@@ -1037,10 +1144,10 @@ fun KonexaoFullscreenSearchOverlay(
                             ) {
                                 if (searchQuery.isEmpty()) {
                                     Text(
-                                        text = if (selectedProvince == "Todas") {
-                                            "Pesquisar em toda a Konexão..."
+                                        text = if (overlayProvince == "Todas") {
+                                            "Pesquisar pessoas, lojas ou publicações..."
                                         } else {
-                                            "Pesquisar em $selectedProvince..."
+                                            "Pesquisar em $overlayProvince..."
                                         },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1141,10 +1248,13 @@ fun KonexaoFullscreenSearchOverlay(
                         }
                     }
                     items(provinces) { province ->
-                        val selected = selectedProvince == province
+                        val selected = overlayProvince == province
                         FilterChip(
                             selected = selected,
-                            onClick = { onProvinceSelected(province) },
+                            onClick = {
+                                overlayProvince = province
+                                overlayMunicipality = "Todos"
+                            },
                             leadingIcon = if (province != "Todas") {
                                 {
                                     Icon(
@@ -1176,10 +1286,10 @@ fun KonexaoFullscreenSearchOverlay(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(municipalities) { mun ->
-                            val selected = selectedMunicipality == mun
+                            val selected = overlayMunicipality == mun
                             FilterChip(
                                 selected = selected,
-                                onClick = { onMunicipalitySelected(mun) },
+                                onClick = { overlayMunicipality = mun },
                                 label = {
                                     Text(
                                         text = if (mun == "Todos") "Todos os municípios" else mun,
@@ -1354,6 +1464,28 @@ fun KonexaoFullscreenSearchOverlay(
                         val showProducts = (selectedCategoryTab == "TODOS" || selectedCategoryTab == "MERCADO") && matchedProducts.isNotEmpty()
                         val showPosts = (selectedCategoryTab == "TODOS" || selectedCategoryTab == "SOCIAL") && matchedPosts.isNotEmpty()
 
+                        if (isSearchingRemoteUsers) {
+                            item(key = "searching_remote_users_hint") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Text(
+                                        text = "A procurar utilizadores registados...",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+
                         if (showPeople) {
                             item {
                                 Text(
@@ -1362,7 +1494,15 @@ fun KonexaoFullscreenSearchOverlay(
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                             }
-                            items(matchedPeople, key = { "person_${it.name}" }) { person ->
+                            items(
+                                items = matchedPeople,
+                                key = { person -> "person_${person.deviceId.ifBlank { person.name }}_${person.accountNumber}" },
+                            ) { person ->
+                                val avatarFile = remember(person.avatarPath, avatarRefreshNonce) {
+                                    person.avatarPath.takeIf { it.isNotBlank() }?.let {
+                                        repository.resolveMediaFile(it)?.takeIf { f -> f.exists() }
+                                    }
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.surface,
@@ -1374,14 +1514,11 @@ fun KonexaoFullscreenSearchOverlay(
                                             shape = RoundedCornerShape(12.dp),
                                         )
                                         .clickable {
-                                            onSearchQueryChange(person.name)
-                                            executedQuery = person.name.trim()
-                                            hasExecutedSearch = true
-                                            selectedCategoryTab = "TODOS"
-                                            onSubmitSearch()
                                             focusManager.clearFocus()
                                             keyboardController?.hide()
-                                        },
+                                            onPersonClick(person)
+                                        }
+                                        .testTag("search_person_card_${person.deviceId.ifBlank { person.name }}"),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(10.dp),
@@ -1405,14 +1542,29 @@ fun KonexaoFullscreenSearchOverlay(
                                         Surface(
                                             shape = CircleShape,
                                             color = avatarBg,
-                                            modifier = Modifier.size(40.dp),
+                                            modifier = Modifier
+                                                .size(42.dp)
+                                                .clip(CircleShape),
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = person.name.firstOrNull()?.uppercaseChar()?.toString() ?: "K",
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = avatarTextColor,
+                                            if (avatarFile != null) {
+                                                AsyncImage(
+                                                    model = ImageRequest.Builder(LocalContext.current)
+                                                        .data(avatarFile)
+                                                        .crossfade(true)
+                                                        .build(),
+                                                    contentDescription = "Foto de ${person.name}",
+                                                    contentScale = ContentScale.Crop,
+                                                    alignment = Alignment.TopCenter,
+                                                    modifier = Modifier.fillMaxSize(),
                                                 )
+                                            } else {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = person.name.firstOrNull()?.uppercaseChar()?.toString() ?: "K",
+                                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                        color = avatarTextColor,
+                                                    )
+                                                }
                                             }
                                         }
                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1429,6 +1581,18 @@ fun KonexaoFullscreenSearchOverlay(
                                                 )
                                                 SearchPersonBadge(badge = person.badge, isSponsored = person.isSponsored)
                                             }
+                                            if (person.bio.isNotBlank()) {
+                                                Text(
+                                                    text = rememberHighlightedText(
+                                                        extractSearchSnippet(person.bio, executedQuery, maxChars = 75),
+                                                        executedQuery,
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1440,11 +1604,19 @@ fun KonexaoFullscreenSearchOverlay(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
-                                                if (selectedMunicipality != "Todos" && selectedMunicipality.isNotBlank() &&
-                                                    person.location.contains(selectedMunicipality, ignoreCase = true)
+                                                if (person.accountNumber.isNotBlank()) {
+                                                    Text(
+                                                        text = "• ${person.accountNumber}",
+                                                        style = MaterialTheme.typography.labelSmall.iosMono(),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                                if (overlayMunicipality != "Todos" && overlayMunicipality.isNotBlank() &&
+                                                    SearchMatchingUtils.matchesRegion(overlayMunicipality, person.location, person.originMunicipality)
                                                 ) {
                                                     Text(
-                                                        text = "• No seu município",
+                                                        text = "• No município",
                                                         style = MaterialTheme.typography.bodySmall.copy(
                                                             fontWeight = FontWeight.SemiBold,
                                                             color = MaterialTheme.colorScheme.primary,
@@ -1593,8 +1765,8 @@ fun KonexaoFullscreenSearchOverlay(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
-                                                if (selectedMunicipality != "Todos" && selectedMunicipality.isNotBlank() &&
-                                                    (product.originMunicipality.equals(selectedMunicipality, ignoreCase = true) || product.targetMunicipality.equals(selectedMunicipality, ignoreCase = true))
+                                                if (overlayMunicipality != "Todos" && overlayMunicipality.isNotBlank() &&
+                                                    SearchMatchingUtils.matchesRegion(overlayMunicipality, product.originMunicipality, product.targetMunicipality)
                                                 ) {
                                                     Text(
                                                         text = "• No seu município",
@@ -1728,7 +1900,7 @@ fun KonexaoFullscreenSearchOverlay(
                             }
                         }
 
-                        if (matchedPeople.isEmpty() && matchedProducts.isEmpty() && matchedPosts.isEmpty()) {
+                        if (!isSearchingRemoteUsers && matchedPeople.isEmpty() && matchedProducts.isEmpty() && matchedPosts.isEmpty()) {
                             item {
                                 Column(
                                     modifier = Modifier
@@ -1751,7 +1923,19 @@ fun KonexaoFullscreenSearchOverlay(
                                         text = "Tente outro termo ou ajuste os filtros de Província e Município. Lojas locais serão notificadas se ninguém tiver este item!",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
                                     )
+                                    if (overlayProvince != "Todas") {
+                                        TextButton(
+                                            onClick = {
+                                                overlayProvince = "Todas"
+                                                overlayMunicipality = "Todos"
+                                            },
+                                            modifier = Modifier.testTag("search_expand_all_angola_button"),
+                                        ) {
+                                            Text("Pesquisar em toda Angola")
+                                        }
+                                    }
                                     if (hasAnyOverlayFilter) {
                                         TextButton(
                                             onClick = resetOverlaySearchAndFilters,

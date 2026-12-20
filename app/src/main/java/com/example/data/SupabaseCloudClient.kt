@@ -277,6 +277,12 @@ class SupabaseCloudClient(
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
+    @Volatile
+    private var cachedPublicSellersDirectory: List<SellerProfileEntity> = emptyList()
+
+    @Volatile
+    private var cachedPublicSellersAtMs: Long = 0L
+
     private fun Request.Builder.withSupabaseHeaders(prefer: String? = null): Request.Builder {
         if (validAnonKey) {
             runCatching {
@@ -314,6 +320,10 @@ class SupabaseCloudClient(
 
     companion object {
         private const val TAG = "SupabaseCloudClient"
+        private const val PUBLIC_SELLERS_SELECT =
+            "device_id,account_number,seller_tier,name,bio,contact,origin_province,origin_municipality,target_province,target_municipality,avatar_path,plan_type,plan_started_at,plan_expires_at,bi_status,connections_count,account_type,marital_status,company_nif,updated_at"
+        private const val PUBLIC_SELLERS_FALLBACK_SELECT =
+            "device_id,account_number,seller_tier,name,bio,origin_province,origin_municipality,target_province,target_municipality,avatar_path,plan_type,plan_started_at,plan_expires_at,bi_status,connections_count,account_type,marital_status,company_nif,updated_at"
         const val SSL_PINNING_ERROR_MESSAGE =
             "Erro de segurança na ligação. Verifique a sua rede Wi-Fi e tente novamente."
 
@@ -1956,19 +1966,115 @@ class SupabaseCloudClient(
                     return@runCatching parseSellerJson(sellerObj).also { ensureAvatarCached(it.avatarPath) }
                 }
             }
-            val req = Request.Builder()
-                .url("$baseUrl/rest/v1/sellers?device_id=eq.$deviceId&limit=1")
+            val encodedDev = java.net.URLEncoder.encode(deviceId.trim(), "UTF-8")
+            val primaryBody = runCatching {
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/sellers?device_id=eq.$encodedDev&limit=1")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) "" else resp.body?.string().orEmpty()
+                }
+            }.getOrDefault("")
+            val primaryArr = runCatching { JSONArray(primaryBody) }.getOrNull()
+            if (primaryArr != null && primaryArr.length() > 0) {
+                return@runCatching parseSellerJson(primaryArr.getJSONObject(0)).also { ensureAvatarCached(it.avatarPath) }
+            }
+            val viewReq = Request.Builder()
+                .url("$baseUrl/rest/v1/public_sellers?select=$PUBLIC_SELLERS_SELECT&device_id=eq.$encodedDev&limit=1")
                 .withSupabaseHeaders()
                 .get()
                 .build()
-            val body = client.newCall(req).execute().use { resp ->
+            val viewBody = client.newCall(viewReq).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
                 resp.body?.string().orEmpty()
             }
-            val arr = JSONArray(body)
-            if (arr.length() == 0) return@runCatching null
-            val o = arr.getJSONObject(0)
-            parseSellerJson(o).also { ensureAvatarCached(it.avatarPath) }
+            val viewArr = JSONArray(viewBody)
+            if (viewArr.length() == 0) return@runCatching null
+            parseSellerJson(viewArr.getJSONObject(0)).also { ensureAvatarCached(it.avatarPath) }
+        }
+    }
+
+    suspend fun searchPublicSellersCloud(
+        query: String,
+        limit: Int = 250,
+    ): Result<List<SellerProfileEntity>> = withContext(Dispatchers.IO) {
+        if (!isConfigured) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        }
+        runCatching {
+            val merged = linkedMapOf<String, SellerProfileEntity>()
+
+            fun mergeRow(seller: SellerProfileEntity) {
+                if (seller.name.isBlank()) return
+                val key = seller.deviceId.trim().ifBlank { seller.name.trim().lowercase() }
+                if (key.isNotBlank() && !merged.containsKey(key)) {
+                    merged[key] = seller
+                }
+            }
+
+            fun fetchFromViewOrTable(queryParams: String): List<SellerProfileEntity> {
+                val viewUrl = "$baseUrl/rest/v1/public_sellers?select=$PUBLIC_SELLERS_SELECT&$queryParams"
+                val viewResp = runCatching {
+                    val req = Request.Builder().url(viewUrl).withSupabaseHeaders().get().build()
+                    client.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) resp.body?.string().orEmpty() else null
+                    }
+                }.getOrNull()
+
+                val rawJson = viewResp ?: run {
+                    val tableUrl = "$baseUrl/rest/v1/sellers?select=$PUBLIC_SELLERS_FALLBACK_SELECT&$queryParams"
+                    val req = Request.Builder().url(tableUrl).withSupabaseHeaders().get().build()
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) throw IllegalStateException("Erro ao pesquisar utilizadores (${resp.code})")
+                        resp.body?.string().orEmpty()
+                    }
+                }
+                if (rawJson.isBlank()) return emptyList()
+                val arr = JSONArray(rawJson)
+                val out = ArrayList<SellerProfileEntity>(arr.length())
+                for (i in 0 until arr.length()) {
+                    out.add(parseSellerJson(arr.getJSONObject(i)))
+                }
+                return out
+            }
+
+            val nowMs = System.currentTimeMillis()
+            val directory = if (cachedPublicSellersDirectory.isNotEmpty() && (nowMs - cachedPublicSellersAtMs) < 60_000L) {
+                cachedPublicSellersDirectory
+            } else {
+                val fetched = runCatching {
+                    fetchFromViewOrTable("order=updated_at.desc&limit=${limit.coerceIn(50, 300)}")
+                }.getOrDefault(emptyList())
+                if (fetched.isNotEmpty()) {
+                    cachedPublicSellersDirectory = fetched
+                    cachedPublicSellersAtMs = nowMs
+                }
+                fetched
+            }
+            directory.forEach(::mergeRow)
+
+            val cleanToken = query
+                .trim()
+                .replace("(", " ")
+                .replace(")", " ")
+                .replace(",", " ")
+                .replace("*", " ")
+                .trim()
+            if (cleanToken.length >= 2) {
+                val firstWord = cleanToken.split(Regex("\\s+")).firstOrNull()?.take(40).orEmpty()
+                if (firstWord.length >= 2) {
+                    val enc = java.net.URLEncoder.encode(firstWord, "UTF-8").replace("+", "%20")
+                    val orFilter = "or=(name.ilike.*$enc*,account_number.ilike.*$enc*,bio.ilike.*$enc*,origin_province.ilike.*$enc*,origin_municipality.ilike.*$enc*)"
+                    val targeted = runCatching {
+                        fetchFromViewOrTable("$orFilter&order=updated_at.desc&limit=120")
+                    }.getOrDefault(emptyList())
+                    targeted.forEach(::mergeRow)
+                }
+            }
+
+            merged.values.toList()
         }
     }
 

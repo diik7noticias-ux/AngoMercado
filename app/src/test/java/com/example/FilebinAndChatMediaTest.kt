@@ -12,7 +12,13 @@ import com.example.util.InputSanitizer
 import com.example.util.PublishAttachmentCodec
 import com.example.util.PublishFileAttachment
 import com.example.util.ShareHelper
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -331,11 +337,215 @@ class FilebinAndChatMediaTest {
     }
 
     @Test
-    fun `filebinUploadHelper validation errors never expose Filebin name to user`() {
+    fun `filebinUploadHelper validation errors never expose external hostnames to user`() {
         val badJson = FilebinUploadHelper.parseAndValidateFilebinResponse("{", 1024L)
         assertTrue(badJson.isFailure)
         val errMsg = badJson.exceptionOrNull()?.message.orEmpty()
         assertFalse("Mensagem de erro não pode mencionar Filebin: $errMsg", errMsg.contains("filebin", ignoreCase = true))
         assertTrue(errMsg.contains("Konexão", ignoreCase = true))
+
+        val scrubbed = FilebinUploadHelper.sanitizeServerErrorText(
+            "Timeout connecting to https://pomf2.lain.la/upload.php via filebin.net and temp.sh",
+        )
+        assertFalse(scrubbed.contains("filebin", ignoreCase = true))
+        assertFalse(scrubbed.contains("pomf2", ignoreCase = true))
+        assertFalse(scrubbed.contains("lain.la", ignoreCase = true))
+        assertFalse(scrubbed.contains("temp.sh", ignoreCase = true))
+        assertFalse(scrubbed.contains("https://", ignoreCase = true))
+        assertTrue(scrubbed.contains("Konexão"))
+    }
+
+    @Test
+    fun `parseAndValidatePomf2Response and parseAndValidateTempShResponse validate payloads safely`() {
+        val pomfJson = """{"success":true,"files":[{"hash":"abc","name":"nota.pdf","url":"https:\/\/pomf2.lain.la\/f\/nota123.pdf","size":2048}]}"""
+        val pomfOk = FilebinUploadHelper.parseAndValidatePomf2Response(pomfJson, 2048L)
+        assertTrue(pomfOk.isSuccess)
+        assertEquals("https://pomf2.lain.la/f/nota123.pdf", pomfOk.getOrNull())
+
+        val pomfMismatch = FilebinUploadHelper.parseAndValidatePomf2Response(pomfJson, 4096L)
+        assertTrue(pomfMismatch.isFailure)
+        assertFalse(pomfMismatch.exceptionOrNull()?.message.orEmpty().contains("pomf", ignoreCase = true))
+
+        val pomfFailed = FilebinUploadHelper.parseAndValidatePomf2Response("""{"success":false}""", 2048L)
+        assertTrue(pomfFailed.isFailure)
+
+        val tempOk = FilebinUploadHelper.parseAndValidateTempShResponse("https://temp.sh/AbCdE/nota.pdf\n")
+        assertTrue(tempOk.isSuccess)
+        assertEquals("https://temp.sh/AbCdE/nota.pdf", tempOk.getOrNull())
+
+        val tempHtml = FilebinUploadHelper.parseAndValidateTempShResponse("<!DOCTYPE html><html></html>")
+        assertTrue(tempHtml.isFailure)
+        assertFalse(tempHtml.exceptionOrNull()?.message.orEmpty().contains("temp.sh", ignoreCase = true))
+    }
+
+    @Test
+    fun `uploadWithCascadeSync falls back silently from filebin 507 to pomf2 and tempSh`() {
+        val tempFile = File.createTempFile("cascade_test_", ".pdf")
+        try {
+            tempFile.writeText("PDF_CONTENT_1234567890")
+            val size = tempFile.length()
+
+            // Cenário 1: Servidor principal devolve HTTP 507 -> Fallback 1 responde com sucesso
+            val attemptedHosts1 = mutableListOf<String>()
+            val clientFallback1 = OkHttpClient.Builder()
+                .addInterceptor(
+                    Interceptor { chain ->
+                        val req = chain.request()
+                        attemptedHosts1 += req.url.host
+                        when (req.url.host) {
+                            "filebin.net" -> Response.Builder()
+                                .request(req)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(507)
+                                .message("Insufficient Storage")
+                                .body("Insufficient storage".toResponseBody("text/plain".toMediaType()))
+                                .build()
+                            "pomf2.lain.la" -> Response.Builder()
+                                .request(req)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .body("""{"success":true,"files":[{"name":"f.pdf","url":"https://pomf2.lain.la/f/ok99.pdf","size":$size}]}""".toResponseBody("application/json".toMediaType()))
+                                .build()
+                            else -> error("Unexpected host ${req.url.host}")
+                        }
+                    },
+                )
+                .build()
+
+            val res1 = FilebinUploadHelper.uploadWithCascadeSync(
+                file = tempFile,
+                mimeType = "application/pdf",
+                client = clientFallback1,
+            )
+            assertTrue(res1.isSuccess)
+            assertEquals("https://pomf2.lain.la/f/ok99.pdf", res1.getOrNull())
+            assertEquals(listOf("filebin.net", "pomf2.lain.la"), attemptedHosts1)
+
+            // Cenário 2: Principal (507) e Fallback 1 (502) falham -> Fallback 2 responde com sucesso
+            val attemptedHosts2 = mutableListOf<String>()
+            val clientFallback2 = OkHttpClient.Builder()
+                .addInterceptor(
+                    Interceptor { chain ->
+                        val req = chain.request()
+                        attemptedHosts2 += req.url.host
+                        when (req.url.host) {
+                            "filebin.net" -> Response.Builder()
+                                .request(req)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(507)
+                                .message("Insufficient Storage")
+                                .body("Insufficient storage".toResponseBody("text/plain".toMediaType()))
+                                .build()
+                            "pomf2.lain.la" -> Response.Builder()
+                                .request(req)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(502)
+                                .message("Bad Gateway")
+                                .body("Bad Gateway".toResponseBody("text/plain".toMediaType()))
+                                .build()
+                            "temp.sh" -> Response.Builder()
+                                .request(req)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .body("https://temp.sh/zz88/cascade.pdf".toResponseBody("text/plain".toMediaType()))
+                                .build()
+                            else -> error("Unexpected host ${req.url.host}")
+                        }
+                    },
+                )
+                .build()
+
+            val res2 = FilebinUploadHelper.uploadWithCascadeSync(
+                file = tempFile,
+                mimeType = "application/pdf",
+                client = clientFallback2,
+            )
+            assertTrue(res2.isSuccess)
+            assertEquals("https://temp.sh/zz88/cascade.pdf", res2.getOrNull())
+            assertEquals(listOf("filebin.net", "pomf2.lain.la", "temp.sh"), attemptedHosts2)
+
+            // Cenário 3: Todos os 3 falham -> erro final sem expor nomes internos
+            val clientAllFail = OkHttpClient.Builder()
+                .addInterceptor(
+                    Interceptor { chain ->
+                        val req = chain.request()
+                        Response.Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(503)
+                            .message("Unavailable")
+                            .body("Down".toResponseBody("text/plain".toMediaType()))
+                            .build()
+                    },
+                )
+                .build()
+            val resAllFail = FilebinUploadHelper.uploadWithCascadeSync(
+                file = tempFile,
+                mimeType = "application/pdf",
+                client = clientAllFail,
+            )
+            assertTrue(resAllFail.isFailure)
+            val errText = resAllFail.exceptionOrNull()?.message.orEmpty()
+            assertTrue(errText.contains("Konexão"))
+            assertFalse(errText.contains("filebin", ignoreCase = true))
+            assertFalse(errText.contains("pomf", ignoreCase = true))
+            assertFalse(errText.contains("temp.sh", ignoreCase = true))
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    @Test
+    fun `downloadFileWithRetry uses POST for tempSh urls and GET for filebin or pomf2 urls`() {
+        assertTrue(FilebinUploadHelper.isTempShDownloadUrl("https://temp.sh/AbC12/voz.m4a"))
+        assertFalse(FilebinUploadHelper.isTempShDownloadUrl("https://pomf2.lain.la/f/voz.m4a"))
+        assertFalse(FilebinUploadHelper.isTempShDownloadUrl("https://filebin.net/b1/voz.m4a"))
+
+        val recordedMethods = mutableListOf<String>()
+        val mockDownloadClient = OkHttpClient.Builder()
+            .addInterceptor(
+                Interceptor { chain ->
+                    val req = chain.request()
+                    recordedMethods += req.method
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .header("Content-Type", "audio/mp4")
+                        .body("AUDIO_BYTES_OK".toResponseBody("audio/mp4".toMediaType()))
+                        .build()
+                },
+            )
+            .build()
+
+        val destTempSh = File.createTempFile("dl_tempsh_", ".m4a")
+        val destPomf2 = File.createTempFile("dl_pomf2_", ".m4a")
+        try {
+            val resTempSh = FilebinUploadHelper.downloadFileWithRetryInternal(
+                url = "https://temp.sh/abc/voz.m4a",
+                destFile = destTempSh,
+                expectedFileName = "voz.m4a",
+                expectedMimeType = "audio/mp4",
+                client = mockDownloadClient,
+            )
+            val resPomf2 = FilebinUploadHelper.downloadFileWithRetryInternal(
+                url = "https://pomf2.lain.la/f/voz.m4a",
+                destFile = destPomf2,
+                expectedFileName = "voz.m4a",
+                expectedMimeType = "audio/mp4",
+                client = mockDownloadClient,
+            )
+            assertTrue(resTempSh.isSuccess)
+            assertTrue(resPomf2.isSuccess)
+            assertEquals("AUDIO_BYTES_OK", destTempSh.readText())
+            assertEquals("AUDIO_BYTES_OK", destPomf2.readText())
+            assertEquals(listOf("POST", "GET"), recordedMethods)
+        } finally {
+            destTempSh.delete()
+            destPomf2.delete()
+        }
     }
 }

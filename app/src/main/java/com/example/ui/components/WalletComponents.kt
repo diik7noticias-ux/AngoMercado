@@ -108,6 +108,8 @@ import com.example.data.SocialFeedPostEntity
 import com.example.data.SponsorScope
 import com.example.data.WalletTransactionEntity
 import com.example.data.WalletTxType
+import com.example.ui.theme.iosMono
+import com.example.ui.theme.iosTabular
 import com.example.util.BiometricAuthHelper
 import com.example.util.FormatUtils
 import com.example.util.PublicationCountdownEngine
@@ -543,7 +545,7 @@ fun UnifiedWalletBody(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = FormatUtils.formatDt(profile?.walletBalanceKz ?: 0L),
-                            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold).iosTabular(),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.testTag("wallet_balance_value"),
                         )
@@ -561,7 +563,7 @@ fun UnifiedWalletBody(
                     ) {
                         Text(
                             text = "••••• DT",
-                            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold).iosTabular(),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         OutlinedButton(
@@ -606,7 +608,7 @@ fun UnifiedWalletBody(
                             )
                             Text(
                                 text = displayAccount,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold).iosMono(),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
@@ -1150,7 +1152,7 @@ fun UnifiedWalletBody(
                             }
                             Text(
                                 text = (if (isCredit) "+" else "-") + FormatUtils.formatDt(kotlin.math.abs(tx.amountKz)),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold).iosTabular(),
                                 color = amountColor,
                             )
                         }

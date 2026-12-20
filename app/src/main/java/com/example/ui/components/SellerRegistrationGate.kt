@@ -113,6 +113,7 @@ import com.example.data.SellerProfileExtras
 import com.example.data.SellerProfileExtrasStore
 import com.example.data.SellerRecoverySqlOutcome
 import com.example.data.SellerTier
+import com.example.ui.theme.iosMono
 import com.example.util.InputSanitizer
 import java.io.File
 import java.time.DateTimeException
@@ -719,14 +720,14 @@ private fun SellerAuthFlowContent(
 
                     if (loginMode == "PIN") {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            AuthUppercaseFieldLabel(text = "PIN DE ACESSO (6 DÍGITOS)", required = false)
+                            AuthUppercaseFieldLabel(text = "PIN DE ACESSO (6 A 8 DÍGITOS)", required = false)
                             OutlinedTextField(
                                 value = loginPinInput,
                                 onValueChange = {
                                     loginPinInput = InputSanitizer.sanitizeDigits(it, InputSanitizer.MAX_SELLER_PIN)
                                     errorMessage = null
                                 },
-                                placeholder = { Text("••••••") },
+                                placeholder = { Text("6 a 8 dígitos") },
                                 singleLine = true,
                                 shape = RoundedCornerShape(16.dp),
                                 colors = authOutlinedTextFieldColors(),
@@ -1644,14 +1645,14 @@ private fun SellerAuthFlowContent(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AuthUppercaseFieldLabel(text = "CRIAR PIN DE ACESSO (6 DÍGITOS)", required = true)
+                        AuthUppercaseFieldLabel(text = "CRIAR PIN DE ACESSO (6 A 8 DÍGITOS)", required = true)
                         OutlinedTextField(
                             value = personalPin,
                             onValueChange = {
                                 personalPin = InputSanitizer.sanitizeDigits(it, InputSanitizer.MAX_SELLER_PIN)
                                 errorMessage = null
                             },
-                            placeholder = { Text("••••••") },
+                            placeholder = { Text("6 a 8 dígitos") },
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
                             colors = authOutlinedTextFieldColors(),
@@ -1679,7 +1680,7 @@ private fun SellerAuthFlowContent(
                                 confirmPersonalPin = InputSanitizer.sanitizeDigits(it, InputSanitizer.MAX_SELLER_PIN)
                                 errorMessage = null
                             },
-                            placeholder = { Text("••••••") },
+                            placeholder = { Text("Repita o PIN (6 a 8 dígitos)") },
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
                             colors = authOutlinedTextFieldColors(),
@@ -1833,7 +1834,7 @@ private fun SellerAuthFlowContent(
                         Text(text = "O seu Código de Acesso Master:", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             text = registeredAccessCode,
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold).iosMono(),
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.testTag("reg_success_master_code"),
                         )

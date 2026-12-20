@@ -1275,4 +1275,20 @@ class ExampleUnitTest {
         assertTrue(filter.matchesSocialItem(postWithAttachmentToken, filter.HUMOR, null))
         assertTrue(filter.matchesSocialItem(personalResidencePost, filter.DEBATE, null))
     }
+
+    @Test
+    fun searchMatchingUtils_handlesAccentsMultiWordTokensAndHighlightRanges() {
+        val utils = com.example.util.SearchMatchingUtils
+
+        assertEquals("joao antonio silva", utils.normalizeForSearch("  João   António Silva "))
+        assertTrue(utils.matchesQueryTokens("Joao", "João Sebastião", "Benguela"))
+        assertTrue(utils.matchesQueryTokens("joao benguela", "João Sebastião", "Lobito, Benguela"))
+        assertTrue(utils.matchesQueryTokens("am-5544", "Maria", "AM-554412", "Luanda"))
+        assertFalse(utils.matchesQueryTokens("joao huambo", "João Sebastião", "Lobito, Benguela"))
+        assertTrue(utils.matchesRegion("Huila", "Lubango, Huíla"))
+
+        val ranges = utils.findHighlightRanges("João António", "joao")
+        assertEquals(listOf(0..3), ranges)
+        assertEquals("João", "João António".substring(ranges.first().first, ranges.first().last + 1))
+    }
 }

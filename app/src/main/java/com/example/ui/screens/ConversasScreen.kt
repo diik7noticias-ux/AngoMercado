@@ -82,6 +82,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -119,8 +120,11 @@ import com.example.util.ChatFileHelper
 import com.example.util.FilebinUploadHelper
 import com.example.util.FormatUtils
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class PendingChatAttachment(
     val displayName: String,
@@ -1012,6 +1016,7 @@ private fun TextChatThreadPane(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     var draftText by remember { mutableStateOf("") }
     var replyTarget by remember { mutableStateOf<ChatMessageEntity?>(null) }
     var editingMessage by remember { mutableStateOf<ChatMessageEntity?>(null) }
@@ -1117,42 +1122,104 @@ private fun TextChatThreadPane(
         isAudioBuffering = true
         audioPositionMs = 0
         audioDurationMs = audio.durationSec * 1000
-        try {
-            val mp = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .build(),
-                )
-                setDataSource(
-                    context,
-                    Uri.parse(audio.url),
-                    mapOf(
-                        "Cookie" to "verified=true",
-                        "User-Agent" to "Mozilla/5.0",
-                    ),
-                )
-                setOnPreparedListener { prepared ->
-                    isAudioBuffering = false
-                    if (prepared.duration > 0) audioDurationMs = prepared.duration
-                    prepared.start()
-                    isAudioPlaying = true
+
+        fun startPreparedPlayerFromLocalPath(localPath: String) {
+            try {
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .build(),
+                    )
+                    setDataSource(localPath)
+                    setOnPreparedListener { prepared ->
+                        isAudioBuffering = false
+                        if (prepared.duration > 0) audioDurationMs = prepared.duration
+                        prepared.start()
+                        isAudioPlaying = true
+                    }
+                    setOnCompletionListener {
+                        stopAudioPlayback()
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        stopAudioPlayback()
+                        Toast.makeText(context, "Não foi possível reproduzir o áudio.", Toast.LENGTH_SHORT).show()
+                        true
+                    }
+                    prepareAsync()
                 }
-                setOnCompletionListener {
-                    stopAudioPlayback()
-                }
-                setOnErrorListener { _, _, _ ->
-                    stopAudioPlayback()
-                    Toast.makeText(context, "Não foi possível reproduzir o áudio.", Toast.LENGTH_SHORT).show()
-                    true
-                }
-                prepareAsync()
+                mediaPlayerRef.value = mp
+            } catch (e: Exception) {
+                stopAudioPlayback()
+                Toast.makeText(context, "Erro ao carregar áudio: ${e.message ?: "falha"}", Toast.LENGTH_SHORT).show()
             }
-            mediaPlayerRef.value = mp
-        } catch (e: Exception) {
-            stopAudioPlayback()
-            Toast.makeText(context, "Erro ao carregar áudio: ${e.message ?: "falha"}", Toast.LENGTH_SHORT).show()
+        }
+
+        val trimmedUrl = audio.url.trim()
+        val isHttpAudio = trimmedUrl.startsWith("http://", ignoreCase = true) ||
+            trimmedUrl.startsWith("https://", ignoreCase = true)
+        if (!isHttpAudio) {
+            try {
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .build(),
+                    )
+                    setDataSource(context, Uri.parse(trimmedUrl))
+                    setOnPreparedListener { prepared ->
+                        isAudioBuffering = false
+                        if (prepared.duration > 0) audioDurationMs = prepared.duration
+                        prepared.start()
+                        isAudioPlaying = true
+                    }
+                    setOnCompletionListener {
+                        stopAudioPlayback()
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        stopAudioPlayback()
+                        Toast.makeText(context, "Não foi possível reproduzir o áudio.", Toast.LENGTH_SHORT).show()
+                        true
+                    }
+                    prepareAsync()
+                }
+                mediaPlayerRef.value = mp
+            } catch (e: Exception) {
+                stopAudioPlayback()
+                Toast.makeText(context, "Erro ao carregar áudio: ${e.message ?: "falha"}", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+
+        val audioCacheDir = File(context.cacheDir, "chat_audio_cache").apply { mkdirs() }
+        val ext = audio.fileName.substringAfterLast('.', "m4a").ifBlank { "m4a" }
+        val cachedAudioFile = File(audioCacheDir, "audio_${trimmedUrl.hashCode().toUInt()}.$ext")
+        if (cachedAudioFile.exists() &&
+            cachedAudioFile.length() > 0L &&
+            !FilebinUploadHelper.isHtmlInterstitialFile(cachedAudioFile, audio.fileName.ifBlank { "audio.m4a" })
+        ) {
+            startPreparedPlayerFromLocalPath(cachedAudioFile.absolutePath)
+            return
+        }
+
+        coroutineScope.launch {
+            val downloadResult = withContext(Dispatchers.IO) {
+                FilebinUploadHelper.downloadFileWithRetry(
+                    url = trimmedUrl,
+                    destFile = cachedAudioFile,
+                    expectedFileName = audio.fileName.ifBlank { "audio.m4a" },
+                    expectedMimeType = "audio/mp4",
+                )
+            }
+            if (playingMessageId != messageId) return@launch
+            downloadResult.onSuccess { localFile ->
+                startPreparedPlayerFromLocalPath(localFile.absolutePath)
+            }.onFailure {
+                stopAudioPlayback()
+                Toast.makeText(context, "Não foi possível reproduzir o áudio.", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

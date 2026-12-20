@@ -165,6 +165,7 @@ import com.example.ui.components.SellerAuthDialog
 import com.example.ui.components.UnifiedMyAdsSection
 import com.example.ui.components.UnifiedWalletBody
 import com.example.ui.components.WalletTopUpSection
+import com.example.ui.theme.iosTabular
 import com.example.util.FormatUtils
 import com.example.util.InputSanitizer
 import java.io.File
@@ -534,7 +535,7 @@ fun MenuScreen(
                                 )
                                 Text(
                                     text = if (biometricTxRequired) "•••• DT" else FormatUtils.formatDt(sellerProfile.walletBalanceKz),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold).iosTabular(),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                             }

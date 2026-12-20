@@ -1001,6 +1001,34 @@ class ProductRepository(
         return null
     }
 
+    suspend fun searchPublicSellers(query: String): List<SellerProfileEntity> {
+        val merged = linkedMapOf<String, SellerProfileEntity>()
+        sellerProfileDao.getProfileSnapshot()?.let { self ->
+            if (self.name.isNotBlank()) {
+                val key = self.deviceId.trim().ifBlank { self.name.trim().lowercase() }
+                merged[key] = self
+            }
+        }
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud != null) {
+            cloud.searchPublicSellersCloud(query).getOrNull()?.forEach { seller ->
+                if (seller.name.isNotBlank()) {
+                    val key = seller.deviceId.trim().ifBlank { seller.name.trim().lowercase() }
+                    if (!merged.containsKey(key)) {
+                        merged[key] = seller
+                    }
+                }
+            }
+        }
+        return merged.values.toList()
+    }
+
+    suspend fun ensureSellerAvatarCached(avatarPath: String) {
+        val clean = avatarPath.trim()
+        if (clean.isBlank()) return
+        cloudClient?.takeIf { it.isConfigured }?.ensureAvatarCached(clean)
+    }
+
     suspend fun transferDtToAccount(
         recipientAccount: String,
         amountDt: Long,

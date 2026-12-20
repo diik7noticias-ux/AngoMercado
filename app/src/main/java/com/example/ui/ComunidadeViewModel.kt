@@ -547,6 +547,69 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun openDirectChatWithAuthor(
+        peerId: String,
+        peerName: String,
+        peerPhone: String = "",
+        peerAvatar: String = "",
+        peerBadge: String = "",
+        isCommercial: Boolean = false,
+        isSeed: Boolean = false,
+        onAuthRequired: () -> Unit = {},
+        onOpened: (ChatConversationEntity) -> Unit,
+    ) {
+        viewModelScope.launch {
+            if (isSeed) {
+                container.emitFeedbackSuspend("Este perfil editorial não aceita mensagens privadas.")
+                return@launch
+            }
+            val profile = repository.getSellerProfile()
+            if (profile == null || profile.name.isBlank()) {
+                container.emitFeedbackSuspend("Entre ou crie a sua conta para iniciar conversas na Konexão.")
+                onAuthRequired()
+                return@launch
+            }
+            val myDeviceId = profile.deviceId.trim()
+            val matchedConn = connectionsState.value.firstOrNull { conn ->
+                conn.status == ConnectionStatus.ACCEPTED &&
+                    ChatIdentityHelper.isSameParticipant(
+                        aId = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, myDeviceId).orEmpty(),
+                        aPhone = conn.peerPhone,
+                        aName = conn.peerName,
+                        bId = peerId,
+                        bPhone = peerPhone,
+                        bName = peerName,
+                    )
+            }
+            if (!isCommercial && matchedConn == null) {
+                container.emitFeedbackSuspend("Conecte-se com $peerName para iniciar uma conversa privada.")
+                return@launch
+            }
+            runCatching {
+                socialChatRepository.openOrCreateTextConversation(
+                    contextType = if (isCommercial) ChatContextType.COMMERCIAL else ChatContextType.PERSONAL,
+                    contextTitle = "",
+                    peerId = peerId,
+                    peerName = peerName.ifBlank { "Utilizador" },
+                    peerPhone = peerPhone.ifBlank { matchedConn?.peerPhone.orEmpty() },
+                    peerAvatar = peerAvatar,
+                    peerAccountType = if (isCommercial) AccountType.STORE else AccountType.PERSON,
+                    peerBadge = peerBadge,
+                    initialSystemHint = "Conversa iniciada",
+                )
+            }.onSuccess { conv ->
+                onOpened(conv)
+            }.onFailure { err ->
+                if (err is ChatAuthRequiredException) {
+                    container.emitFeedbackSuspend(err.message ?: "Entre na sua conta para iniciar conversas.")
+                    onAuthRequired()
+                } else {
+                    container.emitFeedbackSuspend(err.message ?: "Não foi possível abrir a conversa.")
+                }
+            }
+        }
+    }
+
     fun markConversationRead(conversationId: String) {
         viewModelScope.launch {
             socialChatRepository.markConversationRead(conversationId)

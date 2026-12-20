@@ -19,6 +19,7 @@ import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -558,12 +559,15 @@ object ChatFileHelper {
             val tempFile = File(downloadDir, "$safeName.${System.currentTimeMillis()}.part")
             try {
                 fun executeDownloadAttempt(): Boolean {
-                    val request = Request.Builder()
+                    val requestBuilder = Request.Builder()
                         .url(url)
                         .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-                        .addHeader("Accept", "application/octet-stream")
-                        .get()
-                        .build()
+                        .addHeader("Accept", "application/octet-stream, */*")
+                    val request = if (FilebinUploadHelper.isTempShDownloadUrl(url)) {
+                        requestBuilder.post(ByteArray(0).toRequestBody(null)).build()
+                    } else {
+                        requestBuilder.get().build()
+                    }
 
                     downloadHttpClient.newCall(request).execute().use { response ->
                         if (!response.isSuccessful) return false
