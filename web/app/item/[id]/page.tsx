@@ -6,12 +6,14 @@ import {
   Bot,
   CheckCircle2,
   Eye,
-  Flame,
   MapPin,
   MessageCircle,
+  Phone,
+  Smile,
   Zap,
 } from "lucide-react";
 import APKActionButton from "@/components/APKActionButton";
+import CommentsTriggerButton from "@/components/CommentsTriggerButton";
 import ProductGallery from "@/components/ProductGallery";
 import ShareButton from "@/components/ShareButton";
 import { SmartAvatar } from "@/components/SmartImage";
@@ -19,8 +21,8 @@ import {
   buildWhatsAppUrl,
   cleanProductDescription,
   extractUnifiedItemMedia,
-  formatDateLabel,
   formatKwanza,
+  formatRelativeTime,
   getUnifiedItemAuthorAvatar,
   getUnifiedItemLocation,
   getUnifiedItemPrice,
@@ -102,6 +104,7 @@ export default async function UnifiedItemDetailPage({
   }
 
   const isProduct = isProductItem(item);
+  const itemKind = isProduct ? "product" : "post";
   const sellerLookupIdentifier =
     item.author_id?.trim() ||
     (isCommercialAccount(item.account_type) ? item.seller_contact?.trim() || "" : "");
@@ -110,7 +113,7 @@ export default async function UnifiedItemDetailPage({
     sellerLookupIdentifier
       ? fetchSellerByIdentifier(sellerLookupIdentifier)
       : Promise.resolve({ seller: null, matchedBy: null }),
-    fetchCommentsForItem(item.id, isProduct ? "product" : "post", 60),
+    fetchCommentsForItem(item.id, itemKind, 60),
   ]);
 
   const seller = sellerLookup.seller;
@@ -148,62 +151,98 @@ export default async function UnifiedItemDetailPage({
     ? `/perfil/${encodeURIComponent(profileIdentifier)}`
     : null;
 
-  const commentsSection = (
-    <section
-      id="comentarios"
-      className="scroll-mt-24 rounded-2xl border border-white/10 bg-konexao-surface p-5 sm:p-6"
-    >
+  const commentsCount = Math.max(comments.length, item.comments_count ?? 0);
+  const reactionsCount = (item.likes_count ?? 0) + (item.fires_count ?? 0);
+
+  const commentsPreview = (
+    <section className="rounded-2xl border border-white/10 bg-konexao-surface p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
         <h2 className="text-lg font-extrabold text-white">
-          Comentários ({comments.length})
+          Comentários ({commentsCount})
         </h2>
-        <APKActionButton
-          context="chat"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-konexao-primary transition hover:underline"
+        <CommentsTriggerButton
+          itemId={item.id}
+          kind={itemKind}
+          commentsCount={commentsCount}
+          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/20 px-4 text-xs font-semibold text-slate-100 transition hover:border-konexao-primary hover:bg-konexao-primary/15"
         >
-          <span>Comentar no app Konexão</span>
-        </APKActionButton>
+          <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Comentar</span>
+        </CommentsTriggerButton>
       </div>
 
       {comments.length === 0 ? (
         <p className="mt-4 text-sm text-slate-400">
-          {isProduct
-            ? "Ainda não há comentários neste anúncio."
-            : "Ainda não há comentários nesta publicação."}
+          Ainda não há comentários nesta publicação.
         </p>
       ) : (
-        <ul className="mt-4 space-y-3">
-          {comments.map((c) => {
-            const dateText = formatDateLabel(c.created_at);
-            return (
-              <li
-                key={c.id}
-                className={`rounded-2xl border border-white/10 bg-black/25 p-4 ${
-                  c.parent_comment_id ? "ml-4 border-konexao-primary/30 sm:ml-8" : ""
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-white sm:text-sm">
-                      {c.author_name}
-                    </span>
-                    {c.is_reply && (
-                      <span className="rounded-full bg-konexao-primary/20 px-2 py-0.5 text-[10px] font-bold text-indigo-300">
-                        Resposta
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-[11px] text-slate-400">
-                    {[c.author_location, dateText].filter(Boolean).join(" · ")}
+        <div className="mt-4 space-y-3">
+          {comments.slice(0, 3).map((c) => (
+            <div
+              key={c.id}
+              className="flex gap-3 rounded-2xl border border-white/10 bg-black/25 p-3.5"
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-konexao-primary/25 text-xs font-bold text-white">
+                <SmartAvatar name={c.author_name || "U"} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-xs font-bold text-white sm:text-sm">
+                    {c.author_name}
+                  </span>
+                  <span className="shrink-0 text-[11px] text-slate-400">
+                    {formatRelativeTime(c.created_at)}
                   </span>
                 </div>
-                <p className="mt-1.5 text-sm leading-relaxed text-slate-200">{c.text}</p>
-              </li>
-            );
-          })}
-        </ul>
+                <p className="mt-1 text-sm leading-relaxed text-slate-200">{c.text}</p>
+              </div>
+            </div>
+          ))}
+
+          {comments.length > 3 && (
+            <CommentsTriggerButton
+              itemId={item.id}
+              kind={itemKind}
+              commentsCount={commentsCount}
+              className="inline-flex min-h-[40px] w-full items-center justify-center rounded-xl border border-white/15 bg-white/5 px-4 text-xs font-semibold text-indigo-300 transition hover:border-konexao-primary hover:bg-konexao-primary/15"
+            >
+              Ver todos os {commentsCount} comentários
+            </CommentsTriggerButton>
+          )}
+        </div>
       )}
     </section>
+  );
+
+  const badgePills = (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {isCommercial ? (
+        <span className="inline-flex items-center rounded-md border border-orange-500/30 bg-orange-500/20 px-2.5 py-0.5 text-[11px] font-bold text-orange-400">
+          Loja Oficial
+        </span>
+      ) : (
+        isVerified && (
+          <span className="inline-flex items-center rounded-md border border-blue-500/30 bg-blue-500/20 px-2.5 py-0.5 text-[11px] font-bold text-blue-400">
+            Verificado
+          </span>
+        )
+      )}
+      {isHighlighted && (
+        <span
+          className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/20 px-2 py-0.5 text-[11px] font-bold text-amber-400"
+          title="Publicação em destaque"
+        >
+          <Zap className="h-3 w-3" aria-hidden="true" />
+          Destaque
+        </span>
+      )}
+      {item.is_seed && (
+        <span className="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/20 px-2.5 py-0.5 text-[11px] font-bold text-indigo-400">
+          <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+          Agente IA
+        </span>
+      )}
+    </div>
   );
 
   if (isProduct) {
@@ -213,7 +252,7 @@ export default async function UnifiedItemDetailPage({
     const whatsappUrl = isCommercial
       ? buildWhatsAppUrl(
           commercialContact,
-          `Olá! Vi "${item.title}" (${priceText}) na Konexão.`
+          `Olá, vi o seu anúncio no Konexão: ${item.title}`
         )
       : null;
 
@@ -280,26 +319,56 @@ export default async function UnifiedItemDetailPage({
                     Procura-se
                   </span>
                 )}
-                {isHighlighted && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/90 px-3 py-1 text-xs font-extrabold text-slate-950">
-                    <Zap className="h-3 w-3" aria-hidden="true" />
-                    Destaque
-                  </span>
-                )}
                 {item.is_negotiable && !item.price_on_request && priceValue > 0 && (
                   <span className="rounded-full border border-konexao-accent/40 bg-konexao-accent/15 px-3 py-1 text-xs font-bold text-konexao-accent">
                     Negociável
                   </span>
                 )}
+                {badgePills}
               </div>
 
               <h1 className="mt-4 text-2xl font-extrabold leading-tight text-white">
                 {item.title}
               </h1>
 
-              <p className="mt-3 text-2xl font-black text-konexao-accent sm:text-3xl">
-                {priceText}
-              </p>
+              {item.price_on_request ? (
+                <span className="mt-3 inline-flex rounded-full bg-amber-500/20 px-3 py-1 text-base font-extrabold text-amber-400">
+                  Sob consulta
+                </span>
+              ) : (
+                <p className="mt-3 text-2xl font-black text-konexao-accent sm:text-3xl">
+                  {priceText}
+                </p>
+              )}
+
+              {/* Botão Contactar grande abaixo do título/preço para STORE/COMPANY */}
+              <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+                {isCommercial && whatsappUrl ? (
+                  <a
+                    href={whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-orange-500 px-5 py-3 text-sm font-extrabold text-white shadow-lg shadow-orange-500/20 transition hover:bg-orange-400"
+                  >
+                    <Phone className="h-4 w-4" aria-hidden="true" />
+                    <span>Contactar</span>
+                  </a>
+                ) : (
+                  <APKActionButton
+                    context="chat"
+                    className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-konexao-accent px-5 py-3 text-sm font-extrabold text-slate-950 shadow-lg shadow-konexao-accent/20 transition hover:brightness-110"
+                  >
+                    <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                    <span>{isWanted ? "Responder no app" : "Conversar"}</span>
+                  </APKActionButton>
+                )}
+
+                <ShareButton
+                  title={`${item.title} — ${priceText}`}
+                  text={cleanDesc.slice(0, 120)}
+                  className="min-h-[48px]"
+                />
+              </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-slate-300 sm:text-sm">
                 <span className="inline-flex items-center gap-1">
@@ -308,8 +377,17 @@ export default async function UnifiedItemDetailPage({
                 </span>
                 <span className="inline-flex items-center gap-1 text-slate-400">
                   <Eye className="h-4 w-4" aria-hidden="true" />
-                  {item.views_count ?? 0} visualizações
+                  {item.views_count ?? 0}
                 </span>
+                <CommentsTriggerButton
+                  itemId={item.id}
+                  kind="product"
+                  commentsCount={commentsCount}
+                  className="inline-flex items-center gap-1 font-semibold text-slate-200 transition hover:text-konexao-primary"
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                  <span>Comentar ({commentsCount})</span>
+                </CommentsTriggerButton>
               </div>
 
               <div className="mt-5 border-t border-white/10 pt-5">
@@ -319,42 +397,6 @@ export default async function UnifiedItemDetailPage({
                 <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-200">
                   {cleanDesc || "Sem descrição adicional fornecida pelo anunciante."}
                 </p>
-              </div>
-
-              <div className="mt-6 space-y-2.5">
-                <div className="flex flex-col gap-2.5 sm:flex-row">
-                  {isCommercial && whatsappUrl ? (
-                    <a
-                      href={whatsappUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-konexao-accent px-5 py-3 text-sm font-extrabold text-slate-950 shadow-lg shadow-konexao-accent/20 transition hover:brightness-110"
-                    >
-                      <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                      <span>WhatsApp</span>
-                    </a>
-                  ) : (
-                    <APKActionButton
-                      context="chat"
-                      className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-konexao-accent px-5 py-3 text-sm font-extrabold text-slate-950 shadow-lg shadow-konexao-accent/20 transition hover:brightness-110"
-                    >
-                      <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                      <span>{isWanted ? "Responder no app" : "Conversar"}</span>
-                    </APKActionButton>
-                  )}
-
-                  <ShareButton
-                    title={`${item.title} — ${priceText}`}
-                    text={cleanDesc.slice(0, 120)}
-                    className="min-h-[48px]"
-                  />
-                </div>
-
-                {!isCommercial && (
-                  <p className="text-center text-xs text-slate-400">
-                    Para proteger a privacidade, o contacto direto ocorre no app Konexão.
-                  </p>
-                )}
               </div>
             </div>
 
@@ -375,10 +417,10 @@ export default async function UnifiedItemDetailPage({
                       {authorName}
                     </p>
                     {isVerified && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[11px] font-bold text-sky-300">
-                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                        Verificado
-                      </span>
+                      <CheckCircle2
+                        className="h-4 w-4 shrink-0 text-blue-400"
+                        aria-label="Conta Verificada"
+                      />
                     )}
                   </div>
 
@@ -407,7 +449,7 @@ export default async function UnifiedItemDetailPage({
           </div>
         </div>
 
-        <div className="mt-8">{commentsSection}</div>
+        <div className="mt-8">{commentsPreview}</div>
       </div>
     );
   }
@@ -423,7 +465,7 @@ export default async function UnifiedItemDetailPage({
           <h2 className="text-base font-extrabold text-white sm:text-lg">{authorName}</h2>
           {isVerified && (
             <CheckCircle2
-              className="h-4 w-4 text-sky-400"
+              className="h-4 w-4 text-blue-400"
               aria-label="Conta Verificada"
             />
           )}
@@ -473,20 +515,7 @@ export default async function UnifiedItemDetailPage({
             authorBlock
           )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            {isHighlighted && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/90 px-3 py-1 text-xs font-extrabold text-slate-950">
-                <Zap className="h-3 w-3" aria-hidden="true" />
-                Destaque
-              </span>
-            )}
-            {(item.is_seed || item.author_badge || item.category) && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/40 bg-indigo-500/15 px-3 py-1 text-xs font-semibold text-indigo-300">
-                {item.is_seed && <Bot className="h-3.5 w-3.5" aria-hidden="true" />}
-                {item.is_seed ? "Agente IA" : item.author_badge || item.category}
-              </span>
-            )}
-          </div>
+          {badgePills}
         </div>
 
         {item.title && (
@@ -509,41 +538,38 @@ export default async function UnifiedItemDetailPage({
           {cleanDesc}
         </div>
 
-        <div className="mt-7 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-5 text-xs text-slate-400 sm:text-sm">
-          <div className="flex flex-wrap items-center gap-4">
-            <span className="inline-flex items-center gap-1 font-semibold text-white">
-              <Flame className="h-4 w-4 text-amber-400" aria-hidden="true" />
-              {(item.likes_count ?? 0) + (item.fires_count ?? 0)} reações
-            </span>
-            <a
-              href="#comentarios"
-              className="inline-flex items-center gap-1 font-semibold text-white transition hover:text-konexao-primary"
-            >
-              <MessageCircle className="h-4 w-4" aria-hidden="true" />
-              {item.comments_count ?? comments.length} comentários
-            </a>
+        <div className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5 text-xs text-slate-400 sm:text-sm">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1 font-semibold text-white">
               <Eye className="h-4 w-4" aria-hidden="true" />
-              {item.views_count ?? 0} visualizações
+              {item.views_count ?? 0}
             </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <ShareButton
-              title={item.title || `Publicação de ${authorName}`}
-              text={cleanDesc.slice(0, 120)}
-            />
+            <CommentsTriggerButton
+              itemId={item.id}
+              kind="post"
+              commentsCount={commentsCount}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/20 px-3.5 text-xs font-semibold text-slate-100 transition hover:border-konexao-primary hover:bg-konexao-primary/15"
+            >
+              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Comentar ({commentsCount})</span>
+            </CommentsTriggerButton>
             <APKActionButton
               context="chat"
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-konexao-primary px-5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-konexao-primary/25 transition hover:brightness-110 sm:text-sm"
+              className="inline-flex min-h-[38px] items-center gap-1 rounded-full px-3 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
             >
-              Ver no app
+              <Smile className="h-4 w-4 text-amber-400" aria-hidden="true" />
+              <span>Reagir{reactionsCount > 0 ? ` ${reactionsCount}` : ""}</span>
             </APKActionButton>
           </div>
+
+          <ShareButton
+            title={item.title || `Publicação de ${authorName}`}
+            text={cleanDesc.slice(0, 120)}
+          />
         </div>
       </article>
 
-      <div className="mt-6">{commentsSection}</div>
+      <div className="mt-6">{commentsPreview}</div>
     </div>
   );
 }

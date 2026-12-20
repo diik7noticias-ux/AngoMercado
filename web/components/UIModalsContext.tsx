@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { Share } from "lucide-react";
+import type { UnifiedItemKind } from "@/lib/format";
 import APKRequiredModal, { APKRequiredContext } from "./APKRequiredModal";
 import LoginModal from "./LoginModal";
 
@@ -27,6 +28,13 @@ interface AuthUser {
   avatarPath: string;
 }
 
+export interface CommentsSheetState {
+  open: boolean;
+  itemId: string;
+  kind: UnifiedItemKind;
+  commentsCount: number;
+}
+
 interface UIModalsContextValue {
   // PWA
   isInstalled: boolean;
@@ -43,6 +51,14 @@ interface UIModalsContextValue {
   closeLoginModal: () => void;
   onLoginSuccessHandler: ((user: AuthUser) => void) | null;
   setLoginSuccessHandler: (fn: ((user: AuthUser) => void) | null) => void;
+  // Comments bottom sheet
+  commentsSheet: CommentsSheetState;
+  openCommentsSheet: (payload: {
+    itemId: string;
+    kind: UnifiedItemKind;
+    commentsCount: number;
+  }) => void;
+  closeCommentsSheet: () => void;
 }
 
 const UIModalsContext = createContext<UIModalsContextValue | null>(null);
@@ -58,6 +74,13 @@ export function UIModalsProvider({ children }: { children: React.ReactNode }) {
 
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [loginHandler, setLoginHandler] = useState<((user: AuthUser) => void) | null>(null);
+
+  const [commentsSheet, setCommentsSheet] = useState<CommentsSheetState>({
+    open: false,
+    itemId: "",
+    kind: "post",
+    commentsCount: 0,
+  });
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -120,6 +143,22 @@ export function UIModalsProvider({ children }: { children: React.ReactNode }) {
     setLoginHandler(() => fn);
   }, []);
 
+  const openCommentsSheet = useCallback(
+    (payload: { itemId: string; kind: UnifiedItemKind; commentsCount: number }) => {
+      setCommentsSheet({
+        open: true,
+        itemId: payload.itemId,
+        kind: payload.kind,
+        commentsCount: payload.commentsCount,
+      });
+    },
+    []
+  );
+
+  const closeCommentsSheet = useCallback(() => {
+    setCommentsSheet((prev) => ({ ...prev, open: false }));
+  }, []);
+
   return (
     <UIModalsContext.Provider
       value={{
@@ -135,6 +174,9 @@ export function UIModalsProvider({ children }: { children: React.ReactNode }) {
         closeLoginModal,
         onLoginSuccessHandler: loginHandler,
         setLoginSuccessHandler,
+        commentsSheet,
+        openCommentsSheet,
+        closeCommentsSheet,
       }}
     >
       {children}

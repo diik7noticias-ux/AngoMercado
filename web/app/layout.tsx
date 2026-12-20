@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Footer from "@/components/Footer";
+import GlobalCommentsSheet from "@/components/GlobalCommentsSheet";
 import Header from "@/components/Header";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import { UIModalsProvider } from "@/components/UIModalsContext";
@@ -54,6 +55,7 @@ export default function RootLayout({
             <Header />
             <main className="flex-1">{children}</main>
             <Footer />
+            <GlobalCommentsSheet />
           </AuthProvider>
         </UIModalsProvider>
       </body>

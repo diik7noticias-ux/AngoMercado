@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, FilterX } from "lucide-react";
 import FeedSidebar from "@/components/FeedSidebar";
 import ProvinceSelect from "@/components/ProvinceSelect";
 import UnifiedFeedList from "@/components/UnifiedFeedList";
@@ -45,6 +45,7 @@ export default async function CategoryPage({
   const activeLabel = resolvedCategory || "Tudo";
   const activeSlug = resolvedCategory ? slugFromCategory(resolvedCategory) : "tudo";
   const activeProvince = searchParams?.provincia?.trim() || "Todas";
+  const hasActiveFilter = activeSlug !== "tudo" || activeProvince !== "Todas";
   const parsedLimit = Number.parseInt(searchParams?.limit || "", 10);
   const currentLimit = Number.isFinite(parsedLimit)
     ? Math.max(PAGE_SIZE, Math.min(parsedLimit, MAX_LIMIT))
@@ -117,6 +118,15 @@ export default async function CategoryPage({
             aria-label="Categorias"
             className="no-scrollbar mb-4 flex items-center gap-2 overflow-x-auto px-3 pb-1 lg:hidden"
           >
+            {hasActiveFilter && (
+              <Link
+                href="/"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/15 px-3.5 py-1.5 text-xs font-bold text-rose-300 transition hover:bg-rose-500/25"
+              >
+                <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Limpar filtro</span>
+              </Link>
+            )}
             {UNIFIED_CATEGORY_OPTIONS.map((cat) => {
               const isSelected = activeSlug === cat.slug;
               return (

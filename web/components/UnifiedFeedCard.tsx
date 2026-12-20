@@ -1,11 +1,19 @@
+"use client";
+
 import Link from "next/link";
+import { useState } from "react";
 import {
   Bot,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   Eye,
-  Flame,
   MapPin,
   MessageCircle,
+  Phone,
+  Smile,
+  Users,
   Zap,
 } from "lucide-react";
 import {
@@ -14,6 +22,7 @@ import {
   cleanProductDescription,
   extractUnifiedItemMedia,
   formatKwanza,
+  formatRelativeTime,
   getUnifiedItemAuthorAvatar,
   getUnifiedItemLocation,
   getUnifiedItemPrice,
@@ -25,18 +34,22 @@ import {
 import APKActionButton from "./APKActionButton";
 import CardActionsMenu from "./CardActionsMenu";
 import { SmartAvatar, SmartImage } from "./SmartImage";
+import { useUIModals } from "./UIModalsContext";
 
 interface UnifiedFeedCardProps {
   item: UnifiedFeedItem;
 }
 
 export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
+  const { openCommentsSheet, openApkModal } = useUIModals();
+  const [expanded, setExpanded] = useState(false);
+
   const isProduct = isProductItem(item);
   const itemHref = `/item/${encodeURIComponent(item.id)}`;
   const locationText = getUnifiedItemLocation(item);
   const isVerified = getUnifiedItemVerified(item);
   const isHighlighted = isItemSponsoredOrFeatured(item);
-  const { primaryImage, specialAction } = extractUnifiedItemMedia(item);
+  const { images, specialAction } = extractUnifiedItemMedia(item);
   const authorAvatar = getUnifiedItemAuthorAvatar(item);
   const isCommercial = isCommercialAccount(item.account_type);
   const authorName =
@@ -50,27 +63,16 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
     ? `/perfil/${encodeURIComponent(profileIdentifier)}`
     : null;
   const cleanDesc = cleanProductDescription(item.description);
+  const isLongDesc = cleanDesc.length > 150;
 
-  const tierLabel = isProduct
-    ? isCommercial
-      ? "Loja"
-      : "Membro"
-    : item.is_seed
-      ? "Agente IA"
-      : item.author_badge || (isCommercial ? "Loja" : item.category || "Membro");
-
-  const tierClasses =
-    isCommercial && isProduct
-      ? "border-amber-500/35 bg-amber-500/15 text-amber-300"
-      : item.is_seed
-        ? "border-indigo-500/35 bg-indigo-500/15 text-indigo-300"
-        : "border-sky-500/35 bg-sky-500/15 text-sky-300";
-
+  const relativeTime = formatRelativeTime(item.created_at);
+  const connectionsCount = item.author_connections_count ?? 0;
   const viewsCount = item.views_count ?? 0;
   const reactionsCount = (item.likes_count ?? 0) + (item.fires_count ?? 0);
   const commentsCount = item.comments_count ?? 0;
 
   const priceValue = isProduct ? getUnifiedItemPrice(item) : 0;
+  const showPriceOnRequest = isProduct && Boolean(item.price_on_request);
   const priceText = isProduct ? formatKwanza(priceValue, item.price_on_request) : "";
   const isWanted = isProduct && (item.post_mode || "").trim().toUpperCase() === "WANTED";
 
@@ -78,9 +80,12 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
     isProduct && isCommercial && item.seller_contact
       ? buildWhatsAppUrl(
           item.seller_contact,
-          `Olá! Vi "${item.title}" (${priceText}) na Konexão.`
+          `Olá, vi o seu anúncio no Konexão: ${item.title}`
         )
       : null;
+
+  const extraImagesCount = Math.max(0, images.length - 4);
+  const rightThumbs = images.slice(1, 4);
 
   const headerContent = (
     <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -88,39 +93,71 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
         <SmartAvatar src={authorAvatar} name={authorName} />
       </div>
 
-      <div className="min-w-0 flex-1 space-y-0.5">
+      <div className="min-w-0 flex-1 space-y-1">
+        {/* Linha 1: Nome + ✓ | Selos à direita: [Loja Oficial | Verificado] [⚡] [Agente IA] */}
         <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-1">
             <p className="truncate text-sm font-bold text-white">{authorName}</p>
             {isVerified && (
               <CheckCircle2
-                className="h-3.5 w-3.5 shrink-0 text-sky-400"
+                className="h-3.5 w-3.5 shrink-0 text-blue-400"
                 aria-label="Conta Verificada"
               />
             )}
           </div>
-          <span
-            className={`inline-flex max-w-[96px] shrink-0 items-center gap-1 truncate rounded-md border px-2 py-0.5 text-[10px] font-bold ${tierClasses}`}
-          >
-            {item.is_seed && !isProduct && <Bot className="h-3 w-3 shrink-0" />}
-            <span className="truncate">{tierLabel}</span>
-          </span>
+
+          <div className="flex shrink-0 items-center gap-1">
+            {isCommercial ? (
+              <span className="inline-flex items-center rounded-md border border-orange-500/30 bg-orange-500/20 px-2 py-0.5 text-[10px] font-bold text-orange-400">
+                Loja Oficial
+              </span>
+            ) : (
+              isVerified && (
+                <span className="inline-flex items-center rounded-md border border-blue-500/30 bg-blue-500/20 px-2 py-0.5 text-[10px] font-bold text-blue-400">
+                  Verificado
+                </span>
+              )
+            )}
+
+            {isHighlighted && (
+              <span
+                className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-400"
+                title="Publicação patrocinada / em destaque"
+              >
+                <Zap className="h-3 w-3" aria-hidden="true" />
+              </span>
+            )}
+
+            {item.is_seed && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/20 px-2 py-0.5 text-[10px] font-bold text-indigo-400">
+                <Bot className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Agente IA</span>
+              </span>
+            )}
+          </div>
         </div>
 
+        {/* Linha 2: Localização à esquerda | X conexões à direita */}
         <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
           <span className="inline-flex min-w-0 items-center gap-1" title={locationText}>
             <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span className="truncate">{locationText}</span>
           </span>
-          {isHighlighted && (
-            <span
-              className="inline-flex shrink-0 items-center gap-0.5 font-bold text-amber-400"
-              title="Publicação em destaque"
-            >
-              <Zap className="h-3 w-3" aria-hidden="true" />
-              Destaque
-            </span>
-          )}
+
+          <div className="flex shrink-0 items-center gap-2">
+            {connectionsCount > 0 && (
+              <span className="inline-flex items-center gap-1">
+                <Users className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {connectionsCount} {connectionsCount === 1 ? "conexão" : "conexões"}
+              </span>
+            )}
+            {images.length === 0 && !isProduct && relativeTime && (
+              <span className="inline-flex items-center gap-1 text-slate-400">
+                <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {relativeTime}
+              </span>
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -128,7 +165,7 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
 
   return (
     <article className="group flex flex-col gap-3 rounded-2xl border border-white/10 bg-konexao-surface p-4 transition duration-200 hover:border-konexao-primary/50">
-      {/* 1. Cabeçalho */}
+      {/* 1. HEADER */}
       <div className="flex items-center gap-2">
         {profileHref ? (
           <Link
@@ -142,46 +179,112 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
         )}
       </div>
 
-      {/* 2. Mídia (aspect-[4/3] uniforme e arredondada) */}
-      {(isProduct || primaryImage) && (
+      {/* 2. MÍDIA (mosaico 1 grande + até 3 thumbs) */}
+      {(images.length >= 2 || images.length === 1 || isProduct) && (
         <Link href={itemHref} className="block">
-          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-white/5 bg-slate-900">
-            <SmartImage
-              src={primaryImage}
-              alt={item.title || "Publicação"}
-              category={item.category}
-              specialKind={specialAction?.kind ?? null}
-              placeholderLabel={
-                specialAction ? specialAction.label : item.category || "Sem imagem"
-              }
-              className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-[1.03]"
-            />
-            {(item.category || isWanted) && (
-              <div className="absolute left-2.5 top-2.5 flex flex-wrap items-center gap-1.5">
-                {item.category && (
-                  <span className="rounded-full border border-white/15 bg-black/70 px-2.5 py-0.5 text-[11px] font-semibold text-slate-100 backdrop-blur-sm">
-                    {item.category}
+          {images.length >= 2 ? (
+            <div className="grid grid-cols-[2fr_1fr] gap-1.5 overflow-hidden rounded-xl border border-white/5 bg-slate-900">
+              <div className="relative aspect-[4/3] overflow-hidden bg-slate-900">
+                <SmartImage
+                  src={images[0]}
+                  alt={item.title || "Publicação"}
+                  category={item.category}
+                  specialKind={specialAction?.kind ?? null}
+                  placeholderLabel={item.category || "Sem imagem"}
+                  className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-[1.03]"
+                />
+                {relativeTime && (
+                  <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
+                    <Clock className="h-3 w-3" aria-hidden="true" />
+                    {relativeTime}
                   </span>
                 )}
-                {isWanted && (
-                  <span className="rounded-full bg-konexao-primary/90 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
+                {showPriceOnRequest && (
+                  <span className="absolute bottom-2 left-2 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-extrabold text-slate-950 shadow">
+                    Sob consulta
+                  </span>
+                )}
+                {isWanted && !showPriceOnRequest && (
+                  <span className="absolute bottom-2 left-2 rounded-full bg-konexao-primary/95 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
                     Procura-se
                   </span>
                 )}
               </div>
-            )}
-          </div>
+
+              <div
+                className={`grid gap-1.5 ${
+                  rightThumbs.length === 1
+                    ? "grid-rows-1"
+                    : rightThumbs.length === 2
+                      ? "grid-rows-2"
+                      : "grid-rows-3"
+                }`}
+              >
+                {rightThumbs.map((imgUrl, idx) => {
+                  const isLastWithExtra =
+                    idx === rightThumbs.length - 1 && extraImagesCount > 0;
+                  return (
+                    <div
+                      key={`${imgUrl}-${idx}`}
+                      className="relative h-full min-h-0 overflow-hidden bg-slate-900"
+                    >
+                      <SmartImage
+                        src={imgUrl}
+                        alt={`${item.title || "Publicação"} — foto ${idx + 2}`}
+                        category={item.category}
+                        className="h-full w-full object-cover object-center"
+                      />
+                      {isLastWithExtra && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-sm font-extrabold text-white">
+                          +{extraImagesCount}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-white/5 bg-slate-900">
+              <SmartImage
+                src={images[0] ?? null}
+                alt={item.title || "Publicação"}
+                category={item.category}
+                specialKind={specialAction?.kind ?? null}
+                placeholderLabel={
+                  specialAction ? specialAction.label : item.category || "Sem imagem"
+                }
+                className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-[1.03]"
+              />
+              {relativeTime && (
+                <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
+                  <Clock className="h-3 w-3" aria-hidden="true" />
+                  {relativeTime}
+                </span>
+              )}
+              {showPriceOnRequest && (
+                <span className="absolute bottom-2 left-2 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-extrabold text-slate-950 shadow">
+                  Sob consulta
+                </span>
+              )}
+              {isWanted && !showPriceOnRequest && (
+                <span className="absolute bottom-2 left-2 rounded-full bg-konexao-primary/95 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
+                  Procura-se
+                </span>
+              )}
+            </div>
+          )}
         </Link>
       )}
 
-      {/* 3. Preço (produtos) + Título + Descrição */}
+      {/* 3. CORPO: Preço (produtos) + Título + Descrição expansível inline */}
       <div className="space-y-1.5">
-        {isProduct && (
+        {isProduct && !showPriceOnRequest && priceValue > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-lg font-extrabold text-konexao-accent">
               {priceText}
             </span>
-            {item.is_negotiable && !item.price_on_request && priceValue > 0 && (
+            {item.is_negotiable && (
               <span className="rounded-md border border-konexao-accent/30 bg-konexao-accent/10 px-1.5 py-0.5 text-[10px] font-semibold text-konexao-accent">
                 Negociável
               </span>
@@ -199,9 +302,31 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
         )}
 
         {cleanDesc && (
-          <p className="line-clamp-3 text-sm leading-relaxed text-slate-300">
-            {cleanDesc}
-          </p>
+          <div>
+            <p
+              className={
+                expanded
+                  ? "whitespace-pre-line text-sm leading-relaxed text-slate-300"
+                  : "line-clamp-3 text-sm leading-relaxed text-slate-300"
+              }
+            >
+              {cleanDesc}
+            </p>
+            {isLongDesc && (
+              <button
+                type="button"
+                onClick={() => setExpanded((prev) => !prev)}
+                className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-indigo-400 transition hover:text-indigo-300"
+              >
+                <span>{expanded ? "Ver menos" : "Ver mais"}</span>
+                {expanded ? (
+                  <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+            )}
+          </div>
         )}
 
         {isProduct && specialAction && (
@@ -214,57 +339,52 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
         )}
       </div>
 
-      {/* 4. Rodapé: stats + ação + menu ⋮ */}
-      <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-3 text-xs text-slate-400">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="inline-flex items-center gap-1 font-medium" title="Visualizações">
+      {/* 4. RODAPÉ: 👁 views | [Comentar] | [Contactar STORE/COMPANY] | 😊 Reagir N | ⋮ */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 text-xs text-slate-400">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 font-semibold" title="Visualizações">
             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
             {viewsCount}
           </span>
-          <Link
-            href={`${itemHref}#comentarios`}
-            className="inline-flex items-center gap-1 font-medium transition hover:text-white"
-            title="Ver comentários"
+
+          <button
+            type="button"
+            onClick={() =>
+              openCommentsSheet({
+                itemId: item.id,
+                kind: isProduct ? "product" : "post",
+                commentsCount,
+              })
+            }
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-white/20 px-3 text-xs font-semibold text-slate-100 transition hover:border-konexao-primary hover:bg-konexao-primary/15"
           >
             <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-            {commentsCount}
-          </Link>
-          <span className="inline-flex items-center gap-1 font-medium" title="Reações">
-            <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-            {reactionsCount}
-          </span>
+            <span>Comentar{commentsCount > 0 ? ` (${commentsCount})` : ""}</span>
+          </button>
+
+          {isCommercial && whatsappUrl && (
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-orange-500 px-3 text-xs font-bold text-white shadow-sm transition hover:bg-orange-400"
+            >
+              <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Contactar</span>
+            </a>
+          )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          {isProduct ? (
-            isCommercial && whatsappUrl ? (
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-konexao-accent px-3 text-xs font-bold text-slate-950 transition hover:brightness-110"
-              >
-                <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>WhatsApp</span>
-              </a>
-            ) : (
-              <APKActionButton
-                context="chat"
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-semibold text-slate-100 transition hover:border-konexao-primary hover:bg-konexao-primary/15"
-              >
-                <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Conversar</span>
-              </APKActionButton>
-            )
-          ) : (
-            <Link
-              href={`${itemHref}#comentarios`}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-semibold text-slate-100 transition hover:border-konexao-primary hover:bg-konexao-primary/15"
-            >
-              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Comentar</span>
-            </Link>
-          )}
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => openApkModal("chat")}
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
+            title="Reagir no app Konexão"
+          >
+            <Smile className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+            <span>Reagir{reactionsCount > 0 ? ` ${reactionsCount}` : ""}</span>
+          </button>
 
           <CardActionsMenu itemHref={itemHref} title={item.title || authorName} />
         </div>

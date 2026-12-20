@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { LayoutGrid, SlidersHorizontal } from "lucide-react";
+import { FilterX, LayoutGrid, SlidersHorizontal } from "lucide-react";
 import { UNIFIED_CATEGORY_OPTIONS } from "@/lib/format";
 import ProvinceSelect from "./ProvinceSelect";
 import PWAInstallButton from "./PWAInstallButton";
@@ -15,6 +15,11 @@ export default function FeedSidebar({
   activeProvince,
   searchQuery,
 }: FeedSidebarProps) {
+  const hasActiveFilter =
+    activeCategorySlug !== "tudo" ||
+    (Boolean(activeProvince) && activeProvince !== "Todas") ||
+    Boolean(searchQuery && searchQuery.trim().length > 0);
+
   const buildCategoryHref = (slug: string) => {
     const base = slug === "tudo" ? "/" : `/categoria/${slug}`;
     const params = new URLSearchParams();
@@ -28,6 +33,16 @@ export default function FeedSidebar({
   return (
     <aside className="hidden w-64 shrink-0 lg:block">
       <div className="sticky top-20 space-y-4">
+        {hasActiveFilter && (
+          <Link
+            href="/"
+            className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-full border border-rose-500/40 bg-rose-500/15 px-4 py-2 text-xs font-bold text-rose-300 transition hover:bg-rose-500/25 hover:text-rose-200"
+          >
+            <FilterX className="h-4 w-4" aria-hidden="true" />
+            <span>Limpar filtro</span>
+          </Link>
+        )}
+
         <div className="rounded-2xl border border-white/10 bg-konexao-surface p-4">
           <h2 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400">
             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />

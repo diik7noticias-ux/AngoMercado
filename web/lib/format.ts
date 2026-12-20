@@ -567,3 +567,63 @@ export function slugFromCategory(category: string): string {
   );
   return match ? match.slug : encodeURIComponent(norm);
 }
+
+/**
+ * Formata timestamp (ms ou segundos) em texto curto estilo app Android:
+ * "agora", "há 5m", "há 2h", "ontem 19:01", "05/12 10:00".
+ */
+export function formatRelativeTime(timestamp?: number | null): string {
+  if (!timestamp || !Number.isFinite(timestamp) || timestamp <= 0) return "";
+  const ms = timestamp < 1_000_000_000_000 ? timestamp * 1000 : timestamp;
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const now = new Date();
+  const diffMs = now.getTime() - ms;
+  const diffMin = Math.floor(diffMs / 60_000);
+  const diffHours = Math.floor(diffMs / 3_600_000);
+
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  const timeStr = `${hh}:${mm}`;
+
+  const isSameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+
+  if (diffMs >= 0 && diffMin < 2) return "agora";
+  if (diffMs >= 0 && diffMin < 60) return `há ${diffMin}m`;
+  if (isSameDay) {
+    if (diffHours >= 1 && diffHours <= 5) return `há ${diffHours}h`;
+    return `hoje ${timeStr}`;
+  }
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    date.getFullYear() === yesterday.getFullYear() &&
+    date.getMonth() === yesterday.getMonth() &&
+    date.getDate() === yesterday.getDate();
+
+  if (isYesterday) return `ontem ${timeStr}`;
+
+  const dd = String(date.getDate()).padStart(2, "0");
+  const mo = String(date.getMonth() + 1).padStart(2, "0");
+  return `${dd}/${mo} ${timeStr}`;
+}
+
+/**
+ * Faz parse seguro de media_paths_json devolvendo apenas strings não vazias.
+ */
+export function parseMediaPaths(rawJson?: string | null): string[] {
+  if (!rawJson || typeof rawJson !== "string") return [];
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0);
+  } catch {
+    return [];
+  }
+}
+

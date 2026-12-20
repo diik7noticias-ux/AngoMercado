@@ -146,14 +146,23 @@ export default function Header() {
 
             {!isLoading && user ? (
               <>
-                <Link
-                  href={profileHref}
-                  className="inline-flex min-h-[40px] max-w-[130px] items-center justify-center gap-1.5 truncate rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white transition hover:border-konexao-primary sm:max-w-[180px] sm:text-sm"
-                  title={`Olá, ${user.name}`}
-                >
-                  <User className="h-4 w-4 shrink-0 text-konexao-primary" />
-                  <span className="truncate">{firstName}</span>
-                </Link>
+                <div className="flex items-center gap-1.5">
+                  <Link
+                    href={profileHref}
+                    className="inline-flex min-h-[40px] max-w-[120px] items-center justify-center gap-1.5 truncate rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white transition hover:border-konexao-primary sm:max-w-[170px] sm:text-sm"
+                    title={`Olá, ${user.name}`}
+                  >
+                    <User className="h-4 w-4 shrink-0 text-konexao-primary" />
+                    <span className="truncate">{firstName}</span>
+                  </Link>
+                  <span
+                    className="hidden items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-400 sm:inline-flex"
+                    title="Sessão ativa"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                    Online
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => void logout()}
