@@ -406,9 +406,9 @@ fun KonexaoTopBar(
                             },
                             contentDescription = "Conversas",
                             tint = if (unreadChatsCount > 0) {
-                                MaterialTheme.colorScheme.primary
+                                Color(0xFFEF4444)
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                Color(0xFF2563EB)
                             },
                         )
                     }
@@ -444,9 +444,9 @@ fun KonexaoTopBar(
                             },
                             contentDescription = "Notificações",
                             tint = if (unreadNotificationsCount > 0) {
-                                MaterialTheme.colorScheme.primary
+                                Color(0xFFEF4444)
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                Color(0xFFD97706)
                             },
                         )
                     }
@@ -479,7 +479,7 @@ fun KonexaoTopBar(
                         tint = if (isSearchOpen || hasActiveFilter) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            Color(0xFF4F46E5)
                         },
                     )
                 }

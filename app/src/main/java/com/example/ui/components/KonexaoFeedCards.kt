@@ -2182,7 +2182,7 @@ private fun KonexaoCardReactionTrigger(
                         Icon(
                             imageVector = Icons.Outlined.AddReaction,
                             contentDescription = buttonLabel,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = Color(0xFFD97706),
                             modifier = Modifier.size(15.dp),
                         )
                     }
