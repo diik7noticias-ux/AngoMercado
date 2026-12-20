@@ -337,12 +337,12 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
         val totalFilesCount = selectedUris.size + filebinAttachments.size
-        if (totalFilesCount > 4) {
-            onStateChange(false, "Pode adicionar no máximo 4 ficheiros por publicação (independentemente do tipo).")
+        if (totalFilesCount > 5) {
+            onStateChange(false, "Pode adicionar no máximo 5 ficheiros por publicação (independentemente do tipo).")
             return
         }
-        val cappedAttachments = filebinAttachments.take(4)
-        val cappedUris = selectedUris.take((4 - cappedAttachments.size).coerceAtLeast(0))
+        val cappedAttachments = filebinAttachments.take(5)
+        val cappedUris = selectedUris.take((5 - cappedAttachments.size).coerceAtLeast(0))
 
         val composedDescription = com.example.util.PublishAttachmentCodec.composeDescription(
             userText = cleanDesc,

@@ -200,6 +200,7 @@ fun SmartMediaView(
 
     var showVideoPlayerDialog by remember { mutableStateOf(false) }
     var isPlayingAudio by remember { mutableStateOf(false) }
+    var isPlayingInlineVideo by remember { mutableStateOf(false) }
     var activeAudioPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
 
     // Resolução de capa do vídeo (cache local ou download seguro com CookieJar + extração via MediaMetadataRetriever)
@@ -399,101 +400,13 @@ fun SmartMediaView(
         }
     }
 
-    if (showVideoPlayerDialog && localFile != null && localFile.exists()) {
-        Dialog(
-            onDismissRequest = { showVideoPlayerDialog = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                shape = RoundedCornerShape(16.dp),
-                color = Color.Black,
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = effectiveName,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            onClick = { showVideoPlayerDialog = false },
-                            modifier = Modifier.minimumInteractiveComponentSize(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "Fechar vídeo",
-                                tint = Color.White,
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(300.dp)
-                            .background(Color.Black),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        AndroidView(
-                            factory = { ctx ->
-                                VideoView(ctx).apply {
-                                    val controller = MediaController(ctx)
-                                    controller.setAnchorView(this)
-                                    setMediaController(controller)
-                                    setVideoURI(Uri.fromFile(localFile))
-                                    setOnPreparedListener { mp ->
-                                        mp.isLooping = false
-                                        start()
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                val resolvedMime = resolveEffectiveMimeType(effectiveName, mimeType)
-                                ChatFileHelper.openFileWithFileProvider(context, localFile, resolvedMime) { _, msg ->
-                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                        ) {
-                            Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Abrir noutra app", color = Color.White)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     when (mediaType) {
         SmartMediaType.VIDEO -> {
             Card(
                 shape = RoundedCornerShape(12.dp),
                 modifier = modifier
                     .fillMaxWidth()
-                    .height(220.dp),
+                    .height(260.dp),
             ) {
                 Box(
                     modifier = Modifier
@@ -506,65 +419,98 @@ fun SmartMediaView(
                     contentAlignment = Alignment.Center,
                 ) {
                     val fallbackLocalCover = resolvedVideoCoverFile
-                    if (fallbackLocalCover != null && fallbackLocalCover.exists()) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context).data(fallbackLocalCover).crossfade(true).build(),
-                            contentDescription = "Capa do vídeo $effectiveName",
-                            contentScale = ContentScale.Crop,
-                            alignment = Alignment.TopCenter,
+                    if (isPlayingInlineVideo && localFile != null && localFile.exists()) {
+                        AndroidView(
+                            factory = { ctx ->
+                                VideoView(ctx).apply {
+                                    val controller = MediaController(ctx)
+                                    controller.setAnchorView(this)
+                                    setMediaController(controller)
+                                    setVideoURI(Uri.fromFile(localFile))
+                                    setOnPreparedListener { mp ->
+                                        mp.isLooping = true
+                                        start()
+                                    }
+                                }
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
+                        IconButton(
+                            onClick = { isPlayingInlineVideo = false },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                                .size(36.dp)
+                                .background(Color.Black.copy(alpha = 0.6f), CircleShape),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Fechar vídeo",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     } else {
-                        Icon(
-                            imageVector = Icons.Outlined.PlayArrow,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.08f),
-                            modifier = Modifier.size(120.dp),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = if (fallbackLocalCover != null) 0.28f else 0.15f)),
-                    )
-
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(16.dp),
-                    ) {
-                        if (isDownloading) {
-                            CircularProgressIndicator(
-                                progress = { downloadProgress },
-                                color = Color.White,
-                                modifier = Modifier.size(48.dp),
+                        if (fallbackLocalCover != null && fallbackLocalCover.exists()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context).data(fallbackLocalCover).crossfade(true).build(),
+                                contentDescription = "Capa do vídeo $effectiveName",
+                                contentScale = ContentScale.Crop,
+                                alignment = Alignment.Center,
+                                modifier = Modifier.fillMaxSize(),
                             )
-                            Text(
-                                text = "A descarregar... ${(downloadProgress * 100).toInt()}%",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
-                            )
-                        } else if (!isDownloaded) {
-                            Button(
-                                onClick = { startSecureDownload() },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("smart_media_download_video"),
-                            ) {
-                                Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("⬇️ Baixar Vídeo")
-                            }
                         } else {
-                            Button(
-                                onClick = { showVideoPlayerDialog = true },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("smart_media_play_video"),
-                            ) {
-                                Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("▶️ Reproduzir")
+                            Icon(
+                                imageVector = Icons.Outlined.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.08f),
+                                modifier = Modifier.size(120.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = if (fallbackLocalCover != null) 0.35f else 0.15f)),
+                        )
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(16.dp),
+                        ) {
+                            if (isDownloading) {
+                                CircularProgressIndicator(
+                                    progress = { downloadProgress },
+                                    color = Color.White,
+                                    modifier = Modifier.size(48.dp),
+                                )
+                                Text(
+                                    text = "A descarregar... ${(downloadProgress * 100).toInt()}%",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                )
+                            } else if (!isDownloaded) {
+                                Button(
+                                    onClick = { startSecureDownload() },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("smart_media_download_video"),
+                                ) {
+                                    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("⬇️ Baixar Vídeo")
+                                }
+                            } else {
+                                Button(
+                                    onClick = { isPlayingInlineVideo = true },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("smart_media_play_video"),
+                                ) {
+                                    Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("▶️ Reproduzir Vídeo")
+                                }
                             }
                         }
                     }

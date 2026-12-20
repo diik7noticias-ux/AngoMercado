@@ -822,7 +822,7 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
         if (uris.isEmpty()) return 0
         var droppedCount = 0
         _publishForm.update { current ->
-            val maxPhotoSlots = (4 - current.filebinAttachments.size).coerceAtLeast(0)
+            val maxPhotoSlots = (5 - current.filebinAttachments.size).coerceAtLeast(0)
             val combined = (current.selectedUris + uris).distinct()
             val capped = combined.take(maxPhotoSlots)
             droppedCount = (combined.size - capped.size).coerceAtLeast(0)
@@ -838,8 +838,8 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
     fun onVideoPicked(uri: Uri?) {
         if (uri == null) return
         _publishForm.update { current ->
-            if (current.filebinAttachments.size >= 4) {
-                current.copy(errorMessage = "Limite máximo de 4 ficheiros por publicação atingido.")
+            if (current.filebinAttachments.size >= 5) {
+                current.copy(errorMessage = "Limite máximo de 5 ficheiros por publicação atingido.")
             } else {
                 current.copy(
                     mediaType = ProductMediaType.VIDEO,
@@ -852,13 +852,13 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
 
     fun addCapturedPhoto(uri: Uri) {
         _publishForm.update { current ->
-            val maxPhotoSlots = (4 - current.filebinAttachments.size).coerceAtLeast(0)
+            val maxPhotoSlots = (5 - current.filebinAttachments.size).coerceAtLeast(0)
             val updated = (current.selectedUris + uri).distinct().take(maxPhotoSlots)
             current.copy(
                 mediaType = ProductMediaType.PHOTOS,
                 selectedUris = updated,
-                errorMessage = if (current.selectedUris.size + current.filebinAttachments.size >= 4) {
-                    "Limite máximo de 4 ficheiros por publicação atingido."
+                errorMessage = if (current.selectedUris.size + current.filebinAttachments.size >= 5) {
+                    "Limite máximo de 5 ficheiros por publicação atingido."
                 } else {
                     null
                 },
@@ -868,8 +868,8 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
 
     fun setCapturedVideo(uri: Uri) {
         _publishForm.update { current ->
-            if (current.filebinAttachments.size >= 4) {
-                current.copy(errorMessage = "Limite máximo de 4 ficheiros por publicação atingido.")
+            if (current.filebinAttachments.size >= 5) {
+                current.copy(errorMessage = "Limite máximo de 5 ficheiros por publicação atingido.")
             } else {
                 current.copy(
                     mediaType = ProductMediaType.VIDEO,
@@ -896,9 +896,9 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
     fun onAddPublishFilebinAttachment(item: PublishFileAttachment) {
         _publishForm.update { current ->
             val existingWithoutUrl = current.filebinAttachments.filterNot { it.url == item.url }
-            val maxFilebinSlots = (4 - current.selectedUris.size).coerceAtLeast(0)
+            val maxFilebinSlots = (5 - current.selectedUris.size).coerceAtLeast(0)
             if (existingWithoutUrl.size >= maxFilebinSlots) {
-                current.copy(errorMessage = "Limite máximo de 4 ficheiros por publicação atingido.")
+                current.copy(errorMessage = "Limite máximo de 5 ficheiros por publicação atingido.")
             } else {
                 val updated = existingWithoutUrl + item
                 current.copy(filebinAttachments = updated, errorMessage = null)

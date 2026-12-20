@@ -233,7 +233,7 @@ fun PublishScreen(
     val minSponsorCost = ProductRepository.SPONSOR_PRICE_1D_DT
     val selectedSponsorCost = ProductRepository.sponsorCostForDays(form.sponsorDays)
     val totalFilesCount = form.selectedUris.size + form.filebinAttachments.size
-    val remainingFileSlots = (4 - totalFilesCount).coerceAtLeast(0)
+    val remainingFileSlots = (5 - totalFilesCount).coerceAtLeast(0)
 
     LaunchedEffect(isPersonAccount, form.publishDestination) {
         if (isPersonAccount && form.publishDestination != FeedType.COMUNIDADE) {
@@ -324,14 +324,14 @@ fun PublishScreen(
 
     // System Gallery Pickers (zero-permission on modern Android)
     val multiPhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 4),
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5),
     ) { uris ->
         if (uris.isNotEmpty()) {
             val dropped = onPhotosPicked(uris)
             if (dropped > 0) {
                 Toast.makeText(
                     context,
-                    "Limite total de 4 ficheiros atingido. $dropped ficheiro(s) extra ignorado(s).",
+                    "Limite total de 5 ficheiros atingido. $dropped ficheiro(s) extra ignorado(s).",
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -362,10 +362,10 @@ fun PublishScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        if (form.selectedUris.size + form.filebinAttachments.size >= 4) {
+        if (form.selectedUris.size + form.filebinAttachments.size >= 5) {
             Toast.makeText(
                 context,
-                "Limite máximo de 4 ficheiros por publicação atingido.",
+                "Limite máximo de 5 ficheiros por publicação atingido.",
                 Toast.LENGTH_SHORT,
             ).show()
             return@rememberLauncherForActivityResult
@@ -683,11 +683,11 @@ fun PublishScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "Mídia e Ficheiros (máx. 4)",
+                                    text = "Mídia e Ficheiros (máx. 5)",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 )
                                 Text(
-                                    text = "$totalFilesCount / 4 ficheiros",
+                                    text = "$totalFilesCount / 5 ficheiros",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (remainingFileSlots == 0) {
                                         MaterialTheme.colorScheme.primary
@@ -2009,7 +2009,7 @@ private fun PublishFilebinAttachmentsSection(
             text = if (remainingSlots > 0) {
                 "Anexar Vídeo, Áudio ou Documentos ($remainingSlots vaga${if (remainingSlots == 1) "" else "s"} restante${if (remainingSlots == 1) "" else "s"})"
             } else {
-                "Limite de 4 ficheiros atingido (remova um para anexar outro)"
+                "Limite de 5 ficheiros atingido (remova um para anexar outro)"
             },
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             color = if (remainingSlots > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
@@ -2162,7 +2162,7 @@ private fun PublishFilebinAttachmentsSection(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "${item.sizeLabel} • Guardado no servidor Konexão",
+                            text = item.sizeLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

@@ -304,7 +304,7 @@ fun KonexaoPhotoMosaic(
 
     when (filenames.size) {
         1 -> {
-            Box(modifier = mosaicModifier.height(245.dp)) {
+            Box(modifier = mosaicModifier.height(290.dp)) {
                 MosaicTile(
                     filename = filenames[0],
                     repository = repository,
@@ -318,12 +318,12 @@ fun KonexaoPhotoMosaic(
 
         2 -> {
             Row(
-                modifier = mosaicModifier.height(230.dp),
+                modifier = mosaicModifier.height(270.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .weight(1.15f)
+                        .weight(1.25f)
                         .fillMaxHeight(),
                 ) {
                     MosaicTile(
@@ -341,7 +341,7 @@ fun KonexaoPhotoMosaic(
                     contentDescription = contentDescription,
                     onClick = { onImageClick(1) },
                     modifier = Modifier
-                        .weight(0.85f)
+                        .weight(0.75f)
                         .fillMaxHeight(),
                 )
             }
@@ -349,12 +349,12 @@ fun KonexaoPhotoMosaic(
 
         3 -> {
             Row(
-                modifier = mosaicModifier.height(245.dp),
+                modifier = mosaicModifier.height(290.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .weight(0.74f)
+                        .weight(0.82f)
                         .fillMaxHeight(),
                 ) {
                     MosaicTile(
@@ -368,7 +368,7 @@ fun KonexaoPhotoMosaic(
                 }
                 Column(
                     modifier = Modifier
-                        .weight(0.26f)
+                        .weight(0.18f)
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -397,12 +397,12 @@ fun KonexaoPhotoMosaic(
         else -> {
             val extraCount = filenames.size - 4
             Row(
-                modifier = mosaicModifier.height(250.dp),
+                modifier = mosaicModifier.height(310.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .weight(0.75f)
+                        .weight(0.82f)
                         .fillMaxHeight(),
                 ) {
                     MosaicTile(
@@ -416,7 +416,7 @@ fun KonexaoPhotoMosaic(
                 }
                 Column(
                     modifier = Modifier
-                        .weight(0.25f)
+                        .weight(0.18f)
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {

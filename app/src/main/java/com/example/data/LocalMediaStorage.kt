@@ -80,7 +80,7 @@ class LocalMediaStorage(private val context: Context) {
             val savedNames = mutableListOf<String>()
             var totalBytes = 0L
 
-            uris.take(4).forEachIndexed { index, uri ->
+            uris.take(5).forEachIndexed { index, uri ->
                 val filename = "img_${productId}_${index}.jpg"
                 val destFile = File(mediaDir, filename)
                 val bitmap = decodeScaledBitmap(uri, maxDim = 1440)
@@ -196,7 +196,8 @@ class LocalMediaStorage(private val context: Context) {
                         ?.toLongOrNull() ?: durationMs
                     durationMs = extracted.coerceAtMost(MAX_VIDEO_DURATION_MS)
                 }
-                val frame = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                val frame = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 if (frame != null) {
                     try {
                         FileOutputStream(thumbFile).use { out ->
