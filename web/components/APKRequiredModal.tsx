@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { Download, Smartphone } from "lucide-react";
 import { APP_DOWNLOAD_URL } from "@/lib/format";
 import { useUIModals } from "./UIModalsContext";
 
@@ -66,19 +67,7 @@ export default function APKRequiredModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-konexao-accent/20 text-konexao-accent">
-          <svg
-            className="h-6 w-6"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <rect x="6" y="2" width="12" height="20" rx="2.5" />
-            <line x1="12" y1="18" x2="12.01" y2="18" />
-          </svg>
+          <Smartphone className="h-6 w-6" aria-hidden="true" />
         </div>
 
         <h2
@@ -98,9 +87,10 @@ export default function APKRequiredModal({
             target="_blank"
             rel="noopener noreferrer"
             onClick={onClose}
-            className="inline-flex min-h-[46px] w-full items-center justify-center rounded-xl bg-konexao-accent px-5 py-3 text-sm font-extrabold text-slate-950 shadow-lg shadow-konexao-accent/20 transition hover:brightness-110"
+            className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-konexao-accent px-5 py-3 text-sm font-extrabold text-slate-950 shadow-lg shadow-konexao-accent/20 transition hover:brightness-110"
           >
-            Baixar APK
+            <Download className="h-4 w-4" aria-hidden="true" />
+            <span>Baixar APK</span>
           </a>
 
           {showPwaOption && (

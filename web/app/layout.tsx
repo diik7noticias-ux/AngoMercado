@@ -11,12 +11,15 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://konexao.vercel.app"
+  ),
   title: {
     default: "Konexão — onde tudo é mais fácil",
     template: "%s | Konexão",
   },
   description:
-    "Explore produtos, negócios e oportunidades em toda Angola na vitrine pública da Konexão. Rápido, próximo e sem complicações.",
+    "Explore produtos, negócios e oportunidades em toda Angola no feed unificado da Konexão. Rápido, próximo e sem complicações.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
@@ -30,7 +33,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Konexão — onde tudo é mais fácil",
     description:
-      "Explore anúncios, lojas locais e oportunidades em Angola no Konexão.",
+      "Explore anúncios, lojas locais e comunidade em Angola na Konexão.",
     type: "website",
     locale: "pt_AO",
     siteName: "Konexão",
@@ -44,12 +47,6 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="pt-AO" className="dark">
-      <head>
-        <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#6366F1" />
-        <meta name="apple-mobile-web-app-capable" content="yes" />
-        <link rel="apple-touch-icon" href="/icons/icon-192.png" />
-      </head>
       <body className="flex min-h-screen flex-col bg-konexao-bg text-slate-100 antialiased">
         <UIModalsProvider>
           <AuthProvider>

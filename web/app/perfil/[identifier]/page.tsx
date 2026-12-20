@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { CheckCircle2, MapPin, MessageCircle, Phone } from "lucide-react";
 import APKActionButton from "@/components/APKActionButton";
 import { SmartAvatar } from "@/components/SmartImage";
-import UnifiedFeedGrid from "@/components/UnifiedFeedGrid";
+import UnifiedFeedList from "@/components/UnifiedFeedList";
 import {
   buildWhatsAppUrl,
   formatLocation,
@@ -61,7 +62,6 @@ export default async function SellerProfilePage({
   ]);
 
   // Privacidade: apenas usamos seller_contact na consulta quando a conta é comercial (STORE/COMPANY).
-  // Contas PERSON são pesquisadas exclusivamente por author_id (device_id).
   const targetDeviceId = seller?.device_id?.trim() || rawIdentifier;
   const isCommercial = isCommercialAccount(seller?.account_type);
   const commercialSellerContact =
@@ -101,7 +101,10 @@ export default async function SellerProfilePage({
     matchedBy === "contact" && isCommercial && Boolean(seller?.contact?.trim());
   const publicPhone = canShowCommercialPhone ? seller!.contact.trim() : "";
   const whatsappUrl = canShowCommercialPhone
-    ? buildWhatsAppUrl(publicPhone, `Olá ${displayName}! Encontrei o seu perfil na Konexão.`)
+    ? buildWhatsAppUrl(
+        publicPhone,
+        `Olá ${displayName}! Encontrei o seu perfil na Konexão.`
+      )
     : null;
 
   const isOwner = Boolean(
@@ -111,82 +114,90 @@ export default async function SellerProfilePage({
   );
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
-      <section className="rounded-3xl border border-white/10 bg-konexao-surface/75 p-6 sm:p-8">
-        <div className="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-4 sm:gap-5">
-            <div className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-konexao-primary bg-konexao-primary/20 text-2xl font-black text-white">
-              <SmartAvatar src={avatarUrl} name={displayName} />
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl font-extrabold text-white sm:text-3xl">
-                  {displayName}
-                </h1>
-                {isVerified && (
-                  <span className="inline-flex items-center rounded-full border border-sky-400/40 bg-sky-500/15 px-3 py-1 text-xs font-bold text-sky-300">
-                    ✓ Conta Verificada
-                  </span>
-                )}
+    <div className="mx-auto max-w-[700px] px-0 py-6 pb-12 sm:px-6 sm:py-8">
+      <div className="px-3 sm:px-0">
+        <section className="rounded-2xl border border-white/10 bg-konexao-surface p-5 sm:p-6">
+          <div className="flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-4">
+              <div className="relative flex h-[72px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-konexao-primary bg-konexao-primary/20 text-2xl font-black text-white">
+                <SmartAvatar src={avatarUrl} name={displayName} />
               </div>
 
-              <p className="text-sm text-slate-300">📍 {provinceText}</p>
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="truncate text-xl font-extrabold text-white sm:text-2xl">
+                    {displayName}
+                  </h1>
+                  {isVerified && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-bold text-sky-300">
+                      <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                      Verificado
+                    </span>
+                  )}
+                </div>
 
-              {canShowCommercialPhone && publicPhone && (
-                <p className="text-sm font-semibold text-konexao-accent">
-                  📞 {publicPhone}
+                <p className="inline-flex items-center gap-1 text-sm text-slate-300">
+                  <MapPin className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                  {provinceText}
                 </p>
+
+                {canShowCommercialPhone && publicPhone && (
+                  <p className="inline-flex items-center gap-1 text-sm font-semibold text-konexao-accent">
+                    <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                    {publicPhone}
+                  </p>
+                )}
+
+                {seller?.bio && (
+                  <p className="pt-1 text-sm leading-relaxed text-slate-300">
+                    {seller.bio}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {isOwner && (
+                <Link
+                  href="/perfil/editar"
+                  className="inline-flex min-h-[42px] shrink-0 items-center justify-center rounded-xl border border-konexao-primary/50 bg-konexao-primary/20 px-4 py-2 text-xs font-bold text-white transition hover:bg-konexao-primary/35 sm:text-sm"
+                >
+                  Editar perfil
+                </Link>
               )}
-
-              {seller?.bio && (
-                <p className="max-w-2xl text-sm leading-relaxed text-slate-300">
-                  {seller.bio}
-                </p>
+              {canShowCommercialPhone && whatsappUrl && (
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-konexao-accent px-4 py-2 text-xs font-extrabold text-slate-950 transition hover:brightness-110 sm:text-sm"
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                  <span>WhatsApp</span>
+                </a>
+              )}
+              {!isOwner && !canShowCommercialPhone && (
+                <APKActionButton
+                  context="chat"
+                  className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-konexao-accent px-4 py-2 text-xs font-extrabold text-slate-950 transition hover:brightness-110 sm:text-sm"
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                  <span>Conversar</span>
+                </APKActionButton>
               )}
             </div>
           </div>
+        </section>
+      </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {isOwner && (
-              <Link
-                href="/perfil/editar"
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-konexao-primary/50 bg-konexao-primary/20 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-konexao-primary/35"
-              >
-                Editar perfil
-              </Link>
-            )}
-            {canShowCommercialPhone && whatsappUrl && (
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-extrabold text-slate-950 transition hover:brightness-110"
-              >
-                💬 WhatsApp
-              </a>
-            )}
-            {!isOwner && (
-              <APKActionButton
-                context="chat"
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-konexao-accent px-5 py-2.5 text-sm font-extrabold text-slate-950 transition hover:brightness-110"
-              >
-                Contactar via app
-              </APKActionButton>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Feed Unificado do Utilizador */}
-      <section className="mt-10">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-xl font-extrabold text-white">
+      <section className="mt-6">
+        <div className="mb-3 px-3 sm:px-0">
+          <h2 className="text-base font-extrabold text-white sm:text-lg">
             Publicações ({items.length})
           </h2>
         </div>
 
-        <UnifiedFeedGrid
+        <UnifiedFeedList
           items={items}
           emptyMessage="Este utilizador ainda não tem publicações ativas."
         />

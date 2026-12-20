@@ -3,7 +3,7 @@ const contentSecurityPolicy = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' https://*.vercel.app",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://*.supabase.co https://*.vercel.app https://filebin.net https://*.filebin.net https://res.cloudinary.com",
+  "img-src 'self' data: blob: https://*.supabase.co https://*.vercel.app https://filebin.net https://*.filebin.net https://res.cloudinary.com https://*.googleusercontent.com https://images.unsplash.com https://picsum.photos https://*.pexels.com https://*.wikimedia.org",
   "font-src 'self' data:",
   "connect-src 'self' https://*.supabase.co https://*.vercel.app",
   "worker-src 'self'",
@@ -18,14 +18,16 @@ const nextConfig = {
   reactStrictMode: true,
   images: {
     remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "**",
-      },
-      {
-        protocol: "http",
-        hostname: "**",
-      },
+      { protocol: "https", hostname: "**.supabase.co" },
+      { protocol: "https", hostname: "**.vercel.app" },
+      { protocol: "https", hostname: "filebin.net" },
+      { protocol: "https", hostname: "**.filebin.net" },
+      { protocol: "https", hostname: "res.cloudinary.com" },
+      { protocol: "https", hostname: "**.googleusercontent.com" },
+      { protocol: "https", hostname: "images.unsplash.com" },
+      { protocol: "https", hostname: "picsum.photos" },
+      { protocol: "https", hostname: "**.pexels.com" },
+      { protocol: "https", hostname: "**.wikimedia.org" },
     ],
   },
   async headers() {
@@ -86,4 +88,3 @@ const nextConfig = {
 };
 
 module.exports = nextConfig;
-

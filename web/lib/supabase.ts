@@ -1,8 +1,6 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import {
   PublicComment,
-  PublicFeedPost,
-  PublicProduct,
   PublicSeller,
   UnifiedFeedItem,
   UnifiedItemKind,
@@ -39,9 +37,6 @@ export const supabase: SupabaseClient | null = hasValidConfig
     })
   : null;
 
-const PUBLIC_PRODUCT_COLUMNS =
-  "id,title,description,price_kwanza,price_on_request,is_negotiable,category,location,seller_name,seller_contact,alternative_contact,seller_avatar_path,seller_verified,origin_province,origin_municipality,target_province,target_municipality,is_featured,sponsored_until,media_type,media_paths_json,thumbnail_path,created_at,expires_at,likes_count,fires_count,comments_count,views_count,account_type";
-
 const PUBLIC_SELLER_COLUMNS =
   "device_id,name,bio,contact,origin_province,origin_municipality,avatar_path,bi_status,seller_tier,account_type,connections_count,updated_at";
 
@@ -57,14 +52,26 @@ function escapePostgrestQuoted(value: string): string {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
+function sanitizeSearchTerm(raw: string): string {
+  return raw
+    .trim()
+    .slice(0, 100)
+    .replace(/[(),."']/g, " ")
+    .replace(/[%_\\]/g, "\\$&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export async function fetchUnifiedFeed(options?: {
   category?: string | null;
   province?: string | null;
   limit?: number;
+  offset?: number;
 }): Promise<UnifiedFeedItem[]> {
   if (!supabase) return [];
 
-  const limit = options?.limit ?? 30;
+  const limit = Math.max(1, Math.min(options?.limit ?? 30, 160));
+  const offset = Math.max(0, options?.offset ?? 0);
   const category = options?.category?.trim();
   const province = options?.province?.trim();
   const now = Date.now();
@@ -77,7 +84,7 @@ export async function fetchUnifiedFeed(options?: {
       .order("is_featured", { ascending: false, nullsFirst: false })
       .order("sponsored_until", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: false })
-      .limit(limit);
+      .range(offset, offset + limit - 1);
 
     if (
       category &&
@@ -100,6 +107,67 @@ export async function fetchUnifiedFeed(options?: {
     const { data, error } = await query;
     if (error || !data) return [];
     return data as UnifiedFeedItem[];
+  } catch {
+    return [];
+  }
+}
+
+export async function searchUnifiedFeed(
+  rawQuery: string,
+  options?: {
+    province?: string | null;
+    category?: string | null;
+    limit?: number;
+    offset?: number;
+  }
+): Promise<UnifiedFeedItem[]> {
+  if (!supabase) return [];
+
+  const cleanTerm = sanitizeSearchTerm(rawQuery);
+  if (!cleanTerm) {
+    return fetchUnifiedFeed(options);
+  }
+
+  const limit = Math.max(1, Math.min(options?.limit ?? 30, 160));
+  const offset = Math.max(0, options?.offset ?? 0);
+  const province = options?.province?.trim();
+  const category = options?.category?.trim();
+  const now = Date.now();
+
+  try {
+    let query = supabase
+      .from("unified_feed")
+      .select("*")
+      .or(`title.ilike.%${cleanTerm}%,description.ilike.%${cleanTerm}%`)
+      .order("is_featured", { ascending: false, nullsFirst: false })
+      .order("sponsored_until", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .range(offset, offset + limit * 2 - 1);
+
+    if (
+      category &&
+      category.toLowerCase() !== "tudo" &&
+      category.toLowerCase() !== "todas" &&
+      category.toLowerCase() !== "all"
+    ) {
+      query = query.ilike("category", category);
+    }
+
+    if (
+      province &&
+      province.toLowerCase() !== "todas" &&
+      province.toLowerCase() !== "tudo" &&
+      province.toLowerCase() !== "angola"
+    ) {
+      query = query.ilike("origin_province", province);
+    }
+
+    const { data, error } = await query;
+    if (error || !data) return [];
+
+    return (data as UnifiedFeedItem[])
+      .filter((item) => isItemActive(item, now))
+      .slice(0, limit);
   } catch {
     return [];
   }
@@ -235,90 +303,6 @@ export async function fetchSitemapUnifiedItems(): Promise<
   }
 }
 
-export async function fetchLatestProducts(options?: {
-  category?: string | null;
-  limit?: number;
-}): Promise<PublicProduct[]> {
-  if (!supabase) return [];
-
-  const limit = options?.limit ?? 20;
-  const category = options?.category?.trim();
-  const now = Date.now();
-
-  try {
-    let query = supabase
-      .from("public_products")
-      .select(PUBLIC_PRODUCT_COLUMNS)
-      .or(activeExpirationFilter(now))
-      .order("created_at", { ascending: false })
-      .limit(limit);
-
-    if (category && category.toLowerCase() !== "todas" && category.toLowerCase() !== "tudo") {
-      query = query.ilike("category", category);
-    }
-
-    const { data, error } = await query;
-    if (error || !data) return [];
-    return data as PublicProduct[];
-  } catch {
-    return [];
-  }
-}
-
-export async function fetchProductById(id: string): Promise<PublicProduct | null> {
-  if (!supabase || !id.trim()) return null;
-
-  try {
-    const { data, error } = await supabase
-      .from("public_products")
-      .select(PUBLIC_PRODUCT_COLUMNS)
-      .eq("id", id.trim())
-      .maybeSingle();
-
-    if (error || !data) return null;
-    return data as PublicProduct;
-  } catch {
-    return null;
-  }
-}
-
-export async function fetchSellerByContact(contact: string): Promise<PublicSeller | null> {
-  if (!supabase || !contact.trim()) return null;
-  const cleanContact = decodeURIComponent(contact).trim();
-
-  try {
-    const { data: exactData, error: exactErr } = await supabase
-      .from("public_sellers")
-      .select(PUBLIC_SELLER_COLUMNS)
-      .eq("contact", cleanContact)
-      .limit(1)
-      .maybeSingle();
-
-    if (!exactErr && exactData) {
-      return exactData as PublicSeller;
-    }
-
-    const digits = cleanContact.replace(/\D/g, "");
-    if (digits.length >= 9) {
-      const lastNine = digits.slice(-9);
-      const { data: fuzzyData, error: fuzzyErr } = await supabase
-        .from("public_sellers")
-        .select(PUBLIC_SELLER_COLUMNS)
-        .ilike("contact", `%${lastNine}%`)
-        .limit(1)
-        .maybeSingle();
-
-      if (!fuzzyErr && fuzzyData) {
-        return fuzzyData as PublicSeller;
-      }
-    }
-
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 export interface SellerLookupResult {
   seller: PublicSeller | null;
   matchedBy: "device_id" | "contact" | null;
@@ -391,127 +375,5 @@ export async function fetchSellerByIdentifier(
     return { seller: null, matchedBy: null };
   } catch {
     return { seller: null, matchedBy: null };
-  }
-}
-
-export async function fetchProductsBySellerContact(
-  contact: string,
-  limit = 40
-): Promise<PublicProduct[]> {
-  if (!supabase || !contact.trim()) return [];
-  const cleanContact = decodeURIComponent(contact).trim();
-  const now = Date.now();
-
-  try {
-    const { data, error } = await supabase
-      .from("public_products")
-      .select(PUBLIC_PRODUCT_COLUMNS)
-      .eq("seller_contact", cleanContact)
-      .or(activeExpirationFilter(now))
-      .order("created_at", { ascending: false })
-      .limit(limit);
-
-    if (error || !data) return [];
-    return data as PublicProduct[];
-  } catch {
-    return [];
-  }
-}
-
-export async function fetchSitemapProducts(): Promise<Array<{ id: string; created_at: number }>> {
-  if (!supabase) return [];
-  const now = Date.now();
-
-  try {
-    const { data, error } = await supabase
-      .from("public_products")
-      .select("id,created_at")
-      .or(activeExpirationFilter(now))
-      .order("created_at", { ascending: false })
-      .limit(500);
-
-    if (error || !data) return [];
-    return data as Array<{ id: string; created_at: number }>;
-  } catch {
-    return [];
-  }
-}
-
-export async function fetchLatestFeedPosts(limit = 20): Promise<PublicFeedPost[]> {
-  if (!supabase) return [];
-  const now = Date.now();
-
-  try {
-    const { data, error } = await supabase
-      .from("public_feed_posts")
-      .select("*")
-      .or(activeExpirationFilter(now))
-      .order("created_at", { ascending: false })
-      .limit(limit);
-
-    if (error || !data) return [];
-    return data as PublicFeedPost[];
-  } catch {
-    return [];
-  }
-}
-
-export async function fetchFeedPostById(id: string): Promise<PublicFeedPost | null> {
-  if (!supabase || !id.trim()) return null;
-
-  try {
-    const { data, error } = await supabase
-      .from("public_feed_posts")
-      .select("*")
-      .eq("id", id.trim())
-      .maybeSingle();
-
-    if (error || !data) return null;
-    return data as PublicFeedPost;
-  } catch {
-    return null;
-  }
-}
-
-export async function fetchFeedPostsByAuthor(
-  authorDeviceId: string,
-  limit = 40
-): Promise<PublicFeedPost[]> {
-  if (!supabase || !authorDeviceId.trim()) return [];
-  const cleanId = decodeURIComponent(authorDeviceId).trim();
-  const now = Date.now();
-
-  try {
-    const { data, error } = await supabase
-      .from("public_feed_posts")
-      .select("*")
-      .eq("author_id", cleanId)
-      .or(activeExpirationFilter(now))
-      .order("created_at", { ascending: false })
-      .limit(limit);
-
-    if (error || !data) return [];
-    return data as PublicFeedPost[];
-  } catch {
-    return [];
-  }
-}
-
-export async function fetchSitemapFeedPosts(): Promise<Array<{ id: string; created_at: number }>> {
-  if (!supabase) return [];
-  const now = Date.now();
-
-  try {
-    const { data, error } = await supabase
-      .from("public_feed_posts")
-      .select("id,created_at")
-      .or(activeExpirationFilter(now))
-      .order("created_at", { ascending: false })
-      .limit(500);
-
-    if (error || !data) return [];
-    return data as Array<{ id: string; created_at: number }>;
-  } catch {
-    return [];
   }
 }

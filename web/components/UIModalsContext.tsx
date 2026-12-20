@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { Share } from "lucide-react";
 import APKRequiredModal, { APKRequiredContext } from "./APKRequiredModal";
 import LoginModal from "./LoginModal";
 
@@ -169,15 +170,15 @@ export function UIModalsProvider({ children }: { children: React.ReactNode }) {
             className="w-full max-w-sm rounded-3xl border border-white/15 bg-konexao-surface p-6 text-center shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-konexao-primary/20 text-2xl">
-              📤
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-konexao-primary/20 text-konexao-primary">
+              <Share className="h-6 w-6" aria-hidden="true" />
             </div>
             <h2 id="ios-install-title" className="text-lg font-extrabold text-white">
               Instalar no iPhone
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
               Para instalar no iPhone: toque em{" "}
-              <strong className="text-white">Partilhar (📤)</strong> →{" "}
+              <strong className="text-white">Partilhar</strong> →{" "}
               <strong className="text-white">Adicionar ao Ecrã Principal</strong>.
             </p>
             <button

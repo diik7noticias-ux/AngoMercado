@@ -138,6 +138,7 @@ object NotificationNavigationHelper {
         val pid = targetProductId?.trim()?.takeIf { it.isNotBlank() } ?: return null
         return when {
             pid == "MENU:CONNECTIONS" -> NotificationRouteTarget.Connections
+            pid == "MENU:CONVERSAS" -> NotificationRouteTarget.Conversation("")
             pid.startsWith("CONVERSATION:") -> {
                 val convId = pid.removePrefix("CONVERSATION:").trim()
                 if (convId.isNotBlank()) NotificationRouteTarget.Conversation(convId) else null
@@ -463,7 +464,7 @@ fun AngoMercadoApp(
                 navController.navigate(AppRoutes.ROUTE_MENU)
             }
             is NotificationRouteTarget.Conversation -> {
-                selectedConversationId = resolved.conversationId
+                selectedConversationId = resolved.conversationId.ifBlank { null }
                 navigateTopLevel(AppRoutes.ROUTE_CONVERSAS)
             }
             is NotificationRouteTarget.SocialPost -> {

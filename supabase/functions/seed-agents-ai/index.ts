@@ -381,6 +381,49 @@ interface ProviderCallOptions {
   timeoutMs?: number;
 }
 
+let cachedGroqModels: { models: string[]; fetchedAtMs: number } | null = null;
+
+async function resolveGroqCandidateModels(apiKey: string, timeoutMs: number): Promise<string[]> {
+  const now = Date.now();
+  if (cachedGroqModels && now - cachedGroqModels.fetchedAtMs < 15 * 60_000 && cachedGroqModels.models.length > 0) {
+    return cachedGroqModels.models;
+  }
+
+  const fallbackOrder = [
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3-32b",
+    "llama-3.3-70b-versatile",
+  ];
+
+  try {
+    const resp = await fetch("https://api.groq.com/openai/v1/models", {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(Math.min(timeoutMs, 6_000)),
+    });
+    if (!resp.ok) return fallbackOrder;
+    const data = await resp.json();
+    const rawList: Array<{ id?: string; active?: boolean }> = Array.isArray(data?.data) ? data.data : [];
+    const excludedRe = /(whisper|tts|orpheus|guard|embed|rerank|playai|audio|vision-preview)/i;
+    const activeChatIds = rawList
+      .filter((m) => m && typeof m.id === "string" && m.active !== false && !excludedRe.test(m.id))
+      .map((m) => String(m.id));
+
+    if (activeChatIds.length === 0) return fallbackOrder;
+
+    // Prioriza os melhores modelos de texto disponíveis na conta atual
+    const prioritized = [
+      ...fallbackOrder.filter((id) => activeChatIds.includes(id)),
+      ...activeChatIds.filter((id) => !fallbackOrder.includes(id)),
+    ].slice(0, 4);
+
+    cachedGroqModels = { models: prioritized, fetchedAtMs: now };
+    return prioritized;
+  } catch {
+    return fallbackOrder;
+  }
+}
+
 async function callProviderPrompt(
   provider: ProviderKey,
   prompt: string,
@@ -419,27 +462,35 @@ async function callProviderPrompt(
   if (provider === "groq") {
     const key = getSecret("GROQ_API_KEY");
     if (!key) throw new Error("GROQ_API_KEY em falta");
-    const bodyObj: Record<string, unknown> = {
-      model: "llama-3.3-70b-versatile",
-      messages: [{ role: "user", content: prompt }],
-      temperature: jsonMode ? 0.2 : 0.65,
-      max_tokens: maxTokens,
-    };
-    if (jsonMode) bodyObj.response_format = { type: "json_object" };
-    const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      signal: AbortSignal.timeout(timeoutMs),
-      body: JSON.stringify(bodyObj),
-    });
-    if (!resp.ok) {
-      const errTxt = await resp.text();
-      throw new Error(`Groq HTTP ${resp.status}: ${errTxt.slice(0, 80)}`);
+    const candidateModels = await resolveGroqCandidateModels(key, timeoutMs);
+    let lastErr = "Sem modelo Groq ativo";
+    for (const modelId of candidateModels) {
+      const bodyObj: Record<string, unknown> = {
+        model: modelId,
+        messages: [{ role: "user", content: prompt }],
+        temperature: jsonMode ? 0.2 : 0.65,
+        max_tokens: maxTokens,
+      };
+      if (jsonMode) bodyObj.response_format = { type: "json_object" };
+      const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(timeoutMs),
+        body: JSON.stringify(bodyObj),
+      });
+      if (!resp.ok) {
+        const errTxt = await resp.text();
+        lastErr = `Groq HTTP ${resp.status}: ${errTxt.slice(0, 80)}`;
+        // Só tenta outro modelo se for erro de modelo inexistente/descontinuado ou formato JSON não suportado
+        if (resp.status === 404 || resp.status === 400) continue;
+        throw new Error(lastErr);
+      }
+      const data = await resp.json();
+      const text = String(data?.choices?.[0]?.message?.content ?? "").trim();
+      if (text) return { text, model: modelId };
+      lastErr = `Groq (${modelId}) respondeu vazio`;
     }
-    const data = await resp.json();
-    const text = String(data?.choices?.[0]?.message?.content ?? "").trim();
-    if (!text) throw new Error("Groq respondeu vazio");
-    return { text, model: "llama-3.3-70b" };
+    throw new Error(lastErr);
   }
 
   if (provider === "gemini") {
@@ -512,25 +563,84 @@ async function callProviderPrompt(
   return { text, model: "openrouter-gemini" };
 }
 
+const ALL_PROVIDERS: ProviderKey[] = ["gemini", "groq", "mistral", "openrouter"];
+
+function buildProviderOrder(preferred: ProviderKey): ProviderKey[] {
+  return [
+    preferred,
+    ...ALL_PROVIDERS.filter((p) => p !== preferred),
+  ];
+}
+
 async function callWithFallback(
   preferred: ProviderKey,
   prompt: string,
   options: ProviderCallOptions = {},
-): Promise<{ text: string; model: string }> {
-  const order: ProviderKey[] = [
-    preferred,
-    ...(["openrouter", "gemini", "groq", "mistral"] as ProviderKey[]).filter((p) => p !== preferred),
-  ];
+): Promise<{ text: string; model: string; provider: ProviderKey }> {
+  const order = buildProviderOrder(preferred);
+  const errors: string[] = [];
 
-  let lastErr: Error | null = null;
   for (const provider of order) {
     try {
-      return await callProviderPrompt(provider, prompt, options);
+      const resp = await callProviderPrompt(provider, prompt, options);
+      if (resp.text.trim().length > 0) {
+        return { ...resp, provider };
+      }
+      errors.push(`${provider}: resposta vazia`);
     } catch (err) {
-      lastErr = err instanceof Error ? err : new Error(String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      errors.push(`${provider}: ${msg.slice(0, 90)}`);
     }
   }
-  throw lastErr ?? new Error("Nenhum provedor de IA disponível.");
+  throw new Error(`Todos os 4 modelos de IA falharam (${errors.join(" | ")}).`);
+}
+
+function parseTranslationOutput(
+  rawText: string,
+  fallbackTitle: string,
+  fallbackText: string,
+): { translatedTitle: string; translatedText: string } | null {
+  const cleanedRaw = rawText
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  if (!cleanedRaw) return null;
+
+  const sIdx = cleanedRaw.indexOf("{");
+  const eIdx = cleanedRaw.lastIndexOf("}");
+  if (sIdx >= 0 && eIdx > sIdx) {
+    try {
+      const parsed = JSON.parse(cleanedRaw.slice(sIdx, eIdx + 1)) as Record<string, unknown>;
+      const tTitle = String(
+        parsed?.translatedTitle ?? parsed?.translated_title ?? parsed?.title ?? "",
+      ).trim();
+      const tText = String(
+        parsed?.translatedText ??
+          parsed?.translated_text ??
+          parsed?.text ??
+          parsed?.translation ??
+          "",
+      ).trim();
+      if (tTitle || tText) {
+        return {
+          translatedTitle: tTitle || fallbackTitle,
+          translatedText: tText || fallbackText,
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Fallback seguro se o modelo devolveu texto traduzido sem JSON
+  if (!cleanedRaw.startsWith("{") && cleanedRaw.length >= 2) {
+    return {
+      translatedTitle: fallbackTitle,
+      translatedText: cleanedRaw,
+    };
+  }
+  return null;
 }
 
 function buildNewsAgencyPrompt(params: {
@@ -952,58 +1062,42 @@ ${text}
 Respond ONLY with valid JSON:
 {"translatedTitle": "translated title or empty string if input title was empty", "translatedText": "translated body text"}`;
 
-      const aiResp = await callWithFallback("gemini", translatePrompt, {
-        maxTokens: 1400,
-        jsonMode: true,
-        timeoutMs: 20_000,
-      });
-      const cleanedRaw = aiResp.text
-        .replace(/^```(?:json)?\s*/i, "")
-        .replace(/\s*```$/i, "")
-        .trim();
-      const sIdx = cleanedRaw.indexOf("{");
-      const eIdx = cleanedRaw.lastIndexOf("}");
-      let translatedTitle = "";
-      let translatedText = "";
-      if (sIdx >= 0 && eIdx > sIdx) {
+      const order = buildProviderOrder("gemini");
+      const errors: string[] = [];
+
+      for (const provider of order) {
         try {
-          const parsed = JSON.parse(cleanedRaw.slice(sIdx, eIdx + 1)) as Record<string, unknown>;
-          translatedTitle = String(
-            parsed?.translatedTitle ?? parsed?.translated_title ?? parsed?.title ?? "",
-          ).trim();
-          translatedText = String(
-            parsed?.translatedText ??
-              parsed?.translated_text ??
-              parsed?.text ??
-              parsed?.translation ??
-              "",
-          ).trim();
-        } catch {
-          translatedText = "";
+          const aiResp = await callProviderPrompt(provider, translatePrompt, {
+            maxTokens: 1400,
+            jsonMode: true,
+            timeoutMs: 18_000,
+          });
+          const parsed = parseTranslationOutput(aiResp.text, title, text);
+          if (parsed && (parsed.translatedText.trim() || parsed.translatedTitle.trim())) {
+            return new Response(
+              JSON.stringify({
+                ok: true,
+                translatedTitle: parsed.translatedTitle,
+                translatedText: parsed.translatedText,
+                model: aiResp.model,
+                provider,
+              }),
+              { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+            );
+          }
+          errors.push(`${provider}: JSON/tradução vazia`);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          errors.push(`${provider}: ${msg.slice(0, 90)}`);
         }
-      }
-      if (!translatedText && cleanedRaw && !cleanedRaw.startsWith("{")) {
-        translatedText = cleanedRaw;
-      }
-      if (!translatedTitle && !translatedText) {
-        return new Response(
-          JSON.stringify({
-            ok: false,
-            error: "O modelo de IA devolveu uma tradução vazia. Tente novamente.",
-            model: aiResp.model,
-          }),
-          { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-        );
       }
 
       return new Response(
         JSON.stringify({
-          ok: true,
-          translatedTitle: translatedTitle || (title ? "" : ""),
-          translatedText: translatedText || text,
-          model: aiResp.model,
+          ok: false,
+          error: `Nenhum modelo conseguiu traduzir agora (${errors.join(" | ")}).`,
         }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
 

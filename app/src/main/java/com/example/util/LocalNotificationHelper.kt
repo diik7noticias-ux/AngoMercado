@@ -57,6 +57,10 @@ object LocalNotificationHelper {
     const val EXTRA_SENDER_NAME = "extra_sender_name"
 
     private const val BRAND_COLOR = 0xFF1C2574.toInt()
+    private const val GROUP_MESSAGES = "konexao_group_messages"
+    private const val GROUP_GENERAL = "konexao_group_general"
+    private const val SUMMARY_MESSAGES_ID = 9001
+    private const val SUMMARY_GENERAL_ID = 9002
 
     fun hasNotificationPermission(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -258,6 +262,7 @@ object LocalNotificationHelper {
             .setColor(BRAND_COLOR)
             .setStyle(messagingStyle)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setGroup(GROUP_MESSAGES)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setNumber(unreadCount.coerceAtLeast(1))
@@ -268,8 +273,30 @@ object LocalNotificationHelper {
             builder.setLargeIcon(avatarBitmap)
         }
 
+        val summaryNotification = NotificationCompat.Builder(context, MESSAGES_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_receipt)
+            .setColor(BRAND_COLOR)
+            .setContentTitle("Konexão • Mensagens")
+            .setContentText("Novas mensagens recebidas")
+            .setStyle(NotificationCompat.InboxStyle().setSummaryText("Mensagens"))
+            .setGroup(GROUP_MESSAGES)
+            .setGroupSummary(true)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(
+                buildLaunchIntent(
+                    context = context,
+                    notificationId = "chat_summary",
+                    targetProductId = "MENU:CONVERSAS",
+                    openComments = false,
+                ),
+            )
+            .build()
+
         try {
-            NotificationManagerCompat.from(context).notify(notifId, builder.build())
+            val nm = NotificationManagerCompat.from(context)
+            nm.notify(notifId, builder.build())
+            nm.notify(SUMMARY_MESSAGES_ID, summaryNotification)
         } catch (_: SecurityException) {
             // Permission revoked concurrently
         }
@@ -403,13 +430,30 @@ object LocalNotificationHelper {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setGroup(GROUP_GENERAL)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        val summary = NotificationCompat.Builder(context, SOCIAL_UPDATES_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_receipt)
+            .setColor(BRAND_COLOR)
+            .setContentTitle("Konexão • Notificações")
+            .setContentText("Novas atividades na sua conta")
+            .setStyle(NotificationCompat.InboxStyle().setSummaryText("Notificações"))
+            .setGroup(GROUP_GENERAL)
+            .setGroupSummary(true)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(pendingIntent)
             .build()
 
         try {
-            NotificationManagerCompat.from(context).notify(notificationId.hashCode(), notification)
+            val nm = NotificationManagerCompat.from(context)
+            nm.notify(notificationId.hashCode(), notification)
+            nm.notify(SUMMARY_GENERAL_ID, summary)
         } catch (_: SecurityException) {
             // Permission revoked concurrently
         }
@@ -441,13 +485,30 @@ object LocalNotificationHelper {
             .setContentTitle(notif.title)
             .setContentText(notif.message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(notif.message))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setGroup(GROUP_GENERAL)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        val summary = NotificationCompat.Builder(context, SOCIAL_UPDATES_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_receipt)
+            .setColor(BRAND_COLOR)
+            .setContentTitle("Konexão • Notificações")
+            .setContentText("Novas atividades na sua conta")
+            .setStyle(NotificationCompat.InboxStyle().setSummaryText("Notificações"))
+            .setGroup(GROUP_GENERAL)
+            .setGroupSummary(true)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(pendingIntent)
             .build()
 
         try {
-            NotificationManagerCompat.from(context).notify(notif.id.hashCode(), notification)
+            val nm = NotificationManagerCompat.from(context)
+            nm.notify(notif.id.hashCode(), notification)
+            nm.notify(SUMMARY_GENERAL_ID, summary)
         } catch (_: SecurityException) {
             // Permission revoked concurrently
         }

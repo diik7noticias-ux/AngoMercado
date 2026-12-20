@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { Lock, X } from "lucide-react";
 import type { AuthUser } from "@/contexts/AuthContext";
 
 interface LoginModalProps {
@@ -106,16 +107,21 @@ export default function LoginModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-5 flex items-center justify-between gap-3">
-          <h2 id="login-modal-title" className="text-xl font-extrabold text-white">
-            Entrar na Konexão
-          </h2>
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-konexao-primary/20 text-konexao-primary">
+              <Lock className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <h2 id="login-modal-title" className="text-xl font-extrabold text-white">
+              Entrar na Konexão
+            </h2>
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Fechar"
             className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 transition hover:bg-white/10 hover:text-white"
           >
-            ✕
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 

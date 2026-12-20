@@ -6,14 +6,28 @@
   color-scheme: dark;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 html,
 body {
   background-color: #0a0a0a;
   color: #f8fafc;
   min-height: 100%;
+  overflow-x: clip;
 }
 
 ::selection {
   background-color: #6366f1;
   color: #ffffff;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

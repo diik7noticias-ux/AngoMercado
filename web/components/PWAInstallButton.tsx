@@ -1,5 +1,6 @@
 "use client";
 
+import { Download } from "lucide-react";
 import { useUIModals } from "./UIModalsContext";
 
 interface PWAInstallButtonProps {
@@ -8,7 +9,7 @@ interface PWAInstallButtonProps {
 }
 
 export default function PWAInstallButton({
-  className = "inline-flex min-h-[40px] items-center justify-center rounded-xl bg-konexao-accent px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md shadow-konexao-accent/20 transition hover:brightness-110 sm:px-4 sm:text-sm",
+  className = "inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-konexao-accent px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm shadow-konexao-accent/20 transition hover:brightness-110 sm:px-4 sm:text-sm",
   label = "Instalar App",
 }: PWAInstallButtonProps) {
   const {
@@ -38,7 +39,8 @@ export default function PWAInstallButton({
 
   return (
     <button type="button" onClick={handleClick} className={className}>
-      {label}
+      <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>{label}</span>
     </button>
   );
 }

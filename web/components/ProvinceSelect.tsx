@@ -1,30 +1,28 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { MapPin } from "lucide-react";
 import { PROVINCE_OPTIONS } from "@/lib/format";
 
 interface ProvinceSelectProps {
   activeProvince: string;
-  activeCategory: string;
   basePath?: string;
+  searchQuery?: string;
+  fullWidth?: boolean;
 }
 
 export default function ProvinceSelect({
   activeProvince,
-  activeCategory,
   basePath = "/",
+  searchQuery,
+  fullWidth = false,
 }: ProvinceSelectProps) {
   const router = useRouter();
 
   const handleChange = (nextProvince: string) => {
     const params = new URLSearchParams();
-    if (
-      activeCategory &&
-      activeCategory !== "Tudo" &&
-      activeCategory !== "Todas" &&
-      basePath === "/"
-    ) {
-      params.set("categoria", activeCategory);
+    if (searchQuery && searchQuery.trim()) {
+      params.set("q", searchQuery.trim());
     }
     if (nextProvince && nextProvince !== "Todas") {
       params.set("provincia", nextProvince);
@@ -34,18 +32,21 @@ export default function ProvinceSelect({
   };
 
   return (
-    <div className="flex items-center gap-2">
+    <div className={`flex items-center gap-2 ${fullWidth ? "w-full" : ""}`}>
       <label
-        htmlFor="province-filter"
-        className="shrink-0 text-xs font-semibold text-slate-400"
+        htmlFor={fullWidth ? "province-filter-sidebar" : "province-filter"}
+        className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-slate-400"
       >
-        Província:
+        <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+        <span className={fullWidth ? "sr-only" : "hidden sm:inline"}>Província</span>
       </label>
       <select
-        id="province-filter"
+        id={fullWidth ? "province-filter-sidebar" : "province-filter"}
         value={activeProvince}
         onChange={(e) => handleChange(e.target.value)}
-        className="min-h-[38px] rounded-xl border border-white/15 bg-konexao-surface px-3 py-1.5 text-xs font-semibold text-white outline-none transition focus:border-konexao-primary sm:text-sm"
+        className={`${
+          fullWidth ? "w-full" : ""
+        } min-h-[40px] rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-xs font-semibold text-white outline-none transition focus:border-konexao-primary sm:text-sm`}
       >
         {PROVINCE_OPTIONS.map((prov) => (
           <option key={prov} value={prov} className="bg-konexao-bg text-white">

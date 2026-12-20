@@ -2,11 +2,16 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { PROVINCE_OPTIONS, isCommercialAccount, resolveMediaUrl } from "@/lib/format";
+import { CheckCircle2, Smartphone } from "lucide-react";
+import {
+  APP_DOWNLOAD_URL,
+  PROVINCE_OPTIONS,
+  isCommercialAccount,
+  resolveMediaUrl,
+} from "@/lib/format";
 import type { SessionUser } from "@/lib/session";
 import { useAuth } from "@/contexts/AuthContext";
 import { SmartAvatar } from "./SmartImage";
-import { useUIModals } from "./UIModalsContext";
 
 const EDITABLE_PROVINCES = PROVINCE_OPTIONS.filter((p) => p !== "Todas");
 
@@ -21,7 +26,6 @@ export default function EditProfileForm({
 }: EditProfileFormProps) {
   const router = useRouter();
   const { refreshSession } = useAuth();
-  const { openApkModal } = useUIModals();
 
   const [name, setName] = useState(user.name);
   const [bio, setBio] = useState(user.bio);
@@ -30,21 +34,11 @@ export default function EditProfileForm({
   );
   const [originMunicipality, setOriginMunicipality] = useState(user.originMunicipality);
 
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(
-    initialAvatarUrl ?? resolveMediaUrl(user.avatarPath, "avatars")
-  );
-  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
-  const [avatarMessage, setAvatarMessage] = useState<{
-    type: "success" | "error";
-    text: string;
-    showAppButton?: boolean;
-  } | null>(null);
-
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const resolvedAvatar = avatarUrl;
+  const resolvedAvatar = initialAvatarUrl ?? resolveMediaUrl(user.avatarPath, "avatars");
   const isCommercial = isCommercialAccount(user.accountType);
   const profileIdentifier = isCommercial
     ? user.contact || user.sellerId
@@ -52,73 +46,6 @@ export default function EditProfileForm({
   const backHref = profileIdentifier
     ? `/perfil/${encodeURIComponent(profileIdentifier)}`
     : "/";
-
-  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-
-    setAvatarMessage(null);
-
-    if (file.size > 5 * 1024 * 1024) {
-      setAvatarMessage({
-        type: "error",
-        text: "A imagem deve ter no máximo 5 MB.",
-      });
-      return;
-    }
-
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      setAvatarMessage({
-        type: "error",
-        text: "Formato não suportado. Use JPG, PNG ou WebP.",
-      });
-      return;
-    }
-
-    setIsUploadingAvatar(true);
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-
-      const res = await fetch("/api/profile/avatar", {
-        method: "POST",
-        credentials: "same-origin",
-        body: formData,
-      });
-
-      const data = (await res.json()) as Record<string, unknown>;
-      if (!res.ok || data.ok !== true) {
-        setAvatarMessage({
-          type: "error",
-          text:
-            typeof data.error === "string" && data.error.trim().length > 0
-              ? data.error.trim()
-              : "Para alterar foto, use o app Konexão.",
-          showAppButton: true,
-        });
-        return;
-      }
-
-      if (typeof data.avatar_path === "string") {
-        setAvatarUrl(resolveMediaUrl(data.avatar_path, "avatars") ?? data.avatar_path);
-      }
-      setAvatarMessage({
-        type: "success",
-        text: "Foto de perfil atualizada!",
-      });
-      await refreshSession();
-      router.refresh();
-    } catch {
-      setAvatarMessage({
-        type: "error",
-        text: "Para alterar foto, use o app Konexão.",
-        showAppButton: true,
-      });
-    } finally {
-      setIsUploadingAvatar(false);
-    }
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -175,13 +102,14 @@ export default function EditProfileForm({
       {toast && (
         <div
           role="status"
-          className="mb-4 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-sm font-semibold text-emerald-200"
+          className="mb-4 flex items-center gap-2 rounded-2xl border border-konexao-accent/40 bg-konexao-accent/15 px-4 py-3 text-sm font-semibold text-emerald-200"
         >
-          ✓ {toast}
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{toast}</span>
         </div>
       )}
 
-      <div className="rounded-3xl border border-white/10 bg-konexao-surface/80 p-6 shadow-2xl sm:p-8">
+      <div className="rounded-2xl border border-white/10 bg-konexao-surface p-6 shadow-xl sm:p-8">
         <h1 className="text-2xl font-extrabold text-white sm:text-3xl">
           Editar perfil
         </h1>
@@ -189,7 +117,7 @@ export default function EditProfileForm({
           Atualize as suas informações públicas na Konexão.
         </p>
 
-        {/* Avatar */}
+        {/* Avatar somente leitura no web */}
         <div className="mt-6 flex flex-col items-start gap-4 rounded-2xl border border-white/10 bg-black/25 p-4 sm:flex-row sm:items-center">
           <div className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-konexao-primary bg-konexao-primary/20 text-2xl font-black text-white">
             <SmartAvatar src={resolvedAvatar} name={name || user.name} />
@@ -197,50 +125,18 @@ export default function EditProfileForm({
 
           <div className="min-w-0 flex-1 space-y-2">
             <p className="text-sm font-bold text-white">Foto de perfil</p>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <label className="inline-flex min-h-[40px] cursor-pointer items-center justify-center rounded-xl border border-white/20 bg-white/5 px-4 py-2 text-xs font-semibold text-white transition hover:border-konexao-primary hover:bg-konexao-primary/15">
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={handleAvatarChange}
-                  disabled={isUploadingAvatar}
-                  className="sr-only"
-                />
-                {isUploadingAvatar ? "A carregar..." : "Carregar nova foto"}
-              </label>
-
-              <button
-                type="button"
-                onClick={() => openApkModal("publish")}
-                className="inline-flex min-h-[40px] items-center justify-center rounded-xl px-3 py-2 text-xs font-semibold text-konexao-primary transition hover:underline"
-              >
-                Usar app Konexão
-              </button>
-            </div>
-            <p className="text-[11px] text-slate-400">
-              JPG, PNG ou WebP até 5 MB. Em caso de falha, pode alterar diretamente no app Konexão.
+            <p className="text-xs leading-relaxed text-slate-300">
+              Para alterar a foto de perfil, use o app Konexão.
             </p>
-
-            {avatarMessage && (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <p
-                  className={`text-xs font-semibold ${
-                    avatarMessage.type === "success" ? "text-emerald-300" : "text-amber-300"
-                  }`}
-                >
-                  {avatarMessage.text}
-                </p>
-                {avatarMessage.showAppButton && (
-                  <button
-                    type="button"
-                    onClick={() => openApkModal("publish")}
-                    className="rounded-lg border border-konexao-accent/40 bg-konexao-accent/15 px-2.5 py-1 text-[11px] font-bold text-konexao-accent transition hover:bg-konexao-accent/25"
-                  >
-                    Abrir app
-                  </button>
-                )}
-              </div>
-            )}
+            <a
+              href={APP_DOWNLOAD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-konexao-primary hover:text-white"
+            >
+              <Smartphone className="h-3.5 w-3.5 text-konexao-accent" aria-hidden="true" />
+              <span>Baixar APK</span>
+            </a>
           </div>
         </div>
 
@@ -261,7 +157,7 @@ export default function EditProfileForm({
               value={name}
               onChange={(e) => setName(e.target.value)}
               disabled={isSaving}
-              className="w-full rounded-xl border border-white/15 bg-black/35 px-4 py-3 text-sm text-white placeholder-slate-500 outline-none transition focus:border-konexao-primary"
+              className="w-full rounded-xl border border-white/10 bg-black/35 px-4 py-3 text-sm text-white placeholder-slate-500 outline-none transition focus:border-konexao-primary"
             />
           </div>
 
@@ -280,7 +176,7 @@ export default function EditProfileForm({
               onChange={(e) => setBio(e.target.value)}
               disabled={isSaving}
               placeholder="Fale um pouco sobre si ou sobre o seu negócio..."
-              className="w-full resize-y rounded-xl border border-white/15 bg-black/35 px-4 py-3 text-sm text-white placeholder-slate-500 outline-none transition focus:border-konexao-primary"
+              className="w-full resize-y rounded-xl border border-white/10 bg-black/35 px-4 py-3 text-sm text-white placeholder-slate-500 outline-none transition focus:border-konexao-primary"
             />
             <p className="mt-1 text-right text-[11px] text-slate-400">
               {bio.length}/500
@@ -300,7 +196,7 @@ export default function EditProfileForm({
                 value={originProvince}
                 onChange={(e) => setOriginProvince(e.target.value)}
                 disabled={isSaving}
-                className="w-full rounded-xl border border-white/15 bg-[#121223] px-4 py-3 text-sm text-white outline-none transition focus:border-konexao-primary"
+                className="w-full rounded-xl border border-white/10 bg-konexao-bg px-4 py-3 text-sm text-white outline-none transition focus:border-konexao-primary"
               >
                 {EDITABLE_PROVINCES.map((prov) => (
                   <option key={prov} value={prov}>
@@ -325,7 +221,7 @@ export default function EditProfileForm({
                 onChange={(e) => setOriginMunicipality(e.target.value)}
                 disabled={isSaving}
                 placeholder="Ex.: Talatona"
-                className="w-full rounded-xl border border-white/15 bg-black/35 px-4 py-3 text-sm text-white placeholder-slate-500 outline-none transition focus:border-konexao-primary"
+                className="w-full rounded-xl border border-white/10 bg-black/35 px-4 py-3 text-sm text-white placeholder-slate-500 outline-none transition focus:border-konexao-primary"
               />
             </div>
           </div>
@@ -352,7 +248,7 @@ export default function EditProfileForm({
               type="button"
               onClick={() => router.push(backHref)}
               disabled={isSaving}
-              className="inline-flex min-h-[46px] items-center justify-center rounded-xl border border-white/20 bg-white/5 px-6 py-3 text-sm font-semibold text-slate-200 transition hover:border-white/35 hover:text-white"
+              className="inline-flex min-h-[46px] items-center justify-center rounded-xl border border-white/15 bg-white/5 px-6 py-3 text-sm font-semibold text-slate-200 transition hover:border-white/30 hover:text-white"
             >
               Cancelar
             </button>

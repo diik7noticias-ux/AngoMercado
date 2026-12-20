@@ -5,29 +5,35 @@ export const revalidate = 0;
 
 export const metadata: Metadata = {
   title: "Política de Privacidade",
-  description: "Política de privacidade e proteção de dados da vitrine web Konexão.",
+  description: "Política de privacidade e proteção de dados da plataforma web Konexão.",
 };
 
 export default function PrivacidadePage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
-      <div className="rounded-3xl border border-white/10 bg-konexao-surface/70 p-6 sm:p-8">
-        <h1 className="text-3xl font-extrabold text-white">Política de Privacidade</h1>
+      <div className="rounded-2xl border border-white/10 bg-konexao-surface p-6 sm:p-8">
+        <h1 className="text-2xl font-extrabold text-white sm:text-3xl">
+          Política de Privacidade
+        </h1>
         <div className="mt-5 space-y-4 text-sm leading-relaxed text-slate-300 sm:text-base">
           <p>
-            Esta versão web funciona exclusivamente em modo de leitura pública para exibição de
-            produtos e perfis comerciais autorizados pelos utilizadores na aplicação Konexão.
+            A versão web da Konexão permite explorar o feed unificado público, iniciar
+            sessão com o seu número de telefone e PIN de 6 dígitos (através de sessão
+            segura em cookie HttpOnly) e editar os dados públicos do seu perfil.
           </p>
           <p>
-            Não recolhemos palavras-passe, dados bancários nem documentos de verificação (como
-            Bilhete de Identidade) através do site público. As funcionalidades de conta, chat
-            privado e carteira estão disponíveis apenas no aplicativo oficial Android.
+            O PIN é processado de forma criptográfica para validação de sessão e nunca é
+            armazenado em texto simples no navegador. Os contactos telefónicos de contas
+            pessoais (<strong className="text-white">PERSON</strong>) não são expostos
+            publicamente no site; apenas contas comerciais autorizadas apresentam
+            contacto direto.
           </p>
           <p>
-            Apenas as informações públicas dos anúncios (título, descrição, preço, localização,
-            imagens e perfil público do anunciante) são consultadas para apresentação nas páginas.
+            Operações sensíveis — como criação de conta, verificação de Bilhete de
+            Identidade (BI), alteração de foto de perfil, chat em tempo real e gestão da
+            carteira — são realizadas exclusivamente no aplicativo oficial Android.
           </p>
-          <p className="text-xs text-slate-400">Última atualização: 2026.</p>
+          <p className="text-xs text-slate-400">Última atualização: Dezembro de 2026.</p>
         </div>
       </div>
     </div>
