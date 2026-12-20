@@ -10,6 +10,7 @@ import {
   MessageCircle,
   Phone,
   Smile,
+  Users,
   Zap,
 } from "lucide-react";
 import APKActionButton from "@/components/APKActionButton";
@@ -153,6 +154,8 @@ export default async function UnifiedItemDetailPage({
 
   const commentsCount = Math.max(comments.length, item.comments_count ?? 0);
   const reactionsCount = (item.likes_count ?? 0) + (item.fires_count ?? 0);
+  const connectionsCount =
+    seller?.connections_count ?? item.author_connections_count ?? 0;
 
   const commentsPreview = (
     <section className="rounded-2xl border border-white/10 bg-konexao-surface p-5 sm:p-6">
@@ -234,12 +237,6 @@ export default async function UnifiedItemDetailPage({
         >
           <Zap className="h-3 w-3" aria-hidden="true" />
           Destaque
-        </span>
-      )}
-      {item.is_seed && (
-        <span className="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/20 px-2.5 py-0.5 text-[11px] font-bold text-indigo-400">
-          <Bot className="h-3.5 w-3.5" aria-hidden="true" />
-          Agente IA
         </span>
       )}
     </div>
@@ -411,23 +408,56 @@ export default async function UnifiedItemDetailPage({
                   <SmartAvatar src={authorAvatar} name={authorName} />
                 </div>
 
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <p className="truncate text-base font-bold text-white">
-                      {authorName}
-                    </p>
-                    {isVerified && (
-                      <CheckCircle2
-                        className="h-4 w-4 shrink-0 text-blue-400"
-                        aria-label="Conta Verificada"
-                      />
-                    )}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <p className="truncate text-base font-bold text-white">
+                        {authorName}
+                      </p>
+                      {isVerified && (
+                        <CheckCircle2
+                          className="h-4 w-4 shrink-0 text-blue-400"
+                          aria-label="Conta Verificada"
+                        />
+                      )}
+                      {item.is_seed && (
+                        <span
+                          title="Publicação assistida por IA"
+                          className="inline-flex shrink-0 items-center text-indigo-400"
+                        >
+                          <Bot className="h-3.5 w-3.5" aria-label="Assistido por IA" />
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      {isCommercial ? (
+                        <span className="inline-flex items-center rounded-md border border-orange-500/30 bg-orange-500/20 px-2 py-0.5 text-[10px] font-bold text-orange-400">
+                          Loja Oficial
+                        </span>
+                      ) : (
+                        isVerified && (
+                          <span className="inline-flex items-center rounded-md border border-blue-500/30 bg-blue-500/20 px-2 py-0.5 text-[10px] font-bold text-blue-400">
+                            Verificado
+                          </span>
+                        )
+                      )}
+                    </div>
                   </div>
 
-                  <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-400">
-                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                    {locationText}
-                  </p>
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+                    <span className="inline-flex min-w-0 items-center gap-1">
+                      <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{locationText}</span>
+                    </span>
+                    {connectionsCount > 0 && (
+                      <span className="inline-flex shrink-0 items-center gap-1">
+                        <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        {connectionsCount}{" "}
+                        {connectionsCount === 1 ? "conexão" : "conexões"}
+                      </span>
+                    )}
+                  </div>
 
                   {seller?.bio && (
                     <p className="mt-2 line-clamp-2 text-xs text-slate-300">
@@ -456,24 +486,48 @@ export default async function UnifiedItemDetailPage({
 
   // kind === "post"
   const authorBlock = (
-    <div className="flex items-center gap-3.5">
+    <div className="flex min-w-0 flex-1 items-center gap-3.5">
       <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-konexao-primary/50 bg-konexao-primary/20 text-lg font-black text-white">
         <SmartAvatar src={authorAvatar} name={authorName} />
       </div>
-      <div>
-        <div className="flex items-center gap-1.5">
-          <h2 className="text-base font-extrabold text-white sm:text-lg">{authorName}</h2>
-          {isVerified && (
-            <CheckCircle2
-              className="h-4 w-4 text-blue-400"
-              aria-label="Conta Verificada"
-            />
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h2 className="truncate text-base font-extrabold text-white sm:text-lg">
+              {authorName}
+            </h2>
+            {isVerified && (
+              <CheckCircle2
+                className="h-4 w-4 shrink-0 text-blue-400"
+                aria-label="Conta Verificada"
+              />
+            )}
+            {item.is_seed && (
+              <span
+                title="Publicação assistida por IA"
+                className="inline-flex shrink-0 items-center text-indigo-400"
+              >
+                <Bot className="h-3.5 w-3.5" aria-label="Assistido por IA" />
+              </span>
+            )}
+          </div>
+
+          <div className="shrink-0">{badgePills}</div>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+          <span className="inline-flex min-w-0 items-center gap-1">
+            <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{locationText}</span>
+          </span>
+          {connectionsCount > 0 && (
+            <span className="inline-flex shrink-0 items-center gap-1">
+              <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {connectionsCount}{" "}
+              {connectionsCount === 1 ? "conexão" : "conexões"}
+            </span>
           )}
         </div>
-        <p className="inline-flex items-center gap-1 text-xs text-slate-400">
-          <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-          {locationText}
-        </p>
       </div>
     </div>
   );
@@ -502,11 +556,11 @@ export default async function UnifiedItemDetailPage({
       </div>
 
       <article className="overflow-hidden rounded-2xl border border-white/10 bg-konexao-surface p-5 shadow-xl sm:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+        <div className="flex items-center border-b border-white/10 pb-5">
           {authorProfileHref ? (
             <Link
               href={authorProfileHref}
-              className="transition hover:opacity-85"
+              className="flex min-w-0 flex-1 transition hover:opacity-85"
               title={`Ver perfil de ${authorName}`}
             >
               {authorBlock}
@@ -514,8 +568,6 @@ export default async function UnifiedItemDetailPage({
           ) : (
             authorBlock
           )}
-
-          {badgePills}
         </div>
 
         {item.title && (

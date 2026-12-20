@@ -1,7 +1,7 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Share } from "lucide-react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { CheckCircle2, Share } from "lucide-react";
 import type { UnifiedItemKind } from "@/lib/format";
 import APKRequiredModal, { APKRequiredContext } from "./APKRequiredModal";
 import LoginModal from "./LoginModal";
@@ -59,6 +59,8 @@ interface UIModalsContextValue {
     commentsCount: number;
   }) => void;
   closeCommentsSheet: () => void;
+  // Toast feedback
+  showToast: (message: string) => void;
 }
 
 const UIModalsContext = createContext<UIModalsContextValue | null>(null);
@@ -81,6 +83,9 @@ export function UIModalsProvider({ children }: { children: React.ReactNode }) {
     kind: "post",
     commentsCount: 0,
   });
+
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -108,6 +113,7 @@ export function UIModalsProvider({ children }: { children: React.ReactNode }) {
     return () => {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
       window.removeEventListener("appinstalled", handleAppInstalled);
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
 
@@ -159,6 +165,16 @@ export function UIModalsProvider({ children }: { children: React.ReactNode }) {
     setCommentsSheet((prev) => ({ ...prev, open: false }));
   }, []);
 
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+    }, 2600);
+  }, []);
+
   return (
     <UIModalsContext.Provider
       value={{
@@ -177,6 +193,7 @@ export function UIModalsProvider({ children }: { children: React.ReactNode }) {
         commentsSheet,
         openCommentsSheet,
         closeCommentsSheet,
+        showToast,
       }}
     >
       {children}
@@ -231,6 +248,17 @@ export function UIModalsProvider({ children }: { children: React.ReactNode }) {
               Entendi
             </button>
           </div>
+        </div>
+      )}
+
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-24 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-slate-900/95 px-4 py-2.5 text-xs font-bold text-white shadow-2xl backdrop-blur-md"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-konexao-accent" aria-hidden="true" />
+          <span>{toastMessage}</span>
         </div>
       )}
     </UIModalsContext.Provider>

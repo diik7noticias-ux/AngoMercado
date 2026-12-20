@@ -322,7 +322,7 @@ class ProductRepository(
         val localProfile = sellerProfileDao.getProfileSnapshot() ?: return
         if (localProfile.deviceId.isBlank()) return
 
-        cloud.fetchSellerProfileCloud(localProfile.deviceId).onSuccess { remoteProfile ->
+        cloud.fetchSellerProfileCloud(localProfile.deviceId, localProfile.pinHash).onSuccess { remoteProfile ->
             if (remoteProfile != null) {
                 val hasPendingOutgoingWalletTx = walletTransactionDao.getPendingTransactions().any {
                     it.type == WalletTxType.TRANSFER_OUT
@@ -389,7 +389,7 @@ class ProductRepository(
             }
         }
 
-        cloud.fetchReceiptsForDeviceCloud(localProfile.deviceId).onSuccess { remoteReceipts ->
+        cloud.fetchReceiptsForDeviceCloud(localProfile.deviceId, localProfile.pinHash).onSuccess { remoteReceipts ->
             remoteReceipts.forEach { remote ->
                 val existing = receiptDao.getReceiptById(remote.id)
                 val preservedImagePath = existing?.receiptImagePath?.takeIf {
@@ -411,7 +411,7 @@ class ProductRepository(
 
         syncNotificationsFromCloud()
 
-        cloud.fetchWalletTransactionsCloud(localProfile.deviceId).onSuccess { remoteTxs ->
+        cloud.fetchWalletTransactionsCloud(localProfile.deviceId, localProfile.pinHash).onSuccess { remoteTxs ->
             remoteTxs.forEach { tx ->
                 walletTransactionDao.insertTransaction(tx)
             }
@@ -445,7 +445,7 @@ class ProductRepository(
     suspend fun syncAdminReceiptsFromCloud() {
         val cloud = cloudClient ?: return
         if (!cloud.isConfigured) return
-        cloud.fetchAllReceiptsCloud().onSuccess { remoteReceipts ->
+        cloud.fetchAllReceiptsCloud(activeAdminEmail, activeAdminPasswordHash).onSuccess { remoteReceipts ->
             remoteReceipts.forEach { r -> receiptDao.insertReceipt(r) }
         }
         if (activeAdminEmail.isNotBlank() && activeAdminPasswordHash.isNotBlank()) {
@@ -1139,7 +1139,7 @@ class ProductRepository(
             syncStatus = "SYNCED",
         )
         walletTransactionDao.insertTransaction(tx)
-        val txUploadResult = cloud.upsertWalletTransactionCloud(tx)
+        val txUploadResult = cloud.upsertWalletTransactionCloud(tx, sender.pinHash)
         if (txUploadResult.isFailure) {
             // Transferência já foi concluída no servidor; agendar apenas o registo no extrato sem re-transferir.
             walletTransactionDao.updateSyncStatus(tx.id, "PENDING")
@@ -1584,7 +1584,7 @@ class ProductRepository(
 
         if (cloud != null && legacyFallbackNeeded) {
             cloud.upsertSeller(updated)
-            cloud.upsertWalletTransactionCloud(tx)
+            cloud.upsertWalletTransactionCloud(tx, updated.pinHash)
             cloud.pushNotificationCloud(updated.deviceId, notif)
         } else if (cloud != null) {
             syncSellerReceiptsAndWalletFromCloud()
@@ -1672,7 +1672,7 @@ class ProductRepository(
                     .put("expires_at", newExpiresAt),
             )
             cloud.updateSellerWalletCloud(updated.deviceId, effectiveNewBalance)
-            cloud.upsertWalletTransactionCloud(tx)
+            cloud.upsertWalletTransactionCloud(tx, updated.pinHash)
             cloud.pushNotificationCloud(updated.deviceId, notif)
         } else if (cloud != null) {
             syncSellerReceiptsAndWalletFromCloud()
@@ -1779,7 +1779,7 @@ class ProductRepository(
 
         cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
             cloud.updateSellerWalletCloud(updated.deviceId, effectiveNewBalance)
-            cloud.upsertWalletTransactionCloud(tx)
+            cloud.upsertWalletTransactionCloud(tx, updated.pinHash)
             cloud.pushNotificationCloud(updated.deviceId, notif)
         }
         return sellerProfileDao.getProfileSnapshot() ?: updated
@@ -2985,7 +2985,7 @@ class ProductRepository(
                         )
                         walletTransactionDao.insertTransaction(tx)
                         cloud.updateSellerWalletCloud(updatedProfile.deviceId, newBalance)
-                        cloud.upsertWalletTransactionCloud(tx)
+                        cloud.upsertWalletTransactionCloud(tx, updatedProfile.pinHash)
                         return entity
                     }
                     else -> {

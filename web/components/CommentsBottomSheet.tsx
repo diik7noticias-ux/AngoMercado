@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { MessageCircle, Smartphone, X } from "lucide-react";
+import { FormEvent, useEffect, useState } from "react";
+import { MessageCircle, Send, X } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { PublicComment, UnifiedItemKind, formatRelativeTime } from "@/lib/format";
+import { getOrCreateGuestId } from "@/lib/guest";
 import { SmartAvatar } from "./SmartImage";
+import { useUIModals } from "./UIModalsContext";
 
 interface CommentsBottomSheetProps {
   open: boolean;
@@ -23,12 +25,16 @@ export default function CommentsBottomSheet({
   commentsCount,
   onClose,
   onOpenLogin,
-  onOpenApkChat,
 }: CommentsBottomSheetProps) {
   const { user } = useAuth();
+  const { showToast } = useUIModals();
   const [comments, setComments] = useState<PublicComment[]>([]);
+  const [serverCount, setServerCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [commentText, setCommentText] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [visible, setVisible] = useState(false);
 
   // Trigger CSS slide-up transition after mount/open
@@ -46,6 +52,9 @@ export default function CommentsBottomSheet({
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setSubmitError(null);
+    setCommentText("");
+    setServerCount(null);
     setComments([]);
 
     fetch(
@@ -87,9 +96,61 @@ export default function CommentsBottomSheet({
     };
   }, [open, onClose]);
 
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = commentText.trim();
+    if (!trimmed || submitting) return;
+
+    setSubmitting(true);
+    setSubmitError(null);
+
+    try {
+      const res = await fetch("/api/comments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          itemId,
+          kind,
+          text: trimmed,
+          guestId: user ? "" : getOrCreateGuestId(),
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        comment?: PublicComment;
+        comments_count?: number;
+      };
+
+      if (!res.ok || !data.ok || !data.comment) {
+        if (typeof data.comments_count === "number" && data.comments_count > 0) {
+          setServerCount(data.comments_count);
+        }
+        setSubmitError(data.error || "Não foi possível enviar o comentário.");
+        return;
+      }
+
+      setComments((prev) => [...prev, data.comment!]);
+      if (typeof data.comments_count === "number" && data.comments_count > 0) {
+        setServerCount(data.comments_count);
+      }
+      setCommentText("");
+      showToast("Comentário publicado!");
+    } catch {
+      setSubmitError("Erro de ligação. Tente novamente.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   if (!open) return null;
 
-  const totalLabel = comments.length > 0 ? comments.length : commentsCount;
+  const totalLabel =
+    serverCount !== null
+      ? Math.max(serverCount, comments.length)
+      : comments.length > 0
+        ? comments.length
+        : commentsCount;
 
   return (
     <div
@@ -156,7 +217,7 @@ export default function CommentsBottomSheet({
                 Ainda não há comentários
               </p>
               <p className="mt-1 text-xs text-slate-400">
-                Seja o primeiro a comentar no app Konexão.
+                Seja o primeiro a deixar um comentário abaixo.
               </p>
             </div>
           ) : (
@@ -202,49 +263,61 @@ export default function CommentsBottomSheet({
           )}
         </div>
 
-        {/* Rodapé */}
-        <div className="border-t border-white/10 bg-konexao-bg/80 p-4">
-          {user ? (
-            <div className="space-y-2.5">
-              <input
-                type="text"
-                disabled
-                placeholder="Escreva um comentário..."
-                aria-label="Campo de comentário desabilitado no web"
-                className="w-full cursor-not-allowed rounded-xl border border-white/10 bg-black/40 px-4 py-2.5 text-sm text-slate-400 placeholder-slate-500 opacity-70"
-              />
-              <button
-                type="button"
-                onClick={onOpenApkChat}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-konexao-accent px-4 py-2.5 text-sm font-extrabold text-slate-950 transition hover:brightness-110"
-              >
-                <Smartphone className="h-4 w-4" aria-hidden="true" />
-                <span>Comentar no app Konexão</span>
-              </button>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2 sm:flex-row">
+        {/* Rodapé com envio ativo para utilizadores logados e visitantes */}
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          className="border-t border-white/10 bg-konexao-bg/90 p-4"
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={commentText}
+              onChange={(e) => {
+                setCommentText(e.target.value);
+                if (submitError) setSubmitError(null);
+              }}
+              maxLength={400}
+              disabled={submitting}
+              placeholder={
+                user
+                  ? "Escreva um comentário..."
+                  : "Escreva um comentário como visitante"
+              }
+              aria-label="Escreva um comentário"
+              className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-white/15 bg-black/40 px-4 py-2.5 text-sm text-white placeholder-slate-400 outline-none transition focus:border-konexao-primary disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              disabled={submitting || commentText.trim().length === 0}
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-konexao-accent px-4 py-2.5 text-sm font-extrabold text-slate-950 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+              <span>{submitting ? "..." : "Enviar"}</span>
+            </button>
+          </div>
+
+          {submitError && (
+            <p className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-200">
+              {submitError}
+            </p>
+          )}
+
+          {!user && (
+            <p className="mt-2 text-center text-[11px] text-slate-400">
+              A comentar como <span className="font-semibold text-slate-200">Visitante</span>.{" "}
               <button
                 type="button"
                 onClick={() => {
                   onClose();
                   onOpenLogin();
                 }}
-                className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl border border-white/20 bg-white/5 px-4 py-2.5 text-sm font-semibold text-white transition hover:border-konexao-primary hover:bg-konexao-primary/15"
+                className="font-semibold text-indigo-400 underline underline-offset-2 transition hover:text-indigo-300"
               >
-                Entrar para comentar
+                Entrar com a sua conta
               </button>
-              <button
-                type="button"
-                onClick={onOpenApkChat}
-                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-konexao-accent px-4 py-2.5 text-sm font-extrabold text-slate-950 transition hover:brightness-110"
-              >
-                <Smartphone className="h-4 w-4" aria-hidden="true" />
-                <span>Comentar no app Konexão</span>
-              </button>
-            </div>
+            </p>
           )}
-        </div>
+        </form>
       </div>
     </div>
   );

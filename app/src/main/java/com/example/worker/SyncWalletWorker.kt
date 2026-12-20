@@ -30,8 +30,14 @@ class SyncWalletWorker(
         }
 
         return try {
+            val sellerPinHash = container.database.sellerProfileDao()
+                .getProfileSnapshot()
+                ?.takeIf { it.deviceId == tx.deviceId }
+                ?.pinHash
+                .orEmpty()
+
             // Idempotência: verificar no Supabase se a transação (UUID) já foi processada
-            val remoteTxsResult = cloudClient.fetchWalletTransactionsCloud(tx.deviceId)
+            val remoteTxsResult = cloudClient.fetchWalletTransactionsCloud(tx.deviceId, sellerPinHash)
             val alreadyProcessed = remoteTxsResult.getOrNull()?.any { it.id == tx.id } == true
 
             if (alreadyProcessed) {
@@ -47,7 +53,7 @@ class SyncWalletWorker(
                     )
                     val outcome = transferRes.getOrNull()
                     if (transferRes.isSuccess && outcome?.ok == true) {
-                        cloudClient.upsertWalletTransactionCloud(tx.copy(syncStatus = "SYNCED"))
+                        cloudClient.upsertWalletTransactionCloud(tx.copy(syncStatus = "SYNCED"), sellerPinHash)
                         container.database.walletTransactionDao().updateSyncStatus(tx.id, "SYNCED")
                         Result.success()
                     } else if (transferRes.isSuccess && outcome?.ok == false) {
@@ -80,7 +86,7 @@ class SyncWalletWorker(
                         Result.retry()
                     }
                 } else {
-                    val uploadResult = cloudClient.upsertWalletTransactionCloud(tx.copy(syncStatus = "SYNCED"))
+                    val uploadResult = cloudClient.upsertWalletTransactionCloud(tx.copy(syncStatus = "SYNCED"), sellerPinHash)
                     if (uploadResult.isSuccess) {
                         container.database.walletTransactionDao().updateSyncStatus(tx.id, "SYNCED")
                         Result.success()

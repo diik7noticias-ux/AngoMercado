@@ -64,8 +64,9 @@ data class RealtimeChangeEvent(
 
 /**
  * Lightweight Supabase Realtime WebSocket client (Phoenix protocol) using existing OkHttpClient.
- * Automatically subscribes to postgres_changes on live tables, sends heartbeats, and reconnects
- * with exponential backoff on transient failures.
+ * Subscribes to postgres_changes on public tables and Realtime Broadcast channels for
+ * RLS-closed tables (conversations/messages & app_notifications), sends heartbeats, and
+ * reconnects with exponential backoff on transient failures.
  */
 class SupabaseRealtimeManager(
     private val cloudClient: SupabaseCloudClient,
@@ -85,6 +86,9 @@ class SupabaseRealtimeManager(
     private var retryAttempt = 0
     @Volatile
     private var subscribedDeviceId: String = ""
+    @Volatile
+    private var subscribedConversationIds: Set<String> = emptySet()
+    private val joinedBroadcastTopics = mutableSetOf<String>()
     private val refCounter = AtomicInteger(1)
 
     @Synchronized
@@ -92,8 +96,27 @@ class SupabaseRealtimeManager(
         val clean = deviceId?.trim().orEmpty()
         if (clean == subscribedDeviceId) return
         subscribedDeviceId = clean
-        if (started && cloudClient.isConfigured) {
+        val ws = activeSocket
+        if (started && ws != null && _isConnected.value) {
+            syncBroadcastSubscriptionsLocked(ws)
+        } else if (started && cloudClient.isConfigured && ws == null) {
             reconnectNow()
+        }
+    }
+
+    @Synchronized
+    fun setConversationIds(conversationIds: Collection<String>) {
+        val next = conversationIds.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(MAX_CONVERSATION_CHANNELS)
+            .toSet()
+        if (next == subscribedConversationIds) return
+        subscribedConversationIds = next
+        val ws = activeSocket
+        if (started && ws != null && _isConnected.value) {
+            syncBroadcastSubscriptionsLocked(ws)
         }
     }
 
@@ -112,6 +135,7 @@ class SupabaseRealtimeManager(
         heartbeatJob = null
         reconnectJob?.cancel()
         reconnectJob = null
+        joinedBroadcastTopics.clear()
         activeSocket?.close(1000, "App stopped")
         activeSocket = null
         _isConnected.value = false
@@ -122,6 +146,7 @@ class SupabaseRealtimeManager(
         if (!cloudClient.isConfigured) return
         retryAttempt = 0
         reconnectJob?.cancel()
+        joinedBroadcastTopics.clear()
         activeSocket?.cancel()
         activeSocket = null
         started = true
@@ -132,16 +157,13 @@ class SupabaseRealtimeManager(
     private fun connectInternal() {
         if (!started || !cloudClient.isConfigured) return
         heartbeatJob?.cancel()
+        joinedBroadcastTopics.clear()
         activeSocket?.cancel()
 
         val ws = cloudClient.openRealtimeWebSocket(
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
-                    if (webSocket !== activeSocket) return
-                    retryAttempt = 0
-                    _isConnected.value = true
-                    sendJoinFrame(webSocket)
-                    startHeartbeat(webSocket)
+                    onSocketOpened(webSocket)
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
@@ -156,24 +178,14 @@ class SupabaseRealtimeManager(
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    if (webSocket === activeSocket) {
-                        _isConnected.value = false
-                        activeSocket = null
-                        heartbeatJob?.cancel()
-                        scheduleReconnect()
-                    }
+                    onSocketDisconnected(webSocket)
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     if (t is javax.net.ssl.SSLPeerUnverifiedException || t.cause is javax.net.ssl.SSLPeerUnverifiedException) {
                         SupabaseCloudClient.notifySslPinningError()
                     }
-                    if (webSocket === activeSocket) {
-                        _isConnected.value = false
-                        activeSocket = null
-                        heartbeatJob?.cancel()
-                        scheduleReconnect()
-                    }
+                    onSocketDisconnected(webSocket)
                 }
             },
         )
@@ -183,19 +195,39 @@ class SupabaseRealtimeManager(
         }
     }
 
-    private fun sendJoinFrame(webSocket: WebSocket) {
-        val generalTables = listOf(
+    @Synchronized
+    private fun onSocketOpened(webSocket: WebSocket) {
+        if (webSocket !== activeSocket) return
+        retryAttempt = 0
+        joinedBroadcastTopics.clear()
+        _isConnected.value = true
+        sendPublicPostgresJoinFrame(webSocket)
+        syncBroadcastSubscriptionsLocked(webSocket)
+        startHeartbeat(webSocket)
+    }
+
+    @Synchronized
+    private fun onSocketDisconnected(webSocket: WebSocket) {
+        if (webSocket === activeSocket) {
+            _isConnected.value = false
+            activeSocket = null
+            joinedBroadcastTopics.clear()
+            heartbeatJob?.cancel()
+            scheduleReconnect()
+        }
+    }
+
+    private fun sendPublicPostgresJoinFrame(webSocket: WebSocket) {
+        val publicTables = listOf(
             "products",
             "product_comments",
             "feed_posts",
             "feed_comments",
             "user_connections",
-            "conversations",
-            "messages",
             "app_settings",
         )
         val pgChanges = JSONArray().apply {
-            generalTables.forEach { tbl ->
+            publicTables.forEach { tbl ->
                 put(
                     JSONObject().apply {
                         put("event", "*")
@@ -204,25 +236,6 @@ class SupabaseRealtimeManager(
                     },
                 )
             }
-            val currentDev = subscribedDeviceId
-            if (currentDev.isNotBlank()) {
-                put(
-                    JSONObject().apply {
-                        put("event", "*")
-                        put("schema", "public")
-                        put("table", "app_notifications")
-                        put("filter", "device_id=eq.$currentDev")
-                    },
-                )
-            }
-            put(
-                JSONObject().apply {
-                    put("event", "*")
-                    put("schema", "public")
-                    put("table", "app_notifications")
-                    put("filter", "device_id=eq.ALL_SELLERS")
-                },
-            )
         }
         val config = JSONObject().apply {
             put("broadcast", JSONObject().put("self", false))
@@ -241,7 +254,74 @@ class SupabaseRealtimeManager(
             put("payload", payload)
             put("ref", refCounter.getAndIncrement().toString())
         }
-        webSocket.send(frame.toString())
+        runCatching { webSocket.send(frame.toString()) }
+    }
+
+    private fun desiredBroadcastTopicsLocked(): Set<String> = linkedSetOf<String>().apply {
+        add("realtime:notifications:ALL_SELLERS")
+        val currentDev = subscribedDeviceId
+        if (currentDev.isNotBlank()) {
+            add("realtime:notifications:$currentDev")
+            add("realtime:user_chat:$currentDev")
+        }
+        subscribedConversationIds.forEach { convId ->
+            if (convId.isNotBlank()) {
+                add("realtime:conversation:$convId")
+            }
+        }
+    }
+
+    private fun syncBroadcastSubscriptionsLocked(webSocket: WebSocket) {
+        val desired = desiredBroadcastTopicsLocked()
+        val toLeave = joinedBroadcastTopics.filterNot { it in desired }
+        val toJoin = desired.filterNot { it in joinedBroadcastTopics }
+
+        toLeave.forEach { topic ->
+            if (sendLeaveTopic(webSocket, topic)) {
+                joinedBroadcastTopics.remove(topic)
+            }
+        }
+        toJoin.forEach { topic ->
+            if (sendBroadcastJoin(webSocket, topic)) {
+                joinedBroadcastTopics.add(topic)
+            }
+        }
+    }
+
+    private fun sendBroadcastJoin(webSocket: WebSocket, topic: String): Boolean {
+        val config = JSONObject().apply {
+            put(
+                "broadcast",
+                JSONObject().apply {
+                    put("self", false)
+                    put("ack", false)
+                },
+            )
+            put("presence", JSONObject().put("key", ""))
+        }
+        val payload = JSONObject().apply {
+            put("config", config)
+            cloudClient.anonKeyForRealtime().takeIf { it.isNotBlank() }?.let { token ->
+                put("access_token", token)
+            }
+        }
+        val frame = JSONObject().apply {
+            put("topic", topic)
+            put("event", "phx_join")
+            put("payload", payload)
+            put("ref", refCounter.getAndIncrement().toString())
+        }
+        return runCatching { webSocket.send(frame.toString()) }.getOrDefault(false)
+    }
+
+    private fun sendLeaveTopic(webSocket: WebSocket, topic: String): Boolean {
+        val frame = JSONObject().apply {
+            put("topic", topic)
+            put("event", "phx_leave")
+            put("payload", JSONObject())
+            put("ref", refCounter.getAndIncrement().toString())
+        }
+        return runCatching { webSocket.send(frame.toString()) }.getOrDefault(false)
     }
 
     private fun startHeartbeat(webSocket: WebSocket) {
@@ -287,10 +367,13 @@ class SupabaseRealtimeManager(
     }
 
     companion object {
+        private const val MAX_CONVERSATION_CHANNELS = 30
+
         internal fun parseRealtimeFrame(rawText: String): RealtimeChangeEvent? {
             if (rawText.isBlank()) return null
             val root = runCatching { JSONObject(rawText) }.getOrNull() ?: return null
             val event = root.optString("event")
+            val topic = root.optString("topic")
             val payload = root.optJSONObject("payload") ?: return null
 
             val (tableName, eventType, recordObj) = when (event) {
@@ -299,6 +382,29 @@ class SupabaseRealtimeManager(
                     val tbl = data.optString("table")
                     val type = data.optString("type", "UPDATE")
                     val rec = data.optJSONObject("record") ?: data.optJSONObject("old_record")
+                    Triple(tbl, type, rec)
+                }
+                "broadcast" -> {
+                    val inner = payload.optJSONObject("payload") ?: payload
+                    val tbl = inner.optString("table")
+                        .ifBlank { payload.optString("table") }
+                        .ifBlank {
+                            when {
+                                topic.startsWith("realtime:conversation:") ||
+                                    topic.startsWith("realtime:user_chat:") -> "messages"
+                                topic.startsWith("realtime:notifications:") -> "app_notifications"
+                                else -> ""
+                            }
+                        }
+                    val type = inner.optString("operation")
+                        .ifBlank { inner.optString("type") }
+                        .ifBlank { payload.optString("event") }
+                        .ifBlank { "INSERT" }
+                    val rec = inner.optJSONObject("record")
+                        ?: inner.optJSONObject("new")
+                        ?: inner.optJSONObject("old_record")
+                        ?: payload.optJSONObject("record")
+                        ?: inner.takeIf { it.has("id") || it.has("conversation_id") || it.has("device_id") }
                     Triple(tbl, type, rec)
                 }
                 "INSERT", "UPDATE", "DELETE" -> {
@@ -361,14 +467,21 @@ class SupabaseRealtimeManager(
                 null
             }
 
+            val resolvedConversationId = recordObj?.optString("conversation_id").orEmpty().ifBlank {
+                if (topic.startsWith("realtime:conversation:")) topic.removePrefix("realtime:conversation:") else ""
+            }
+            val resolvedDeviceId = recordObj?.optString("device_id").orEmpty().ifBlank {
+                if (topic.startsWith("realtime:notifications:")) topic.removePrefix("realtime:notifications:") else ""
+            }
+
             return RealtimeChangeEvent(
                 table = table,
                 eventType = eventType,
                 recordId = recordObj?.optString("id").orEmpty(),
                 postId = recordObj?.optString("post_id").orEmpty().ifBlank { recordObj?.optString("feed_post_id").orEmpty() },
                 productId = recordObj?.optString("product_id").orEmpty(),
-                conversationId = recordObj?.optString("conversation_id").orEmpty(),
-                deviceId = recordObj?.optString("device_id").orEmpty(),
+                conversationId = resolvedConversationId,
+                deviceId = resolvedDeviceId,
                 notificationRecord = notifEntity,
                 appSettingsRecord = appSettingsEntity,
             )

@@ -215,6 +215,84 @@ class RealtimeAndNotificationRoutingTest {
     }
 
     @Test
+    fun `realtime parser parses supabase broadcast frames for messages and notifications`() {
+        val msgBroadcastJson = """
+            {
+              "topic": "realtime:conversation:chat_v2_id_abc_xyz",
+              "event": "broadcast",
+              "payload": {
+                "event": "INSERT",
+                "type": "broadcast",
+                "payload": {
+                  "operation": "INSERT",
+                  "schema": "public",
+                  "table": "messages",
+                  "record": {
+                    "id": "msg_bc_1",
+                    "conversation_id": "chat_v2_id_abc_xyz",
+                    "sender_id": "dev_peer"
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val parsedMsg = SupabaseRealtimeManager.parseRealtimeFrame(msgBroadcastJson)
+        assertNotNull(parsedMsg)
+        assertEquals(RealtimeTable.MESSAGES, parsedMsg?.table)
+        assertEquals("INSERT", parsedMsg?.eventType)
+        assertEquals("msg_bc_1", parsedMsg?.recordId)
+        assertEquals("chat_v2_id_abc_xyz", parsedMsg?.conversationId)
+
+        val userChatBroadcastJson = """
+            {
+              "topic": "realtime:user_chat:dev_42",
+              "event": "broadcast",
+              "payload": {
+                "event": "INSERT",
+                "payload": {
+                  "id": "msg_bc_2",
+                  "conversation_id": "chat_v2_id_new"
+                }
+              }
+            }
+        """.trimIndent()
+        val parsedUserChat = SupabaseRealtimeManager.parseRealtimeFrame(userChatBroadcastJson)
+        assertNotNull(parsedUserChat)
+        assertEquals(RealtimeTable.MESSAGES, parsedUserChat?.table)
+        assertEquals("chat_v2_id_new", parsedUserChat?.conversationId)
+
+        val notifBroadcastJson = """
+            {
+              "topic": "realtime:notifications:dev_42",
+              "event": "broadcast",
+              "payload": {
+                "event": "INSERT",
+                "type": "broadcast",
+                "payload": {
+                  "operation": "INSERT",
+                  "schema": "public",
+                  "table": "app_notifications",
+                  "record": {
+                    "id": "n_bc_1",
+                    "device_id": "dev_42",
+                    "title": "Comprovativo aprovado",
+                    "message": "O teu saldo foi creditado",
+                    "category": "WALLET"
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val parsedNotif = SupabaseRealtimeManager.parseRealtimeFrame(notifBroadcastJson)
+        assertNotNull(parsedNotif)
+        assertEquals(RealtimeTable.APP_NOTIFICATIONS, parsedNotif?.table)
+        assertEquals("INSERT", parsedNotif?.eventType)
+        assertEquals("dev_42", parsedNotif?.deviceId)
+        assertNotNull(parsedNotif?.notificationRecord)
+        assertEquals("Comprovativo aprovado", parsedNotif?.notificationRecord?.title)
+    }
+
+    @Test
     fun `search demand filter blocks emotional words and allows real commercial queries`() {
         assertFalse(SearchDemandFilter.isEligibleCommercialQuery("amor"))
         assertFalse(SearchDemandFilter.isEligibleCommercialQuery("meu amor"))

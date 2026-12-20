@@ -31,6 +31,7 @@ import {
   isItemSponsoredOrFeatured,
   isProductItem,
 } from "@/lib/format";
+import { getOrCreateGuestId } from "@/lib/guest";
 import APKActionButton from "./APKActionButton";
 import CardActionsMenu from "./CardActionsMenu";
 import { SmartAvatar, SmartImage } from "./SmartImage";
@@ -41,8 +42,13 @@ interface UnifiedFeedCardProps {
 }
 
 export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
-  const { openCommentsSheet, openApkModal } = useUIModals();
+  const { openCommentsSheet, openApkModal, showToast } = useUIModals();
   const [expanded, setExpanded] = useState(false);
+  const [reactionsCount, setReactionsCount] = useState(
+    (item.likes_count ?? 0) + (item.fires_count ?? 0)
+  );
+  const [reacted, setReacted] = useState(false);
+  const [reacting, setReacting] = useState(false);
 
   const isProduct = isProductItem(item);
   const itemHref = `/item/${encodeURIComponent(item.id)}`;
@@ -68,7 +74,6 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
   const relativeTime = formatRelativeTime(item.created_at);
   const connectionsCount = item.author_connections_count ?? 0;
   const viewsCount = item.views_count ?? 0;
-  const reactionsCount = (item.likes_count ?? 0) + (item.fires_count ?? 0);
   const commentsCount = item.comments_count ?? 0;
 
   const priceValue = isProduct ? getUnifiedItemPrice(item) : 0;
@@ -86,6 +91,49 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
 
   const extraImagesCount = Math.max(0, images.length - 4);
   const rightThumbs = images.slice(1, 4);
+  const emptyFillerCount = Math.max(0, 3 - rightThumbs.length);
+
+  const handleReactClick = async () => {
+    if (!isProduct) {
+      openApkModal("chat");
+      return;
+    }
+    if (reacting) return;
+    setReacting(true);
+    try {
+      const res = await fetch("/api/reactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId: item.id,
+          reactionType: "LIKE",
+          guestId: getOrCreateGuestId(),
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        already_reacted?: boolean;
+        total_reactions?: number;
+        error?: string;
+      };
+      if (typeof data.total_reactions === "number") {
+        setReactionsCount(data.total_reactions);
+      }
+      if (res.ok && data.ok) {
+        setReacted(true);
+        showToast("Reação registada!");
+      } else if (res.status === 409 || data.already_reacted) {
+        setReacted(true);
+        showToast(data.error || "Só pode reagir uma vez a este anúncio.");
+      } else {
+        showToast(data.error || "Não foi possível reagir agora.");
+      }
+    } catch {
+      showToast("Erro de ligação. Tente novamente.");
+    } finally {
+      setReacting(false);
+    }
+  };
 
   const headerContent = (
     <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -94,7 +142,7 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
       </div>
 
       <div className="min-w-0 flex-1 space-y-1">
-        {/* Linha 1: Nome + ✓ | Selos à direita: [Loja Oficial | Verificado] [⚡] [Agente IA] */}
+        {/* Linha 1: Nome + ✓ + [Bot inline pequeno se is_seed] | Direita: [Loja Oficial | Verificado] [⚡] */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1">
             <p className="truncate text-sm font-bold text-white">{authorName}</p>
@@ -103,6 +151,14 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
                 className="h-3.5 w-3.5 shrink-0 text-blue-400"
                 aria-label="Conta Verificada"
               />
+            )}
+            {item.is_seed && (
+              <span
+                title="Publicação assistida por IA"
+                className="inline-flex shrink-0 items-center text-indigo-400"
+              >
+                <Bot className="h-3.5 w-3.5" aria-label="Assistido por IA" />
+              </span>
             )}
           </div>
 
@@ -127,13 +183,6 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
                 <Zap className="h-3 w-3" aria-hidden="true" />
               </span>
             )}
-
-            {item.is_seed && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/20 px-2 py-0.5 text-[10px] font-bold text-indigo-400">
-                <Bot className="h-3 w-3 shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">Agente IA</span>
-              </span>
-            )}
           </div>
         </div>
 
@@ -146,7 +195,7 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
 
           <div className="flex shrink-0 items-center gap-2">
             {connectionsCount > 0 && (
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center gap-1 text-slate-400">
                 <Users className="h-3 w-3 shrink-0" aria-hidden="true" />
                 {connectionsCount} {connectionsCount === 1 ? "conexão" : "conexões"}
               </span>
@@ -179,19 +228,19 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
         )}
       </div>
 
-      {/* 2. MÍDIA (mosaico 1 grande + até 3 thumbs) */}
+      {/* 2. MÍDIA (mosaico 16:10 com grid row-span-3) */}
       {(images.length >= 2 || images.length === 1 || isProduct) && (
         <Link href={itemHref} className="block">
           {images.length >= 2 ? (
-            <div className="grid grid-cols-[2fr_1fr] gap-1.5 overflow-hidden rounded-xl border border-white/5 bg-slate-900">
-              <div className="relative aspect-[4/3] overflow-hidden bg-slate-900">
+            <div className="grid aspect-[16/10] grid-cols-[2fr_1fr] grid-rows-3 gap-1.5 overflow-hidden rounded-2xl border border-white/5 bg-slate-900">
+              <div className="relative col-span-1 row-span-3 overflow-hidden bg-slate-900">
                 <SmartImage
                   src={images[0]}
                   alt={item.title || "Publicação"}
                   category={item.category}
                   specialKind={specialAction?.kind ?? null}
                   placeholderLabel={item.category || "Sem imagem"}
-                  className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-[1.03]"
+                  className="absolute inset-0 h-full w-full object-cover object-center transition duration-300 group-hover:scale-[1.03]"
                 />
                 {relativeTime && (
                   <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
@@ -211,41 +260,39 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
                 )}
               </div>
 
-              <div
-                className={`grid gap-1.5 ${
-                  rightThumbs.length === 1
-                    ? "grid-rows-1"
-                    : rightThumbs.length === 2
-                      ? "grid-rows-2"
-                      : "grid-rows-3"
-                }`}
-              >
-                {rightThumbs.map((imgUrl, idx) => {
-                  const isLastWithExtra =
-                    idx === rightThumbs.length - 1 && extraImagesCount > 0;
-                  return (
-                    <div
-                      key={`${imgUrl}-${idx}`}
-                      className="relative h-full min-h-0 overflow-hidden bg-slate-900"
-                    >
-                      <SmartImage
-                        src={imgUrl}
-                        alt={`${item.title || "Publicação"} — foto ${idx + 2}`}
-                        category={item.category}
-                        className="h-full w-full object-cover object-center"
-                      />
-                      {isLastWithExtra && (
-                        <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-sm font-extrabold text-white">
-                          +{extraImagesCount}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+              {rightThumbs.map((imgUrl, idx) => {
+                const isLastWithExtra =
+                  idx === rightThumbs.length - 1 && extraImagesCount > 0;
+                return (
+                  <div
+                    key={`${imgUrl}-${idx}`}
+                    className="relative col-span-1 row-span-1 overflow-hidden bg-slate-900"
+                  >
+                    <SmartImage
+                      src={imgUrl}
+                      alt={`${item.title || "Publicação"} — foto ${idx + 2}`}
+                      category={item.category}
+                      className="absolute inset-0 h-full w-full object-cover object-center"
+                    />
+                    {isLastWithExtra && (
+                      <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-sm font-extrabold text-white">
+                        +{extraImagesCount}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {Array.from({ length: emptyFillerCount }).map((_, idx) => (
+                <div
+                  key={`empty-slot-${idx}`}
+                  className="col-span-1 row-span-1 bg-slate-800"
+                  aria-hidden="true"
+                />
+              ))}
             </div>
           ) : (
-            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-white/5 bg-slate-900">
+            <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-white/5 bg-slate-900">
               <SmartImage
                 src={images[0] ?? null}
                 alt={item.title || "Publicação"}
@@ -254,7 +301,7 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
                 placeholderLabel={
                   specialAction ? specialAction.label : item.category || "Sem imagem"
                 }
-                className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-[1.03]"
+                className="absolute inset-0 h-full w-full object-cover object-center transition duration-300 group-hover:scale-[1.03]"
               />
               {relativeTime && (
                 <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
@@ -378,15 +425,31 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            onClick={() => openApkModal("chat")}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
-            title="Reagir no app Konexão"
+            disabled={reacting}
+            onClick={() => void handleReactClick()}
+            className={`inline-flex min-h-[34px] items-center gap-1 rounded-full px-2.5 text-xs font-semibold transition ${
+              reacted
+                ? "bg-amber-500/20 text-amber-300"
+                : "text-slate-200 hover:bg-white/10"
+            } disabled:opacity-60`}
+            title={
+              isProduct
+                ? "Reagir a este anúncio"
+                : "Reagir no app Konexão"
+            }
           >
             <Smile className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
             <span>Reagir{reactionsCount > 0 ? ` ${reactionsCount}` : ""}</span>
           </button>
 
-          <CardActionsMenu itemHref={itemHref} title={item.title || authorName} />
+          <CardActionsMenu
+            itemId={item.id}
+            kind={isProduct ? "product" : "post"}
+            itemHref={itemHref}
+            title={item.title || authorName}
+            description={cleanDesc}
+            authorName={authorName}
+          />
         </div>
       </div>
     </article>

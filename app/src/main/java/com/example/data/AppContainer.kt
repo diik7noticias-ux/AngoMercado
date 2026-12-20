@@ -179,6 +179,21 @@ class AppContainer private constructor(application: Application) {
             Log.w("AppContainer", "Sincronização de notificações indisponível no arranque: ${err.message}")
         }
         backgroundScope.launch {
+            kotlinx.coroutines.flow.combine(
+                database.chatDao().observeConversations(),
+                activeChatConversationId,
+            ) { conversations, activeId ->
+                buildList {
+                    activeId?.trim()?.takeIf { it.isNotBlank() }?.let { add(it) }
+                    conversations.forEach { conv ->
+                        if (conv.id.isNotBlank()) add(conv.id)
+                    }
+                }.distinct()
+            }.collect { convIds ->
+                runCatching { realtimeManager.setConversationIds(convIds) }
+            }
+        }
+        backgroundScope.launch {
             try {
                 runCatching { reportDeviceHeartbeat() }
                 sweepExpiredPublications()

@@ -1200,7 +1200,11 @@ class SocialAndChatRepository(
             )
             if (updatedExisting != existing) {
                 chatDao.upsertConversation(updatedExisting)
-                cloud?.upsertConversationCloud(updatedExisting)
+                cloud?.upsertConversationCloud(
+                    conv = updatedExisting,
+                    deviceId = myDeviceId,
+                    pinHash = profile.pinHash,
+                )
             }
             return updatedExisting
         }
@@ -1229,7 +1233,11 @@ class SocialAndChatRepository(
             isFavorite = false,
         )
         chatDao.upsertConversation(conv)
-        cloud?.upsertConversationCloud(conv)
+        cloud?.upsertConversationCloud(
+            conv = conv,
+            deviceId = myDeviceId,
+            pinHash = profile.pinHash,
+        )
         return conv
     }
 
@@ -1448,6 +1456,8 @@ class SocialAndChatRepository(
                     senderId = senderId,
                     upToCreatedAt = maxTs,
                     newStatus = MessageDeliveryStatus.READ,
+                    deviceId = myDeviceId,
+                    pinHash = profile?.pinHash.orEmpty(),
                 )
             }
         }
@@ -1553,9 +1563,10 @@ class SocialAndChatRepository(
 
         if (hasCloud) {
             val cloud = cloudClient!!
+            val myPinHash = profile?.pinHash.orEmpty()
             val syncedMessages = createdMessages.map { msg ->
                 val sentMsg = msg.copy(deliveryStatus = MessageDeliveryStatus.SENT)
-                val cloudResult = cloud.upsertTextMessageCloud(sentMsg)
+                val cloudResult = cloud.upsertTextMessageCloud(sentMsg, pinHash = myPinHash)
                 if (cloudResult.isSuccess) {
                     chatDao.updateMessageDeliveryStatus(msg.id, MessageDeliveryStatus.SENT)
                     sentMsg
@@ -1563,7 +1574,12 @@ class SocialAndChatRepository(
                     msg
                 }
             }
-            cloud.upsertConversationCloud(updatedConv, lastSenderId = myDeviceId)
+            cloud.upsertConversationCloud(
+                conv = updatedConv,
+                lastSenderId = myDeviceId,
+                deviceId = myDeviceId,
+                pinHash = myPinHash,
+            )
             return syncedMessages
         }
         return createdMessages
@@ -1592,7 +1608,11 @@ class SocialAndChatRepository(
         if (conv != null) {
             chatDao.upsertConversation(conv.copy(lastMessageText = previewText))
         }
-        cloudClient?.takeIf { it.isConfigured }?.upsertTextMessageCloud(message.copy(text = clean, isEdited = true))
+        val profile = sellerProfileDao.getProfileSnapshot()
+        cloudClient?.takeIf { it.isConfigured }?.upsertTextMessageCloud(
+            msg = message.copy(text = clean, isEdited = true),
+            pinHash = profile?.pinHash.orEmpty(),
+        )
     }
 
     suspend fun deleteTextMessage(message: ChatMessageEntity) {
@@ -1614,13 +1634,23 @@ class SocialAndChatRepository(
             }
             chatDao.upsertConversation(updatedConv)
         }
-        cloudClient?.takeIf { it.isConfigured }?.deleteMessageCloud(message.id)
+        val profile = sellerProfileDao.getProfileSnapshot()
+        cloudClient?.takeIf { it.isConfigured }?.deleteMessageCloud(
+            messageId = message.id,
+            deviceId = profile?.deviceId.orEmpty(),
+            pinHash = profile?.pinHash.orEmpty(),
+        )
     }
 
     suspend fun deleteConversation(conversationId: String) {
         chatDao.deleteMessagesForConversation(conversationId)
         chatDao.deleteConversation(conversationId)
-        cloudClient?.takeIf { it.isConfigured }?.deleteConversationCloud(conversationId)
+        val profile = sellerProfileDao.getProfileSnapshot()
+        cloudClient?.takeIf { it.isConfigured }?.deleteConversationCloud(
+            conversationId = conversationId,
+            deviceId = profile?.deviceId.orEmpty(),
+            pinHash = profile?.pinHash.orEmpty(),
+        )
     }
 
     suspend fun syncConversationsAndMessagesFromCloud(activeConversationId: String? = null) {
@@ -1637,7 +1667,11 @@ class SocialAndChatRepository(
         val peerPhones = accepted.map { ChatIdentityHelper.normalizePhoneKey(it.peerPhone) }.filter { it.length >= 6 }.toSet()
         val peerNames = accepted.map { it.peerName.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
 
-        cloud.fetchConversationsWithMetaCloud().onSuccess { remoteRecords ->
+        val myPinHash = profile?.pinHash.orEmpty()
+        cloud.fetchConversationsWithMetaCloud(
+            deviceId = myDeviceId,
+            pinHash = myPinHash,
+        ).onSuccess { remoteRecords ->
             val updatedIds = linkedSetOf<String>()
             val sellerCache = mutableMapOf<String, SellerProfileEntity?>()
             suspend fun cachedSellerLookup(peerId: String, peerPhone: String): SellerProfileEntity? {
@@ -1856,7 +1890,11 @@ class SocialAndChatRepository(
                 updatedIds.add(activeConversationId)
             }
             for (convId in updatedIds.take(30)) {
-                cloud.fetchMessagesForConversationCloud(convId).onSuccess { remoteMsgs ->
+                cloud.fetchMessagesForConversationCloud(
+                    conversationId = convId,
+                    deviceId = myDeviceId,
+                    pinHash = myPinHash,
+                ).onSuccess { remoteMsgs ->
                     if (remoteMsgs.isEmpty()) {
                         val existingConv = chatDao.getConversationById(convId)
                         if (existingConv != null && existingConv.unreadCount != 0) {
@@ -2021,7 +2059,14 @@ class SocialAndChatRepository(
                         .forEach { (senderId, senderMsgs) ->
                             val maxTs = senderMsgs.maxOfOrNull { it.createdAt } ?: return@forEach
                             chatDao.markOutgoingMessagesStatus(convId, senderId, maxTs, targetReceiptStatus)
-                            cloud.updateMessagesDeliveryStatusCloud(convId, senderId, maxTs, targetReceiptStatus)
+                            cloud.updateMessagesDeliveryStatusCloud(
+                                conversationId = convId,
+                                senderId = senderId,
+                                upToCreatedAt = maxTs,
+                                newStatus = targetReceiptStatus,
+                                deviceId = myDeviceId,
+                                pinHash = myPinHash,
+                            )
                         }
                 }
             }
