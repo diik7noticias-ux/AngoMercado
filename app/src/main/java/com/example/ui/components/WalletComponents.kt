@@ -435,6 +435,7 @@ fun UnifiedWalletBody(
     val isVerified = profile?.isVerifiedSeller() == true
     val isStore = profile?.isStoreAccount() == true
     val canTopUpAndTransfer = isVerified && isStore
+    val canTransfer = isVerified
     val displayAccount = profile?.accountNumber?.ifBlank { profile.deviceId } ?: "AM-000000"
     val biStatus = profile?.biStatus ?: BiVerificationStatus.NONE
 
@@ -652,22 +653,12 @@ fun UnifiedWalletBody(
                         },
                         modifier = Modifier.weight(1f),
                     )
-                    WalletQuickActionTile(
-                        icon = Icons.AutoMirrored.Outlined.Send,
-                        label = "Transferir",
-                        isActive = activeWalletPanel == "TRANSFER",
-                        testTag = "wallet_quick_transfer_button",
-                        onClick = {
-                            activeWalletPanel = if (activeWalletPanel == "TRANSFER") null else "TRANSFER"
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                } else if (isStore && biStatus != BiVerificationStatus.PENDING &&
+                } else if (biStatus != BiVerificationStatus.PENDING &&
                     (onRequestInlineBiForm != null || onOpenVerifyAccount != null)
                 ) {
                     WalletQuickActionTile(
                         icon = Icons.Outlined.Badge,
-                        label = "Verificar BI",
+                        label = "Verificar",
                         isActive = false,
                         testTag = "wallet_verify_for_bonus_button",
                         onClick = {
@@ -676,6 +667,32 @@ fun UnifiedWalletBody(
                         modifier = Modifier.weight(1f),
                     )
                 }
+
+                WalletQuickActionTile(
+                    icon = Icons.AutoMirrored.Outlined.Send,
+                    label = "Transferir",
+                    isActive = activeWalletPanel == "TRANSFER",
+                    testTag = "wallet_quick_transfer_button",
+                    onClick = {
+                        if (canTransfer) {
+                            activeWalletPanel = if (activeWalletPanel == "TRANSFER") null else "TRANSFER"
+                        } else if (biStatus == BiVerificationStatus.PENDING) {
+                            Toast.makeText(
+                                context,
+                                "Os seus documentos estão em análise. A transferência ficará ativa após a aprovação.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        } else {
+                            onRequestInlineBiForm?.invoke() ?: onOpenVerifyAccount?.invoke()
+                            Toast.makeText(
+                                context,
+                                "Verifique a sua conta (BI e Selfie com a câmara) para ativar as transferências de DT.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
 
                 WalletQuickActionTile(
                     icon = Icons.Outlined.CardGiftcard,
@@ -693,9 +710,9 @@ fun UnifiedWalletBody(
         // Mensagem contextual discreta para contas que não podem carregar/transferir ainda
         if (profile != null && !canTopUpAndTransfer) {
             val infoText = when {
-                !isStore -> "Receba DT no Nº $displayAccount, ganhe +${ProductRepository.REFERRAL_BONUS_DT} DT por convite e impulsione publicações. Carregamentos e transferências são exclusivos de Lojas verificadas."
-                biStatus == BiVerificationStatus.PENDING -> "A verificação do BI está em análise. Carregamentos e transferências serão ativados após aprovação."
-                else -> "Verifique o BI no seu Perfil para desbloquear carregamentos, transferências P2P e +${ProductRepository.VERIFIED_WELCOME_BONUS_DT} DT de bónus."
+                canTransfer && !isStore -> "Conta verificada: já pode transferir e receber DT no Nº $displayAccount, e ganhar +${ProductRepository.REFERRAL_BONUS_DT} DT por convite. Carregamentos por comprovativo são exclusivos de Loja e Empresa verificadas."
+                biStatus == BiVerificationStatus.PENDING -> "A verificação dos documentos está em análise. Transferências e benefícios serão ativados após aprovação."
+                else -> "Verifique a sua conta com a câmara para desbloquear transferências de DT e +${ProductRepository.VERIFIED_WELCOME_BONUS_DT} DT de bónus."
             }
             val infoColor = if (isStore && biStatus == BiVerificationStatus.PENDING) {
                 Color(0xFFE65100)
@@ -750,7 +767,7 @@ fun UnifiedWalletBody(
         }
 
         // 4. PAINEL EXPANSÍVEL — TRANSFERÊNCIA P2P
-        if (canTopUpAndTransfer && profile != null) {
+        if (canTransfer && profile != null) {
             AnimatedVisibility(
                 visible = activeWalletPanel == "TRANSFER",
                 enter = expandVertically() + fadeIn(),

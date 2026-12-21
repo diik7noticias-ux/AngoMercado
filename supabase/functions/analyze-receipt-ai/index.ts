@@ -1,12 +1,14 @@
 // Supabase Edge Function: analyze-receipt-ai
-// Executa leitura e auditoria de comprovativos bancários angolanos via Gemini no servidor,
-// mantendo GEMINI_API_KEY / OPENROUTER_API_KEY exclusivamente nos Secrets do Supabase.
+// Auditoria resiliente de comprovativos bancários angolanos com fallback em 3 servidores
+// (Gemini → OpenRouter → Mistral Pixtral), mantendo todas as chaves exclusivamente nos Secrets do Supabase.
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-konexao-device-id",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+
+const MAX_BASE64_LEN = 6_500_000;
 
 function getSecret(name: string): string {
   return (Deno.env.get(name) ?? "").trim().replace(/^['"]|['"]$/g, "");
@@ -22,8 +24,16 @@ function stripCodeFences(raw: string): string {
   return s.trim();
 }
 
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return jsonResponse({ ok: false, error: "Método não suportado." }, 405);
 
   try {
     const body = await req.json();
@@ -34,35 +44,33 @@ Deno.serve(async (req: Request) => {
     const expectedBeneficiary = String(body?.expectedBeneficiary ?? "").trim();
 
     if (!imageBase64) {
-      return new Response(
-        JSON.stringify({ ok: false, error: "Imagem do comprovativo em falta." }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
+      return jsonResponse({ ok: false, error: "Imagem do comprovativo em falta." }, 400);
+    }
+    if (imageBase64.length > MAX_BASE64_LEN) {
+      return jsonResponse({ ok: false, error: "Imagem do comprovativo excede o limite permitido." }, 413);
     }
 
     const geminiKey = getSecret("GEMINI_API_KEY");
     const openRouterKey = getSecret("OPENROUTER_API_KEY");
+    const mistralKey = getSecret("MISTRAL_API_KEY");
 
-    if (!geminiKey && !openRouterKey) {
-      return new Response(
-        JSON.stringify({
-          ok: true,
-          aiAvailable: false,
-          result: {
-            is_valid_receipt: true,
-            amount_dt: 0,
-            payer_name: "",
-            tx_date_time: "",
-            extracted_op_ref: "",
-            bank_channel: "",
-            destination_matches: false,
-            tamper_risk: "PENDING",
-            tamper_reason: "",
-            dossier_summary: "Chaves de IA não configuradas nos Secrets do Supabase — aguarda conferência manual do Administrador.",
-          },
-        }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
+    if (!geminiKey && !openRouterKey && !mistralKey) {
+      return jsonResponse({
+        ok: true,
+        aiAvailable: false,
+        result: {
+          is_valid_receipt: false,
+          amount_dt: 0,
+          payer_name: "",
+          tx_date_time: "",
+          extracted_op_ref: "",
+          bank_channel: "",
+          destination_matches: false,
+          tamper_risk: "PENDING",
+          tamper_reason: "Leitura automática indisponível no momento.",
+          dossier_summary: "Chaves de IA não configuradas no servidor — aguarda conferência manual do Administrador.",
+        },
+      });
     }
 
     const expectedGoal =
@@ -97,101 +105,148 @@ Responde EXCLUSIVAMENTE com um objeto JSON válido (sem markdown) com estas chav
   "dossier_summary": "resumo objetivo em português (2 a 3 frases) para o Administrador com valor lido, ordenante, canal, validação de destino e parecer de autenticidade."
 }`;
 
-    let modelText = "";
-    let lastError: Error | null = null;
-
+    const providers: Array<{ name: string; run: () => Promise<string> }> = [];
     if (geminiKey) {
-      try {
-        const resp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-          {
+      providers.push({
+        name: "gemini",
+        run: async () => {
+          const resp = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [
+                  {
+                    parts: [
+                      { text: prompt },
+                      { inline_data: { mime_type: "image/jpeg", data: imageBase64 } },
+                    ],
+                  },
+                ],
+                generationConfig: {
+                  temperature: 0.1,
+                  response_mime_type: "application/json",
+                },
+              }),
+            },
+          );
+          if (!resp.ok) throw new Error(`Gemini HTTP ${resp.status}`);
+          const data = await resp.json();
+          return data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+        },
+      });
+    }
+    if (openRouterKey) {
+      providers.push({
+        name: "openrouter",
+        run: async () => {
+          const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${openRouterKey}`,
+              "HTTP-Referer": "https://konexao.ao",
+              "X-Title": "Konexao Angola",
+            },
             body: JSON.stringify({
-              contents: [
+              model: "google/gemini-2.0-flash-001",
+              messages: [
                 {
-                  parts: [
-                    { text: prompt },
-                    { inline_data: { mime_type: "image/jpeg", data: imageBase64 } },
+                  role: "user",
+                  content: [
+                    { type: "text", text: prompt },
+                    { type: "image_url", image_url: { url: `data:image/jpeg;base64,${imageBase64}` } },
                   ],
                 },
               ],
-              generationConfig: {
-                temperature: 0.1,
-                response_mime_type: "application/json",
-              },
+              temperature: 0.1,
             }),
-          },
-        );
-        if (!resp.ok) {
-          const errBody = await resp.text();
-          throw new Error(`Gemini HTTP ${resp.status}: ${errBody.slice(0, 140)}`);
-        }
-        const data = await resp.json();
-        modelText = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-        if (!modelText.trim()) {
-          throw new Error("Gemini devolveu resposta vazia.");
+          });
+          if (!resp.ok) throw new Error(`OpenRouter HTTP ${resp.status}`);
+          const data = await resp.json();
+          return data?.choices?.[0]?.message?.content ?? "";
+        },
+      });
+    }
+    if (mistralKey) {
+      providers.push({
+        name: "mistral",
+        run: async () => {
+          const resp = await fetch("https://api.mistral.ai/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${mistralKey}`,
+            },
+            body: JSON.stringify({
+              model: "pixtral-12b-2409",
+              messages: [
+                {
+                  role: "user",
+                  content: [
+                    { type: "text", text: prompt },
+                    { type: "image_url", image_url: { url: `data:image/jpeg;base64,${imageBase64}` } },
+                  ],
+                },
+              ],
+              temperature: 0.1,
+              response_format: { type: "json_object" },
+            }),
+          });
+          if (!resp.ok) throw new Error(`Mistral HTTP ${resp.status}`);
+          const data = await resp.json();
+          return data?.choices?.[0]?.message?.content ?? "";
+        },
+      });
+    }
+
+    let modelText = "";
+    let lastError: Error | null = null;
+    for (const provider of providers) {
+      try {
+        const candidate = await provider.run();
+        if (candidate.trim()) {
+          modelText = candidate;
+          break;
         }
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err));
-        modelText = "";
       }
     }
 
-    if (!modelText.trim() && openRouterKey) {
-      const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${openRouterKey}`,
-          "HTTP-Referer": "https://konexao.ao",
-          "X-Title": "Konexao Angola",
+    if (!modelText.trim()) {
+      return jsonResponse({
+        ok: true,
+        aiAvailable: false,
+        result: {
+          is_valid_receipt: false,
+          amount_dt: 0,
+          payer_name: "",
+          tx_date_time: "",
+          extracted_op_ref: "",
+          bank_channel: "",
+          destination_matches: false,
+          tamper_risk: "PENDING",
+          tamper_reason: lastError?.message ? "Falha temporária na leitura automática." : "",
+          dossier_summary: "Não foi possível analisar o comprovativo automaticamente — aguarda conferência manual do Administrador.",
         },
-        body: JSON.stringify({
-          model: "google/gemini-2.0-flash-001",
-          messages: [
-            {
-              role: "user",
-              content: [
-                { type: "text", text: prompt },
-                { type: "image_url", image_url: { url: `data:image/jpeg;base64,${imageBase64}` } },
-              ],
-            },
-          ],
-          temperature: 0.1,
-        }),
       });
-      if (!resp.ok) {
-        const errBody = await resp.text();
-        throw new Error(`OpenRouter HTTP ${resp.status}: ${errBody.slice(0, 140)}`);
-      }
-      const data = await resp.json();
-      modelText = data?.choices?.[0]?.message?.content ?? "";
-    }
-
-    if (!modelText.trim() && lastError) {
-      throw lastError;
     }
 
     const cleaned = stripCodeFences(modelText);
     const startIdx = cleaned.indexOf("{");
     const endIdx = cleaned.lastIndexOf("}");
     if (startIdx < 0 || endIdx <= startIdx) {
-      return new Response(
-        JSON.stringify({ ok: false, error: "Resposta sem JSON estruturado." }),
-        { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
+      return jsonResponse({ ok: false, error: "Resposta sem JSON estruturado." }, 502);
     }
 
     const parsedJson = JSON.parse(cleaned.slice(startIdx, endIdx + 1));
-    return new Response(
-      JSON.stringify({ ok: true, aiAvailable: true, result: parsedJson }),
-      { headers: { ...corsHeaders, "Content-Type": "application/json" } },
-    );
+    return jsonResponse({ ok: true, aiAvailable: true, result: parsedJson });
   } catch (err) {
-    return new Response(
-      JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    return jsonResponse(
+      { ok: false, error: err instanceof Error ? err.message : String(err) },
+      500,
     );
   }
 });

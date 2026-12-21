@@ -54,7 +54,7 @@ class PlaceholderAiReceiptAnalyzer(
         expectedBeneficiary: String,
     ): ReceiptAiResult = ReceiptAiResult(
         duplicate = false,
-        isValidReceipt = true,
+        isValidReceipt = false,
         aiAvailable = false,
         tamperRisk = ReceiptAiRisk.PENDING,
         dossierSummary = customSummary,
@@ -119,7 +119,7 @@ class SupabaseReceiptAnalyzer(
             Log.w("AiReceiptAnalyzer", "Falha na Edge Function analyze-receipt-ai (fallback manual): ${err.message}")
             ReceiptAiResult(
                 duplicate = false,
-                isValidReceipt = true,
+                isValidReceipt = false,
                 aiAvailable = false,
                 tamperRisk = ReceiptAiRisk.PENDING,
                 dossierSummary = "Leitura automática de IA via servidor indisponível (${err.message?.take(70) ?: "sem ligação"}) — encaminhado para conferência do Administrador.",

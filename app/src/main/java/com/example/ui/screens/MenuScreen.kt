@@ -1385,6 +1385,12 @@ private fun MenuProfileSection(
     var name by remember(profile.name) { mutableStateOf(profile.name) }
     var contact by remember(profile.contact) { mutableStateOf(profile.contact) }
     var bio by remember(profile.bio) { mutableStateOf(profile.bio) }
+    val initialParsedBirth = remember(initialExtras.birthDate) {
+        com.example.ui.components.parseFormattedBirthDate(initialExtras.birthDate)
+    }
+    var birthDay by remember(initialExtras.birthDate) { mutableStateOf(initialParsedBirth.first) }
+    var birthMonthCode by remember(initialExtras.birthDate) { mutableStateOf(initialParsedBirth.second) }
+    var birthYear by remember(initialExtras.birthDate) { mutableStateOf(initialParsedBirth.third) }
     var birthDate by remember(initialExtras.birthDate) { mutableStateOf(initialExtras.birthDate) }
     var gender by remember(initialExtras.gender) { mutableStateOf(initialExtras.gender) }
     var maritalStatus by remember(initialExtras.maritalStatus, profile.maritalStatus) {
@@ -1627,16 +1633,23 @@ private fun MenuProfileSection(
                 text = "Dados Pessoais",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
             )
-            OutlinedTextField(
-                value = birthDate,
-                onValueChange = { birthDate = it },
+            Text(
+                text = "Data de Nascimento",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            )
+            com.example.ui.components.BirthDateSelectorRow(
+                day = birthDay,
+                monthCode = birthMonthCode,
+                year = birthYear,
                 enabled = canEdit && !isSaving,
-                label = { Text("Data de Nascimento") },
-                placeholder = { Text("DD/MM/AAAA") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("menu_profile_birth_date_input"),
+                showAgeBadge = true,
+                testTagPrefix = "menu_profile_birth",
+                onDateChanged = { d, m, y ->
+                    birthDay = d
+                    birthMonthCode = m
+                    birthYear = y
+                    birthDate = com.example.ui.components.formatBirthDateTriple(d, m, y)
+                },
             )
             Text(
                 text = "Género",

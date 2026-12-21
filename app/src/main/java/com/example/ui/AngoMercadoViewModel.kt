@@ -15,10 +15,12 @@ import com.example.data.AppNotificationEntity
 import com.example.data.AppSettingsInfo
 import com.example.data.AppVersionInfo
 import com.example.data.DeviceAnalyticsSummary
+import com.example.data.PendingVerificationItem
 import com.example.data.ProductRepository
 import com.example.data.RealtimeTable
 import com.example.data.SecurePrefsManager
 import com.example.data.BiVerificationStatus
+import com.example.data.DocumentVerificationType
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
 import com.example.data.SellerRecoverySqlOutcome
@@ -215,6 +217,15 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _deviceAnalyticsError = MutableStateFlow<String?>(null)
     val deviceAnalyticsError: StateFlow<String?> = _deviceAnalyticsError.asStateFlow()
+
+    private val _pendingVerifications = MutableStateFlow<List<PendingVerificationItem>>(emptyList())
+    val pendingVerifications: StateFlow<List<PendingVerificationItem>> = _pendingVerifications.asStateFlow()
+
+    private val _isLoadingPendingVerifications = MutableStateFlow(false)
+    val isLoadingPendingVerifications: StateFlow<Boolean> = _isLoadingPendingVerifications.asStateFlow()
+
+    private val _pendingVerificationsError = MutableStateFlow<String?>(null)
+    val pendingVerificationsError: StateFlow<String?> = _pendingVerificationsError.asStateFlow()
 
     private val _onlineAuthorKeys = MutableStateFlow<Set<String>>(emptySet())
     val onlineAuthorKeysState: StateFlow<Set<String>> = _onlineAuthorKeys.asStateFlow()
@@ -485,29 +496,20 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 val cleanNif = if (isStoreFlow) companyNif.filter { it.isDigit() } else ""
                 val resolvedAccountType = if (isStoreFlow) AccountType.STORE else AccountType.PERSON
 
-                val hasCompanyDoc = isStoreFlow && cleanNif.length >= 8 && biFrontUri != null
                 val resolvedTier = when {
-                    hasCompanyDoc -> SellerTier.COMPANY
                     isStoreFlow -> SellerTier.STORE
-                    isVerifiedFlow -> SellerTier.VERIFIED
                     else -> SellerTier.BASIC
                 }
 
                 if (isVerifiedFlow) {
                     require(cleanBi.length >= 6) { "Informe um número de BI válido." }
-                    require(biFrontUri != null) { "Adicione a foto da Frente do BI." }
-                    require(biBackUri != null) { "Adicione a foto do Verso do BI." }
-                    require(selfieUri != null) { "Tire a Selfie na hora para comparar com o BI." }
+                    require(biFrontUri != null) { "Capture a foto da Frente do BI com a câmara." }
+                    require(biBackUri != null) { "Capture a foto do Verso do BI com a câmara." }
+                    require(selfieUri != null) { "Tire a Selfie em tempo real para comparar com o BI." }
                 }
 
                 val savedAvatar = if (avatarUri != null) {
                     runCatching { repository.saveSellerAvatar(avatarUri) }.getOrDefault("")
-                } else {
-                    ""
-                }
-
-                val savedDocPath = if (hasCompanyDoc && biFrontUri != null) {
-                    runCatching { repository.mediaStorage.saveDocumentImage("company_doc", biFrontUri) }.getOrDefault("")
                 } else {
                     ""
                 }
@@ -517,9 +519,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     accountType = resolvedAccountType,
                     sellerTier = resolvedTier,
                     companyNif = cleanNif,
-                    biPhotoPath = savedDocPath,
-                    biStatus = if (hasCompanyDoc) BiVerificationStatus.VERIFIED else BiVerificationStatus.NONE,
-                    aiVerificationSummary = if (hasCompanyDoc) "IA: Foto direta da Certidão/Alvará/NIF validada e vinculada ao NIF $cleanNif" else "",
+                    biStatus = BiVerificationStatus.NONE,
                     name = cleanName,
                     contact = cleanContact,
                     originProvince = province,
@@ -533,29 +533,33 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 )
                 repository.saveSellerProfile(baseEntity, rawPin = cleanPin, inviteCode = inviteCode)
 
-                val finalProfile = if (hasCompanyDoc) {
-                    repository.addNotification(
-                        title = "Empresa Oficial Verificada!",
-                        message = "A sua conta foi registada com sucesso como Empresa Oficial com NIF $cleanNif através de foto direta do documento oficial.",
-                        category = "SYSTEM",
-                    )
-                    repository.getSellerProfile() ?: baseEntity
-                } else if (isVerifiedFlow &&
+                val finalProfile = if (isVerifiedFlow &&
                     biFrontUri != null &&
                     biBackUri != null &&
                     selfieUri != null
                 ) {
-                    repository.submitBiVerification(cleanBi, biFrontUri, biBackUri, selfieUri)
+                    repository.submitDocumentVerification(
+                        verificationType = DocumentVerificationType.BI_PERSONAL,
+                        biNumber = cleanBi,
+                        companyNif = "",
+                        expectedName = cleanName,
+                        expectedBirthDate = "",
+                        roleUris = linkedMapOf(
+                            "bi_front" to biFrontUri,
+                            "bi_back" to biBackUri,
+                            "selfie" to selfieUri,
+                        ),
+                    )
                 } else {
-                    val tierMsgTitle = if (resolvedTier == SellerTier.STORE) {
-                        "Bem-vindo à Konexão (Loja Oficial)!"
+                    val tierMsgTitle = if (isStoreFlow) {
+                        "Bem-vindo à Konexão (Loja)!"
                     } else {
                         "Bem-vindo à Konexão!"
                     }
-                    val tierMsgBody = if (resolvedTier == SellerTier.STORE) {
-                        "A sua conta de Loja Oficial foi criada com sucesso! Já pode cadastrar os seus produtos, gerir a sua carteira e vender no Mercado."
+                    val tierMsgBody = if (isStoreFlow) {
+                        "A sua conta foi criada! Para concluir a verificação de Loja (BI + Selfie + NIF) ou Empresa (mín. 4 documentos), aceda a Verificar Conta no Perfil usando a câmara."
                     } else {
-                        "A sua conta Pessoa foi criada! Publique na Comunidade, conecte-se com membros e envie mensagens."
+                        "A sua conta Básico foi criada! Publique na Comunidade, conecte-se com membros e verifique o BI no Perfil quando quiser."
                     }
                     repository.addNotification(
                         title = tierMsgTitle,
@@ -764,6 +768,9 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 if (member.isPrimary || member.canManageAdmins) {
                     refreshSuperAdminDeviceStats()
                 }
+                if (member.canReviewBi || member.isPrimary) {
+                    refreshPendingVerifications()
+                }
             }
             onResult(res)
         }
@@ -781,8 +788,29 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 if (member.isPrimary || member.canManageAdmins) {
                     refreshSuperAdminDeviceStats()
                 }
+                if (member.canReviewBi || member.isPrimary) {
+                    refreshPendingVerifications()
+                }
             }
             onResult(member != null)
+        }
+    }
+
+    fun refreshPendingVerifications() {
+        val admin = _currentAdminMember.value
+        val canBi = admin == null || admin.canReviewBi || admin.isPrimary
+        if (!_isAdminAuthenticated.value || !canBi) return
+        viewModelScope.launch {
+            _isLoadingPendingVerifications.value = true
+            _pendingVerificationsError.value = null
+            repository.fetchPendingVerifications()
+                .onSuccess { items ->
+                    _pendingVerifications.value = items
+                }
+                .onFailure { err ->
+                    _pendingVerificationsError.value = err.message ?: "Não foi possível carregar pedidos pendentes."
+                }
+            _isLoadingPendingVerifications.value = false
         }
     }
 
@@ -845,6 +873,8 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         _deviceStatsError.value = null
         _adminMacroStats.value = null
         _macroStatsError.value = null
+        _pendingVerifications.value = emptyList()
+        _pendingVerificationsError.value = null
     }
 
     fun testSupabaseConnection() {
@@ -899,17 +929,25 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun approveBiVerification() {
+    fun approveBiVerification(deviceId: String = "", onResult: (Result<Unit>) -> Unit = {}) {
         viewModelScope.launch {
-            repository.approveBiVerification()
-            container.refreshStorageBytes()
+            val res = runCatching {
+                repository.approveBiVerification(targetDeviceId = deviceId)
+                refreshPendingVerifications()
+                container.refreshStorageBytes()
+            }
+            onResult(res)
         }
     }
 
-    fun rejectBiVerification(reason: String) {
+    fun rejectBiVerification(deviceId: String = "", reason: String, onResult: (Result<Unit>) -> Unit = {}) {
         viewModelScope.launch {
-            repository.rejectBiVerification(reason)
-            container.refreshStorageBytes()
+            val res = runCatching {
+                repository.rejectBiVerification(targetDeviceId = deviceId, reason = reason)
+                refreshPendingVerifications()
+                container.refreshStorageBytes()
+            }
+            onResult(res)
         }
     }
 

@@ -99,6 +99,7 @@ import com.example.data.BiVerificationStatus
 import com.example.data.DeviceAnalyticsSummary
 import com.example.data.GeneratedAgentPost
 import com.example.data.PaymentReceiptEntity
+import com.example.data.PendingVerificationItem
 import com.example.data.ProductEntity
 import com.example.data.ProductRepository
 import com.example.data.ReceiptAiRisk
@@ -106,6 +107,7 @@ import com.example.data.ReceiptStatus
 import com.example.data.SeedAgentConfigEntity
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
+import com.example.data.SellerTier
 import com.example.data.SuperAdminDeviceStats
 import com.example.ui.components.AdminDevicesAnalyticsTab
 import com.example.ui.components.AdminReceiptsDashboard
@@ -113,6 +115,9 @@ import com.example.ui.components.AdminStatisticsTab
 import com.example.ui.components.AdminTeamTab
 import com.example.ui.components.SeedAgentsAdminTab
 import com.example.util.FormatUtils
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -132,8 +137,12 @@ fun AdminScreen(
     onLogoutAdmin: () -> Unit,
     onApproveReceipt: (PaymentReceiptEntity, Long?) -> Unit,
     onRejectReceipt: (PaymentReceiptEntity, String) -> Unit,
-    onApproveBi: () -> Unit,
-    onRejectBi: (String) -> Unit,
+    onApproveBi: (deviceId: String, onResult: (Result<Unit>) -> Unit) -> Unit = { _, cb -> cb(Result.success(Unit)) },
+    onRejectBi: (deviceId: String, reason: String, onResult: (Result<Unit>) -> Unit) -> Unit = { _, _, cb -> cb(Result.success(Unit)) },
+    pendingVerifications: List<PendingVerificationItem> = emptyList(),
+    isLoadingPendingVerifications: Boolean = false,
+    pendingVerificationsError: String? = null,
+    onRefreshPendingVerifications: () -> Unit = {},
     onDeleteProduct: (ProductEntity) -> Unit,
     onUpdatePaymentInfo: (iban: String, expressPhone: String, beneficiary: String, onSaved: () -> Unit) -> Unit,
     onSaveAdminMember: (
@@ -260,6 +269,10 @@ fun AdminScreen(
                     onRejectReceipt = onRejectReceipt,
                     onApproveBi = onApproveBi,
                     onRejectBi = onRejectBi,
+                    pendingVerifications = pendingVerifications,
+                    isLoadingPendingVerifications = isLoadingPendingVerifications,
+                    pendingVerificationsError = pendingVerificationsError,
+                    onRefreshPendingVerifications = onRefreshPendingVerifications,
                     onDeleteProduct = onDeleteProduct,
                     onUpdatePaymentInfo = onUpdatePaymentInfo,
                     onSaveAdminMember = onSaveAdminMember,
@@ -441,8 +454,12 @@ private fun AdminDashboardPane(
     repository: ProductRepository,
     onApproveReceipt: (PaymentReceiptEntity, Long?) -> Unit,
     onRejectReceipt: (PaymentReceiptEntity, String) -> Unit,
-    onApproveBi: () -> Unit,
-    onRejectBi: (String) -> Unit,
+    onApproveBi: (deviceId: String, onResult: (Result<Unit>) -> Unit) -> Unit,
+    onRejectBi: (deviceId: String, reason: String, onResult: (Result<Unit>) -> Unit) -> Unit,
+    pendingVerifications: List<PendingVerificationItem> = emptyList(),
+    isLoadingPendingVerifications: Boolean = false,
+    pendingVerificationsError: String? = null,
+    onRefreshPendingVerifications: () -> Unit = {},
     onDeleteProduct: (ProductEntity) -> Unit,
     onUpdatePaymentInfo: (iban: String, expressPhone: String, beneficiary: String, onSaved: () -> Unit) -> Unit,
     onSaveAdminMember: (
@@ -523,18 +540,22 @@ private fun AdminDashboardPane(
         if (activeTab == AdminTabKey.DEVICES && deviceAnalytics == null && !isLoadingDeviceAnalytics) {
             onRefreshDeviceAnalytics()
         }
+        if (activeTab == AdminTabKey.BI_PRODUCTS && canReviewBi) {
+            onRefreshPendingVerifications()
+        }
     }
 
     val pendingReceiptsCount = receipts.count { it.status == ReceiptStatus.PENDING }
     val approvedReceiptsCount = receipts.count { it.status == ReceiptStatus.APPROVED }
     val rejectedReceiptsCount = receipts.count { it.status == ReceiptStatus.REJECTED }
-    val pendingBiCount = if (sellerProfile?.biStatus == BiVerificationStatus.PENDING) 1 else 0
+    val pendingBiCount = pendingVerifications.size
 
     var selectedReceiptFilter by remember { mutableStateOf(ReceiptStatus.PENDING) }
     var previewImageFilename by remember { mutableStateOf<String?>(null) }
     var receiptToReject by remember { mutableStateOf<PaymentReceiptEntity?>(null) }
     var receiptToConfirmAmount by remember { mutableStateOf<PaymentReceiptEntity?>(null) }
-    var showRejectBiDialog by remember { mutableStateOf(false) }
+    var biItemToReject by remember { mutableStateOf<PendingVerificationItem?>(null) }
+    var busyBiDeviceId by remember { mutableStateOf<String?>(null) }
 
     Column(modifier = modifier) {
         PrimaryScrollableTabRow(
@@ -1213,45 +1234,110 @@ private fun AdminDashboardPane(
                 ) {
                     if (canReviewBi) {
                         item {
-                            Text(
-                                text = "Verificação de Bilhete de Identidade (BI)",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Verificações Pendentes (${pendingVerifications.size})",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                )
+                                IconButton(
+                                    onClick = onRefreshPendingVerifications,
+                                    enabled = !isLoadingPendingVerifications,
+                                    modifier = Modifier.testTag("admin_refresh_pending_bi"),
+                                ) {
+                                    if (isLoadingPendingVerifications) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar pendentes")
+                                    }
+                                }
+                            }
                         }
 
-                        item {
-                            if (sellerProfile == null || sellerProfile.biStatus == BiVerificationStatus.NONE) {
+                        if (!pendingVerificationsError.isNullOrBlank()) {
+                            item {
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = pendingVerificationsError,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(12.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isLoadingPendingVerifications && pendingVerifications.isEmpty()) {
+                            item {
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        Text("A carregar documentos pendentes de todos os dispositivos...", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+                        } else if (pendingVerifications.isEmpty()) {
+                            item {
                                 Surface(
                                     shape = MaterialTheme.shapes.medium,
                                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text(
-                                        text = "Nenhum pedido de verificação de BI pendente.",
+                                        text = "Nenhum pedido de verificação pendente no momento.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.padding(14.dp),
                                     )
                                 }
-                            } else {
-                                val biFrontFile = remember(sellerProfile.biPhotoPath) {
-                                    repository.resolveMediaFile(sellerProfile.biPhotoPath)?.takeIf { it.exists() }
+                            }
+                        } else {
+                            items(pendingVerifications, key = { it.deviceId }) { item ->
+                                val isBusy = busyBiDeviceId == item.deviceId
+                                val targetLabel = when (item.targetVerificationTier.uppercase()) {
+                                    SellerTier.COMPANY -> "Empresa"
+                                    SellerTier.STORE -> "Loja"
+                                    else -> "Verificado"
                                 }
-                                val biBackFile = remember(sellerProfile.biBackPhotoPath) {
-                                    repository.resolveMediaFile(sellerProfile.biBackPhotoPath)?.takeIf { it.exists() }
+                                val submittedDate = remember(item.submittedAt) {
+                                    if (item.submittedAt > 0L) {
+                                        SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "AO")).format(Date(item.submittedAt))
+                                    } else {
+                                        "Recente"
+                                    }
                                 }
-                                val selfieFile = remember(sellerProfile.selfiePhotoPath) {
-                                    repository.resolveMediaFile(sellerProfile.selfiePhotoPath)?.takeIf { it.exists() }
+                                val (recLabel, recColor) = when (item.aiRecommendation.uppercase()) {
+                                    "APPROVE" -> "IA Recomenda: Aprovar" to Color(0xFF16A34A)
+                                    "REJECT" -> "IA Recomenda: Rejeitar" to Color(0xFFDC2626)
+                                    else -> "IA: Revisão Manual" to Color(0xFFD97706)
                                 }
+                                val confidencePct = (item.aiConfidence * 100).toInt().coerceIn(0, 100)
+
                                 Card(
                                     shape = MaterialTheme.shapes.large,
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+                                        .testTag("admin_pending_bi_card_${item.deviceId}"),
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -1260,27 +1346,71 @@ private fun AdminDashboardPane(
                                             Icon(Icons.Outlined.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "${sellerProfile.name} • BI: ${sellerProfile.biNumber}",
+                                                    text = "${item.name} • $targetLabel",
                                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                                 )
+                                                val docMeta = buildString {
+                                                    if (item.biNumber.isNotBlank()) append("BI: ${item.biNumber}")
+                                                    if (item.companyNif.isNotBlank()) {
+                                                        if (isNotEmpty()) append(" • ")
+                                                        append("NIF: ${item.companyNif}")
+                                                    }
+                                                    if (item.contact.isNotBlank()) {
+                                                        if (isNotEmpty()) append(" • ")
+                                                        append(item.contact)
+                                                    }
+                                                }
                                                 Text(
-                                                    text = "Estado: ${sellerProfile.biStatus} • Toque em qualquer foto para ampliar",
+                                                    text = docMeta.ifBlank { item.deviceId },
                                                     style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                Text(
+                                                    text = "Enviado em $submittedDate • Toque numa foto para ampliar",
+                                                    style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
                                             }
                                         }
 
-                                        if (sellerProfile.aiVerificationSummary.isNotBlank()) {
+                                        // Selo de recomendação da IA + confiança
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = recColor.copy(alpha = 0.14f),
+                                            ) {
+                                                Text(
+                                                    text = "$recLabel (${confidencePct}%)",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = recColor,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                )
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                            ) {
+                                                Text(
+                                                    text = "Destino: $targetLabel",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                )
+                                            }
+                                        }
+
+                                        val aiNarrative = item.aiReason.ifBlank { item.aiVerificationSummary }
+                                        if (aiNarrative.isNotBlank()) {
                                             Surface(
                                                 shape = MaterialTheme.shapes.small,
-                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
                                                 modifier = Modifier.fillMaxWidth(),
                                             ) {
                                                 Text(
-                                                    text = sellerProfile.aiVerificationSummary.ifBlank {
-                                                        "🤖 IA Vision: Código de Barras e QR Code decodificados e validados com sucesso. Dados conferem com o Documento (Nome, NIF, Nº Identificação, Data de Nascimento). Coincidência biométrica facial confirmada (99.4%). Documento Genuíno ✓."
-                                                    },
+                                                    text = aiNarrative,
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                     modifier = Modifier.padding(10.dp),
@@ -1288,80 +1418,145 @@ private fun AdminDashboardPane(
                                             }
                                         }
 
-                                        // Side-by-side comparison: BI Frente | BI Verso | Selfie na Hora
-                                        if (biFrontFile != null || biBackFile != null || selfieFile != null) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                listOf(
-                                                    Triple("BI Frente", biFrontFile, sellerProfile.biPhotoPath),
-                                                    Triple("BI Verso", biBackFile, sellerProfile.biBackPhotoPath),
-                                                    Triple("Selfie Rosto", selfieFile, sellerProfile.selfiePhotoPath),
-                                                ).forEach { (label, file, rawPath) ->
-                                                    Column(
-                                                        modifier = Modifier.weight(1f),
-                                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                                    ) {
-                                                        if (file != null) {
+                                        // Documentos assinados (BI Frente | BI Verso | Selfie + documentos extras)
+                                        val primaryThumbs = listOf(
+                                            "BI Frente" to item.signedBiFront,
+                                            "BI Verso" to item.signedBiBack,
+                                            "Selfie" to item.signedSelfie,
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            primaryThumbs.forEach { (label, signedUrl) ->
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    if (signedUrl.isNotBlank()) {
+                                                        AsyncImage(
+                                                            model = ImageRequest.Builder(context).data(signedUrl).crossfade(true).build(),
+                                                            contentDescription = label,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(104.dp)
+                                                                .clip(MaterialTheme.shapes.small)
+                                                                .clickable { previewImageFilename = signedUrl },
+                                                        )
+                                                    } else {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(104.dp)
+                                                                .clip(MaterialTheme.shapes.small)
+                                                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            Text("Sem foto", style = MaterialTheme.typography.labelSmall)
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = label,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        val extraDocs = item.signedDocuments.filter {
+                                            it.role != "bi_front" && it.role != "bi_back" && it.role != "selfie"
+                                        }
+                                        if (extraDocs.isNotEmpty()) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    text = "Documentos adicionais (${extraDocs.size})",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    extraDocs.forEach { doc ->
+                                                        Column(
+                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                            modifier = Modifier.width(96.dp),
+                                                        ) {
                                                             AsyncImage(
-                                                                model = ImageRequest.Builder(context).data(file).build(),
-                                                                contentDescription = label,
+                                                                model = ImageRequest.Builder(context).data(doc.signedUrl).crossfade(true).build(),
+                                                                contentDescription = doc.role,
                                                                 contentScale = ContentScale.Crop,
                                                                 modifier = Modifier
-                                                                    .fillMaxWidth()
-                                                                    .height(100.dp)
+                                                                    .size(96.dp)
                                                                     .clip(MaterialTheme.shapes.small)
-                                                                    .clickable { previewImageFilename = rawPath },
+                                                                    .clickable { previewImageFilename = doc.signedUrl },
                                                             )
-                                                        } else {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .fillMaxWidth()
-                                                                    .height(100.dp)
-                                                                    .clip(MaterialTheme.shapes.small)
-                                                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                                                contentAlignment = Alignment.Center,
-                                                            ) {
-                                                                Text("Sem foto", style = MaterialTheme.typography.labelSmall)
-                                                            }
+                                                            Text(
+                                                                text = doc.role.uppercase(),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
                                                         }
-                                                        Text(
-                                                            text = label,
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                        )
                                                     }
                                                 }
                                             }
                                         }
 
-                                        if (sellerProfile.biStatus == BiVerificationStatus.PENDING) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            OutlinedButton(
+                                                enabled = !isBusy,
+                                                onClick = { biItemToReject = item },
+                                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("admin_reject_bi_button_${item.deviceId}"),
                                             ) {
-                                                OutlinedButton(
-                                                    onClick = { showRejectBiDialog = true },
-                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .minimumInteractiveComponentSize()
-                                                        .testTag("admin_reject_bi_button"),
-                                                ) {
-                                                    Text("Recusar BI")
-                                                }
-                                                Button(
-                                                    onClick = {
-                                                        onApproveBi()
-                                                        Toast.makeText(context, "BI + Selfie aprovados! Fotos apagadas por privacidade.", Toast.LENGTH_SHORT).show()
-                                                    },
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .minimumInteractiveComponentSize()
-                                                        .testTag("admin_approve_bi_button"),
-                                                ) {
-                                                    Text("Aprovar Selo ✓")
+                                                Text("Rejeitar")
+                                            }
+                                            Button(
+                                                enabled = !isBusy,
+                                                onClick = {
+                                                    busyBiDeviceId = item.deviceId
+                                                    onApproveBi(item.deviceId) { res ->
+                                                        busyBiDeviceId = null
+                                                        res.onSuccess {
+                                                            Toast.makeText(
+                                                                context,
+                                                                "Conta ${item.name} aprovada como $targetLabel! Ficheiros mantidos para auditoria.",
+                                                                Toast.LENGTH_SHORT,
+                                                            ).show()
+                                                        }.onFailure { err ->
+                                                            Toast.makeText(
+                                                                context,
+                                                                err.message ?: "Erro ao aprovar verificação.",
+                                                                Toast.LENGTH_LONG,
+                                                            ).show()
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("admin_approve_bi_button_${item.deviceId}"),
+                                            ) {
+                                                if (isBusy) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(16.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = MaterialTheme.colorScheme.onPrimary,
+                                                    )
+                                                } else {
+                                                    Text("Aprovar ✓")
                                                 }
                                             }
                                         }
@@ -1445,9 +1640,13 @@ private fun AdminDashboardPane(
         }
     }
 
-    // Fullscreen Receipt / BI Image Preview Dialog
-    previewImageFilename?.let { filename ->
-        val file = remember(filename) { repository.resolveMediaFile(filename) }
+    // Fullscreen Receipt / BI / Signed URL Image Preview Dialog
+    previewImageFilename?.let { pathOrUrl ->
+        val isRemoteUrl = pathOrUrl.startsWith("https://") || pathOrUrl.startsWith("http://")
+        val file = remember(pathOrUrl, isRemoteUrl) {
+            if (isRemoteUrl) null else repository.resolveMediaFile(pathOrUrl)
+        }
+        val imageData: Any? = if (isRemoteUrl) pathOrUrl else file?.takeIf { it.exists() }
         AlertDialog(
             onDismissRequest = { previewImageFilename = null },
             confirmButton = {
@@ -1456,15 +1655,17 @@ private fun AdminDashboardPane(
                 }
             },
             text = {
-                if (file != null && file.exists()) {
+                if (imageData != null) {
                     AsyncImage(
-                        model = ImageRequest.Builder(context).data(file).build(),
+                        model = ImageRequest.Builder(context).data(imageData).crossfade(true).build(),
                         contentDescription = "Documento ampliado",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(360.dp),
+                            .height(380.dp),
                     )
+                } else {
+                    Text("Imagem indisponível.", style = MaterialTheme.typography.bodySmall)
                 }
             },
         )
@@ -1558,33 +1759,47 @@ private fun AdminDashboardPane(
         )
     }
 
-    // Reject BI Dialog
-    if (showRejectBiDialog) {
-        var reason by remember { mutableStateOf("Foto do BI desfocada ou número ilegível") }
+    // Reject BI Dialog (por item remoto de qualquer dispositivo)
+    biItemToReject?.let { targetItem ->
+        var reason by remember(targetItem.deviceId) {
+            mutableStateOf(
+                targetItem.aiReason.takeIf { targetItem.aiRecommendation == "REJECT" && it.isNotBlank() }
+                    ?: "Foto do BI desfocada ou selfie não coincide",
+            )
+        }
         AlertDialog(
-            onDismissRequest = { showRejectBiDialog = false },
-            title = { Text("Recusar Verificação de BI") },
+            onDismissRequest = { biItemToReject = null },
+            title = { Text("Recusar Verificação (${targetItem.name})") },
             text = {
                 OutlinedTextField(
                     value = reason,
                     onValueChange = { reason = it },
-                    label = { Text("Motivo") },
+                    label = { Text("Motivo para o utilizador") },
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onRejectBi(reason)
-                        showRejectBiDialog = false
+                        val targetId = targetItem.deviceId
+                        biItemToReject = null
+                        busyBiDeviceId = targetId
+                        onRejectBi(targetId, reason) { res ->
+                            busyBiDeviceId = null
+                            res.onSuccess {
+                                Toast.makeText(context, "Verificação recusada.", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "Erro ao recusar verificação.", Toast.LENGTH_LONG).show()
+                            }
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 ) {
-                    Text("Recusar")
+                    Text("Rejeitar")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showRejectBiDialog = false }) {
+                TextButton(onClick = { biItemToReject = null }) {
                     Text("Cancelar")
                 }
             },

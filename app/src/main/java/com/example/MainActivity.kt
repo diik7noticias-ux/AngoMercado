@@ -101,6 +101,26 @@ class MainActivity : FragmentActivity() {
         val vm = appViewModel ?: return
         if (intent == null) return
         runCatching {
+            val dataUri = intent.data
+            if (dataUri != null && dataUri.scheme == "konexao" && dataUri.host == "open") {
+                val type = dataUri.getQueryParameter("type").orEmpty().lowercase()
+                val id = dataUri.getQueryParameter("id").orEmpty().trim()
+                if (id.isNotBlank()) {
+                    val target = if (type == "product" || type == "produto") {
+                        id
+                    } else {
+                        "SOCIAL:COMUNIDADE:$id"
+                    }
+                    vm.handleDeepLinkIntent(
+                        targetProductId = target,
+                        openComments = false,
+                        notificationId = null,
+                    )
+                    intent.data = null
+                    return@runCatching
+                }
+            }
+
             val targetId = intent.getStringExtra(LocalNotificationHelper.EXTRA_TARGET_PRODUCT_ID)
             val openComments = intent.getBooleanExtra(LocalNotificationHelper.EXTRA_OPEN_COMMENTS, false)
             val notifId = intent.getStringExtra(LocalNotificationHelper.EXTRA_NOTIFICATION_ID)
@@ -115,7 +135,7 @@ class MainActivity : FragmentActivity() {
                 intent.removeExtra(LocalNotificationHelper.EXTRA_NOTIFICATION_ID)
             }
         }.onFailure { err ->
-            Log.w("MainActivity", "Falha ao processar deep link de notificação: ${err.message}")
+            Log.w("MainActivity", "Falha ao processar deep link: ${err.message}")
         }
     }
 }

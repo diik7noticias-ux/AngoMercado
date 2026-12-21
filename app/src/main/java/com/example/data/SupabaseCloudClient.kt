@@ -39,6 +39,7 @@ data class SqlRpcOutcome(
     val error: String = "",
     val newBalance: Long = 0L,
     val bonusGranted: Boolean = false,
+    val sellerTier: String = "",
 )
 
 data class DtTransferCloudResult(
@@ -101,6 +102,53 @@ data class ReferralStatsOutcome(
     val totalInvites: Int = 0,
     val totalBonusDt: Long = 0L,
     val referredBy: String = "",
+)
+
+data class DocumentAiVerificationOutcome(
+    val ok: Boolean,
+    val aiAvailable: Boolean = false,
+    val approved: Boolean = false,
+    val status: String = BiVerificationStatus.PENDING,
+    val targetTier: String = SellerTier.VERIFIED,
+    val confidence: Int = 0,
+    val aiRecommendation: String = "MANUAL_REVIEW",
+    val aiConfidence: Double = 0.0,
+    val aiReason: String = "",
+    val extractedDocNumber: String = "",
+    val expiresAtMs: Long = 0L,
+    val summary: String = "",
+    val rejectionReason: String = "",
+    val deletedCloudFiles: Boolean = false,
+)
+
+data class SignedVerificationDocument(
+    val role: String,
+    val path: String,
+    val signedUrl: String,
+)
+
+data class PendingVerificationItem(
+    val deviceId: String,
+    val name: String,
+    val contact: String = "",
+    val biNumber: String = "",
+    val companyNif: String = "",
+    val sellerTier: String = SellerTier.BASIC,
+    val targetVerificationTier: String = SellerTier.VERIFIED,
+    val biStatus: String = BiVerificationStatus.PENDING,
+    val submittedAt: Long = 0L,
+    val biPhotoPath: String = "",
+    val biBackPhotoPath: String = "",
+    val selfiePhotoPath: String = "",
+    val signedBiFront: String = "",
+    val signedBiBack: String = "",
+    val signedSelfie: String = "",
+    val signedDocuments: List<SignedVerificationDocument> = emptyList(),
+    val aiRecommendation: String = "MANUAL_REVIEW",
+    val aiConfidence: Double = 0.0,
+    val aiReason: String = "",
+    val aiVerificationSummary: String = "",
+    val documentExpiresAt: Long = 0L,
 )
 
 data class AppVersionInfo(
@@ -1018,6 +1066,297 @@ class SupabaseCloudClient(
         }
     }
 
+    suspend fun uploadDocumentBundleToCloud(
+        deviceId: String,
+        roleFiles: Map<String, File>,
+    ): Result<Map<String, String>> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        runCatching {
+            val uploadedByRole = linkedMapOf<String, String>()
+            for ((role, file) in roleFiles) {
+                if (!file.exists()) continue
+                val path = "$deviceId/${role}_${file.name}"
+                uploadMediaFile("verification-docs", path, file).getOrThrow()
+                uploadedByRole[role] = path
+            }
+            uploadedByRole
+        }
+    }
+
+    suspend fun invokeVerifyDocumentAiCloud(
+        deviceId: String,
+        verificationType: String,
+        documentNumber: String,
+        companyNif: String,
+        expectedName: String,
+        expectedBirthDate: String,
+        imagesBase64: List<Pair<String, String>>,
+        rolePaths: Map<String, String>,
+    ): Result<DocumentAiVerificationOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        runCatching {
+            val imgArr = JSONArray()
+            for ((role, b64) in imagesBase64) {
+                imgArr.put(
+                    JSONObject()
+                        .put("role", role)
+                        .put("base64", b64)
+                        .put("mimeType", "image/jpeg"),
+                )
+            }
+            val rolePathsObj = JSONObject()
+            for ((role, path) in rolePaths) {
+                rolePathsObj.put(role, path)
+            }
+            val payload = JSONObject().apply {
+                put("action", "VERIFY")
+                put("deviceId", deviceId)
+                put("verificationType", verificationType)
+                put("documentNumber", documentNumber)
+                put("companyNif", companyNif)
+                put("expectedName", expectedName)
+                put("expectedBirthDate", expectedBirthDate)
+                put("storagePaths", JSONArray(rolePaths.values.toList()))
+                put("rolePaths", rolePathsObj)
+                put("images", imgArr)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/functions/v1/verify-document-ai")
+                .withSupabaseHeaders()
+                .header("x-konexao-device-id", deviceId)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Serviço de verificação indisponível (${resp.code}).")
+                }
+                val json = JSONObject(bodyStr)
+                if (!json.optBoolean("ok", false)) {
+                    throw IllegalStateException(json.optString("error", "Falha ao analisar documentos."))
+                }
+                val confPct = json.optInt("confidence", 0)
+                val aiConf = json.optDouble("ai_confidence", confPct / 100.0).coerceIn(0.0, 1.0)
+                DocumentAiVerificationOutcome(
+                    ok = true,
+                    aiAvailable = json.optBoolean("aiAvailable", false),
+                    approved = false,
+                    status = BiVerificationStatus.PENDING,
+                    targetTier = json.optString("targetTier", SellerTier.VERIFIED),
+                    confidence = confPct,
+                    aiRecommendation = json.optString("ai_recommendation", "MANUAL_REVIEW"),
+                    aiConfidence = aiConf,
+                    aiReason = json.optString("ai_reason", ""),
+                    extractedDocNumber = json.optString("extractedDocNumber", ""),
+                    expiresAtMs = json.optLong("expiresAtMs", 0L),
+                    summary = json.optString("summary", ""),
+                    rejectionReason = json.optString("rejectionReason", ""),
+                    deletedCloudFiles = false,
+                )
+            }
+        }
+    }
+
+    suspend fun fetchPendingVerificationsCloud(
+        adminEmail: String,
+        adminPasswordHash: String,
+    ): Result<List<PendingVerificationItem>> = withContext(Dispatchers.IO) {
+        if (!isConfigured) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        }
+        if (adminEmail.isBlank() || adminPasswordHash.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Sessão administrativa necessária."))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("action", "ADMIN_PENDING")
+                put("adminEmail", adminEmail.trim())
+                put("adminPasswordHash", adminPasswordHash.trim())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/functions/v1/verify-document-ai")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val errMsg = runCatching { JSONObject(bodyStr).optString("error") }.getOrNull().orEmpty()
+                    throw IllegalStateException(errMsg.ifBlank { "Erro ao carregar pendentes (${resp.code})." })
+                }
+                val root = JSONObject(bodyStr)
+                if (!root.optBoolean("ok", false)) {
+                    throw IllegalStateException(root.optString("error", "Sem permissão administrativa."))
+                }
+                val arr = root.optJSONArray("items") ?: JSONArray()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val docsArr = o.optJSONArray("signed_documents")
+                        val signedDocs = if (docsArr != null) {
+                            buildList {
+                                for (j in 0 until docsArr.length()) {
+                                    val d = docsArr.optJSONObject(j) ?: continue
+                                    val sUrl = d.optString("signedUrl").trim()
+                                    if (sUrl.isNotBlank()) {
+                                        add(
+                                            SignedVerificationDocument(
+                                                role = d.optString("role"),
+                                                path = d.optString("path"),
+                                                signedUrl = sUrl,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            emptyList()
+                        }
+                        add(
+                            PendingVerificationItem(
+                                deviceId = o.optString("device_id"),
+                                name = o.optString("name"),
+                                contact = o.optString("contact"),
+                                biNumber = o.optString("bi_number"),
+                                companyNif = o.optString("company_nif"),
+                                sellerTier = o.optString("seller_tier", SellerTier.BASIC),
+                                targetVerificationTier = o.optString("target_verification_tier", SellerTier.VERIFIED),
+                                biStatus = o.optString("bi_status", BiVerificationStatus.PENDING),
+                                submittedAt = o.optLong("submitted_at", 0L),
+                                biPhotoPath = o.optString("bi_photo_path"),
+                                biBackPhotoPath = o.optString("bi_back_photo_path"),
+                                selfiePhotoPath = o.optString("selfie_photo_path"),
+                                signedBiFront = o.optString("signed_bi_front"),
+                                signedBiBack = o.optString("signed_bi_back"),
+                                signedSelfie = o.optString("signed_selfie"),
+                                signedDocuments = signedDocs,
+                                aiRecommendation = o.optString("ai_recommendation", "MANUAL_REVIEW"),
+                                aiConfidence = o.optDouble("ai_confidence", 0.0).coerceIn(0.0, 1.0),
+                                aiReason = o.optString("ai_reason"),
+                                aiVerificationSummary = o.optString("ai_verification_summary"),
+                                documentExpiresAt = o.optLong("document_expires_at", 0L),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun deleteMyVerificationDocsCloud(
+        deviceId: String,
+        pinHash: String,
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        if (!isConfigured) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        }
+        if (deviceId.isBlank() || pinHash.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Autenticação necessária para apagar documentos."))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("action", "DELETE_MY_DOCS")
+                put("deviceId", deviceId.trim())
+                put("pinHash", pinHash.trim().lowercase())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/functions/v1/verify-document-ai")
+                .withSupabaseHeaders()
+                .header("x-konexao-device-id", deviceId.trim())
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val errMsg = runCatching { JSONObject(bodyStr).optString("error") }.getOrNull().orEmpty()
+                    throw IllegalStateException(errMsg.ifBlank { "Erro ao apagar documentos (${resp.code})." })
+                }
+                val json = JSONObject(bodyStr)
+                if (!json.optBoolean("ok", false)) {
+                    throw IllegalStateException(json.optString("error", "Não foi possível apagar os documentos."))
+                }
+                json.optInt("deletedCount", 0)
+            }
+        }
+    }
+
+    suspend fun verifySellerAccessCodeSql(
+        contact: String,
+        accessCode: String,
+    ): Result<SellerRecoverySqlOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured || contact.isBlank() || accessCode.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_contact", contact.trim())
+                put("p_access_code", accessCode.trim().uppercase())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/verify_seller_access_code")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    return@runCatching SellerRecoverySqlOutcome(ok = false, error = "RPC_NOT_FOUND")
+                }
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro ao validar código de acesso (${resp.code}).")
+                }
+                val json = JSONObject(bodyStr)
+                val sellerObj = json.optJSONObject("seller")
+                SellerRecoverySqlOutcome(
+                    ok = json.optBoolean("ok", false),
+                    seller = sellerObj?.let { parseSellerJson(it) },
+                    locked = json.optBoolean("locked", false),
+                    error = json.optString("error"),
+                )
+            }
+        }
+    }
+
+    suspend fun completeAccountRecoverySql(
+        oldContact: String,
+        accessCode: String,
+        newContact: String,
+        newPinHash: String,
+    ): Result<SellerRecoverySqlOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_old_contact", oldContact.trim())
+                put("p_access_code", accessCode.trim().uppercase())
+                put("p_new_contact", newContact.trim())
+                put("p_new_pin_hash", newPinHash.trim().lowercase())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/complete_account_recovery")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    return@runCatching SellerRecoverySqlOutcome(ok = false, error = "RPC_NOT_FOUND")
+                }
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro ao recuperar conta (${resp.code}).")
+                }
+                val json = JSONObject(bodyStr)
+                val sellerObj = json.optJSONObject("seller")
+                SellerRecoverySqlOutcome(
+                    ok = json.optBoolean("ok", false),
+                    seller = sellerObj?.let { parseSellerJson(it) },
+                    error = json.optString("error"),
+                )
+            }
+        }
+    }
+
     suspend fun setSellerPinSql(
         deviceId: String,
         oldClientHash: String = "",
@@ -1254,8 +1593,7 @@ class SupabaseCloudClient(
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (resp.code == 404) {
-                    updateBiStatusCloud(deviceId, BiVerificationStatus.VERIFIED, "").getOrThrow()
-                    return@runCatching SqlRpcOutcome(ok = true)
+                    return@runCatching SqlRpcOutcome(ok = false, error = "RPC_NOT_FOUND")
                 }
                 val bodyStr = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
@@ -1267,6 +1605,7 @@ class SupabaseCloudClient(
                     error = json.optString("error"),
                     newBalance = json.optLong("new_balance", 0L),
                     bonusGranted = json.optBoolean("bonus_granted", false),
+                    sellerTier = json.optString("seller_tier", ""),
                 )
             }
         }
@@ -1310,9 +1649,6 @@ class SupabaseCloudClient(
                 val payload = JSONObject().apply {
                     put("bi_status", status)
                     put("bi_rejection_reason", reason)
-                    put("bi_photo_path", "")
-                    put("bi_back_photo_path", "")
-                    put("selfie_photo_path", "")
                     put("updated_at", System.currentTimeMillis())
                 }
                 val req = Request.Builder()
@@ -1328,8 +1664,8 @@ class SupabaseCloudClient(
 
     // --- RECEIPTS & SQL ANTI-REUSE VALIDATION & NOTIFICATIONS & CONFIG ---
 
-    suspend fun checkReceiptFileHashExistsCloud(fileSha256: String): Boolean = withContext(Dispatchers.IO) {
-        if (!isConfigured || fileSha256.isBlank()) return@withContext false
+    suspend fun checkReceiptFileHashExistsCloud(fileSha256: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (!isConfigured || fileSha256.isBlank()) return@withContext Result.success(false)
         runCatching {
             val rpcPayload = JSONObject().apply {
                 put("p_file_sha256", fileSha256)
@@ -1349,7 +1685,7 @@ class SupabaseCloudClient(
                 } else if (resp.code == 404) {
                     null
                 } else {
-                    false
+                    throw IllegalStateException("Não foi possível verificar duplicidade no servidor (${resp.code}).")
                 }
             }
             if (rpcOutcome != null) return@runCatching rpcOutcome
@@ -1361,11 +1697,13 @@ class SupabaseCloudClient(
                 .get()
                 .build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching false
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Não foi possível validar o comprovativo no servidor (${resp.code}).")
+                }
                 val arr = JSONArray(resp.body?.string().orEmpty())
                 arr.length() > 0
             }
-        }.getOrDefault(false)
+        }
     }
 
     suspend fun uploadReceiptAndSubmitDossierSql(
@@ -2129,13 +2467,11 @@ class SupabaseCloudClient(
         if (!isConfigured || contact.isBlank()) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
         runCatching {
             val cleanDigits = contact.filter { it.isDigit() }
-            val query = if (cleanDigits.length >= 6) {
-                "contact=ilike.*$cleanDigits*"
-            } else {
-                "contact=eq." + java.net.URLEncoder.encode(contact.trim(), "UTF-8")
-            }
+            if (cleanDigits.length < 9) return@runCatching null
+            val suffix = cleanDigits.takeLast(9)
+            val query = "contact=ilike.*$suffix"
             val req = Request.Builder()
-                .url("$baseUrl/rest/v1/sellers?$query&limit=1")
+                .url("$baseUrl/rest/v1/sellers?$query&limit=5")
                 .withSupabaseHeaders()
                 .get()
                 .build()
@@ -2144,9 +2480,17 @@ class SupabaseCloudClient(
                 resp.body?.string().orEmpty()
             }
             val arr = JSONArray(body)
-            if (arr.length() == 0) return@runCatching null
-            val o = arr.getJSONObject(0)
-            parseSellerJson(o).also { ensureAvatarCached(it.avatarPath) }
+            var matchedObj: JSONObject? = null
+            for (i in 0 until arr.length()) {
+                val candidate = arr.getJSONObject(i)
+                val candidateDigits = candidate.optString("contact").filter { it.isDigit() }
+                if (candidateDigits.takeLast(9) == suffix) {
+                    matchedObj = candidate
+                    break
+                }
+            }
+            if (matchedObj == null) return@runCatching null
+            parseSellerJson(matchedObj).also { ensureAvatarCached(it.avatarPath) }
         }
     }
 
@@ -2170,7 +2514,7 @@ class SupabaseCloudClient(
             id = 1,
             deviceId = o.optString("device_id"),
             accountNumber = o.optString("account_number"),
-            accessCode = if (rawAccessCode.isNotBlank()) rawAccessCode else ("KNX-" + (1000..9999).random() + "-" + (1000..9999).random()),
+            accessCode = if (rawAccessCode.isNotBlank()) rawAccessCode else generateSecureAccessCode(),
             sellerTier = tier,
             accountType = resolvedAcctType,
             companyNif = o.optString("company_nif"),
@@ -2200,6 +2544,8 @@ class SupabaseCloudClient(
             referredBy = o.optString("referred_by"),
             connectionsCount = o.optInt("connections_count", 0),
             maritalStatus = o.optString("marital_status"),
+            documentExpiresAt = o.optLong("document_expires_at", 0L).takeIf { it > 0L }
+                ?: (System.currentTimeMillis() + (5L * 365L * 24L * 60L * 60L * 1000L)),
         )
     }
 

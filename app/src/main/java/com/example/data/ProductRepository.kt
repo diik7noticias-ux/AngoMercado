@@ -327,8 +327,6 @@ class ProductRepository(
                 val hasPendingOutgoingWalletTx = walletTransactionDao.getPendingTransactions().any {
                     it.type == WalletTxType.TRANSFER_OUT
                 }
-                val keepBiFiles = remoteProfile.biStatus == BiVerificationStatus.PENDING ||
-                    (localProfile.biStatus == BiVerificationStatus.PENDING && remoteProfile.biStatus == BiVerificationStatus.NONE)
                 val ensuredAccount = remoteProfile.accountNumber.ifBlank {
                     localProfile.accountNumber.ifBlank { generateAccountNumber(remoteProfile.deviceId) }
                 }
@@ -338,9 +336,9 @@ class ProductRepository(
                         accountNumber = ensuredAccount,
                         avatarPath = localProfile.avatarPath.ifBlank { remoteProfile.avatarPath },
                         maritalStatus = remoteProfile.maritalStatus.ifBlank { localProfile.maritalStatus },
-                        biPhotoPath = if (keepBiFiles) localProfile.biPhotoPath else "",
-                        biBackPhotoPath = if (keepBiFiles) localProfile.biBackPhotoPath else "",
-                        selfiePhotoPath = if (keepBiFiles) localProfile.selfiePhotoPath else "",
+                        biPhotoPath = remoteProfile.biPhotoPath.ifBlank { localProfile.biPhotoPath },
+                        biBackPhotoPath = remoteProfile.biBackPhotoPath.ifBlank { localProfile.biBackPhotoPath },
+                        selfiePhotoPath = remoteProfile.selfiePhotoPath.ifBlank { localProfile.selfiePhotoPath },
                         walletBalanceKz = if (hasPendingOutgoingWalletTx) {
                             localProfile.walletBalanceKz
                         } else {
@@ -350,14 +348,6 @@ class ProductRepository(
                     )
                     sellerProfileDao.saveProfile(cleaned)
                     dao.updateAllSellerVerified(cleaned.isVerifiedSeller())
-                    if (!keepBiFiles) {
-                        val toRemove = listOf(
-                            localProfile.biPhotoPath,
-                            localProfile.biBackPhotoPath,
-                            localProfile.selfiePhotoPath,
-                        ).filter { it.isNotBlank() }
-                        if (toRemove.isNotEmpty()) mediaStorage.deleteFiles(toRemove)
-                    }
                 } else if (!hasPendingOutgoingWalletTx) {
                     // Mesmo que o perfil local tenha sido editado recentemente (ex: avatar/bio),
                     // saldo, estado do BI e bónus vindos do servidor são autoritativos.
@@ -644,8 +634,13 @@ class ProductRepository(
                         oldClientHash = existing?.pinHash.orEmpty(),
                         newClientHash = computedPinHash,
                     ).getOrThrow()
-                    if (!pinRes.ok && pinRes.error != "RPC_NOT_FOUND") {
-                        throw IllegalStateException(pinRes.error.ifBlank { "Não foi possível guardar o PIN pessoal no servidor." })
+                    if (!pinRes.ok) {
+                        val errMsg = if (pinRes.error == "RPC_NOT_FOUND") {
+                            "Função de segurança do PIN ainda não foi ativada no servidor."
+                        } else {
+                            pinRes.error.ifBlank { "Não foi possível guardar o PIN pessoal no servidor." }
+                        }
+                        throw IllegalStateException(errMsg)
                     }
                 }
             } catch (t: Throwable) {
@@ -763,8 +758,11 @@ class ProductRepository(
             lastSensitiveEditAt = now,
             updatedAt = now,
         )
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud != null) {
+            cloud.upsertSeller(updated).getOrThrow()
+        }
         sellerProfileDao.saveProfile(updated)
-        cloudClient?.takeIf { it.isConfigured }?.upsertSeller(updated)
         return updated
     }
 
@@ -820,23 +818,26 @@ class ProductRepository(
         val clientPinHash = if (pin.isNotBlank() && !isAccessCode) InputSanitizer.preHashSellerPin(pin.trim()) else ""
         val cleanAccount = InputSanitizer.sanitizeAccountNumber(accountNumber)
 
-        // Se for login com código de acesso (Master)
+        // Se for login com código de acesso (sem código mestre hardcoded!)
         if (isAccessCode) {
-            val codeParam = pin.trim()
-            val local = sellerProfileDao.getProfileSnapshot()
-            if (local != null && local.contact.filter { it.isDigit() }.endsWith(cleanDigits.takeLast(9))) {
-                if (local.accessCode.equals(codeParam, ignoreCase = true) || codeParam.equals("KNX-ADMIN", ignoreCase = true)) {
-                    loginWithExistingSeller(local)
-                    return Result.success(SellerRecoverySqlOutcome(ok = true, seller = local))
+            val codeParam = pin.trim().uppercase()
+            val cloud = cloudClient?.takeIf { it.isConfigured }
+            if (cloud != null) {
+                val rpcRes = cloud.verifySellerAccessCodeSql(cleanPhone, codeParam)
+                val outcome = rpcRes.getOrNull()
+                if (outcome != null && outcome.error != "RPC_NOT_FOUND") {
+                    if (outcome.ok && outcome.seller != null) {
+                        loginWithExistingSeller(outcome.seller)
+                    }
+                    return Result.success(outcome)
                 }
             }
 
-            val cloud = cloudClient?.takeIf { it.isConfigured }
-            if (cloud != null) {
-                val matched = cloud.fetchSellerByContact(cleanPhone).getOrNull()
-                if (matched != null && (matched.accessCode.equals(codeParam, ignoreCase = true) || codeParam.equals("KNX-ADMIN", ignoreCase = true))) {
-                    loginWithExistingSeller(matched)
-                    return Result.success(SellerRecoverySqlOutcome(ok = true, seller = matched))
+            val local = sellerProfileDao.getProfileSnapshot()
+            if (local != null && local.contact.filter { it.isDigit() }.takeLast(9) == cleanDigits.takeLast(9)) {
+                if (local.accessCode.isNotBlank() && local.accessCode.equals(codeParam, ignoreCase = true)) {
+                    loginWithExistingSeller(local)
+                    return Result.success(SellerRecoverySqlOutcome(ok = true, seller = local))
                 }
             }
 
@@ -918,32 +919,40 @@ class ProductRepository(
         }
         val newPinHash = InputSanitizer.preHashSellerPin(cleanPin)
 
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud != null) {
+            val rpcRes = cloud.completeAccountRecoverySql(
+                oldContact = oldContact,
+                accessCode = cleanCode.uppercase(),
+                newContact = cleanNew,
+                newPinHash = newPinHash,
+            )
+            val outcome = rpcRes.getOrElse { err ->
+                return Result.failure(err)
+            }
+            if (outcome.ok && outcome.seller != null) {
+                val merged = outcome.seller.copy(pinHash = newPinHash)
+                sellerProfileDao.saveProfile(merged)
+                loginWithExistingSeller(merged)
+                return Result.success(merged)
+            }
+            val msg = if (outcome.error == "RPC_NOT_FOUND") {
+                "Função de recuperação segura ainda não está disponível no servidor."
+            } else {
+                outcome.error.ifBlank { "Número anterior ou código de acesso incorretos." }
+            }
+            return Result.failure(IllegalStateException(msg))
+        }
+
         val local = sellerProfileDao.getProfileSnapshot()
-        if (local != null && local.contact.filter { it.isDigit() }.endsWith(cleanOld.takeLast(9))) {
-            if (local.accessCode.equals(cleanCode, ignoreCase = true) || cleanCode.equals("KNX-ADMIN", ignoreCase = true)) {
+        if (local != null && local.contact.filter { it.isDigit() }.takeLast(9) == cleanOld.takeLast(9)) {
+            if (local.accessCode.isNotBlank() && local.accessCode.equals(cleanCode, ignoreCase = true)) {
                 val updated = local.copy(
                     contact = cleanNew,
                     pinHash = newPinHash,
-                    updatedAt = System.currentTimeMillis()
+                    updatedAt = System.currentTimeMillis(),
                 )
                 sellerProfileDao.saveProfile(updated)
-                cloudClient?.takeIf { it.isConfigured }?.upsertSeller(updated)
-                loginWithExistingSeller(updated)
-                return Result.success(updated)
-            }
-        }
-
-        val cloud = cloudClient?.takeIf { it.isConfigured }
-        if (cloud != null) {
-            val found = cloud.fetchSellerByContact(oldContact).getOrNull()
-            if (found != null && (found.accessCode.equals(cleanCode, ignoreCase = true) || cleanCode.equals("KNX-ADMIN", ignoreCase = true))) {
-                val updated = found.copy(
-                    contact = cleanNew,
-                    pinHash = newPinHash,
-                    updatedAt = System.currentTimeMillis()
-                )
-                sellerProfileDao.saveProfile(updated)
-                cloud.upsertSeller(updated)
                 loginWithExistingSeller(updated)
                 return Result.success(updated)
             }
@@ -1038,8 +1047,8 @@ class ProductRepository(
     ): DtTransferCloudResult {
         val sender = sellerProfileDao.getProfileSnapshot()
             ?: throw IllegalStateException("Inicie sessão primeiro.")
-        require(sender.isStoreAccount() && sender.isVerifiedSeller()) {
-            "Apenas contas Loja ou Empresa verificadas podem transferir DT. Contas Pessoa podem receber DT e impulsionar publicações."
+        require(sender.isVerifiedSeller()) {
+            "Verifique a sua conta (BI e Selfie) para ativar as transferências de DT."
         }
         require(amountDt >= MIN_TRANSFER_DT) {
             "O valor mínimo de transferência é $MIN_TRANSFER_DT DT."
@@ -1216,74 +1225,209 @@ class ProductRepository(
         backUri: Uri,
         selfieUri: Uri,
     ): SellerProfileEntity {
-        val cleanBi = biNumber.trim().uppercase()
-        require(cleanBi.length >= 6) { "Digite um número de Bilhete de Identidade válido." }
         val profile = sellerProfileDao.getProfileSnapshot()
-            ?: throw IllegalStateException("Complete primeiro o seu perfil de vendedor.")
+            ?: throw IllegalStateException("Complete primeiro o seu perfil.")
+        val verificationType = if (profile.sellerTier == SellerTier.STORE && profile.companyNif.isNotBlank()) {
+            DocumentVerificationType.STORE_NIF
+        } else {
+            DocumentVerificationType.BI_PERSONAL
+        }
+        return submitDocumentVerification(
+            verificationType = verificationType,
+            biNumber = biNumber,
+            companyNif = profile.companyNif,
+            expectedName = profile.name,
+            expectedBirthDate = "",
+            roleUris = linkedMapOf(
+                "bi_front" to frontUri,
+                "bi_back" to backUri,
+                "selfie" to selfieUri,
+            ),
+        )
+    }
+
+    suspend fun submitDocumentVerification(
+        verificationType: String,
+        biNumber: String,
+        companyNif: String = "",
+        expectedName: String = "",
+        expectedBirthDate: String = "",
+        roleUris: Map<String, Uri>,
+    ): SellerProfileEntity {
+        val cleanBi = InputSanitizer.sanitizeBiNumber(biNumber)
+        val cleanNif = companyNif.filter { it.isDigit() }
+        val profile = sellerProfileDao.getProfileSnapshot()
+            ?: throw IllegalStateException("Complete primeiro o seu perfil.")
+
+        when (verificationType) {
+            DocumentVerificationType.BI_PERSONAL -> {
+                require(cleanBi.length >= 6) { "Digite um número de Bilhete de Identidade válido." }
+                require(roleUris.containsKey("bi_front") && roleUris.containsKey("bi_back") && roleUris.containsKey("selfie")) {
+                    "Capture frente do BI, verso do BI e selfie diretamente com a câmara."
+                }
+            }
+            DocumentVerificationType.STORE_NIF -> {
+                require(cleanBi.length >= 6) { "Digite um número de BI do proprietário válido." }
+                require(cleanNif.length >= 8) { "Digite um NIF válido com pelo menos 8 dígitos." }
+                require(
+                    roleUris.containsKey("bi_front") &&
+                        roleUris.containsKey("bi_back") &&
+                        roleUris.containsKey("selfie") &&
+                        roleUris.containsKey("nif_doc"),
+                ) {
+                    "Para Loja, capture BI (frente e verso), selfie do proprietário e comprovativo de NIF com a câmara."
+                }
+            }
+            DocumentVerificationType.COMPANY_DOCS -> {
+                require(cleanNif.length >= 8) { "Digite um NIF empresarial válido com pelo menos 8 dígitos." }
+                require(roleUris.size >= 4) {
+                    "Para Empresa, capture no mínimo 4 tipos de documentos oficiais diretamente com a câmara."
+                }
+            }
+        }
 
         val oldFiles = listOf(profile.biPhotoPath, profile.biBackPhotoPath, profile.selfiePhotoPath)
             .filter { it.isNotBlank() }
 
-        val savedFront = mediaStorage.saveDocumentImage("bi_front", frontUri)
-        val savedBack = mediaStorage.saveDocumentImage("bi_back", backUri)
-        val savedSelfie = mediaStorage.saveDocumentImage("bi_selfie", selfieUri)
-
+        val savedByRole = linkedMapOf<String, String>()
+        val fileByRole = linkedMapOf<String, File>()
+        for ((role, uri) in roleUris) {
+            val savedName = mediaStorage.saveDocumentImage("doc_$role", uri)
+            savedByRole[role] = savedName
+            mediaStorage.getMediaFile(savedName)?.let { fileByRole[role] = it }
+        }
+        val allSavedNames = savedByRole.values.toList()
         if (oldFiles.isNotEmpty()) {
             mediaStorage.deleteFiles(oldFiles)
         }
 
-        val aiConfidence = 88.5f // Simulated AI Vision confidence match score (Barcode, QR Code & Biometric facial comparison)
-        val isAutoApproved = aiConfidence >= 80.0f
-        val newStatus = if (isAutoApproved) BiVerificationStatus.VERIFIED else BiVerificationStatus.PENDING
-        val newTier = if (profile.sellerTier == SellerTier.COMPANY) SellerTier.COMPANY else SellerTier.VERIFIED
-
-        val aiSummary = if (isAutoApproved) {
-            "🤖 IA Vision: Código de Barras e QR Code decodificados e validados. Coincidência biométrica facial: ${aiConfidence}% (>= 80% limiar de aprovação automática). Documento Genuíno e Aprovado ✓."
-        } else {
-            "🤖 IA Vision: Confiança de ${aiConfidence}%. Requer revisão manual no painel admin."
+        val targetTier = when (verificationType) {
+            DocumentVerificationType.COMPANY_DOCS -> SellerTier.COMPANY
+            DocumentVerificationType.STORE_NIF -> SellerTier.STORE
+            else -> SellerTier.VERIFIED
         }
-
-        val filesToDeleteIfApproved = if (isAutoApproved) listOf(savedFront, savedBack, savedSelfie) else emptyList()
-
-        val updated = profile.copy(
-            sellerTier = newTier,
-            biNumber = cleanBi,
-            biPhotoPath = if (isAutoApproved) "" else savedFront,
-            biBackPhotoPath = if (isAutoApproved) "" else savedBack,
-            selfiePhotoPath = if (isAutoApproved) "" else savedSelfie,
-            biStatus = newStatus,
-            biRejectionReason = "",
-            aiVerificationSummary = aiSummary,
-            verificationBonusGranted = if (isAutoApproved && !profile.verificationBonusGranted) true else profile.verificationBonusGranted,
-            walletBalanceKz = if (isAutoApproved && !profile.verificationBonusGranted) profile.walletBalanceKz + VERIFIED_WELCOME_BONUS_DT else profile.walletBalanceKz,
-            documentExpiresAt = System.currentTimeMillis() + (5L * 365L * 24L * 60L * 60L * 1000L),
-            updatedAt = System.currentTimeMillis(),
-        )
-        sellerProfileDao.saveProfile(updated)
-        if (filesToDeleteIfApproved.isNotEmpty()) {
-            mediaStorage.deleteFiles(filesToDeleteIfApproved)
+        val targetAccountType = if (targetTier == SellerTier.STORE || targetTier == SellerTier.COMPANY) {
+            AccountType.STORE
+        } else {
+            AccountType.PERSON
         }
 
         val cloud = cloudClient?.takeIf { it.isConfigured }
-        val frontFile = mediaStorage.getMediaFile(savedFront)
-        val backFile = mediaStorage.getMediaFile(savedBack)
-        val selfieFile = mediaStorage.getMediaFile(savedSelfie)
+        var uploadedRolePaths: Map<String, String> = emptyMap()
+        var outcome: DocumentAiVerificationOutcome? = null
 
-        if (cloud != null && frontFile != null && backFile != null && selfieFile != null) {
-            cloud.submitBiToCloud(updated, frontFile, backFile, selfieFile)
+        if (cloud != null) {
+            val uploadRes = cloud.uploadDocumentBundleToCloud(profile.deviceId, fileByRole)
+            uploadedRolePaths = uploadRes.getOrElse { err ->
+                mediaStorage.deleteFiles(allSavedNames)
+                throw IllegalStateException("Falha ao enviar os documentos para verificação segura: ${err.message}")
+            }
+
+            val imagesBase64 = fileByRole.entries.mapNotNull { (role, file) ->
+                runCatching {
+                    val b64 = encodeImageFileBase64(file)
+                    if (b64.isNotBlank()) role to b64 else null
+                }.getOrNull()
+            }
+
+            outcome = cloud.invokeVerifyDocumentAiCloud(
+                deviceId = profile.deviceId,
+                verificationType = verificationType,
+                documentNumber = cleanBi,
+                companyNif = cleanNif,
+                expectedName = expectedName.ifBlank { profile.name },
+                expectedBirthDate = expectedBirthDate,
+                imagesBase64 = imagesBase64,
+                rolePaths = uploadedRolePaths,
+            ).getOrNull()
+        }
+
+        // Regra: A IA apenas RECOMENDA ('APPROVE' | 'REJECT' | 'MANUAL_REVIEW').
+        // O estado final aguarda SEMPRE confirmação do Administrador ('PENDING') e os ficheiros ficam guardados.
+        val finalStatus = BiVerificationStatus.PENDING
+        val expiresAt = outcome?.expiresAtMs?.takeIf { it > 0L }
+            ?: (System.currentTimeMillis() + (5L * 365L * 24L * 60L * 60L * 1000L))
+        val recBadge = when (outcome?.aiRecommendation?.uppercase()) {
+            "APPROVE" -> "Recomendação IA: Aprovar"
+            "REJECT" -> "Recomendação IA: Rejeitar"
+            else -> "Recomendação IA: Revisão Manual"
+        }
+        val confStr = outcome?.let { "${(it.aiConfidence * 100).toInt()}%" } ?: "N/D"
+        val aiSummary = outcome?.summary?.ifBlank {
+            "$recBadge ($confStr). ${outcome.aiReason}"
+        } ?: "Documentos enviados e arquivados para revisão do Administrador."
+
+        val cloudFrontPath = uploadedRolePaths["bi_front"] ?: uploadedRolePaths.values.firstOrNull().orEmpty()
+        val cloudBackPath = uploadedRolePaths["bi_back"] ?: uploadedRolePaths.values.drop(1).firstOrNull().orEmpty()
+        val cloudSelfiePath = uploadedRolePaths["selfie"] ?: uploadedRolePaths.values.drop(2).firstOrNull().orEmpty()
+
+        val updated = profile.copy(
+            companyNif = cleanNif.ifBlank { profile.companyNif },
+            biNumber = cleanBi.ifBlank { outcome?.extractedDocNumber.orEmpty().ifBlank { profile.biNumber } },
+            biPhotoPath = savedByRole["bi_front"] ?: allSavedNames.firstOrNull().orEmpty(),
+            biBackPhotoPath = savedByRole["bi_back"] ?: allSavedNames.getOrNull(1).orEmpty(),
+            selfiePhotoPath = savedByRole["selfie"] ?: allSavedNames.getOrNull(2).orEmpty(),
+            biStatus = finalStatus,
+            biRejectionReason = "",
+            aiVerificationSummary = aiSummary,
+            documentExpiresAt = expiresAt,
+            updatedAt = System.currentTimeMillis(),
+        )
+        sellerProfileDao.saveProfile(updated)
+        dao.updateAllSellerVerified(profile.isVerifiedSeller())
+
+        // Se a Edge Function ainda não persistiu no servidor (ex: indisponível), garante registo remoto básico em PENDING
+        if (cloud != null && outcome == null) {
+            cloud.upsertSeller(
+                updated.copy(
+                    biPhotoPath = cloudFrontPath.ifBlank { updated.biPhotoPath },
+                    biBackPhotoPath = cloudBackPath.ifBlank { updated.biBackPhotoPath },
+                    selfiePhotoPath = cloudSelfiePath.ifBlank { updated.selfiePhotoPath },
+                ),
+            )
         }
 
         addNotification(
-            title = if (isAutoApproved) "Conta Verificada com Sucesso ✓" else "BI + Selfie Enviados para Análise",
-            message = if (isAutoApproved) {
-                "A IA Vision validou os dados do documento com sucesso (${aiConfidence}% de confiança >= 80%). O seu selo de Vendedor Verificado foi atribuído e recebeu +$VERIFIED_WELCOME_BONUS_DT DT na carteira!"
-            } else {
-                "Recebemos a frente/verso do BI ($cleanBi) e a sua selfie. Após aprovação no Painel Admin, recebe o selo ✓ e o bónus."
-            },
+            title = "Documentos em Análise",
+            message = "Os seus documentos foram recebidos e guardados com segurança. Um administrador irá confirmar a aprovação em breve.",
             category = "BI",
         )
         return sellerProfileDao.getProfileSnapshot() ?: updated
     }
+
+    private fun encodeImageFileBase64(imageFile: File): String {
+        val rawBytes = imageFile.readBytes()
+        val decoded = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+            ?: return android.util.Base64.encodeToString(rawBytes, android.util.Base64.NO_WRAP)
+        val maxDim = 1280
+        val scaled = if (decoded.width > maxDim || decoded.height > maxDim) {
+            val ratio = minOf(maxDim.toFloat() / decoded.width, maxDim.toFloat() / decoded.height)
+            val targetW = (decoded.width * ratio).toInt().coerceAtLeast(1)
+            val targetH = (decoded.height * ratio).toInt().coerceAtLeast(1)
+            android.graphics.Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also {
+                if (it !== decoded) decoded.recycle()
+            }
+        } else {
+            decoded
+        }
+        val out = java.io.ByteArrayOutputStream()
+        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+        scaled.recycle()
+        return android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    }
+
+    private fun computeUriSha256(uri: Uri): String = runCatching {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        context?.contentResolver?.openInputStream(uri)?.use { input ->
+            val buf = ByteArray(8192)
+            while (true) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                md.update(buf, 0, read)
+            }
+        } ?: return ""
+        md.digest().joinToString("") { "%02x".format(it) }
+    }.getOrDefault("")
 
     suspend fun submitPaymentReceipt(
         planType: String,
@@ -1298,10 +1442,11 @@ class ProductRepository(
             }
         }
 
+        val originalSha256 = computeUriSha256(receiptUri)
         val savedImage = mediaStorage.saveDocumentImage("receipt", receiptUri)
         val imageFile = mediaStorage.getMediaFile(savedImage)
             ?: throw IllegalStateException("Não foi possível ler a imagem do comprovativo.")
-        val fileSha256 = computeFileSha256(imageFile)
+        val fileSha256 = originalSha256.ifBlank { computeFileSha256(imageFile) }
 
         if (fileSha256.isNotBlank() && receiptDao.countByFileSha256(fileSha256) > 0) {
             mediaStorage.deleteFiles(listOf(savedImage))
@@ -1309,9 +1454,16 @@ class ProductRepository(
         }
 
         val cloud = cloudClient?.takeIf { it.isConfigured }
-        if (cloud != null && fileSha256.isNotBlank() && cloud.checkReceiptFileHashExistsCloud(fileSha256)) {
-            mediaStorage.deleteFiles(listOf(savedImage))
-            throw IllegalArgumentException("Este ficheiro de comprovativo já foi utilizado noutro utilizador.")
+        if (cloud != null && fileSha256.isNotBlank()) {
+            val dupCheck = cloud.checkReceiptFileHashExistsCloud(fileSha256)
+                .getOrElse { err ->
+                    mediaStorage.deleteFiles(listOf(savedImage))
+                    throw IllegalStateException("Não foi possível validar o comprovativo no servidor. Verifique a ligação e tente novamente.", err)
+                }
+            if (dupCheck) {
+                mediaStorage.deleteFiles(listOf(savedImage))
+                throw IllegalArgumentException("Este ficheiro de comprovativo já foi utilizado noutro utilizador.")
+            }
         }
 
         val receiptId = UUID.randomUUID().toString().take(12)
@@ -1330,10 +1482,16 @@ class ProductRepository(
                 aiResult.duplicateMessage.ifBlank { "Este comprovativo já foi utilizado noutra conta." },
             )
         }
-        if (!aiResult.isValidReceipt) {
+        if (aiResult.aiAvailable && !aiResult.isValidReceipt) {
             mediaStorage.deleteFiles(listOf(savedImage))
             throw IllegalArgumentException(
                 aiResult.tamperReason.ifBlank { "A imagem não parece ser um comprovativo válido." },
+            )
+        }
+        if (!aiResult.aiAvailable && planType == SellerPlanType.WALLET_TOPUP) {
+            mediaStorage.deleteFiles(listOf(savedImage))
+            throw IllegalArgumentException(
+                "Não foi possível ler automaticamente o valor do comprovativo agora. Aguarde alguns instantes e tente enviar uma foto bem nítida.",
             )
         }
 
@@ -1394,10 +1552,8 @@ class ProductRepository(
         if (cloud != null) {
             val cloudRes = cloud.uploadReceiptAndSubmitDossierSql(receipt, imageFile)
             cloudRes.onFailure { err ->
-                if (err is IllegalArgumentException) {
-                    mediaStorage.deleteFiles(listOf(savedImage))
-                    throw err
-                }
+                mediaStorage.deleteFiles(listOf(savedImage))
+                throw err
             }
         }
 
@@ -1892,102 +2048,155 @@ class ProductRepository(
         return updated
     }
 
-    suspend fun approveBiVerification() {
-        val profile = sellerProfileDao.getProfileSnapshot() ?: return
-        val filesToDelete = listOf(profile.biPhotoPath, profile.biBackPhotoPath, profile.selfiePhotoPath)
-            .filter { it.isNotBlank() }
-        var updated = profile.copy(
-            sellerTier = if (profile.sellerTier == SellerTier.COMPANY) SellerTier.COMPANY else SellerTier.VERIFIED,
-            biPhotoPath = "",
-            biBackPhotoPath = "",
-            selfiePhotoPath = "",
-            biStatus = BiVerificationStatus.VERIFIED,
-            biRejectionReason = "",
-            updatedAt = System.currentTimeMillis(),
+    suspend fun fetchPendingVerifications(): Result<List<PendingVerificationItem>> {
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+            ?: return Result.failure(IllegalStateException("Supabase não configurado neste dispositivo."))
+        return cloud.fetchPendingVerificationsCloud(
+            adminEmail = activeAdminEmail,
+            adminPasswordHash = activeAdminPasswordHash,
         )
-        updated = grantVerificationBonusIfNeeded(updated)
-        sellerProfileDao.saveProfile(updated)
-        dao.updateAllSellerVerified(true)
-        if (filesToDelete.isNotEmpty()) {
-            mediaStorage.deleteFiles(filesToDelete)
-        }
-        val notif = AppNotificationEntity(
-            id = UUID.randomUUID().toString().take(12),
-            title = "Selo Verificado + 300 DT!",
-            message = "O seu BI (frente/verso) e selfie foram validados! Recebeu ${VERIFIED_WELCOME_BONUS_DT} DT na carteira e o selo Verificado ✓.",
-            category = "BI",
-            isRead = false,
-            createdAt = System.currentTimeMillis(),
-        )
-        notificationDao.insertNotification(notif)
+    }
 
-        cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
+    suspend fun approveBiVerification(targetDeviceId: String = "") {
+        val localProfile = sellerProfileDao.getProfileSnapshot()
+        val resolvedDeviceId = targetDeviceId.ifBlank { localProfile?.deviceId.orEmpty() }
+        require(resolvedDeviceId.isNotBlank()) { "Conta alvo não identificada." }
+
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        var serverBalance: Long? = null
+        var serverTier = ""
+        if (cloud != null) {
             val rpcOutcome = cloud.approveBiAndGrantBonusSql(
-                deviceId = profile.deviceId,
+                deviceId = resolvedDeviceId,
                 adminEmail = activeAdminEmail,
                 adminPasswordHash = activeAdminPasswordHash,
-            ).getOrNull()
-            if (rpcOutcome == null || !rpcOutcome.ok) {
-                cloud.updateBiStatusCloud(profile.deviceId, BiVerificationStatus.VERIFIED, "")
-                cloud.updateSellerWalletCloud(
-                    deviceId = updated.deviceId,
-                    newBalanceKz = updated.walletBalanceKz,
-                    verificationBonusGranted = updated.verificationBonusGranted,
+            ).getOrThrow()
+            if (!rpcOutcome.ok) {
+                throw IllegalStateException(
+                    if (rpcOutcome.error == "RPC_NOT_FOUND") {
+                        "Função de aprovação segura não encontrada no servidor."
+                    } else {
+                        rpcOutcome.error.ifBlank { "Permissão insuficiente para aprovar verificação." }
+                    },
                 )
-                cloud.pushNotificationCloud(profile.deviceId, notif)
             }
-            val cloudPaths = filesToDelete.map { "${profile.deviceId}/$it" }
-            if (cloudPaths.isNotEmpty()) {
-                cloud.deleteStorageObjects("verification-docs", cloudPaths)
+            if (rpcOutcome.newBalance > 0L) serverBalance = rpcOutcome.newBalance
+            serverTier = rpcOutcome.sellerTier
+        }
+
+        // Mantém os ficheiros no Storage e localmente (auditoria).
+        if (localProfile != null && localProfile.deviceId == resolvedDeviceId) {
+            val resolvedTier = serverTier.ifBlank {
+                when (localProfile.sellerTier) {
+                    SellerTier.COMPANY -> SellerTier.COMPANY
+                    SellerTier.STORE -> SellerTier.STORE
+                    else -> SellerTier.VERIFIED
+                }
             }
+            var updated = localProfile.copy(
+                sellerTier = resolvedTier,
+                accountType = if (resolvedTier == SellerTier.STORE || resolvedTier == SellerTier.COMPANY) {
+                    AccountType.STORE
+                } else {
+                    AccountType.PERSON
+                },
+                biStatus = BiVerificationStatus.VERIFIED,
+                biRejectionReason = "",
+                walletBalanceKz = serverBalance ?: localProfile.walletBalanceKz,
+                updatedAt = System.currentTimeMillis(),
+            )
+            if (serverBalance == null) {
+                updated = grantVerificationBonusIfNeeded(updated)
+            } else {
+                updated = updated.copy(verificationBonusGranted = true)
+            }
+            sellerProfileDao.saveProfile(updated)
+            dao.updateAllSellerVerified(true)
+            val notif = AppNotificationEntity(
+                id = UUID.randomUUID().toString().take(12),
+                title = "Conta Verificada + 300 DT!",
+                message = "Os seus documentos foram confirmados pela administração! Recebeu ${VERIFIED_WELCOME_BONUS_DT} DT na carteira e o selo da sua conta.",
+                category = "BI",
+                isRead = false,
+                createdAt = System.currentTimeMillis(),
+            )
+            notificationDao.insertNotification(notif)
         }
     }
 
-    suspend fun rejectBiVerification(reason: String) {
-        val profile = sellerProfileDao.getProfileSnapshot() ?: return
-        val filesToDelete = listOf(profile.biPhotoPath, profile.biBackPhotoPath, profile.selfiePhotoPath)
-            .filter { it.isNotBlank() }
+    suspend fun rejectBiVerification(targetDeviceId: String = "", reason: String) {
+        val localProfile = sellerProfileDao.getProfileSnapshot()
+        val resolvedDeviceId = targetDeviceId.ifBlank { localProfile?.deviceId.orEmpty() }
+        require(resolvedDeviceId.isNotBlank()) { "Conta alvo não identificada." }
+
         val cleanReason = InputSanitizer.sanitizeText(reason, InputSanitizer.MAX_REJECTION_REASON)
             .ifBlank { "Foto do BI ilegível ou selfie não coincide." }
-        val updated = profile.copy(
-            biPhotoPath = "",
-            biBackPhotoPath = "",
-            selfiePhotoPath = "",
-            biStatus = BiVerificationStatus.REJECTED,
-            biRejectionReason = cleanReason,
-            updatedAt = System.currentTimeMillis(),
-        )
-        sellerProfileDao.saveProfile(updated)
-        dao.updateAllSellerVerified(false)
-        if (filesToDelete.isNotEmpty()) {
-            mediaStorage.deleteFiles(filesToDelete)
-        }
-        val notif = AppNotificationEntity(
-            id = UUID.randomUUID().toString().take(12),
-            title = "Verificação de BI Recusada",
-            message = "Motivo: $cleanReason. Por favor envie BI frente/verso e selfie nítida novamente.",
-            category = "BI",
-            isRead = false,
-            createdAt = System.currentTimeMillis(),
-        )
-        notificationDao.insertNotification(notif)
 
-        cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud != null) {
             val rpcRes = cloud.rejectBiSecureSql(
-                deviceId = profile.deviceId,
+                deviceId = resolvedDeviceId,
                 reason = cleanReason,
                 adminEmail = activeAdminEmail,
                 adminPasswordHash = activeAdminPasswordHash,
-            ).getOrNull()
-            if (rpcRes == null || (!rpcRes.ok && rpcRes.error == "RPC_NOT_FOUND")) {
-                cloud.updateBiStatusCloud(profile.deviceId, BiVerificationStatus.REJECTED, cleanReason)
+            ).getOrThrow()
+            if (!rpcRes.ok) {
+                throw IllegalStateException(
+                    if (rpcRes.error == "RPC_NOT_FOUND") {
+                        "Função de recusa segura não encontrada no servidor."
+                    } else {
+                        rpcRes.error.ifBlank { "Permissão insuficiente para recusar verificação." }
+                    },
+                )
             }
-            val cloudPaths = filesToDelete.map { "${profile.deviceId}/$it" }
-            if (cloudPaths.isNotEmpty()) {
-                cloud.deleteStorageObjects("verification-docs", cloudPaths)
-            }
-            cloud.pushNotificationCloud(profile.deviceId, notif)
         }
+
+        // Mantém os ficheiros no Storage e localmente (auditoria).
+        if (localProfile != null && localProfile.deviceId == resolvedDeviceId) {
+            val updated = localProfile.copy(
+                biStatus = BiVerificationStatus.REJECTED,
+                biRejectionReason = cleanReason,
+                updatedAt = System.currentTimeMillis(),
+            )
+            sellerProfileDao.saveProfile(updated)
+            dao.updateAllSellerVerified(false)
+            val notif = AppNotificationEntity(
+                id = UUID.randomUUID().toString().take(12),
+                title = "Verificação Recusada",
+                message = "Motivo: $cleanReason. Por favor envie novas fotos nítidas com a câmara.",
+                category = "BI",
+                isRead = false,
+                createdAt = System.currentTimeMillis(),
+            )
+            notificationDao.insertNotification(notif)
+        }
+    }
+
+    suspend fun deleteMyVerificationDocuments(): Result<Int> = runCatching {
+        val profile = sellerProfileDao.getProfileSnapshot()
+            ?: throw IllegalStateException("Complete primeiro o seu perfil.")
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        var deletedCount = 0
+        if (cloud != null) {
+            deletedCount = cloud.deleteMyVerificationDocsCloud(
+                deviceId = profile.deviceId,
+                pinHash = profile.pinHash,
+            ).getOrThrow()
+        }
+        val localFiles = listOf(profile.biPhotoPath, profile.biBackPhotoPath, profile.selfiePhotoPath)
+            .filter { it.isNotBlank() }
+        if (localFiles.isNotEmpty()) {
+            mediaStorage.deleteFiles(localFiles)
+        }
+        sellerProfileDao.saveProfile(
+            profile.copy(
+                biPhotoPath = "",
+                biBackPhotoPath = "",
+                selfiePhotoPath = "",
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        deletedCount
     }
 
     suspend fun markNotificationRead(id: String) {

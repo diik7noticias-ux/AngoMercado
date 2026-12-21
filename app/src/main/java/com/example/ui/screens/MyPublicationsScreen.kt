@@ -900,7 +900,11 @@ private fun MyPublicationManageCard(
                             },
                             onClick = {
                                 showMoreMenu = false
-                                val shareUrl = ShareHelper.buildPostShareUrl(currentInviteCode, item.id)
+                                val shareUrl = ShareHelper.buildPostShareUrl(
+                                    inviteCode = currentInviteCode,
+                                    postId = item.id,
+                                    isProduct = item.product != null,
+                                )
                                 clipboardManager.setText(AnnotatedString(shareUrl))
                                 Toast.makeText(context, "Link copiado! A partilhar...", Toast.LENGTH_SHORT).show()
                                 ShareHelper.sharePostLink(context, item.title, shareUrl)

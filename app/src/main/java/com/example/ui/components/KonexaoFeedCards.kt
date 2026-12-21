@@ -304,7 +304,7 @@ fun KonexaoPhotoMosaic(
 
     when (filenames.size) {
         1 -> {
-            Box(modifier = mosaicModifier.height(290.dp)) {
+            Box(modifier = mosaicModifier.height(220.dp)) {
                 MosaicTile(
                     filename = filenames[0],
                     repository = repository,
@@ -318,7 +318,7 @@ fun KonexaoPhotoMosaic(
 
         2 -> {
             Row(
-                modifier = mosaicModifier.height(270.dp),
+                modifier = mosaicModifier.height(210.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
@@ -349,7 +349,7 @@ fun KonexaoPhotoMosaic(
 
         3 -> {
             Row(
-                modifier = mosaicModifier.height(290.dp),
+                modifier = mosaicModifier.height(225.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
@@ -397,7 +397,7 @@ fun KonexaoPhotoMosaic(
         else -> {
             val extraCount = filenames.size - 4
             Row(
-                modifier = mosaicModifier.height(310.dp),
+                modifier = mosaicModifier.height(240.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
@@ -1296,7 +1296,7 @@ fun ProductSocialCard(
                                 },
                                 onClick = {
                                     showMoreMenu = false
-                                    val shareUrl = ShareHelper.buildPostShareUrl(currentInviteCode, product.id)
+                                    val shareUrl = ShareHelper.buildPostShareUrl(currentInviteCode, product.id, isProduct = true)
                                     clipboardManager.setText(AnnotatedString(shareUrl))
                                     Toast.makeText(context, "Link copiado! A partilhar...", Toast.LENGTH_SHORT).show()
                                     ShareHelper.sharePostLink(context, product.title, shareUrl)
@@ -1339,7 +1339,7 @@ fun ProductSocialCard(
                                 },
                                 onClick = {
                                     showMoreMenu = false
-                                    val shareUrl = ShareHelper.buildPostShareUrl(currentInviteCode, product.id)
+                                    val shareUrl = ShareHelper.buildPostShareUrl(currentInviteCode, product.id, isProduct = true)
                                     clipboardManager.setText(AnnotatedString(shareUrl))
                                     Toast.makeText(context, "Link copiado! A partilhar...", Toast.LENGTH_SHORT).show()
                                     ShareHelper.sharePostLink(context, product.title, shareUrl)

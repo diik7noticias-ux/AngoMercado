@@ -1,0 +1,625 @@
+// Supabase Edge Function: verify-document-ai
+// 1. Verificação resiliente de documentos com IA (Gemini → OpenRouter → Mistral Pixtral):
+//    - Compara Selfie vs Foto do BI (frente/verso) + valida dados (BI Pessoal, Loja + NIF, Empresa >= 4 docs).
+//    - A IA APENAS RECOMENDA ('APPROVE' | 'REJECT' | 'MANUAL_REVIEW') — o estado guardado é SEMPRE 'PENDING'
+//      para decisão final de um Administrador no painel Admin.
+//    - Os ficheiros no bucket privado `verification-docs` NÃO são apagados após aprovação/rejeição (auditoria).
+// 2. action = "ADMIN_PENDING": valida admin via RPC `get_pending_verifications` e devolve
+//    URLs assinadas temporárias (600s / 10 min) para todos os pedidos pendentes de qualquer dispositivo.
+// 3. action = "DELETE_MY_DOCS": permite ao próprio utilizador apagar os seus ficheiros do Storage (opcional).
+
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-konexao-device-id",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const MAX_IMAGES = 7;
+const MAX_BASE64_LEN_PER_IMAGE = 6_000_000; // ~4.5 MB raw
+const APPROVAL_CONFIDENCE_THRESHOLD = 80;
+const FIVE_YEARS_MS = 5 * 365 * 24 * 60 * 60 * 1000;
+const SIGNED_URL_TTL_SECONDS = 600; // 10 minutos
+
+interface IncomingImage {
+  role: string;
+  base64: string;
+  mimeType?: string;
+}
+
+function getSecret(name: string): string {
+  return (Deno.env.get(name) ?? "").trim().replace(/^['"]|['"]$/g, "");
+}
+
+function stripCodeFences(raw: string): string {
+  let s = (raw || "").trim();
+  if (s.startsWith("```")) {
+    const firstNewline = s.indexOf("\n");
+    if (firstNewline >= 0) s = s.substring(firstNewline + 1);
+    if (s.endsWith("```")) s = s.slice(0, -3);
+  }
+  return s.trim();
+}
+
+function parseExpiryToEpochMs(rawDate: string): number {
+  const clean = (rawDate || "").trim();
+  const isoMatch = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    const ts = Date.parse(`${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}T23:59:59Z`);
+    if (!Number.isNaN(ts) && ts > 0) return ts;
+  }
+  const brMatch = clean.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (brMatch) {
+    const ts = Date.parse(`${brMatch[3]}-${brMatch[2]}-${brMatch[1]}T23:59:59Z`);
+    if (!Number.isNaN(ts) && ts > 0) return ts;
+  }
+  return Date.now() + FIVE_YEARS_MS;
+}
+
+function validateRequiredRoles(verificationType: string, roles: Set<string>): string | null {
+  if (verificationType === "BI_PERSONAL") {
+    if (!roles.has("bi_front")) return "Falta a foto da frente do BI.";
+    if (!roles.has("bi_back")) return "Falta a foto do verso do BI.";
+    if (!roles.has("selfie")) return "Falta a selfie em tempo real.";
+    return null;
+  }
+  if (verificationType === "STORE_NIF") {
+    if (!roles.has("bi_front")) return "Falta a foto da frente do BI do proprietário.";
+    if (!roles.has("bi_back")) return "Falta a foto do verso do BI do proprietário.";
+    if (!roles.has("selfie")) return "Falta a selfie do proprietário.";
+    if (!roles.has("nif_doc")) return "Falta a foto do comprovativo/cartão NIF.";
+    return null;
+  }
+  if (verificationType === "COMPANY_DOCS") {
+    if (roles.size < 4) {
+      return "Para conta Empresa são necessários no mínimo 4 tipos de documentos capturados pela câmara.";
+    }
+    return null;
+  }
+  return "Tipo de verificação inválido.";
+}
+
+async function callGeminiVision(prompt: string, images: IncomingImage[], apiKey: string): Promise<string> {
+  const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+  for (const img of images) {
+    parts.push({ text: `Documento/Foto: ${img.role}` });
+    parts.push({
+      inline_data: {
+        mime_type: img.mimeType || "image/jpeg",
+        data: img.base64,
+      },
+    });
+  }
+  const resp = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts }],
+        generationConfig: {
+          temperature: 0.1,
+          response_mime_type: "application/json",
+        },
+      }),
+    },
+  );
+  if (!resp.ok) {
+    const errBody = await resp.text();
+    throw new Error(`Gemini HTTP ${resp.status}: ${errBody.slice(0, 140)}`);
+  }
+  const data = await resp.json();
+  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+  if (!text.trim()) throw new Error("Gemini devolveu resposta vazia.");
+  return text;
+}
+
+async function callOpenRouterVision(prompt: string, images: IncomingImage[], apiKey: string): Promise<string> {
+  const content: Array<Record<string, unknown>> = [{ type: "text", text: prompt }];
+  for (const img of images) {
+    content.push({ type: "text", text: `Documento/Foto: ${img.role}` });
+    content.push({
+      type: "image_url",
+      image_url: { url: `data:${img.mimeType || "image/jpeg"};base64,${img.base64}` },
+    });
+  }
+  const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+      "HTTP-Referer": "https://konexao.ao",
+      "X-Title": "Konexao Angola",
+    },
+    body: JSON.stringify({
+      model: "google/gemini-2.0-flash-001",
+      messages: [{ role: "user", content }],
+      temperature: 0.1,
+    }),
+  });
+  if (!resp.ok) {
+    const errBody = await resp.text();
+    throw new Error(`OpenRouter HTTP ${resp.status}: ${errBody.slice(0, 140)}`);
+  }
+  const data = await resp.json();
+  const text = data?.choices?.[0]?.message?.content ?? "";
+  if (!text.trim()) throw new Error("OpenRouter devolveu resposta vazia.");
+  return text;
+}
+
+async function callMistralVision(prompt: string, images: IncomingImage[], apiKey: string): Promise<string> {
+  const content: Array<Record<string, unknown>> = [{ type: "text", text: prompt }];
+  for (const img of images) {
+    content.push({ type: "text", text: `Documento/Foto: ${img.role}` });
+    content.push({
+      type: "image_url",
+      image_url: { url: `data:${img.mimeType || "image/jpeg"};base64,${img.base64}` },
+    });
+  }
+  const resp = await fetch("https://api.mistral.ai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: "pixtral-12b-2409",
+      messages: [{ role: "user", content }],
+      temperature: 0.1,
+      response_format: { type: "json_object" },
+    }),
+  });
+  if (!resp.ok) {
+    const errBody = await resp.text();
+    throw new Error(`Mistral HTTP ${resp.status}: ${errBody.slice(0, 140)}`);
+  }
+  const data = await resp.json();
+  const text = data?.choices?.[0]?.message?.content ?? "";
+  if (!text.trim()) throw new Error("Mistral devolveu resposta vazia.");
+  return text;
+}
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+function getAdminClient() {
+  const supabaseUrl = getSecret("SUPABASE_URL");
+  const serviceRoleKey = getSecret("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceRoleKey) return null;
+  return createClient(supabaseUrl, serviceRoleKey);
+}
+
+async function createSignedDocUrl(
+  adminClient: ReturnType<typeof createClient>,
+  objectPath: string,
+): Promise<string> {
+  const clean = String(objectPath || "").trim().replace(/^\/+/, "");
+  if (!clean) return "";
+  const { data, error } = await adminClient.storage
+    .from("verification-docs")
+    .createSignedUrl(clean, SIGNED_URL_TTL_SECONDS);
+  if (error || !data?.signedUrl) {
+    console.warn(`[verify-document-ai] Erro ao assinar ${clean}: ${error?.message ?? "sem URL"}`);
+    return "";
+  }
+  return data.signedUrl;
+}
+
+async function handleAdminPending(body: Record<string, unknown>): Promise<Response> {
+  const adminEmail = String(body?.adminEmail ?? "").trim();
+  const adminPasswordHash = String(body?.adminPasswordHash ?? "").trim();
+  const adminClient = getAdminClient();
+  if (!adminClient) {
+    return jsonResponse({ ok: false, error: "Credenciais de servidor Supabase em falta." }, 500);
+  }
+  if (!adminEmail || !adminPasswordHash) {
+    return jsonResponse({ ok: false, error: "Sessão administrativa necessária." }, 401);
+  }
+
+  const { data: rpcData, error: rpcErr } = await adminClient.rpc("get_pending_verifications", {
+    p_admin_email: adminEmail,
+    p_admin_hash: adminPasswordHash,
+  });
+
+  if (rpcErr) {
+    return jsonResponse({ ok: false, error: `Erro RPC get_pending_verifications: ${rpcErr.message}` }, 500);
+  }
+  if (!rpcData?.ok) {
+    return jsonResponse({ ok: false, error: rpcData?.error || "Sem permissão administrativa." }, 403);
+  }
+
+  const rawItems: Array<Record<string, unknown>> = Array.isArray(rpcData.items) ? rpcData.items : [];
+  const enrichedItems = await Promise.all(
+    rawItems.map(async (item) => {
+      const biFrontPath = String(item?.bi_photo_path ?? "").trim();
+      const biBackPath = String(item?.bi_back_photo_path ?? "").trim();
+      const selfiePath = String(item?.selfie_photo_path ?? "").trim();
+
+      const [signedBiFront, signedBiBack, signedSelfie] = await Promise.all([
+        createSignedDocUrl(adminClient, biFrontPath),
+        createSignedDocUrl(adminClient, biBackPath),
+        createSignedDocUrl(adminClient, selfiePath),
+      ]);
+
+      // Assina também documentos adicionais (NIF de Loja ou 4+ documentos de Empresa)
+      let docPathsMap: Record<string, string> = {};
+      try {
+        const rawJson = item?.document_paths_json;
+        const parsed = typeof rawJson === "string" ? JSON.parse(rawJson || "{}") : rawJson;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          docPathsMap = parsed as Record<string, string>;
+        }
+      } catch (_) {
+        docPathsMap = {};
+      }
+
+      const signedDocuments = await Promise.all(
+        Object.entries(docPathsMap)
+          .filter(([, p]) => typeof p === "string" && p.trim().length > 0)
+          .map(async ([role, path]) => ({
+            role,
+            path,
+            signedUrl: await createSignedDocUrl(adminClient, path),
+          })),
+      );
+
+      return {
+        ...item,
+        signed_bi_front: signedBiFront,
+        signed_bi_back: signedBiBack,
+        signed_selfie: signedSelfie,
+        signed_documents: signedDocuments.filter((d) => d.signedUrl.length > 0),
+      };
+    }),
+  );
+
+  return jsonResponse({ ok: true, items: enrichedItems });
+}
+
+async function handleDeleteMyDocs(body: Record<string, unknown>, req: Request): Promise<Response> {
+  const deviceId = String(body?.deviceId ?? req.headers.get("x-konexao-device-id") ?? "").trim();
+  const pinHash = String(body?.pinHash ?? "").trim().toLowerCase();
+  const adminClient = getAdminClient();
+  if (!adminClient) {
+    return jsonResponse({ ok: false, error: "Credenciais de servidor Supabase em falta." }, 500);
+  }
+  if (!deviceId || !pinHash) {
+    return jsonResponse({ ok: false, error: "Autenticação do utilizador necessária para apagar documentos." }, 401);
+  }
+
+  const { data: rpcData, error: rpcErr } = await adminClient.rpc("clear_my_verification_docs_meta", {
+    p_device_id: deviceId,
+    p_pin_hash: pinHash,
+  });
+  if (rpcErr) {
+    return jsonResponse({ ok: false, error: `Erro ao validar pedido: ${rpcErr.message}` }, 500);
+  }
+  if (!rpcData?.ok) {
+    return jsonResponse({ ok: false, error: rpcData?.error || "Não autorizado a apagar estes documentos." }, 403);
+  }
+
+  const toDelete = new Set<string>(
+    Array.isArray(rpcData.removed_paths)
+      ? rpcData.removed_paths.map((p: unknown) => String(p ?? "").trim()).filter(Boolean)
+      : [],
+  );
+  const { data: listed } = await adminClient.storage.from("verification-docs").list(deviceId);
+  if (Array.isArray(listed)) {
+    for (const obj of listed) {
+      if (obj?.name) toDelete.add(`${deviceId}/${obj.name}`);
+    }
+  }
+
+  if (toDelete.size > 0) {
+    const { error: rmErr } = await adminClient.storage
+      .from("verification-docs")
+      .remove(Array.from(toDelete));
+    if (rmErr) {
+      return jsonResponse({ ok: false, error: `Erro ao apagar ficheiros no Storage: ${rmErr.message}` }, 500);
+    }
+  }
+
+  return jsonResponse({ ok: true, deletedCount: toDelete.size });
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return jsonResponse({ ok: false, error: "Método não suportado." }, 405);
+
+  try {
+    const body = await req.json();
+    const action = String(body?.action ?? "VERIFY").trim().toUpperCase();
+
+    if (action === "ADMIN_PENDING") {
+      return await handleAdminPending(body);
+    }
+    if (action === "DELETE_MY_DOCS") {
+      return await handleDeleteMyDocs(body, req);
+    }
+
+    const deviceId = String(body?.deviceId ?? req.headers.get("x-konexao-device-id") ?? "").trim();
+    const verificationType = String(body?.verificationType ?? "BI_PERSONAL").trim().toUpperCase();
+    const documentNumber = String(body?.documentNumber ?? "").trim().toUpperCase();
+    const companyNif = String(body?.companyNif ?? "").replace(/\D/g, "").trim();
+    const expectedName = String(body?.expectedName ?? "").trim();
+    const expectedBirthDate = String(body?.expectedBirthDate ?? "").trim();
+
+    const rawRolePaths = body?.rolePaths;
+    const rolePaths: Record<string, string> = {};
+    if (rawRolePaths && typeof rawRolePaths === "object" && !Array.isArray(rawRolePaths)) {
+      for (const [k, v] of Object.entries(rawRolePaths)) {
+        const rk = String(k ?? "").trim().toLowerCase();
+        const rv = String(v ?? "").trim();
+        if (rk && rv) rolePaths[rk] = rv;
+      }
+    }
+    const storagePaths: string[] = Array.isArray(body?.storagePaths)
+      ? body.storagePaths.map((p: unknown) => String(p ?? "").trim()).filter(Boolean)
+      : Object.values(rolePaths);
+
+    const rawImages: IncomingImage[] = Array.isArray(body?.images) ? body.images : [];
+    const images = rawImages
+      .slice(0, MAX_IMAGES)
+      .map((item) => ({
+        role: String(item?.role ?? "").trim().toLowerCase(),
+        base64: String(item?.base64 ?? "").trim(),
+        mimeType: String(item?.mimeType ?? "image/jpeg").trim() || "image/jpeg",
+      }))
+      .filter((item) => item.role.length > 0 && item.base64.length > 0);
+
+    if (!deviceId) {
+      return jsonResponse({ ok: false, error: "Identificador de conta em falta." }, 400);
+    }
+
+    for (const img of images) {
+      if (img.base64.length > MAX_BASE64_LEN_PER_IMAGE) {
+        return jsonResponse({ ok: false, error: "Uma das fotos excede o tamanho máximo permitido." }, 413);
+      }
+    }
+
+    const roles = new Set(images.map((i) => i.role));
+    const roleError = validateRequiredRoles(verificationType, roles);
+    if (roleError) {
+      return jsonResponse({ ok: false, error: roleError }, 400);
+    }
+
+    const targetTier = verificationType === "COMPANY_DOCS"
+      ? "COMPANY"
+      : verificationType === "STORE_NIF"
+      ? "STORE"
+      : "VERIFIED";
+
+    const biFrontPath = rolePaths["bi_front"] || storagePaths[0] || "";
+    const biBackPath = rolePaths["bi_back"] || storagePaths[1] || "";
+    const selfiePath = rolePaths["selfie"] || storagePaths[2] || "";
+    const documentPathsJson = JSON.stringify(rolePaths);
+
+    const geminiKey = getSecret("GEMINI_API_KEY");
+    const openRouterKey = getSecret("OPENROUTER_API_KEY");
+    const mistralKey = getSecret("MISTRAL_API_KEY");
+
+    const prompt = `És um perito em verificação de identidade e documentos oficiais de Angola.
+Tipo de verificação solicitada: ${verificationType} (nível alvo: ${targetTier}).
+Dados declarados pelo utilizador:
+- Nome / Denominação: ${expectedName || "Não informado"}
+- Nº BI: ${documentNumber || "Não informado"}
+- NIF: ${companyNif || "Não informado"}
+- Data de Nascimento: ${expectedBirthDate || "Não informada"}
+- Fotos enviadas (roles): ${Array.from(roles).join(", ")}
+
+Regras de análise rigorosas:
+1. Confirma se cada imagem é uma captura real e legível do documento/rosto indicado (rejeita capturas de ecrã em branco, memes, objetos aleatórios ou fotos extremamente tremidas).
+2. Se houver BI (frente/verso) + selfie, compara cuidadosamente o rosto da selfie com a fotografia impressa no BI e confirma se é a mesma pessoa e se o nº de BI confere.
+3. Para STORE_NIF, confirma o BI + selfie do proprietário (mesma pessoa) e o comprovativo/cartão de NIF (${companyNif || "informado"}).
+4. Para COMPANY_DOCS, confirma que existem pelo menos 4 documentos empresariais legítimos e coerentes entre si (ex: Certidão Comercial, Alvará, Cartão NIF, BI do representante/sócio, Estatutos/Diário da República). Se houver selfie e BI do representante, confirma a correspondência facial.
+5. Extrai a data de validade do documento principal se visível (formato YYYY-MM-DD).
+
+Responde EXCLUSIVAMENTE em JSON válido (sem markdown) com estas chaves exatas:
+{
+  "documents_authentic": true/false,
+  "face_matches_document": true/false,
+  "data_matches": true/false,
+  "confidence": número inteiro de 0 a 100,
+  "extracted_document_number": "nº BI ou NIF extraído ou vazio",
+  "extracted_expiry_date": "YYYY-MM-DD ou vazio",
+  "extracted_name": "nome/razão social lido ou vazio",
+  "rejection_reason": "motivo claro em português caso recomende recusar ou revisão manual, ou vazio",
+  "summary": "resumo objetivo em português (2 frases) para o Administrador explicando documentos, correspondência facial e dados."
+}`;
+
+    const providers: Array<{ name: string; run: () => Promise<string> }> = [];
+    if (geminiKey) providers.push({ name: "gemini", run: () => callGeminiVision(prompt, images, geminiKey) });
+    if (openRouterKey) providers.push({ name: "openrouter", run: () => callOpenRouterVision(prompt, images, openRouterKey) });
+    if (mistralKey) providers.push({ name: "mistral", run: () => callMistralVision(prompt, images, mistralKey) });
+
+    let modelText = "";
+    let providerUsed = "";
+    for (const provider of providers) {
+      try {
+        const candidate = await provider.run();
+        if (candidate.trim()) {
+          modelText = candidate;
+          providerUsed = provider.name;
+          break;
+        }
+      } catch (err) {
+        console.warn(`[verify-document-ai] fallback de ${provider.name}: ${err instanceof Error ? err.message : err}`);
+      }
+    }
+
+    const adminClient = getAdminClient();
+
+    if (!modelText.trim()) {
+      const expiresAtMs = Date.now() + FIVE_YEARS_MS;
+      const aiRecommendation = "MANUAL_REVIEW";
+      const aiConfidence = 0.0;
+      const aiReason = "Análise automática temporariamente indisponível — revisão manual necessária.";
+      const summary = aiReason;
+
+      if (adminClient) {
+        await adminClient.rpc("finalize_ai_document_verification", {
+          p_device_id: deviceId,
+          p_target_tier: targetTier,
+          p_status: "PENDING",
+          p_bi_number: documentNumber,
+          p_company_nif: companyNif,
+          p_ai_summary: summary,
+          p_ai_recommendation: aiRecommendation,
+          p_ai_confidence: aiConfidence,
+          p_ai_reason: aiReason,
+          p_document_paths_json: documentPathsJson,
+          p_bi_photo_path: biFrontPath,
+          p_bi_back_photo_path: biBackPath,
+          p_selfie_photo_path: selfiePath,
+          p_document_expires_at: expiresAtMs,
+        });
+      }
+
+      return jsonResponse({
+        ok: true,
+        aiAvailable: false,
+        status: "PENDING",
+        approved: false,
+        targetTier,
+        ai_recommendation: aiRecommendation,
+        ai_confidence: aiConfidence,
+        ai_reason: aiReason,
+        confidence: 0,
+        expiresAtMs,
+        summary,
+        rejectionReason: "",
+        deletedCloudFiles: false,
+      });
+    }
+
+    const cleaned = stripCodeFences(modelText);
+    const startIdx = cleaned.indexOf("{");
+    const endIdx = cleaned.lastIndexOf("}");
+    if (startIdx < 0 || endIdx <= startIdx) {
+      const expiresAtMs = Date.now() + FIVE_YEARS_MS;
+      const aiRecommendation = "MANUAL_REVIEW";
+      const aiConfidence = 0.0;
+      const aiReason = "Não foi possível estruturar a leitura automática — revisão manual necessária.";
+
+      if (adminClient) {
+        await adminClient.rpc("finalize_ai_document_verification", {
+          p_device_id: deviceId,
+          p_target_tier: targetTier,
+          p_status: "PENDING",
+          p_bi_number: documentNumber,
+          p_company_nif: companyNif,
+          p_ai_summary: aiReason,
+          p_ai_recommendation: aiRecommendation,
+          p_ai_confidence: aiConfidence,
+          p_ai_reason: aiReason,
+          p_document_paths_json: documentPathsJson,
+          p_bi_photo_path: biFrontPath,
+          p_bi_back_photo_path: biBackPath,
+          p_selfie_photo_path: selfiePath,
+          p_document_expires_at: expiresAtMs,
+        });
+      }
+
+      return jsonResponse({
+        ok: true,
+        aiAvailable: false,
+        status: "PENDING",
+        approved: false,
+        targetTier,
+        ai_recommendation: aiRecommendation,
+        ai_confidence: aiConfidence,
+        ai_reason: aiReason,
+        confidence: 0,
+        expiresAtMs,
+        summary: aiReason,
+        rejectionReason: "",
+        deletedCloudFiles: false,
+      });
+    }
+
+    const parsed = JSON.parse(cleaned.slice(startIdx, endIdx + 1));
+    const docsAuthentic = Boolean(parsed?.documents_authentic);
+    const faceMatches = verificationType === "COMPANY_DOCS" && !roles.has("selfie")
+      ? true
+      : Boolean(parsed?.face_matches_document);
+    const dataMatches = Boolean(parsed?.data_matches);
+    const confidencePct = Math.max(0, Math.min(100, Number(parsed?.confidence ?? 0) || 0));
+    const aiConfidence = Math.round(confidencePct) / 100;
+    const extractedExpiry = String(parsed?.extracted_expiry_date ?? "").trim();
+    const extractedDocNumber = String(parsed?.extracted_document_number ?? "").trim().toUpperCase();
+    const expiresAtMs = parseExpiryToEpochMs(extractedExpiry);
+    const isExpired = expiresAtMs <= Date.now();
+
+    // A IA APENAS RECOMENDA — o Admin decide sempre! Estado final guardado é SEMPRE 'PENDING'.
+    let aiRecommendation: "APPROVE" | "REJECT" | "MANUAL_REVIEW" = "MANUAL_REVIEW";
+    if (!isExpired && docsAuthentic && faceMatches && dataMatches && confidencePct >= APPROVAL_CONFIDENCE_THRESHOLD) {
+      aiRecommendation = "APPROVE";
+    } else if (isExpired || ((!docsAuthentic || !faceMatches) && confidencePct >= 70)) {
+      aiRecommendation = "REJECT";
+    } else {
+      aiRecommendation = "MANUAL_REVIEW";
+    }
+
+    const rawRejectionReason = String(parsed?.rejection_reason ?? "").trim();
+    const aiReason = isExpired
+      ? "O documento apresentado parece estar fora do prazo de validade."
+      : aiRecommendation === "APPROVE"
+      ? (String(parsed?.summary ?? "").trim() || "Documentos autênticos, dados conferem e rosto da selfie corresponde ao BI.")
+      : (rawRejectionReason || String(parsed?.summary ?? "").trim() || "Requer conferência manual do Administrador.");
+
+    const summary = String(parsed?.summary ?? "").trim() ||
+      `Recomendação IA (${aiRecommendation}, ${confidencePct}%): ${aiReason}`;
+
+    if (adminClient) {
+      // Guarda caminho dos ficheiros no Storage SEM apagar (auditoria) e marca bi_status = 'PENDING'.
+      const rpcRes = await adminClient.rpc("finalize_ai_document_verification", {
+        p_device_id: deviceId,
+        p_target_tier: targetTier,
+        p_status: "PENDING",
+        p_bi_number: documentNumber || extractedDocNumber,
+        p_company_nif: companyNif,
+        p_ai_summary: summary,
+        p_ai_recommendation: aiRecommendation,
+        p_ai_confidence: aiConfidence,
+        p_ai_reason: aiReason,
+        p_document_paths_json: documentPathsJson,
+        p_bi_photo_path: biFrontPath,
+        p_bi_back_photo_path: biBackPath,
+        p_selfie_photo_path: selfiePath,
+        p_document_expires_at: expiresAtMs,
+      });
+      if (rpcRes.error) {
+        console.warn("[verify-document-ai] finalize_ai_document_verification falhou:", rpcRes.error.message);
+      }
+    }
+
+    return jsonResponse({
+      ok: true,
+      aiAvailable: true,
+      approved: false,
+      status: "PENDING",
+      targetTier,
+      ai_recommendation: aiRecommendation,
+      ai_confidence: aiConfidence,
+      ai_reason: aiReason,
+      confidence: confidencePct,
+      extractedDocNumber,
+      expiresAtMs,
+      extractedExpiry,
+      summary,
+      rejectionReason: "",
+      deletedCloudFiles: false,
+      providerUsed,
+    });
+  } catch (err) {
+    return jsonResponse(
+      { ok: false, error: err instanceof Error ? err.message : String(err) },
+      500,
+    );
+  }
+});

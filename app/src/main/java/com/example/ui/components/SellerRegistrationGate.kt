@@ -292,27 +292,11 @@ private val BIRTH_MONTH_OPTIONS = listOf(
     BirthMonthOption("12", "Dez", "Dezembro (12)", 31),
 )
 
-private fun isValidBirthDateParts(dayStr: String, monthCode: String, yearStr: String): Boolean {
-    val day = dayStr.toIntOrNull() ?: return false
-    val monthOpt = BIRTH_MONTH_OPTIONS.firstOrNull { it.code == monthCode } ?: return false
-    val year = yearStr.toIntOrNull() ?: return false
-    if (yearStr.length != 4 || year !in 1920..2020) return false
-    return day in 1..monthOpt.maxDays
-}
+private fun isValidBirthDateParts(dayStr: String, monthCode: String, yearStr: String): Boolean =
+    isRealBirthDate(dayStr, monthCode, yearStr)
 
-private fun calculateAgeYears(dayStr: String, monthCode: String, yearStr: String): Int? {
-    if (!isValidBirthDateParts(dayStr, monthCode, yearStr)) return null
-    val day = dayStr.toIntOrNull() ?: return null
-    val month = monthCode.toIntOrNull() ?: return null
-    val year = yearStr.toIntOrNull() ?: return null
-    return try {
-        val birthDate = LocalDate.of(year, month, day)
-        val today = LocalDate.now()
-        if (birthDate.isAfter(today)) null else Period.between(birthDate, today).years
-    } catch (_: DateTimeException) {
-        null
-    }
-}
+private fun calculateAgeYears(dayStr: String, monthCode: String, yearStr: String): Int? =
+    computeBirthAgeYears(dayStr, monthCode, yearStr)
 
 private fun suggestNeighborhoodsFor(province: String, municipality: String): List<String> {
     val mun = municipality.trim().lowercase()
@@ -403,6 +387,7 @@ private fun SellerAuthFlowContent(
     var personalPin by remember { mutableStateOf("") }
     var confirmPersonalPin by remember { mutableStateOf("") }
     var showPersonalPin by remember { mutableStateOf(false) }
+    var inviteCodeInput by remember { mutableStateOf("") }
 
     // Login & Recovery fields
     var phoneInput by remember { mutableStateOf("") }
@@ -1022,135 +1007,22 @@ private fun SellerAuthFlowContent(
                         )
                     }
 
-                    // Data de Nascimento em 3 cartões dinâmicos + Status de Idade ao vivo
+                    // Data de Nascimento em 3 menus (Dia, Mês e Ano) + Status de Idade ao vivo
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AuthUppercaseFieldLabel(text = "DATA DE NASCIMENTO / ANIVERSÁRIO", required = true)
-                        val selectedMonthOption = BIRTH_MONTH_OPTIONS.firstOrNull { it.code == birthMonthCode }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                value = birthDay,
-                                onValueChange = { raw ->
-                                    val digits = raw.filter { it.isDigit() }.take(2)
-                                    val parsed = digits.toIntOrNull()
-                                    birthDay = if (parsed != null && parsed > 31) "31" else digits
-                                    errorMessage = null
-                                },
-                                label = { Text("Dia") },
-                                placeholder = { Text("DD") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
-                                colors = authOutlinedTextFieldColors(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier
-                                    .weight(0.85f)
-                                    .testTag("reg_birth_day_input"),
-                            )
-
-                            ExposedDropdownMenuBox(
-                                expanded = birthMonthExpanded,
-                                onExpandedChange = { birthMonthExpanded = it },
-                                modifier = Modifier.weight(1.25f),
-                            ) {
-                                OutlinedTextField(
-                                    value = selectedMonthOption?.shortLabel.orEmpty(),
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    label = { Text("Mês") },
-                                    placeholder = { Text("Mês") },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = authOutlinedTextFieldColors(),
-                                    trailingIcon = {
-                                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = birthMonthExpanded)
-                                    },
-                                    modifier = Modifier
-                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                        .fillMaxWidth()
-                                        .testTag("reg_birth_month_input"),
-                                )
-                                ExposedDropdownMenu(
-                                    expanded = birthMonthExpanded,
-                                    onDismissRequest = { birthMonthExpanded = false },
-                                ) {
-                                    BIRTH_MONTH_OPTIONS.forEach { monthOpt ->
-                                        DropdownMenuItem(
-                                            text = { Text(monthOpt.fullLabel) },
-                                            onClick = {
-                                                birthMonthCode = monthOpt.code
-                                                birthMonthExpanded = false
-                                                errorMessage = null
-                                            },
-                                            modifier = Modifier.testTag("reg_birth_month_${monthOpt.code}"),
-                                        )
-                                    }
-                                }
-                            }
-
-                            OutlinedTextField(
-                                value = birthYear,
-                                onValueChange = { raw ->
-                                    birthYear = raw.filter { it.isDigit() }.take(4)
-                                    errorMessage = null
-                                },
-                                label = { Text("Ano") },
-                                placeholder = { Text("AAAA") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
-                                colors = authOutlinedTextFieldColors(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier
-                                    .weight(1.1f)
-                                    .testTag("reg_birth_year_input"),
-                            )
-                        }
-
-                        val computedAge = remember(birthDay, birthMonthCode, birthYear) {
-                            calculateAgeYears(birthDay, birthMonthCode, birthYear)
-                        }
-                        if (computedAge != null) {
-                            val isAdult = computedAge >= 18
-                            val statusColor = if (isAdult) Color(0xFF047857) else Color(0xFFB45309)
-                            val badgeBg = if (isAdult) {
-                                Color(0xFF10B981).copy(alpha = 0.12f)
-                            } else {
-                                Color(0xFFF59E0B).copy(alpha = 0.14f)
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = badgeBg,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, statusColor.copy(alpha = 0.25f), RoundedCornerShape(14.dp)),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "Status de\nIdade:",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = statusColor,
-                                    )
-                                    Text(
-                                        text = if (isAdult) {
-                                            "Maior de idade (Adulto) ($computedAge anos)"
-                                        } else {
-                                            "Menor de idade ($computedAge anos)"
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = statusColor,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-                        }
+                        BirthDateSelectorRow(
+                            day = birthDay,
+                            monthCode = birthMonthCode,
+                            year = birthYear,
+                            onDateChanged = { d, m, y ->
+                                birthDay = d
+                                birthMonthCode = m
+                                birthYear = y
+                                errorMessage = null
+                            },
+                            showAgeBadge = true,
+                            testTagPrefix = "reg_birth",
+                        )
                     }
 
                     // Género
@@ -1249,66 +1121,27 @@ private fun SellerAuthFlowContent(
                                     .testTag("reg_company_nif_input"),
                             )
                         }
-                        if (companyNif.filter { it.isDigit() }.isNotEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.fillMaxWidth(),
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Verified,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Text(
-                                            text = "Documento da Empresa (Alvará/Certidão)",
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        )
-                                    }
-                                    if (companyDocUri != null) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.CheckCircle,
-                                                    contentDescription = null,
-                                                    tint = Color(0xFF10B981),
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                                Text("Foto capturada!", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
-                                            }
-                                            OutlinedButton(onClick = { launchCameraFor("COMPANY_DOC") }) {
-                                                Text("Nova Foto")
-                                            }
-                                        }
-                                    } else {
-                                        Button(
-                                            onClick = { launchCameraFor("COMPANY_DOC") },
-                                            shape = RoundedCornerShape(14.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text("Tirar Foto do Documento (Câmara)")
-                                        }
-                                    }
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.CameraAlt,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "Após criar a conta, conclua a verificação com a câmara no Perfil: Loja (BI + Selfie + NIF) ou Empresa (mín. 4 documentos oficiais). Os ficheiros são apagados após validação.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
                             }
                         }
                     }
@@ -1341,10 +1174,6 @@ private fun SellerAuthFlowContent(
                                 val cleanNif = companyNif.filter { it.isDigit() }
                                 if (cleanNif.isNotBlank() && cleanNif.length < 8) {
                                     errorMessage = "O NIF deve ter pelo menos 8 dígitos."
-                                    return@Button
-                                }
-                                if (cleanNif.isNotBlank() && companyDocUri == null) {
-                                    errorMessage = "Com NIF preenchido, tire uma foto direta do documento oficial com a câmara (ou deixe o NIF em branco para Loja)."
                                     return@Button
                                 }
                             }
@@ -1692,6 +1521,24 @@ private fun SellerAuthFlowContent(
                         )
                     }
 
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AuthUppercaseFieldLabel(text = "CÓDIGO DE CONVITE (OPCIONAL)", required = false)
+                        OutlinedTextField(
+                            value = inviteCodeInput,
+                            onValueChange = {
+                                inviteCodeInput = InputSanitizer.sanitizeAccountNumber(it)
+                                errorMessage = null
+                            },
+                            placeholder = { Text("Ex: AM-123456") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = authOutlinedTextFieldColors(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("reg_invite_code_input"),
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Button(
@@ -1717,13 +1564,12 @@ private fun SellerAuthFlowContent(
                             isLoading = true
                             errorMessage = null
                             scope.launch {
-                                val cleanNifDigits = companyNif.filter { it.isDigit() }
-                                val effectiveTier = when {
-                                    selectedTier == SellerTier.COMPANY && cleanNifDigits.length >= 8 && companyDocUri != null -> SellerTier.COMPANY
-                                    selectedTier == SellerTier.COMPANY -> SellerTier.STORE
-                                    else -> SellerTier.BASIC
+                                val effectiveTier = if (selectedTier == SellerTier.COMPANY || selectedTier == SellerTier.STORE) {
+                                    SellerTier.STORE
+                                } else {
+                                    SellerTier.BASIC
                                 }
-                                val effectiveName = if (selectedTier == SellerTier.COMPANY) {
+                                val effectiveName = if (effectiveTier == SellerTier.STORE) {
                                     storeName.trim().ifBlank { fullName.trim() }
                                 } else {
                                     fullName.trim()
@@ -1736,18 +1582,6 @@ private fun SellerAuthFlowContent(
                                     neighborhood = neighborhood.trim(),
                                     ownerName = fullName.trim(),
                                 )
-                                SellerProfileExtrasStore.saveForSeller(
-                                    context = context,
-                                    seller = SellerProfileEntity(
-                                        name = effectiveName,
-                                        contact = contact.trim(),
-                                        originProvince = province.trim(),
-                                        originMunicipality = municipality.trim(),
-                                        targetProvince = province.trim(),
-                                        targetMunicipality = municipality.trim(),
-                                    ),
-                                    extras = profileExtras,
-                                )
                                 onRegisterSeller(
                                     effectiveTier,
                                     effectiveName,
@@ -1757,10 +1591,10 @@ private fun SellerAuthFlowContent(
                                     personalPin,
                                     avatarUri,
                                     "",
-                                    companyDocUri,
                                     null,
                                     null,
-                                    "",
+                                    null,
+                                    inviteCodeInput.trim(),
                                     companyNif.trim(),
                                 ) { res ->
                                     isLoading = false

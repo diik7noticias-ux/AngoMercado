@@ -87,6 +87,32 @@ class CarteiraViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun submitDocumentVerification(
+        verificationType: String,
+        biNumber: String,
+        companyNif: String = "",
+        expectedName: String = "",
+        expectedBirthDate: String = "",
+        roleUris: Map<String, Uri>,
+        onResult: (Result<SellerProfileEntity>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val updated = repository.submitDocumentVerification(
+                    verificationType = verificationType,
+                    biNumber = biNumber,
+                    companyNif = companyNif,
+                    expectedName = expectedName,
+                    expectedBirthDate = expectedBirthDate,
+                    roleUris = roleUris,
+                )
+                container.refreshStorageBytes()
+                updated
+            }
+            onResult(res)
+        }
+    }
+
     fun submitPaymentReceipt(
         planType: String,
         receiptUri: Uri,

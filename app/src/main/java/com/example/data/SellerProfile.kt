@@ -35,12 +35,25 @@ object BiVerificationStatus {
     const val REJECTED = "REJECTED"
 }
 
+object DocumentVerificationType {
+    const val BI_PERSONAL = "BI_PERSONAL"
+    const val STORE_NIF = "STORE_NIF"
+    const val COMPANY_DOCS = "COMPANY_DOCS"
+}
+
+fun generateSecureAccessCode(): String {
+    val rnd = java.security.SecureRandom()
+    val part1 = 1000 + rnd.nextInt(9000)
+    val part2 = 1000 + rnd.nextInt(9000)
+    return "KNX-$part1-$part2"
+}
+
 @Entity(tableName = "seller_profile")
 data class SellerProfileEntity(
     @PrimaryKey val id: Int = 1,
     val deviceId: String = "",
     val accountNumber: String = "",
-    val accessCode: String = "KNX-" + (1000..9999).random() + "-" + (1000..9999).random(),
+    val accessCode: String = generateSecureAccessCode(),
     val sellerTier: String = SellerTier.BASIC,
     val accountType: String = AccountType.PERSON,
     val companyNif: String = "",
@@ -108,29 +121,29 @@ data class SellerProfileEntity(
 
     fun isPersonAccount(): Boolean = !isStoreAccount()
 
-    fun isCompanyAccount(): Boolean = sellerTier == SellerTier.COMPANY || (companyNif.isNotBlank() && biStatus == BiVerificationStatus.VERIFIED)
+    fun isCompanyAccount(): Boolean = sellerTier == SellerTier.COMPANY
 
     fun isVerifiedSeller(): Boolean = biStatus == BiVerificationStatus.VERIFIED
 
     fun resolvedUserType(): String = when {
-        isCompanyAccount() -> SellerTier.COMPANY
-        isStoreAccount() -> SellerTier.STORE
+        sellerTier == SellerTier.COMPANY -> SellerTier.COMPANY
+        sellerTier == SellerTier.STORE || accountType == AccountType.STORE -> SellerTier.STORE
         isVerifiedSeller() || sellerTier == SellerTier.VERIFIED -> SellerTier.VERIFIED
         else -> SellerTier.BASIC
     }
 
     fun publicRoleBadge(): String = when (resolvedUserType()) {
         SellerTier.COMPANY -> "Empresa"
-        SellerTier.STORE -> "Loja Oficial"
+        SellerTier.STORE -> "Loja"
         SellerTier.VERIFIED -> "Verificado"
         else -> "Básico"
     }
 
     fun tierLabel(): String = when (resolvedUserType()) {
-        SellerTier.COMPANY -> "Empresa Oficial"
-        SellerTier.STORE -> "Loja Oficial"
-        SellerTier.VERIFIED -> "Membro Verificado"
-        else -> "Membro Básico"
+        SellerTier.COMPANY -> "Empresa"
+        SellerTier.STORE -> "Loja"
+        SellerTier.VERIFIED -> "Verificado"
+        else -> "Básico"
     }
 
     fun dailyPublishLimit(): Int = when (resolvedUserType()) {

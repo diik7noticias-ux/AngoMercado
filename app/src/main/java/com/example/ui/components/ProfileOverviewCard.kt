@@ -31,19 +31,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -59,8 +65,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,18 +79,40 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.BiVerificationStatus
+import com.example.data.DocumentVerificationType
 import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.data.SellerProfileExtrasStore
+import com.example.data.SellerTier
 import com.example.util.InputSanitizer
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.launch
 
 private val MARITAL_STATUS_OPTIONS = listOf("Solteiro", "Casado", "Namorando", "Procurando")
+
+private data class CompanyDocSpec(
+    val roleKey: String,
+    val label: String,
+)
+
+private val COMPANY_DOC_SPECS = listOf(
+    CompanyDocSpec("certidao", "Certidão Comercial"),
+    CompanyDocSpec("alvara", "Alvará Comercial"),
+    CompanyDocSpec("nif_doc", "Cartão NIF"),
+    CompanyDocSpec("bi_front", "BI Rep. (Frente)"),
+    CompanyDocSpec("bi_back", "BI Rep. (Verso)"),
+    CompanyDocSpec("estatutos", "Estatutos / DR"),
+    CompanyDocSpec("selfie", "Selfie Representante"),
+)
 
 /**
  * Cartão de perfil unificado (mesmo design visual da Carteira), com:
@@ -122,11 +152,23 @@ fun ProfileOverviewCard(
     var maritalDraft by remember(effectiveMaritalStatus) { mutableStateOf(effectiveMaritalStatus) }
     var isSavingBasic by remember { mutableStateOf(false) }
 
+    val scope = rememberCoroutineScope()
+
     var showBiForm by remember { mutableStateOf(false) }
+    var selectedVerificationType by remember(sellerProfile?.sellerTier, sellerProfile?.accountType) {
+        val initial = when {
+            sellerProfile?.isCompanyAccount() == true -> DocumentVerificationType.COMPANY_DOCS
+            sellerProfile?.isStoreAccount() == true -> DocumentVerificationType.STORE_NIF
+            else -> DocumentVerificationType.BI_PERSONAL
+        }
+        mutableStateOf(initial)
+    }
     var biNumberInput by remember(sellerProfile?.biNumber) { mutableStateOf(sellerProfile?.biNumber ?: "") }
-    var biFrontUri by remember { mutableStateOf<Uri?>(null) }
-    var biBackUri by remember { mutableStateOf<Uri?>(null) }
-    var selfieUri by remember { mutableStateOf<Uri?>(null) }
+    var nifInput by remember(sellerProfile?.companyNif) { mutableStateOf(sellerProfile?.companyNif ?: "") }
+    val capturedDocUris = remember { mutableStateMapOf<String, Uri>() }
+    var isSubmittingVerification by remember { mutableStateOf(false) }
+    var showDeleteDocsConfirmDialog by remember { mutableStateOf(false) }
+    var isDeletingDocs by remember { mutableStateOf(false) }
 
     var pendingCaptureTarget by remember { mutableStateOf<String?>(null) }
     var activeCameraPair by remember { mutableStateOf<Pair<File, Uri>?>(null) }
@@ -144,9 +186,9 @@ fun ProfileOverviewCard(
     ) { success ->
         val pair = activeCameraPair
         val target = pendingCaptureTarget
-        if (success && pair != null) {
-            when (target) {
-                "AVATAR" -> {
+        if (success && pair != null && target != null) {
+            when {
+                target == "AVATAR" -> {
                     onUpdateBasicAvatar?.invoke(pair.second) { res ->
                         res.onSuccess {
                             Toast.makeText(context, "Foto de perfil atualizada!", Toast.LENGTH_SHORT).show()
@@ -155,9 +197,10 @@ fun ProfileOverviewCard(
                         }
                     }
                 }
-                "BI_FRONT" -> biFrontUri = pair.second
-                "BI_BACK" -> biBackUri = pair.second
-                "SELFIE" -> selfieUri = pair.second
+                target.startsWith("DOC:") -> {
+                    val roleKey = target.removePrefix("DOC:")
+                    capturedDocUris[roleKey] = pair.second
+                }
             }
         }
         pendingCaptureTarget = null
@@ -403,23 +446,119 @@ fun ProfileOverviewCard(
             }
 
             val biStatus = sellerProfile?.biStatus ?: BiVerificationStatus.NONE
+            val isDocumentExpired = sellerProfile != null &&
+                biStatus == BiVerificationStatus.VERIFIED &&
+                !sellerProfile.isDocumentValid()
             when (biStatus) {
                 BiVerificationStatus.VERIFIED -> {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFFE3F2FD),
+                    val formattedExpiry = remember(sellerProfile?.documentExpiresAt) {
+                        val ts = sellerProfile?.documentExpiresAt ?: 0L
+                        if (ts > 0L) {
+                            SimpleDateFormat("dd/MM/yyyy", Locale("pt", "AO")).format(Date(ts))
+                        } else {
+                            "N/D"
+                        }
+                    }
+                    val remainingDays = sellerProfile?.documentRemainingDays() ?: 0
+                    val roleBadge = sellerProfile?.publicRoleBadge() ?: "Verificado"
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isDocumentExpired) Color(0xFFFFEBEE) else Color(0xFFE3F2FD),
                         ) {
-                            Icon(Icons.Filled.Verified, contentDescription = null, tint = Color(0xFF1E88E5), modifier = Modifier.size(18.dp))
-                            Text(
-                                text = "Conta Verificada ✓",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF0D47A1),
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (isDocumentExpired) Icons.Outlined.WarningAmber else Icons.Filled.Verified,
+                                    contentDescription = null,
+                                    tint = if (isDocumentExpired) Color(0xFFC62828) else Color(0xFF1E88E5),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = if (isDocumentExpired) "Validade expirada ($roleBadge)" else "Conta $roleBadge ✓",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isDocumentExpired) Color(0xFFB71C1C) else Color(0xFF0D47A1),
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = if (isDocumentExpired) {
+                                        "Documento expirou em $formattedExpiry"
+                                    } else {
+                                        "Validade do documento: $formattedExpiry ($remainingDays dias)"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (isDocumentExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                )
+                                val hasStoredDocs = sellerProfile != null && (
+                                    sellerProfile.biPhotoPath.isNotBlank() ||
+                                        sellerProfile.biBackPhotoPath.isNotBlank() ||
+                                        sellerProfile.selfiePhotoPath.isNotBlank()
+                                    )
+                                Text(
+                                    text = if (hasStoredDocs) {
+                                        "Documentos guardados com segurança para auditoria."
+                                    } else {
+                                        "Ficheiros dos documentos apagados a seu pedido."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+
+                        if (isDocumentExpired) {
+                            Button(
+                                onClick = { showBiForm = !showBiForm },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("profile_overview_renew_docs_button"),
+                            ) {
+                                Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(if (showBiForm) "Fechar renovação" else "Renovar Documentos (Câmara)")
+                            }
+                        } else if (sellerProfile?.resolvedUserType() != SellerTier.COMPANY) {
+                            TextButton(
+                                onClick = {
+                                    selectedVerificationType = if (sellerProfile?.resolvedUserType() == SellerTier.STORE) {
+                                        DocumentVerificationType.COMPANY_DOCS
+                                    } else {
+                                        DocumentVerificationType.STORE_NIF
+                                    }
+                                    showBiForm = !showBiForm
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("profile_overview_upgrade_tier_button"),
+                            ) {
+                                Text(
+                                    if (showBiForm) "Fechar formulário"
+                                    else "Alterar categoria para Loja ou Empresa",
+                                )
+                            }
                         }
                     }
                 }
@@ -445,13 +584,7 @@ fun ProfileOverviewCard(
                 else -> {
                     if (sellerProfile != null) {
                         Button(
-                            onClick = {
-                                if (onSubmitBi != null) {
-                                    showBiForm = !showBiForm
-                                } else {
-                                    onOpenVerifyAccount?.invoke()
-                                }
-                            },
+                            onClick = { showBiForm = !showBiForm },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .minimumInteractiveComponentSize()
@@ -460,7 +593,7 @@ fun ProfileOverviewCard(
                             Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                if (onSubmitBi != null && showBiForm) "Fechar formulário BI"
+                                if (showBiForm) "Fechar verificação"
                                 else "Verificar Conta (+300 DT Bónus)",
                             )
                         }
@@ -469,6 +602,31 @@ fun ProfileOverviewCard(
             }
 
             if (sellerProfile != null) {
+                val hasStoredDocs = sellerProfile.biPhotoPath.isNotBlank() ||
+                    sellerProfile.biBackPhotoPath.isNotBlank() ||
+                    sellerProfile.selfiePhotoPath.isNotBlank()
+                if (hasStoredDocs && biStatus != BiVerificationStatus.PENDING) {
+                    TextButton(
+                        enabled = !isDeletingDocs,
+                        onClick = { showDeleteDocsConfirmDialog = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("profile_overview_delete_my_docs_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isDeletingDocs) "A apagar documentos..." else "Apagar os meus documentos",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+
                 OutlinedButton(
                     onClick = {
                         bioDraft = sellerProfile.bio
@@ -486,11 +644,20 @@ fun ProfileOverviewCard(
                 }
             }
 
+            val canOpenVerificationForm = sellerProfile != null &&
+                biStatus != BiVerificationStatus.PENDING &&
+                (biStatus != BiVerificationStatus.VERIFIED || isDocumentExpired || showBiForm)
+
             AnimatedVisibility(
-                visible = onSubmitBi != null && showBiForm && biStatus != BiVerificationStatus.VERIFIED && biStatus != BiVerificationStatus.PENDING,
+                visible = canOpenVerificationForm && showBiForm,
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut(),
             ) {
+                val isCompany = selectedVerificationType == DocumentVerificationType.COMPANY_DOCS
+                val isStore = selectedVerificationType == DocumentVerificationType.STORE_NIF
+                val isPersonal = selectedVerificationType == DocumentVerificationType.BI_PERSONAL
+                val companyCapturedCount = COMPANY_DOC_SPECS.count { capturedDocUris.containsKey(it.roleKey) }
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -498,70 +665,243 @@ fun ProfileOverviewCard(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
                     Text(
-                        text = "Envie o BI (frente e verso) e uma Selfie na câmara ao vivo.",
+                        text = "Escolha a designação da conta",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = isPersonal,
+                            onClick = {
+                                if (!isSubmittingVerification) {
+                                    selectedVerificationType = DocumentVerificationType.BI_PERSONAL
+                                    capturedDocUris.clear()
+                                }
+                            },
+                            enabled = !isSubmittingVerification,
+                            label = { Text("Verificado") },
+                            leadingIcon = { Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("verify_type_personal"),
+                        )
+                        FilterChip(
+                            selected = isStore,
+                            onClick = {
+                                if (!isSubmittingVerification) {
+                                    selectedVerificationType = DocumentVerificationType.STORE_NIF
+                                    capturedDocUris.clear()
+                                }
+                            },
+                            enabled = !isSubmittingVerification,
+                            label = { Text("Loja") },
+                            leadingIcon = { Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("verify_type_store"),
+                        )
+                        FilterChip(
+                            selected = isCompany,
+                            onClick = {
+                                if (!isSubmittingVerification) {
+                                    selectedVerificationType = DocumentVerificationType.COMPANY_DOCS
+                                    capturedDocUris.clear()
+                                }
+                            },
+                            enabled = !isSubmittingVerification,
+                            label = { Text("Empresa") },
+                            leadingIcon = { Icon(Icons.Outlined.Business, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("verify_type_company"),
+                        )
+                    }
+
+                    Text(
+                        text = when (selectedVerificationType) {
+                            DocumentVerificationType.STORE_NIF ->
+                                "Loja: capture BI do proprietário (frente e verso), selfie ao vivo e comprovativo do NIF diretamente com a câmara."
+                            DocumentVerificationType.COMPANY_DOCS ->
+                                "Empresa: informe o NIF e capture no mínimo 4 tipos de documentos oficiais diretamente com a câmara ($companyCapturedCount/4 mínimo)."
+                            else ->
+                                "Verificado (pessoal): capture BI (frente e verso) e selfie ao vivo diretamente com a câmara."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(
-                        value = biNumberInput,
-                        onValueChange = { biNumberInput = it.uppercase() },
-                        label = { Text("Número do Bilhete de Identidade") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = { launchCameraFor("BI_FRONT") },
-                            modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
+
+                    if (isPersonal || isStore) {
+                        OutlinedTextField(
+                            value = biNumberInput,
+                            onValueChange = { biNumberInput = it.uppercase() },
+                            enabled = !isSubmittingVerification,
+                            label = { Text(if (isStore) "Nº do BI do Proprietário" else "Número do Bilhete de Identidade") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("verify_bi_number_input"),
+                        )
+                    }
+
+                    if (isStore || isCompany) {
+                        OutlinedTextField(
+                            value = nifInput,
+                            onValueChange = { nifInput = it.filter { ch -> ch.isDigit() } },
+                            enabled = !isSubmittingVerification,
+                            label = { Text(if (isCompany) "NIF da Empresa" else "NIF da Loja / Proprietário") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("verify_nif_input"),
+                        )
+                    }
+
+                    if (isPersonal || isStore) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(if (biFrontUri == null) "BI Frente" else "Frente ✓")
+                            DocumentCameraCaptureButton(
+                                label = "BI Frente",
+                                captured = capturedDocUris.containsKey("bi_front"),
+                                enabled = !isSubmittingVerification,
+                                onClick = { launchCameraFor("DOC:bi_front") },
+                                modifier = Modifier.weight(1f).testTag("verify_cam_bi_front"),
+                            )
+                            DocumentCameraCaptureButton(
+                                label = "BI Verso",
+                                captured = capturedDocUris.containsKey("bi_back"),
+                                enabled = !isSubmittingVerification,
+                                onClick = { launchCameraFor("DOC:bi_back") },
+                                modifier = Modifier.weight(1f).testTag("verify_cam_bi_back"),
+                            )
                         }
-                        OutlinedButton(
-                            onClick = { launchCameraFor("BI_BACK") },
-                            modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(if (biBackUri == null) "BI Verso" else "Verso ✓")
+                            DocumentCameraCaptureButton(
+                                label = "Selfie Câmara",
+                                captured = capturedDocUris.containsKey("selfie"),
+                                enabled = !isSubmittingVerification,
+                                onClick = { launchCameraFor("DOC:selfie") },
+                                modifier = Modifier.weight(1f).testTag("verify_cam_selfie"),
+                            )
+                            if (isStore) {
+                                DocumentCameraCaptureButton(
+                                    label = "Comp. NIF",
+                                    captured = capturedDocUris.containsKey("nif_doc"),
+                                    enabled = !isSubmittingVerification,
+                                    onClick = { launchCameraFor("DOC:nif_doc") },
+                                    modifier = Modifier.weight(1f).testTag("verify_cam_nif"),
+                                )
+                            }
+                        }
+                    } else {
+                        COMPANY_DOC_SPECS.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                pair.forEach { spec ->
+                                    DocumentCameraCaptureButton(
+                                        label = spec.label,
+                                        captured = capturedDocUris.containsKey(spec.roleKey),
+                                        enabled = !isSubmittingVerification,
+                                        onClick = { launchCameraFor("DOC:${spec.roleKey}") },
+                                        modifier = Modifier.weight(1f).testTag("verify_cam_${spec.roleKey}"),
+                                    )
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedButton(
-                            onClick = { launchCameraFor("SELFIE") },
-                            modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
-                        ) {
-                            Text(if (selfieUri == null) "Selfie Câmara" else "Selfie ✓")
-                        }
-                        Button(
-                            onClick = {
-                                val f = biFrontUri
-                                val b = biBackUri
-                                val s = selfieUri
-                                if (f == null || b == null || s == null) {
-                                    Toast.makeText(context, "Adicione BI Frente, BI Verso e Selfie.", Toast.LENGTH_SHORT).show()
-                                    return@Button
-                                }
-                                onSubmitBi?.invoke(biNumberInput, f, b, s) { result ->
-                                    result.onSuccess {
-                                        biFrontUri = null
-                                        biBackUri = null
-                                        selfieUri = null
-                                        showBiForm = false
-                                        Toast.makeText(context, "BI + Selfie enviados!", Toast.LENGTH_SHORT).show()
-                                    }.onFailure { err ->
-                                        Toast.makeText(context, err.message ?: "Erro ao enviar BI.", Toast.LENGTH_SHORT).show()
+
+                    Text(
+                        text = "Por segurança, todos os documentos são capturados apenas via câmara. A IA faz a pré-análise e um Administrador confirma a aprovação final (os ficheiros permanecem guardados para auditoria).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    Button(
+                        enabled = !isSubmittingVerification,
+                        onClick = {
+                            val cleanBi = biNumberInput.trim()
+                            val cleanNif = nifInput.filter { it.isDigit() }
+                            val docsSnapshot = capturedDocUris.toMap()
+
+                            when (selectedVerificationType) {
+                                DocumentVerificationType.BI_PERSONAL -> {
+                                    if (cleanBi.length < 6) {
+                                        Toast.makeText(context, "Informe um número de BI válido.", Toast.LENGTH_SHORT).show()
+                                        return@Button
+                                    }
+                                    if (!docsSnapshot.containsKey("bi_front") || !docsSnapshot.containsKey("bi_back") || !docsSnapshot.containsKey("selfie")) {
+                                        Toast.makeText(context, "Capture BI Frente, BI Verso e Selfie com a câmara.", Toast.LENGTH_SHORT).show()
+                                        return@Button
                                     }
                                 }
-                            },
-                            modifier = Modifier.minimumInteractiveComponentSize(),
-                        ) {
-                            Text("Enviar BI")
+                                DocumentVerificationType.STORE_NIF -> {
+                                    if (cleanBi.length < 6 || cleanNif.length < 8) {
+                                        Toast.makeText(context, "Informe o nº do BI e um NIF válido (mín. 8 dígitos).", Toast.LENGTH_SHORT).show()
+                                        return@Button
+                                    }
+                                    if (!docsSnapshot.containsKey("bi_front") || !docsSnapshot.containsKey("bi_back") || !docsSnapshot.containsKey("selfie") || !docsSnapshot.containsKey("nif_doc")) {
+                                        Toast.makeText(context, "Para Loja, capture BI (frente e verso), Selfie e NIF com a câmara.", Toast.LENGTH_SHORT).show()
+                                        return@Button
+                                    }
+                                }
+                                DocumentVerificationType.COMPANY_DOCS -> {
+                                    if (cleanNif.length < 8) {
+                                        Toast.makeText(context, "Informe um NIF empresarial válido (mín. 8 dígitos).", Toast.LENGTH_SHORT).show()
+                                        return@Button
+                                    }
+                                    if (docsSnapshot.size < 4) {
+                                        Toast.makeText(context, "Para Empresa, capture pelo menos 4 tipos de documentos.", Toast.LENGTH_SHORT).show()
+                                        return@Button
+                                    }
+                                }
+                            }
+
+                            isSubmittingVerification = true
+                            scope.launch {
+                                val res = runCatching {
+                                    repository.submitDocumentVerification(
+                                        verificationType = selectedVerificationType,
+                                        biNumber = cleanBi,
+                                        companyNif = cleanNif,
+                                        expectedName = sellerProfile?.name.orEmpty(),
+                                        expectedBirthDate = profileExtras.birthDate,
+                                        roleUris = docsSnapshot,
+                                    )
+                                }
+                                isSubmittingVerification = false
+                                res.onSuccess {
+                                    capturedDocUris.clear()
+                                    showBiForm = false
+                                    Toast.makeText(
+                                        context,
+                                        "Documentos enviados! A pré-análise foi feita e aguarda confirmação do Administrador.",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }.onFailure { err ->
+                                    Toast.makeText(context, err.message ?: "Erro ao enviar documentos.", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("verify_submit_button"),
+                    ) {
+                        if (isSubmittingVerification) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("A validar documentos...")
+                        } else {
+                            Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Enviar para Verificação")
                         }
                     }
                 }
@@ -799,6 +1139,76 @@ fun ProfileOverviewCard(
                     Text("Cancelar")
                 }
             },
+        )
+    }
+
+    if (showDeleteDocsConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isDeletingDocs) showDeleteDocsConfirmDialog = false },
+            title = { Text("Apagar os meus documentos") },
+            text = {
+                Text(
+                    "Esta ação apaga permanentemente as fotos dos seus documentos no servidor e neste dispositivo. O seu estado de verificação e a data de validade serão mantidos.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isDeletingDocs,
+                    onClick = {
+                        isDeletingDocs = true
+                        scope.launch {
+                            val res = repository.deleteMyVerificationDocuments()
+                            isDeletingDocs = false
+                            showDeleteDocsConfirmDialog = false
+                            res.onSuccess {
+                                Toast.makeText(context, "Os seus documentos foram apagados com segurança.", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "Erro ao apagar documentos.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (isDeletingDocs) "A apagar..." else "Apagar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isDeletingDocs,
+                    onClick = { showDeleteDocsConfirmDialog = false },
+                ) {
+                    Text("Cancelar")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DocumentCameraCaptureButton(
+    label: String,
+    captured: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.minimumInteractiveComponentSize(),
+    ) {
+        Icon(
+            imageVector = if (captured) Icons.Filled.CheckCircle else Icons.Outlined.CameraAlt,
+            contentDescription = if (captured) "$label capturado" else "Capturar $label com câmara",
+            tint = if (captured) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (captured) FontWeight.Bold else FontWeight.Medium,
         )
     }
 }

@@ -238,6 +238,9 @@ fun AngoMercadoApp(
     val deviceAnalyticsStats by viewModel.deviceAnalyticsStats.collectAsStateWithLifecycle()
     val isLoadingDeviceAnalytics by viewModel.isLoadingDeviceAnalytics.collectAsStateWithLifecycle()
     val deviceAnalyticsError by viewModel.deviceAnalyticsError.collectAsStateWithLifecycle()
+    val pendingVerifications by viewModel.pendingVerifications.collectAsStateWithLifecycle()
+    val isLoadingPendingVerifications by viewModel.isLoadingPendingVerifications.collectAsStateWithLifecycle()
+    val pendingVerificationsError by viewModel.pendingVerificationsError.collectAsStateWithLifecycle()
     val appSettings by viewModel.appSettingsState.collectAsStateWithLifecycle()
     val isUpdatingForceUpdate by viewModel.isUpdatingForceUpdate.collectAsStateWithLifecycle()
     val comunidadePosts by comunidadeViewModel.comunidadePostsState.collectAsStateWithLifecycle()
@@ -1329,6 +1332,10 @@ fun AngoMercadoApp(
                                 onRejectReceipt = carteiraViewModel::rejectPaymentReceipt,
                                 onApproveBi = viewModel::approveBiVerification,
                                 onRejectBi = viewModel::rejectBiVerification,
+                                pendingVerifications = pendingVerifications,
+                                isLoadingPendingVerifications = isLoadingPendingVerifications,
+                                pendingVerificationsError = pendingVerificationsError,
+                                onRefreshPendingVerifications = viewModel::refreshPendingVerifications,
                                 onDeleteProduct = { target ->
                                     mercadoViewModel.deleteProduct(target)
                                 },

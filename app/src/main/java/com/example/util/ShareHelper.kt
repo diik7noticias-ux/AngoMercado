@@ -49,7 +49,8 @@ object ShareHelper {
                     append("• ${att.fileName}: ${att.url}\n")
                 }
             }
-            append("\n🇦🇴 Publicado via Konexão (Sem cadastro central • Guardado no telefone)")
+            val pubUrl = buildPostShareUrl(inviteCode = null, postId = product.id, isProduct = true)
+            append("\n🔗 Abrir na Konexão ou na web:\n$pubUrl")
         }
 
         val filenames = product.mediaFilenames()
@@ -127,11 +128,27 @@ object ShareHelper {
         context.startActivity(Intent.createChooser(intent, "Convidar amigo para a Konexão"))
     }
 
-    fun buildPostShareUrl(inviteCode: String?, postId: String): String {
-        val cleanCode = inviteCode?.trim()?.uppercase()?.takeIf { it.isNotBlank() } ?: "KONEXAO"
-        val encodedCode = java.net.URLEncoder.encode(cleanCode, "UTF-8")
-        val encodedPost = java.net.URLEncoder.encode(postId.trim(), "UTF-8")
-        return "https://bit.ly/KonexaoOficial?ref=$encodedCode&post=$encodedPost"
+    fun buildPostShareUrl(
+        inviteCode: String?,
+        postId: String,
+        isProduct: Boolean = false,
+    ): String {
+        val cleanId = postId.trim()
+        val encodedId = java.net.URLEncoder.encode(cleanId, "UTF-8")
+        val typeParam = if (isProduct) "product" else "post"
+        val cleanCode = inviteCode?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+        val refQuery = if (cleanCode != null) {
+            "&ref=" + java.net.URLEncoder.encode(cleanCode, "UTF-8")
+        } else {
+            ""
+        }
+        val supabaseBase = runCatching { com.example.BuildConfig.SUPABASE_URL.trim().trimEnd('/') }
+            .getOrDefault("")
+        return if (supabaseBase.startsWith("http://") || supabaseBase.startsWith("https://")) {
+            "$supabaseBase/functions/v1/open-post?type=$typeParam&id=$encodedId$refQuery"
+        } else {
+            "konexao://open?type=$typeParam&id=$encodedId$refQuery"
+        }
     }
 
     fun sharePostLink(context: Context, title: String, shareUrl: String) {
