@@ -542,6 +542,50 @@ class SocialAndChatRepository(
 
     // --- KONEXÕES (CONECTADOS, SOLICITAÇÕES & BLOQUEIOS) ---
 
+    private fun findMatchingHumanConnections(
+        all: List<UserConnectionEntity>,
+        myDeviceId: String,
+        targetDeviceId: String,
+        peerPhone: String,
+        peerName: String,
+    ): List<UserConnectionEntity> {
+        val cleanTargetId = targetDeviceId.trim()
+        val targetPhoneKey = ChatIdentityHelper.normalizePhoneKey(peerPhone)
+        val cleanNameLower = peerName.trim().lowercase()
+        return all.filter { conn ->
+            if (conn.isEditorialAgentFollow()) return@filter false
+            val connPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(conn.id, myDeviceId).orEmpty()
+            val connPhoneKey = ChatIdentityHelper.normalizePhoneKey(conn.peerPhone)
+            val idMatches = cleanTargetId.isNotBlank() && connPeerId.isNotBlank() &&
+                connPeerId.equals(cleanTargetId, ignoreCase = true)
+            val idConflicts = cleanTargetId.isNotBlank() && connPeerId.isNotBlank() &&
+                !connPeerId.equals(cleanTargetId, ignoreCase = true)
+            val phoneMatches = targetPhoneKey.length >= 6 && connPhoneKey.length >= 6 &&
+                connPhoneKey == targetPhoneKey
+            val phoneConflicts = targetPhoneKey.length >= 6 && connPhoneKey.length >= 6 &&
+                connPhoneKey != targetPhoneKey
+            val nameMatches = cleanNameLower.isNotBlank() &&
+                conn.peerName.trim().lowercase() == cleanNameLower &&
+                !idConflicts && !phoneConflicts
+            idMatches || phoneMatches || nameMatches
+        }
+    }
+
+    private fun pickBestConnection(matches: List<UserConnectionEntity>): UserConnectionEntity? {
+        if (matches.isEmpty()) return null
+        val rank = mapOf(
+            ConnectionStatus.BLOCKED to 4,
+            ConnectionStatus.ACCEPTED to 3,
+            ConnectionStatus.PENDING_INCOMING to 2,
+            ConnectionStatus.PENDING_OUTGOING to 1,
+        )
+        return matches.sortedWith(
+            compareByDescending<UserConnectionEntity> { rank[it.status] ?: 0 }
+                .thenByDescending { it.id.startsWith("creq__") }
+                .thenByDescending { it.createdAt },
+        ).firstOrNull()
+    }
+
     suspend fun requestOrAcceptConnection(
         peerName: String,
         peerPhone: String = "",
@@ -557,96 +601,187 @@ class SocialAndChatRepository(
             throw ChatAuthRequiredException("Entre ou crie a sua conta para se conectar na Konexão.")
         }
         val slug = cleanName.lowercase().filter { it.isLetterOrDigit() }.take(20)
-        val existingByName = connectionDao.getAllSnapshot()
-            .firstOrNull { it.peerName.equals(cleanName, ignoreCase = true) }
-
         val effectiveStatus = if (isAgentFollow) ConnectionStatus.ACCEPTED else status
+        val myDeviceId = authProfile.deviceId.trim()
+        val cloud = cloudClient?.takeIf { it.isConfigured }
 
-        if (existingByName != null && existingByName.status == ConnectionStatus.ACCEPTED) {
-            return existingByName
+        if (isAgentFollow) {
+            val existingAgent = connectionDao.getAllSnapshot().firstOrNull {
+                it.isEditorialAgentFollow() && it.peerName.equals(cleanName, ignoreCase = true)
+            }
+            if (existingAgent != null && existingAgent.status == ConnectionStatus.ACCEPTED) {
+                return existingAgent
+            }
         }
-        if (existingByName != null && existingByName.status == ConnectionStatus.PENDING_OUTGOING && effectiveStatus == ConnectionStatus.PENDING_OUTGOING) {
-            return existingByName
+
+        // 1. Resolver deviceId do destinatário (mesmo quando vindo do Mercado com RLS ativo)
+        var resolvedTargetDeviceId = if (!isAgentFollow) targetDeviceId.trim() else ""
+        if (!isAgentFollow && resolvedTargetDeviceId.isBlank()) {
+            val localHintMatch = findMatchingHumanConnections(
+                all = connectionDao.getAllSnapshot(),
+                myDeviceId = myDeviceId,
+                targetDeviceId = "",
+                peerPhone = peerPhone,
+                peerName = cleanName,
+            ).firstOrNull { it.id.startsWith("creq__") }
+            resolvedTargetDeviceId = localHintMatch?.let {
+                ConnectedPublicationMatcher.extractPeerDeviceId(it.id, myDeviceId)
+            }.orEmpty()
+        }
+        if (!isAgentFollow && resolvedTargetDeviceId.isBlank() && cloud != null) {
+            resolvedTargetDeviceId = (if (peerPhone.isNotBlank()) {
+                cloud.fetchSellerByContact(peerPhone.trim()).getOrNull()?.deviceId
+            } else null)
+                ?.trim()
+                .orEmpty()
+                .ifBlank {
+                    cloud.resolveChatPeerCloud(
+                        phone = peerPhone.trim(),
+                        name = cleanName,
+                    ).getOrNull()?.deviceId.orEmpty()
+                }
+        }
+
+        // 2. Sincronizar pedidos recentes da nuvem antes de decidir (evita duplo envio mútuo)
+        if (!isAgentFollow && cloud != null && myDeviceId.isNotBlank()) {
+            runCatching { syncConnectionsFromCloud() }
+        }
+
+        // 3. Verificar se já existe conexão ou pedido (inclusive PENDING_INCOMING do outro lado!)
+        if (!isAgentFollow) {
+            val existingMatches = findMatchingHumanConnections(
+                all = connectionDao.getAllSnapshot(),
+                myDeviceId = myDeviceId,
+                targetDeviceId = resolvedTargetDeviceId,
+                peerPhone = peerPhone,
+                peerName = cleanName,
+            )
+            val existing = pickBestConnection(existingMatches)
+            if (existing != null) {
+                when (existing.status) {
+                    ConnectionStatus.BLOCKED -> {
+                        throw IllegalStateException("Este contacto está na sua lista de bloqueados.")
+                    }
+                    ConnectionStatus.ACCEPTED -> return existing
+                    ConnectionStatus.PENDING_INCOMING -> {
+                        if (effectiveStatus == ConnectionStatus.PENDING_OUTGOING ||
+                            effectiveStatus == ConnectionStatus.ACCEPTED
+                        ) {
+                            updateConnectionStatus(existing, ConnectionStatus.ACCEPTED)
+                            return existing.copy(status = ConnectionStatus.ACCEPTED)
+                        }
+                        return existing
+                    }
+                    ConnectionStatus.PENDING_OUTGOING -> {
+                        if (effectiveStatus == ConnectionStatus.PENDING_OUTGOING) {
+                            return existing
+                        }
+                    }
+                }
+            }
         }
 
         if (!isAgentFollow && (effectiveStatus == ConnectionStatus.ACCEPTED || effectiveStatus == ConnectionStatus.PENDING_OUTGOING)) {
-            if (existingByName?.status != ConnectionStatus.ACCEPTED) {
-                val profile = sellerProfileDao.getProfileSnapshot()
-                val maxLimit = profile?.maxHumanConnectionsLimit() ?: 50
-                val currentHuman = connectionDao.countAcceptedHuman()
-                if (currentHuman >= maxLimit) {
-                    val tierName = profile?.tierLabel() ?: "Utilizador Básico"
-                    throw IllegalStateException(
-                        "Limite de $maxLimit conexões humanas atingido ($tierName). Verifique o BI ou use Conta Empresa para expandir.",
-                    )
-                }
+            val maxLimit = authProfile.maxHumanConnectionsLimit()
+            val currentHuman = connectionDao.countAcceptedHuman()
+            if (currentHuman >= maxLimit) {
+                val tierName = authProfile.tierLabel()
+                throw IllegalStateException(
+                    "Limite de $maxLimit conexões humanas atingido ($tierName). Verifique o BI ou use Conta Empresa para expandir.",
+                )
             }
         }
 
-        val myProfile = sellerProfileDao.getProfileSnapshot()
-        val myDeviceId = myProfile?.deviceId?.trim().orEmpty()
-        val resolvedTargetDeviceId = if (!isAgentFollow) {
-            targetDeviceId.trim().ifBlank {
-                if (peerPhone.isNotBlank()) {
-                    cloudClient?.takeIf { it.isConfigured }
-                        ?.fetchSellerByContact(peerPhone.trim())
-                        ?.getOrNull()
-                        ?.deviceId
-                        .orEmpty()
-                } else {
-                    ""
-                }
-            }
-        } else {
-            ""
-        }
-
-        val id = when {
+        val now = System.currentTimeMillis()
+        var finalStatus = effectiveStatus
+        var resolvedId = when {
             isAgentFollow -> "conn_agent_$slug"
             myDeviceId.isNotBlank() && resolvedTargetDeviceId.isNotBlank() && myDeviceId != resolvedTargetDeviceId ->
                 "creq__${myDeviceId}__${resolvedTargetDeviceId}"
             else -> "conn_$slug"
         }
 
-        val now = System.currentTimeMillis()
+        // 4. Usar RPC atómica na nuvem quando ambos deviceIds estão presentes
+        var handledByRpc = false
+        if (!isAgentFollow && resolvedId.startsWith("creq__") && effectiveStatus == ConnectionStatus.PENDING_OUTGOING && cloud != null) {
+            val rpcOutcome = cloud.requestOrAcceptConnectionRpc(
+                myDeviceId = myDeviceId,
+                peerDeviceId = resolvedTargetDeviceId,
+                myName = authProfile.name.ifBlank { "Utilizador Konexão" },
+                myPhone = authProfile.contact,
+                myLocation = "${authProfile.originMunicipality}, ${authProfile.originProvince}",
+                myBadge = authProfile.tierLabel(),
+                createdAt = now,
+            ).getOrNull()
+
+            if (rpcOutcome != null) {
+                if (!rpcOutcome.ok) {
+                    throw IllegalStateException(rpcOutcome.error.ifBlank { "Não foi possível enviar o pedido." })
+                }
+                handledByRpc = true
+                if (rpcOutcome.id.isNotBlank()) {
+                    resolvedId = rpcOutcome.id
+                }
+                if (rpcOutcome.action.equals("ACCEPTED", ignoreCase = true) ||
+                    rpcOutcome.status.equals(ConnectionStatus.ACCEPTED, ignoreCase = true)
+                ) {
+                    finalStatus = ConnectionStatus.ACCEPTED
+                }
+            }
+        }
+
         val item = UserConnectionEntity(
-            id = id,
+            id = resolvedId,
             peerName = cleanName,
             peerPhone = if (isAgentFollow) ConnectionKind.AGENT_FOLLOW_PHONE else peerPhone.trim(),
             peerLocation = peerLocation.ifBlank { "Angola" },
             peerBadge = if (isAgentFollow) peerBadge.ifBlank { "Agente Editorial" } else peerBadge,
-            status = effectiveStatus,
+            status = finalStatus,
             createdAt = now,
         )
         connectionDao.upsert(item)
 
-        if (id.startsWith("creq__") && effectiveStatus == ConnectionStatus.PENDING_OUTGOING && myProfile != null) {
-            val cloud = cloudClient?.takeIf { it.isConfigured }
-            if (cloud != null) {
-                val cloudRow = UserConnectionEntity(
-                    id = id,
-                    peerName = myProfile.name.ifBlank { "Utilizador Konexão" },
-                    peerPhone = myProfile.contact,
-                    peerLocation = "${myProfile.originMunicipality}, ${myProfile.originProvince}",
-                    peerBadge = myProfile.tierLabel(),
-                    status = ConnectionStatus.PENDING_INCOMING,
+        if (!isAgentFollow && resolvedId.startsWith("creq__") && cloud != null) {
+            if (finalStatus == ConnectionStatus.ACCEPTED) {
+                // O outro utilizador já tinha enviado pedido; notifica-o da aceitação automática mútua
+                val notif = AppNotificationEntity(
+                    id = "conn_acc_${resolvedId}",
+                    title = "Conexão aceite!",
+                    message = "${authProfile.name.ifBlank { "Um utilizador" }} também se conectou contigo. Já podem conversar!",
+                    category = "CONNECTION_ACCEPTED",
+                    targetProductId = "MENU:CONNECTIONS",
+                    openComments = false,
+                    isRead = false,
                     createdAt = now,
                 )
-                cloud.upsertConnectionCloud(cloudRow)
+                runCatching { cloud.pushNotificationCloud(resolvedTargetDeviceId, notif) }
+            } else if (finalStatus == ConnectionStatus.PENDING_OUTGOING) {
+                if (!handledByRpc) {
+                    val cloudRow = UserConnectionEntity(
+                        id = resolvedId,
+                        peerName = authProfile.name.ifBlank { "Utilizador Konexão" },
+                        peerPhone = authProfile.contact,
+                        peerLocation = "${authProfile.originMunicipality}, ${authProfile.originProvince}",
+                        peerBadge = authProfile.tierLabel(),
+                        status = ConnectionStatus.PENDING_INCOMING,
+                        createdAt = now,
+                    )
+                    cloud.upsertConnectionCloud(cloudRow)
+                }
                 val reqNotif = AppNotificationEntity(
                     id = "creq_notif_${myDeviceId}_$resolvedTargetDeviceId",
                     title = "Novo pedido de conexão",
-                    message = "${myProfile.name.ifBlank { "Alguém" }} quer conectar-se contigo. Aceite em Menu > Konexões > Pedidos.",
+                    message = "${authProfile.name.ifBlank { "Alguém" }} quer conectar-se contigo. Aceite em Menu > Konexões > Pedidos.",
                     category = "CONNECTION_REQUEST",
                     targetProductId = "MENU:CONNECTIONS",
                     openComments = false,
                     isRead = false,
                     createdAt = now,
                 )
-                cloud.pushNotificationCloud(resolvedTargetDeviceId, reqNotif)
+                runCatching { cloud.pushNotificationCloud(resolvedTargetDeviceId, reqNotif) }
             }
-        } else if (!id.startsWith("creq__") && !isAgentFollow) {
-            cloudClient?.takeIf { it.isConfigured }?.upsertConnectionCloud(item)
+        } else if (!resolvedId.startsWith("creq__") && !isAgentFollow) {
+            cloud?.upsertConnectionCloud(item)
         }
 
         refreshOwnConnectionsCount()
@@ -784,10 +919,118 @@ class SocialAndChatRepository(
                     }
                 }
             }
+            if (deduplicateMutualHumanConnections(myDeviceId, cloud)) {
+                countChanged = true
+            }
             if (countChanged) {
                 refreshOwnConnectionsCount()
             }
         }
+    }
+
+    private suspend fun deduplicateMutualHumanConnections(
+        myDeviceId: String,
+        cloud: SupabaseCloudClient,
+    ): Boolean {
+        val human = connectionDao.getAllSnapshot().filter { !it.isEditorialAgentFollow() }
+        if (human.size < 2) return false
+
+        val visited = BooleanArray(human.size)
+        var changed = false
+
+        fun areSamePeer(a: UserConnectionEntity, b: UserConnectionEntity): Boolean {
+            val aPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(a.id, myDeviceId).orEmpty()
+            val bPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(b.id, myDeviceId).orEmpty()
+            return ChatIdentityHelper.isSameParticipant(
+                aId = aPeerId,
+                aPhone = a.peerPhone,
+                aName = a.peerName,
+                bId = bPeerId,
+                bPhone = b.peerPhone,
+                bName = b.peerName,
+            )
+        }
+
+        for (i in human.indices) {
+            if (visited[i]) continue
+            val cluster = mutableListOf<UserConnectionEntity>()
+            val queue = ArrayDeque<Int>()
+            queue.add(i)
+            visited[i] = true
+            while (queue.isNotEmpty()) {
+                val idx = queue.removeFirst()
+                val cur = human[idx]
+                cluster.add(cur)
+                for (j in human.indices) {
+                    if (!visited[j] && areSamePeer(cur, human[j])) {
+                        visited[j] = true
+                        queue.add(j)
+                    }
+                }
+            }
+            if (cluster.size <= 1) continue
+
+            val hasBlocked = cluster.any { it.status == ConnectionStatus.BLOCKED }
+            val hasAccepted = cluster.any { it.status == ConnectionStatus.ACCEPTED }
+            val incoming = cluster.firstOrNull { it.status == ConnectionStatus.PENDING_INCOMING }
+            val outgoing = cluster.firstOrNull { it.status == ConnectionStatus.PENDING_OUTGOING }
+            val mutualPending = !hasBlocked && !hasAccepted && incoming != null && outgoing != null
+
+            val winnerBase = when {
+                hasBlocked -> pickBestConnection(cluster.filter { it.status == ConnectionStatus.BLOCKED })!!
+                hasAccepted -> pickBestConnection(cluster.filter { it.status == ConnectionStatus.ACCEPTED })!!
+                mutualPending -> incoming!!
+                else -> pickBestConnection(cluster)!!
+            }
+
+            val mergedWinner = winnerBase.copy(
+                peerName = cluster.firstOrNull { it.peerName.isNotBlank() && it.peerName != "Utilizador Konexão" }?.peerName
+                    ?: winnerBase.peerName,
+                peerPhone = winnerBase.peerPhone.ifBlank {
+                    cluster.firstOrNull { it.peerPhone.isNotBlank() }?.peerPhone.orEmpty()
+                },
+                peerLocation = winnerBase.peerLocation.takeIf { it.isNotBlank() && it != "Angola" }
+                    ?: cluster.firstOrNull { it.peerLocation.isNotBlank() && it.peerLocation != "Angola" }?.peerLocation
+                    ?: winnerBase.peerLocation,
+                peerBadge = winnerBase.peerBadge.ifBlank {
+                    cluster.firstOrNull { it.peerBadge.isNotBlank() }?.peerBadge.orEmpty()
+                },
+                status = if (mutualPending) ConnectionStatus.ACCEPTED else winnerBase.status,
+            )
+
+            if (mergedWinner != winnerBase) {
+                connectionDao.upsert(mergedWinner)
+                changed = true
+            }
+            if (mutualPending) {
+                runCatching { cloud.upsertConnectionCloud(mergedWinner) }
+                val notifId = "conn_acc_${mergedWinner.id}"
+                if (notificationDao?.getNotificationById(notifId) == null) {
+                    val notif = AppNotificationEntity(
+                        id = notifId,
+                        title = "Conexão aceite!",
+                        message = "${mergedWinner.peerName} também se conectou contigo. Já podes enviar mensagem!",
+                        category = "CONNECTION_ACCEPTED",
+                        targetProductId = "MENU:CONNECTIONS",
+                        openComments = false,
+                        isRead = false,
+                        createdAt = System.currentTimeMillis(),
+                    )
+                    notificationDao?.insertNotification(notif)
+                    onConnectionAccepted?.invoke(mergedWinner, notif)
+                }
+            }
+
+            for (dup in cluster) {
+                if (dup.id == mergedWinner.id) continue
+                connectionDao.deleteById(dup.id)
+                if (dup.id.startsWith("creq__")) {
+                    runCatching { cloud.deleteConnectionCloud(dup.id) }
+                }
+                changed = true
+            }
+        }
+        return changed
     }
 
     suspend fun unfollowAgentByName(agentName: String) {
@@ -1154,10 +1397,20 @@ class SocialAndChatRepository(
             peerName = resolvedPeerName,
         )
 
-        // Procurar conversa já existente com a mesma pessoa (incluindo IDs legados)
+        // Procurar conversa já existente com a mesma pessoa (incluindo IDs legados ou baseados em telefone)
         val allConvs = chatDao.getAllConversationsSnapshot()
-        val existing = allConvs.firstOrNull { conv ->
+        val existingMatches = allConvs.filter { conv ->
+            val hint = ChatIdentityHelper.extractOtherParticipantHint(conv.id, myDeviceId, myPhone, myName)
+            val hintPhoneMatches = hint != null &&
+                hint.phoneHint.length >= 6 &&
+                ChatIdentityHelper.normalizePhoneKey(resolvedPeerPhone) == hint.phoneHint
+            val hintIdMatches = hint != null &&
+                hint.deviceIdHint.isNotBlank() &&
+                resolvedPeerId.isNotBlank() &&
+                resolvedPeerId.lowercase().filter { it.isLetterOrDigit() || it == '_' }.take(24) == hint.deviceIdHint.lowercase()
             conv.id == symmetricId ||
+                hintPhoneMatches ||
+                hintIdMatches ||
                 ChatIdentityHelper.isSameParticipant(
                     aId = conv.peerId,
                     aPhone = conv.peerPhone,
@@ -1167,6 +1420,8 @@ class SocialAndChatRepository(
                     bName = resolvedPeerName,
                 )
         }
+        val existing = existingMatches.firstOrNull { it.id == symmetricId }
+            ?: existingMatches.maxByOrNull { it.lastMessageAt }
 
         if (existing != null) {
             markConversationRead(existing.id)
@@ -1178,7 +1433,13 @@ class SocialAndChatRepository(
                 otherPhone = existing.peerPhone,
                 otherName = existing.peerName,
             )
+            val canUpgradeToSymmetric = existing.id != symmetricId &&
+                symmetricId.startsWith("chat_v2_id_") &&
+                symmetricId.contains("__id_")
+            val targetId = if (canUpgradeToSymmetric) symmetricId else existing.id
+
             val updatedExisting = existing.copy(
+                id = targetId,
                 contextType = if (normalizedContextType == ChatContextType.COMMERCIAL) {
                     ChatContextType.COMMERCIAL
                 } else {
@@ -1198,7 +1459,16 @@ class SocialAndChatRepository(
                 initiatorBadge = myBadge,
                 unreadCount = 0,
             )
-            if (updatedExisting != existing) {
+            if (canUpgradeToSymmetric) {
+                chatDao.reassignMessagesConversation(existing.id, targetId)
+                chatDao.upsertConversation(updatedExisting)
+                chatDao.deleteConversation(existing.id)
+                cloud?.upsertConversationCloud(
+                    conv = updatedExisting,
+                    deviceId = myDeviceId,
+                    pinHash = profile.pinHash,
+                )
+            } else if (updatedExisting != existing) {
                 chatDao.upsertConversation(updatedExisting)
                 cloud?.upsertConversationCloud(
                     conv = updatedExisting,
@@ -1206,7 +1476,8 @@ class SocialAndChatRepository(
                     pinHash = profile.pinHash,
                 )
             }
-            return updatedExisting
+            mergeDuplicateLocalConversations(preferredKeepId = targetId)
+            return chatDao.getConversationById(targetId) ?: updatedExisting
         }
 
         val now = System.currentTimeMillis()
@@ -1238,7 +1509,8 @@ class SocialAndChatRepository(
             deviceId = myDeviceId,
             pinHash = profile.pinHash,
         )
-        return conv
+        mergeDuplicateLocalConversations(preferredKeepId = conv.id)
+        return chatDao.getConversationById(conv.id) ?: conv
     }
 
     private suspend fun resolveCloudSellerProfile(
@@ -1255,9 +1527,15 @@ class SocialAndChatRepository(
         } else {
             null
         }
-        val candidate = byId ?: peerPhone.trim().takeIf { it.isNotBlank() }?.let {
-            cloud.fetchSellerByContact(it).getOrNull()
-        } ?: return null
+        val byContact = if (byId == null && peerPhone.isNotBlank()) {
+            cloud.fetchSellerByContact(peerPhone.trim()).getOrNull()
+        } else {
+            null
+        }
+        val candidate = byId ?: byContact ?: cloud.resolveChatPeerCloud(
+            deviceId = cleanId.takeIf { !it.startsWith("creq__") }.orEmpty(),
+            phone = peerPhone.trim(),
+        ).getOrNull() ?: return null
         val isSelf = ChatIdentityHelper.isSameParticipant(
             myDeviceId, myPhone, myName,
             candidate.deviceId, candidate.contact, candidate.name,
@@ -1543,6 +1821,23 @@ class SocialAndChatRepository(
                 resolvedPeerName = otherMsg.senderName
             }
         }
+        if (resolvedPeerId.isBlank() && hasCloud && (resolvedPeerPhone.isNotBlank() || resolvedPeerName.isNotBlank())) {
+            val resolvedCloudPeer = resolveCloudSellerProfile(
+                cloud = cloudClient!!,
+                peerId = "",
+                peerPhone = resolvedPeerPhone,
+                myDeviceId = myDeviceId,
+                myPhone = myPhone,
+                myName = myName,
+            )
+            if (resolvedCloudPeer != null) {
+                resolvedPeerId = resolvedCloudPeer.deviceId.trim()
+                if (resolvedPeerName.isBlank() || resolvedPeerName == "Contacto Konexão") {
+                    resolvedPeerName = resolvedCloudPeer.name.ifBlank { resolvedPeerName }
+                }
+                resolvedPeerAvatar = resolvedPeerAvatar.ifBlank { resolvedCloudPeer.avatarPath }
+            }
+        }
         val updatedConv = conversation.copy(
             peerId = resolvedPeerId,
             peerName = resolvedPeerName.ifBlank { "Contacto Konexão" },
@@ -1564,12 +1859,19 @@ class SocialAndChatRepository(
         if (hasCloud) {
             val cloud = cloudClient!!
             val myPinHash = profile?.pinHash.orEmpty()
-            cloud.upsertConversationCloud(
+            val convUploadRes = cloud.upsertConversationCloud(
                 conv = updatedConv,
                 lastSenderId = myDeviceId,
                 deviceId = myDeviceId,
                 pinHash = myPinHash,
             )
+            convUploadRes.exceptionOrNull()?.let { convErr ->
+                if (!isNetworkConnectivityError(convErr)) {
+                    throw convErr
+                }
+            }
+            var firstServerError: Throwable? = null
+            var notifiedOfflineOnce = false
             val syncedMessages = createdMessages.map { msg ->
                 val sentMsg = msg.copy(deliveryStatus = MessageDeliveryStatus.SENT)
                 val cloudResult = cloud.upsertTextMessageCloud(sentMsg, pinHash = myPinHash)
@@ -1577,12 +1879,29 @@ class SocialAndChatRepository(
                     chatDao.updateMessageDeliveryStatus(msg.id, MessageDeliveryStatus.SENT)
                     sentMsg
                 } else {
+                    val err = cloudResult.exceptionOrNull()
+                    if (err != null && !isNetworkConnectivityError(err)) {
+                        if (firstServerError == null) firstServerError = err
+                    } else if (!notifiedOfflineOnce) {
+                        notifiedOfflineOnce = true
+                        onOfflineAction?.invoke("Sem ligação. A mensagem será enviada quando estiver online.")
+                    }
                     msg
                 }
             }
+            firstServerError?.let { throw it }
             return syncedMessages
         }
         return createdMessages
+    }
+
+    private fun isNetworkConnectivityError(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        while (cur != null) {
+            if (cur is java.io.IOException) return true
+            cur = cur.cause
+        }
+        return false
     }
 
     suspend fun sendTextMessage(
@@ -1668,7 +1987,7 @@ class SocialAndChatRepository(
         val peerNames = accepted.map { it.peerName.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
 
         val myPinHash = profile?.pinHash.orEmpty()
-        if (myPinHash.isNotBlank() && myDeviceId.isNotBlank()) {
+        if (myDeviceId.isNotBlank()) {
             runCatching {
                 val pendingSending = chatDao.getPendingSendingMessages()
                 for (msg in pendingSending) {
@@ -2085,6 +2404,111 @@ class SocialAndChatRepository(
                         }
                 }
             }
+            mergeDuplicateLocalConversations(preferredKeepId = activeConversationId)
+        }
+    }
+
+    private suspend fun mergeDuplicateLocalConversations(preferredKeepId: String? = null) {
+        val all = chatDao.getAllConversationsSnapshot()
+        if (all.size < 2) return
+        val profile = sellerProfileDao.getProfileSnapshot()
+        val myDeviceId = profile?.deviceId?.trim().orEmpty()
+        val myPhone = profile?.contact?.trim().orEmpty()
+        val myName = profile?.name?.trim().orEmpty()
+
+        fun convPeerHint(conv: ChatConversationEntity): ChatIdentityHelper.ParticipantHint? =
+            ChatIdentityHelper.extractOtherParticipantHint(conv.id, myDeviceId, myPhone, myName)
+
+        fun areSameConversationPeer(a: ChatConversationEntity, b: ChatConversationEntity): Boolean {
+            val aId = a.peerId.trim()
+            val bId = b.peerId.trim()
+            val aPhone = ChatIdentityHelper.normalizePhoneKey(a.peerPhone)
+            val bPhone = ChatIdentityHelper.normalizePhoneKey(b.peerPhone)
+            val aHint = convPeerHint(a)
+            val bHint = convPeerHint(b)
+
+            val idConflict = aId.isNotBlank() && bId.isNotBlank() && !aId.equals(bId, ignoreCase = true)
+            val phoneConflict = aPhone.length >= 6 && bPhone.length >= 6 && aPhone != bPhone
+            if (idConflict || phoneConflict) return false
+
+            if (aId.isNotBlank() && bId.isNotBlank() && aId.equals(bId, ignoreCase = true)) return true
+            if (aPhone.length >= 6 && bPhone.length >= 6 && aPhone == bPhone) return true
+            if (aHint != null && aHint.phoneHint.length >= 6 && aHint.phoneHint == bPhone) return true
+            if (bHint != null && bHint.phoneHint.length >= 6 && bHint.phoneHint == aPhone) return true
+            if (aHint != null && bHint != null && aHint.phoneHint.length >= 6 && aHint.phoneHint == bHint.phoneHint) return true
+
+            val cleanAName = a.peerName.trim().lowercase()
+            val cleanBName = b.peerName.trim().lowercase()
+            return cleanAName.isNotBlank() &&
+                cleanBName.isNotBlank() &&
+                cleanAName != "contacto konexão" &&
+                cleanAName == cleanBName
+        }
+
+        val visited = BooleanArray(all.size)
+        for (i in all.indices) {
+            if (visited[i]) continue
+            val cluster = mutableListOf<ChatConversationEntity>()
+            val queue = ArrayDeque<Int>()
+            queue.add(i)
+            visited[i] = true
+            while (queue.isNotEmpty()) {
+                val idx = queue.removeFirst()
+                val cur = all[idx]
+                cluster.add(cur)
+                for (j in all.indices) {
+                    if (!visited[j] && areSameConversationPeer(cur, all[j])) {
+                        visited[j] = true
+                        queue.add(j)
+                    }
+                }
+            }
+            if (cluster.size <= 1) continue
+
+            val winnerBase = cluster.firstOrNull { !preferredKeepId.isNullOrBlank() && it.id == preferredKeepId }
+                ?: cluster.sortedWith(
+                    compareByDescending<ChatConversationEntity> {
+                        it.id.startsWith("chat_v2_id_") && it.id.contains("__id_")
+                    }.thenByDescending { it.peerId.isNotBlank() }
+                        .thenByDescending { it.lastMessageAt },
+                ).first()
+
+            for (dup in cluster) {
+                if (dup.id == winnerBase.id) continue
+                chatDao.reassignMessagesConversation(dup.id, winnerBase.id)
+                chatDao.deleteConversation(dup.id)
+            }
+
+            val mergedMsgs = chatDao.getMessagesSnapshot(winnerBase.id)
+            val latestMsg = mergedMsgs.maxByOrNull { it.createdAt }
+            val bestPeerName = cluster.firstOrNull {
+                it.peerName.isNotBlank() && it.peerName != "Contacto Konexão"
+            }?.peerName ?: winnerBase.peerName
+
+            val mergedWinner = winnerBase.copy(
+                peerId = winnerBase.peerId.ifBlank { cluster.firstOrNull { it.peerId.isNotBlank() }?.peerId.orEmpty() },
+                peerName = bestPeerName,
+                peerPhone = winnerBase.peerPhone.ifBlank { cluster.firstOrNull { it.peerPhone.isNotBlank() }?.peerPhone.orEmpty() },
+                peerAvatar = winnerBase.peerAvatar.ifBlank { cluster.firstOrNull { it.peerAvatar.isNotBlank() }?.peerAvatar.orEmpty() },
+                peerAccountType = if (cluster.any { it.peerAccountType == AccountType.STORE }) AccountType.STORE else winnerBase.peerAccountType,
+                peerBadge = winnerBase.peerBadge.ifBlank { cluster.firstOrNull { it.peerBadge.isNotBlank() }?.peerBadge.orEmpty() },
+                contextType = if (cluster.any { ChatContextType.isCommercial(it.contextType) || it.peerAccountType == AccountType.STORE }) {
+                    ChatContextType.COMMERCIAL
+                } else {
+                    winnerBase.contextType
+                },
+                contextTitle = winnerBase.contextTitle.ifBlank { cluster.firstOrNull { it.contextTitle.isNotBlank() }?.contextTitle.orEmpty() },
+                lastMessageText = latestMsg?.let { ChatAttachmentCodec.friendlyPreviewText(it.text) }
+                    ?: cluster.maxByOrNull { it.lastMessageAt }?.lastMessageText
+                    ?: winnerBase.lastMessageText,
+                lastMessageAt = maxOf(
+                    latestMsg?.createdAt ?: 0L,
+                    cluster.maxOfOrNull { it.lastMessageAt } ?: winnerBase.lastMessageAt,
+                ),
+                unreadCount = if (winnerBase.id == preferredKeepId) 0 else cluster.sumOf { it.unreadCount },
+                isFavorite = cluster.any { it.isFavorite },
+            )
+            chatDao.upsertConversation(mergedWinner)
         }
     }
 

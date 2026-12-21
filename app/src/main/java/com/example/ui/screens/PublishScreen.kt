@@ -617,44 +617,15 @@ fun PublishScreen(
                             }
                         }
 
-                        if (!isPersonAccount) {
-                            OutlinedTextField(
-                                value = form.title,
-                                onValueChange = { onTitleChanged(it.take(InputSanitizer.MAX_PRODUCT_TITLE)) },
-                                label = { Text("Tema / Título (opcional)") },
-                                placeholder = {
-                                    Text("Ex: Novidade na loja ou aviso útil")
-                                },
-                                supportingText = {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text("Máximo 30 caracteres")
-                                        Text("${form.title.length}/${InputSanitizer.MAX_PRODUCT_TITLE}")
-                                    }
-                                },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("publish_social_title_input"),
-                            )
-                        }
-
                         OutlinedTextField(
                             value = form.description,
                             onValueChange = onDescriptionChanged,
                             label = {
                                 Text(
                                     when {
-                                        form.filebinAttachments.isNotEmpty() -> if (isPersonAccount) {
-                                            "Legenda / Texto (opcional com anexo)"
-                                        } else {
-                                            "Mensagem (opcional com anexo)"
-                                        }
+                                        form.filebinAttachments.isNotEmpty() -> "Texto livre (opcional com anexo)"
                                         isPersonAccount -> "O que queres partilhar? *"
-                                        else -> "Mensagem *"
+                                        else -> "Escreve a tua publicação livremente *"
                                     },
                                 )
                             },
@@ -663,11 +634,11 @@ fun PublishScreen(
                                     if (isPersonAccount) {
                                         "Escreve um pensamento, novidade ou momento do teu dia..."
                                     } else {
-                                        "Escreva a sua opinião, história ou reflexão..."
+                                        "Partilha novidades da loja, opiniões ou informações livremente..."
                                     },
                                 )
                             },
-                            minLines = if (isPersonAccount) 5 else 4,
+                            minLines = 5,
                             maxLines = 10,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                             modifier = Modifier
@@ -821,8 +792,8 @@ fun PublishScreen(
 
                         Button(
                             onClick = {
+                                onTitleChanged("")
                                 if (isPersonAccount) {
-                                    onTitleChanged("")
                                     onPublishDestinationChanged(FeedType.COMUNIDADE)
                                 }
                                 onPublishSocialClick()
@@ -925,12 +896,12 @@ fun PublishScreen(
                                 Text(
                                     when {
                                         form.filebinAttachments.isNotEmpty() -> if (isWantedMode) {
-                                            "Detalhes do que procura (opcional com anexo)"
+                                            "Detalhes livres (opcional com anexo)"
                                         } else {
-                                            "Descrição Detalhada (opcional com anexo)"
+                                            "Descrição livre (opcional com anexo)"
                                         }
                                         isWantedMode -> "Detalhes do que procura *"
-                                        else -> "Descrição Detalhada do Produto *"
+                                        else -> "Descrição livre do produto *"
                                     },
                                 )
                             },

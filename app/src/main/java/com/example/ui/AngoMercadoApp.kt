@@ -327,7 +327,23 @@ fun AngoMercadoApp(
             .toSet()
     }
     val connectionStatusByPeer = remember(connections) {
-        connections.associate { it.peerName.trim().lowercase() to it.status }
+        val rank = mapOf(
+            ConnectionStatus.BLOCKED to 4,
+            ConnectionStatus.ACCEPTED to 3,
+            ConnectionStatus.PENDING_INCOMING to 2,
+            ConnectionStatus.PENDING_OUTGOING to 1,
+        )
+        buildMap {
+            connections.forEach { conn ->
+                val key = conn.peerName.trim().lowercase()
+                if (key.isNotBlank()) {
+                    val cur = get(key)
+                    if (cur == null || (rank[conn.status] ?: 0) > (rank[cur] ?: 0)) {
+                        put(key, conn.status)
+                    }
+                }
+            }
+        }
     }
     val myMarketAdsCount = remember(vitrineState.products, sellerProfile) {
         val prof = sellerProfile

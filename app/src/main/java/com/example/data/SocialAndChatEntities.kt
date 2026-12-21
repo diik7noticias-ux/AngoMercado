@@ -396,6 +396,9 @@ interface ChatDao {
     @Query("DELETE FROM chat_messages WHERE id = :messageId")
     suspend fun deleteMessage(messageId: String)
 
+    @Query("UPDATE chat_messages SET conversationId = :targetConversationId WHERE conversationId = :sourceConversationId")
+    suspend fun reassignMessagesConversation(sourceConversationId: String, targetConversationId: String)
+
     @Query("DELETE FROM chat_messages WHERE conversationId = :conversationId")
     suspend fun deleteMessagesForConversation(conversationId: String)
 

@@ -179,6 +179,14 @@ data class PostRegionViewStat(
     val viewCount: Int,
 )
 
+data class ConnectionRpcOutcome(
+    val ok: Boolean,
+    val action: String = "",
+    val id: String = "",
+    val status: String = "",
+    val error: String = "",
+)
+
 data class AppSettingsInfo(
     val forceUpdate: Boolean = false,
     val downloadUrl: String = "https://bit.ly/KonexaoOficial",
@@ -264,6 +272,16 @@ class SupabaseCloudClient(
 
     val isOfflineMode: Boolean
         get() = !isConfigured
+
+    private fun extractSupabaseErrorDetail(code: Int, rawBody: String, prefix: String): String {
+        val parsed = runCatching {
+            val obj = JSONObject(rawBody)
+            obj.optString("message").ifBlank {
+                obj.optString("error").ifBlank { obj.optString("hint") }
+            }
+        }.getOrNull().orEmpty().trim()
+        return if (parsed.isNotBlank()) "$prefix ($code): $parsed" else "$prefix ($code)"
+    }
 
     val configurationWarning: String? = when {
         !validHttpBaseUrl -> "SUPABASE_URL ausente ou inválida — Modo Offline ativado."
@@ -2494,6 +2512,39 @@ class SupabaseCloudClient(
         }
     }
 
+    suspend fun resolveChatPeerCloud(
+        deviceId: String = "",
+        phone: String = "",
+        name: String = "",
+    ): Result<SellerProfileEntity?> = withContext(Dispatchers.IO) {
+        if (!isConfigured || (deviceId.isBlank() && phone.isBlank() && name.isBlank())) {
+            return@withContext Result.success(null)
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_device_id", deviceId.trim())
+                put("p_phone", phone.trim())
+                put("p_name", name.trim())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/resolve_chat_peer")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            val body = client.newCall(req).execute().use { resp ->
+                when {
+                    resp.isSuccessful -> resp.body?.string().orEmpty()
+                    resp.code == 404 -> return@runCatching null
+                    else -> return@runCatching null
+                }
+            }
+            val root = JSONObject(body)
+            if (!root.optBoolean("ok", false)) return@runCatching null
+            val sellerObj = root.optJSONObject("seller") ?: return@runCatching null
+            parseSellerJson(sellerObj).also { ensureAvatarCached(it.avatarPath) }
+        }
+    }
+
     suspend fun ensureAvatarCached(avatarPath: String) {
         val clean = avatarPath.trim()
         if (clean.isBlank() || clean.startsWith("http://") || clean.startsWith("https://")) return
@@ -3390,10 +3441,13 @@ class SupabaseCloudClient(
                         .post(payload.toString().toRequestBody(jsonMediaType))
                         .build()
                     val rpcBody = client.newCall(rpcReq).execute().use { resp ->
+                        val bodyStr = resp.body?.string().orEmpty()
                         when {
-                            resp.isSuccessful -> resp.body?.string().orEmpty()
+                            resp.isSuccessful -> bodyStr
                             resp.code == 404 -> null
-                            else -> throw IllegalStateException("Erro conversas (${resp.code})")
+                            else -> throw IllegalStateException(
+                                extractSupabaseErrorDetail(resp.code, bodyStr, "Erro conversas"),
+                            )
                         }
                     }
                     if (rpcBody != null) {
@@ -3411,8 +3465,13 @@ class SupabaseCloudClient(
                     .get()
                     .build()
                 val body = client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("Erro conversas (${resp.code})")
-                    resp.body?.string().orEmpty()
+                    val bodyStr = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException(
+                            extractSupabaseErrorDetail(resp.code, bodyStr, "Erro conversas"),
+                        )
+                    }
+                    bodyStr
                 }
                 parseConversationsJsonArray(JSONArray(body))
             }
@@ -3455,10 +3514,13 @@ class SupabaseCloudClient(
                         .post(rpcPayload.toString().toRequestBody(jsonMediaType))
                         .build()
                     val rpcBody = client.newCall(rpcReq).execute().use { resp ->
+                        val bodyStr = resp.body?.string().orEmpty()
                         when {
-                            resp.isSuccessful -> resp.body?.string().orEmpty()
+                            resp.isSuccessful -> bodyStr
                             resp.code == 404 -> null
-                            else -> throw IllegalStateException("Erro conversa (${resp.code})")
+                            else -> throw IllegalStateException(
+                                extractSupabaseErrorDetail(resp.code, bodyStr, "Erro conversa"),
+                            )
                         }
                     }
                     if (rpcBody != null) {
@@ -3497,9 +3559,9 @@ class SupabaseCloudClient(
                     .withSupabaseHeaders("resolution=merge-duplicates")
                     .post(buildPayload(true).toString().toRequestBody(jsonMediaType))
                     .build()
-                val firstCode = client.newCall(req).execute().use { resp ->
+                val (firstCode, firstErrBody) = client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) return@runCatching
-                    resp.code
+                    resp.code to resp.body?.string().orEmpty()
                 }
                 if (firstCode == 400 || firstCode == 404) {
                     val fallbackReq = Request.Builder()
@@ -3508,10 +3570,17 @@ class SupabaseCloudClient(
                         .post(buildPayload(false).toString().toRequestBody(jsonMediaType))
                         .build()
                     client.newCall(fallbackReq).execute().use { resp ->
-                        if (!resp.isSuccessful) throw IllegalStateException("Erro conversa (${resp.code})")
+                        val bodyStr = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException(
+                                extractSupabaseErrorDetail(resp.code, bodyStr, "Erro conversa"),
+                            )
+                        }
                     }
                 } else {
-                    throw IllegalStateException("Erro conversa ($firstCode)")
+                    throw IllegalStateException(
+                        extractSupabaseErrorDetail(firstCode, firstErrBody, "Erro conversa"),
+                    )
                 }
             }
         }
@@ -3539,10 +3608,13 @@ class SupabaseCloudClient(
                         .post(payload.toString().toRequestBody(jsonMediaType))
                         .build()
                     val rpcBody = client.newCall(rpcReq).execute().use { resp ->
+                        val bodyStr = resp.body?.string().orEmpty()
                         when {
-                            resp.isSuccessful -> resp.body?.string().orEmpty()
+                            resp.isSuccessful -> bodyStr
                             resp.code == 404 -> null
-                            else -> throw IllegalStateException("Erro mensagens (${resp.code})")
+                            else -> throw IllegalStateException(
+                                extractSupabaseErrorDetail(resp.code, bodyStr, "Erro mensagens"),
+                            )
                         }
                     }
                     if (rpcBody != null) {
@@ -3561,8 +3633,13 @@ class SupabaseCloudClient(
                     .get()
                     .build()
                 val body = client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("Erro mensagens (${resp.code})")
-                    resp.body?.string().orEmpty()
+                    val bodyStr = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException(
+                            extractSupabaseErrorDetail(resp.code, bodyStr, "Erro mensagens"),
+                        )
+                    }
+                    bodyStr
                 }
                 parseMessagesJsonArray(JSONArray(body), conversationId)
             }
@@ -3600,10 +3677,13 @@ class SupabaseCloudClient(
                         .post(rpcPayload.toString().toRequestBody(jsonMediaType))
                         .build()
                     val rpcBody = client.newCall(rpcReq).execute().use { resp ->
+                        val bodyStr = resp.body?.string().orEmpty()
                         when {
-                            resp.isSuccessful -> resp.body?.string().orEmpty()
+                            resp.isSuccessful -> bodyStr
                             resp.code == 404 -> null
-                            else -> throw IllegalStateException("Erro mensagem (${resp.code})")
+                            else -> throw IllegalStateException(
+                                extractSupabaseErrorDetail(resp.code, bodyStr, "Erro mensagem"),
+                            )
                         }
                     }
                     if (rpcBody != null) {
@@ -3633,9 +3713,9 @@ class SupabaseCloudClient(
                     .withSupabaseHeaders("resolution=merge-duplicates")
                     .post(buildPayload(true).toString().toRequestBody(jsonMediaType))
                     .build()
-                val firstCode = client.newCall(req).execute().use { resp ->
+                val (firstCode, firstErrBody) = client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) return@runCatching
-                    resp.code
+                    resp.code to resp.body?.string().orEmpty()
                 }
                 if (firstCode == 400 || firstCode == 404) {
                     val fallbackReq = Request.Builder()
@@ -3644,10 +3724,17 @@ class SupabaseCloudClient(
                         .post(buildPayload(false).toString().toRequestBody(jsonMediaType))
                         .build()
                     client.newCall(fallbackReq).execute().use { resp ->
-                        if (!resp.isSuccessful) throw IllegalStateException("Erro mensagem (${resp.code})")
+                        val bodyStr = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException(
+                                extractSupabaseErrorDetail(resp.code, bodyStr, "Erro mensagem"),
+                            )
+                        }
                     }
                 } else {
-                    throw IllegalStateException("Erro mensagem ($firstCode)")
+                    throw IllegalStateException(
+                        extractSupabaseErrorDetail(firstCode, firstErrBody, "Erro mensagem"),
+                    )
                 }
             }
         }
@@ -3852,6 +3939,56 @@ class SupabaseCloudClient(
             }
         }
 
+    suspend fun requestOrAcceptConnectionRpc(
+        myDeviceId: String,
+        peerDeviceId: String,
+        myName: String,
+        myPhone: String,
+        myLocation: String,
+        myBadge: String,
+        createdAt: Long,
+    ): Result<ConnectionRpcOutcome?> = withContext(Dispatchers.IO) {
+        if (!isConfigured || myDeviceId.isBlank() || peerDeviceId.isBlank()) {
+            return@withContext Result.success(null)
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_my_id", myDeviceId.trim())
+                put("p_peer_id", peerDeviceId.trim())
+                put("p_my_name", myName.trim())
+                put("p_my_phone", myPhone.trim())
+                put("p_my_location", myLocation.ifBlank { "Angola" })
+                put("p_my_badge", myBadge.trim())
+                put("p_created_at", createdAt)
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/request_or_accept_connection_rpc")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            val body = client.newCall(req).execute().use { resp ->
+                when {
+                    resp.isSuccessful -> resp.body?.string().orEmpty()
+                    resp.code == 404 -> return@runCatching null
+                    else -> {
+                        val errStr = resp.body?.string().orEmpty()
+                        throw IllegalStateException(
+                            extractSupabaseErrorDetail(resp.code, errStr, "Erro conexão"),
+                        )
+                    }
+                }
+            }
+            val root = JSONObject(body)
+            ConnectionRpcOutcome(
+                ok = root.optBoolean("ok", false),
+                action = root.optString("action"),
+                id = root.optString("id"),
+                status = root.optString("status"),
+                error = root.optString("error"),
+            )
+        }
+    }
+
     suspend fun upsertConnectionCloud(conn: UserConnectionEntity): Result<Unit> =
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.success(Unit)
@@ -3871,7 +4008,12 @@ class SupabaseCloudClient(
                     .post(payload.toString().toRequestBody(jsonMediaType))
                     .build()
                 client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("Erro conexão (${resp.code})")
+                    val errStr = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException(
+                            extractSupabaseErrorDetail(resp.code, errStr, "Erro conexão"),
+                        )
+                    }
                 }
             }
         }

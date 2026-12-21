@@ -377,21 +377,67 @@ fun ConversasScreen(
         "COMMERCIAL" to "Comerciais",
     )
 
-    val filterCounts = remember(conversations) {
+    val uniqueConversations = remember(conversations, sellerProfile, connections) {
+        val seen = linkedMapOf<String, ChatConversationEntity>()
+        conversations
+            .sortedWith(
+                compareByDescending<ChatConversationEntity> { it.lastMessageAt }
+                    .thenByDescending { it.id.startsWith("chat_v2_id_") && it.id.contains("__id_") },
+            )
+            .forEach { conv ->
+                val resolved = resolveSafePeerDisplay(conv, sellerProfile, emptyList(), connections)
+                val phoneKey = ChatIdentityHelper.normalizePhoneKey(resolved.phone)
+                val nameKey = resolved.name.trim().lowercase().takeIf { it.isNotBlank() && it != "contacto konexão" }.orEmpty()
+                val dedupKey = when {
+                    phoneKey.length >= 6 -> "ph_$phoneKey"
+                    nameKey.isNotBlank() -> "nm_$nameKey"
+                    else -> "id_${conv.id}"
+                }
+                val existing = seen[dedupKey]
+                if (existing == null) {
+                    seen[dedupKey] = conv
+                } else {
+                    val existingCanId = existing.id.startsWith("chat_v2_id_") && existing.id.contains("__id_")
+                    val curCanId = conv.id.startsWith("chat_v2_id_") && conv.id.contains("__id_")
+                    val mergedUnread = existing.unreadCount + conv.unreadCount
+                    val preferred = if (curCanId && !existingCanId) {
+                        conv.copy(
+                            unreadCount = mergedUnread,
+                            isFavorite = existing.isFavorite || conv.isFavorite,
+                            lastMessageAt = maxOf(existing.lastMessageAt, conv.lastMessageAt),
+                            lastMessageText = if (existing.lastMessageAt > conv.lastMessageAt && existing.lastMessageText.isNotBlank()) {
+                                existing.lastMessageText
+                            } else {
+                                conv.lastMessageText
+                            },
+                        )
+                    } else {
+                        existing.copy(
+                            unreadCount = mergedUnread,
+                            isFavorite = existing.isFavorite || conv.isFavorite,
+                        )
+                    }
+                    seen[dedupKey] = preferred
+                }
+            }
+        seen.values.toList()
+    }
+
+    val filterCounts = remember(uniqueConversations) {
         mapOf(
-            "ALL" to conversations.size,
-            "UNREAD" to conversations.count { it.unreadCount > 0 },
-            "FAVORITES" to conversations.count { it.isFavorite },
-            "COMMERCIAL" to conversations.count { it.isCommercialPeer() },
+            "ALL" to uniqueConversations.size,
+            "UNREAD" to uniqueConversations.count { it.unreadCount > 0 },
+            "FAVORITES" to uniqueConversations.count { it.isFavorite },
+            "COMMERCIAL" to uniqueConversations.count { it.isCommercialPeer() },
         )
     }
 
-    val filteredConversations = remember(conversations, filterTab, searchQuery, sellerProfile, connections) {
+    val filteredConversations = remember(uniqueConversations, filterTab, searchQuery, sellerProfile, connections) {
         val byTab = when (filterTab) {
-            "UNREAD" -> conversations.filter { it.unreadCount > 0 }
-            "FAVORITES" -> conversations.filter { it.isFavorite }
-            "COMMERCIAL" -> conversations.filter { it.isCommercialPeer() }
-            else -> conversations
+            "UNREAD" -> uniqueConversations.filter { it.unreadCount > 0 }
+            "FAVORITES" -> uniqueConversations.filter { it.isFavorite }
+            "COMMERCIAL" -> uniqueConversations.filter { it.isCommercialPeer() }
+            else -> uniqueConversations
         }
         val q = searchQuery.trim().lowercase()
         if (q.isEmpty()) byTab

@@ -1,189 +1,152 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
 /**
- * Sistema tipográfico global inspirado na família San Francisco (SF Pro Display / SF Pro Text / SF Mono)
- * do iOS moderno (Apple HIG iOS 18–26), utilizando os eixos variáveis reais (`wght` + `opsz`) da
- * fonte local Inter (`res/font/inter.ttf`) e JetBrains Mono (`res/font/jetbrains_mono.ttf`).
+ * Sistema tipográfico profissional da Konexão:
+ * - Títulos, nomes de utilizadores/lojas, cabeçalhos e botões principais usam **Poppins**
+ *   (geométrica arredondada ao estilo MyAfricell, com peso real aplicado em Bold/SemiBold).
+ * - Descrições livres, comentários e mensagens usam **Inter**
+ *   (abertura ampla e espaçamento neutro para máxima clareza em leitura contínua).
+ * - Códigos Master, Nº de Conta e valores técnicos usam **JetBrains Mono**.
  */
-@OptIn(ExperimentalTextApi::class)
-private fun interVariableFont(
-    weight: FontWeight,
-    opticalSize: Float,
-): Font = Font(
-    resId = R.font.inter,
-    weight = weight,
-    style = FontStyle.Normal,
-    variationSettings = FontVariation.Settings(
-        FontVariation.weight(weight.weight),
-        FontVariation.Setting("opsz", opticalSize),
-    ),
+val MyAfricellDisplayFontFamily = FontFamily(
+    Font(R.font.poppins, FontWeight.Normal),
 )
 
-@OptIn(ExperimentalTextApi::class)
-private fun monoVariableFont(
-    weight: FontWeight,
-): Font = Font(
-    resId = R.font.jetbrains_mono,
-    weight = weight,
-    style = FontStyle.Normal,
-    variationSettings = FontVariation.Settings(
-        FontVariation.weight(weight.weight),
-    ),
+val CleanBodyFontFamily = FontFamily(
+    Font(R.font.inter, FontWeight.Normal),
 )
 
-/** SF Pro Display — títulos grandes, saldos e destaques (opsz = 28). */
-val SanFranciscoDisplayFontFamily = FontFamily(
-    interVariableFont(FontWeight.Normal, 28f),
-    interVariableFont(FontWeight.Medium, 28f),
-    interVariableFont(FontWeight.SemiBold, 28f),
-    interVariableFont(FontWeight.Bold, 28f),
-    interVariableFont(FontWeight.ExtraBold, 28f),
+val CodeMonoFontFamily = FontFamily(
+    Font(R.font.jetbrains_mono, FontWeight.Normal),
 )
 
-/** SF Pro Text — corpo, botões, navegação e legendas (opsz = 14). */
-val SanFranciscoTextFontFamily = FontFamily(
-    interVariableFont(FontWeight.Normal, 14f),
-    interVariableFont(FontWeight.Medium, 14f),
-    interVariableFont(FontWeight.SemiBold, 14f),
-    interVariableFont(FontWeight.Bold, 14f),
-    interVariableFont(FontWeight.ExtraBold, 14f),
-)
+/** Aliases públicos mantidos para compatibilidade em todo o projeto. */
+val SanFranciscoDisplayFontFamily = MyAfricellDisplayFontFamily
+val SanFranciscoTextFontFamily = CleanBodyFontFamily
+val SanFranciscoFontFamily = CleanBodyFontFamily
+val SanFranciscoMonoFontFamily = CodeMonoFontFamily
 
-/** Alias público mantido para compatibilidade. */
-val SanFranciscoFontFamily = SanFranciscoTextFontFamily
-
-/** SF Mono — códigos Master (`KNX-...`), Nº de Conta (`AM-...`) e identificadores técnicos. */
-val SanFranciscoMonoFontFamily = FontFamily(
-    monoVariableFont(FontWeight.Normal),
-    monoVariableFont(FontWeight.Medium),
-    monoVariableFont(FontWeight.SemiBold),
-    monoVariableFont(FontWeight.Bold),
-)
-
-/** Ativa dígitos tabulares (`tnum`) ao estilo Apple Wallet / SF Pro em valores e contadores. */
+/** Ativa dígitos tabulares (`tnum`) em valores monetários, datas e contadores. */
 fun TextStyle.iosTabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 
-/** Aplica família monoespaçada tabular ao estilo SF Mono para códigos e números de conta. */
+/** Aplica família monoespaçada tabular para códigos e números de conta. */
 fun TextStyle.iosMono(): TextStyle = copy(
-    fontFamily = SanFranciscoMonoFontFamily,
+    fontFamily = CodeMonoFontFamily,
     fontFeatureSettings = "tnum",
 )
 
 val Typography = Typography(
     displayLarge = TextStyle(
-        fontFamily = SanFranciscoDisplayFontFamily,
+        fontFamily = MyAfricellDisplayFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 38.sp,
+        fontSize = 36.sp,
         lineHeight = 44.sp,
-        letterSpacing = (-0.8).sp,
-    ),
-    displayMedium = TextStyle(
-        fontFamily = SanFranciscoDisplayFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 34.sp,
-        lineHeight = 40.sp,
-        letterSpacing = (-0.65).sp,
-    ),
-    displaySmall = TextStyle(
-        fontFamily = SanFranciscoDisplayFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
         letterSpacing = (-0.5).sp,
     ),
-    headlineLarge = TextStyle(
-        fontFamily = SanFranciscoDisplayFontFamily,
+    displayMedium = TextStyle(
+        fontFamily = MyAfricellDisplayFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 38.sp,
+        letterSpacing = (-0.4).sp,
+    ),
+    displaySmall = TextStyle(
+        fontFamily = MyAfricellDisplayFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
-        letterSpacing = (-0.45).sp,
+        letterSpacing = (-0.3).sp,
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = MyAfricellDisplayFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 26.sp,
+        lineHeight = 33.sp,
+        letterSpacing = (-0.25).sp,
     ),
     headlineMedium = TextStyle(
-        fontFamily = SanFranciscoDisplayFontFamily,
+        fontFamily = MyAfricellDisplayFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
+        fontSize = 23.sp,
         lineHeight = 30.sp,
-        letterSpacing = (-0.35).sp,
+        letterSpacing = (-0.2).sp,
     ),
     headlineSmall = TextStyle(
-        fontFamily = SanFranciscoDisplayFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.28).sp,
-    ),
-    titleLarge = TextStyle(
-        fontFamily = SanFranciscoDisplayFontFamily,
+        fontFamily = MyAfricellDisplayFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 20.sp,
+        lineHeight = 27.sp,
+        letterSpacing = (-0.15).sp,
+    ),
+    titleLarge = TextStyle(
+        fontFamily = MyAfricellDisplayFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 19.sp,
         lineHeight = 25.sp,
-        letterSpacing = (-0.22).sp,
+        letterSpacing = (-0.1).sp,
     ),
     titleMedium = TextStyle(
-        fontFamily = SanFranciscoTextFontFamily,
+        fontFamily = MyAfricellDisplayFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 17.sp,
-        lineHeight = 22.sp,
-        letterSpacing = (-0.18).sp,
-    ),
-    titleSmall = TextStyle(
-        fontFamily = SanFranciscoTextFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        letterSpacing = (-0.12).sp,
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = SanFranciscoTextFontFamily,
-        fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 22.sp,
-        letterSpacing = (-0.16).sp,
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = SanFranciscoTextFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 21.sp,
-        letterSpacing = (-0.1).sp,
-    ),
-    bodySmall = TextStyle(
-        fontFamily = SanFranciscoTextFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
         letterSpacing = 0.sp,
     ),
-    labelLarge = TextStyle(
-        fontFamily = SanFranciscoTextFontFamily,
-        fontWeight = FontWeight.Bold,
+    titleSmall = TextStyle(
+        fontFamily = MyAfricellDisplayFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         lineHeight = 20.sp,
-        letterSpacing = (-0.1).sp,
+        letterSpacing = 0.sp,
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = CleanBodyFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.sp,
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = CleanBodyFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = CleanBodyFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
+        letterSpacing = 0.05.sp,
+    ),
+    labelLarge = TextStyle(
+        fontFamily = MyAfricellDisplayFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.sp,
     ),
     labelMedium = TextStyle(
-        fontFamily = SanFranciscoTextFontFamily,
+        fontFamily = CleanBodyFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        letterSpacing = 0.sp,
+        letterSpacing = 0.05.sp,
     ),
     labelSmall = TextStyle(
-        fontFamily = SanFranciscoTextFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = CleanBodyFontFamily,
+        fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.08.sp,
+        letterSpacing = 0.1.sp,
     ),
 )

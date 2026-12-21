@@ -743,11 +743,13 @@ fun ProductDetailScreen(
                     }
                     if (parsedDescription.cleanText.isNotBlank() || parsedDescription.attachments.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = if (parsedDescription.cleanText.isBlank()) "Anexos da Publicação" else "Descrição do Produto",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+                            if (parsedDescription.cleanText.isBlank()) {
+                                Text(
+                                    text = "Anexos da Publicação",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                             if (parsedDescription.cleanText.isNotBlank()) {
                                 Surface(
                                     shape = MaterialTheme.shapes.medium,

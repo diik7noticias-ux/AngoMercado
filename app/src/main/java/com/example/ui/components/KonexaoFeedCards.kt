@@ -3609,9 +3609,9 @@ fun ExpandableTextWithCopyTranslate(
                     LinkifiedText(
                         text = cleanText,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f),
                         linkColor = linkColor,
-                        maxLines = if (isExpanded) Int.MAX_VALUE else 2,
+                        maxLines = if (isExpanded) Int.MAX_VALUE else if (displayTitle.isBlank()) 3 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (cleanText.length > 70 || cleanText.lines().size > 2) {
@@ -3751,10 +3751,18 @@ fun KonexaoEditSocialPostDialog(
     onSave: (newTitle: String, newCleanDescription: String) -> Unit,
 ) {
     val parsed = remember(post.description) { PublishAttachmentCodec.extract(post.description) }
-    var title by remember(post.id) {
-        mutableStateOf(PublishAttachmentCodec.cleanTitleIfAutoAttachment(post.title, parsed))
+    val legacyTitle = remember(post.title, parsed) {
+        PublishAttachmentCodec.cleanTitleIfAutoAttachment(post.title, parsed).trim()
     }
-    var description by remember(post.id) { mutableStateOf(parsed.cleanText) }
+    var description by remember(post.id) {
+        mutableStateOf(
+            when {
+                legacyTitle.isNotBlank() && parsed.cleanText.isNotBlank() -> "$legacyTitle\n${parsed.cleanText}"
+                parsed.cleanText.isNotBlank() -> parsed.cleanText
+                else -> legacyTitle
+            },
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -3765,19 +3773,11 @@ fun KonexaoEditSocialPostDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Título (opcional)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth().testTag("edit_social_title_input"),
-                )
-                OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Conteúdo") },
-                    minLines = 3,
-                    maxLines = 6,
+                    label = { Text("Texto livre da publicação") },
+                    minLines = 4,
+                    maxLines = 8,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth().testTag("edit_social_desc_input"),
                 )
@@ -3785,7 +3785,7 @@ fun KonexaoEditSocialPostDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(title, description) },
+                onClick = { onSave("", description) },
                 enabled = description.trim().isNotBlank() || parsed.attachments.isNotEmpty(),
                 modifier = Modifier.testTag("edit_social_save_button"),
             ) {
