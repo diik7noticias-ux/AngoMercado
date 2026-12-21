@@ -21,8 +21,10 @@ function getEnv(name: string): string {
 Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
   const typeParam = (url.searchParams.get("type") || "post").toLowerCase();
-  const idParam = (url.searchParams.get("id") || url.searchParams.get("post") || "").trim();
-  const refParam = (url.searchParams.get("ref") || "").trim().toUpperCase();
+  const rawIdParam = (url.searchParams.get("id") || url.searchParams.get("post") || "").trim();
+  const idParam = /^[A-Za-z0-9_.:-]{1,120}$/.test(rawIdParam) ? rawIdParam : "";
+  const rawRefParam = (url.searchParams.get("ref") || "").trim().toUpperCase();
+  const refParam = /^[A-Z0-9_-]{3,24}$/.test(rawRefParam) ? rawRefParam : "";
   const isProduct = typeParam === "product" || typeParam === "produto";
 
   let title = "Konexão • Publicação";
@@ -33,7 +35,7 @@ Deno.serve(async (req: Request) => {
   let imageUrl = "";
 
   const supabaseUrl = getEnv("SUPABASE_URL");
-  const supabaseKey = getEnv("SUPABASE_SERVICE_ROLE_KEY") || getEnv("SUPABASE_ANON_KEY");
+  const supabaseKey = getEnv("SUPABASE_ANON_KEY");
 
   const parseFirstMedia = (mediaPathsJson: unknown, fallbackThumb = ""): string => {
     const thumb = String(fallbackThumb || "").trim();
@@ -53,13 +55,14 @@ Deno.serve(async (req: Request) => {
   if (idParam && supabaseUrl && supabaseKey) {
     try {
       const sb = createClient(supabaseUrl, supabaseKey);
+      const nowMs = Date.now();
       if (isProduct) {
         const { data } = await sb
           .from("products")
-          .select("id,title,description,price_kwanza,price_on_request,seller_name,origin_province,origin_municipality,media_paths_json,thumbnail_path")
+          .select("id,title,description,price_kwanza,price_on_request,seller_name,origin_province,origin_municipality,media_paths_json,thumbnail_path,expires_at")
           .eq("id", idParam)
           .maybeSingle();
-        if (data) {
+        if (data && (Number(data.expires_at || 0) === 0 || Number(data.expires_at) > nowMs)) {
           title = String(data.title || title);
           description = String(data.description || description).slice(0, 280);
           author = String(data.seller_name || author);
@@ -68,27 +71,27 @@ Deno.serve(async (req: Request) => {
             ? "Preço sob consulta"
             : `${Number(data.price_kwanza || 0).toLocaleString("pt-PT")} Kz`;
           const firstMedia = parseFirstMedia(data.media_paths_json, data.thumbnail_path);
-          if (firstMedia.startsWith("http")) {
+          if (firstMedia.startsWith("https://")) {
             imageUrl = firstMedia;
-          } else if (firstMedia) {
+          } else if (firstMedia && !firstMedia.startsWith("http://")) {
             imageUrl = `${supabaseUrl}/storage/v1/object/public/product-media/products/${encodeURIComponent(idParam)}/${encodeURIComponent(firstMedia)}`;
           }
         }
       } else {
         const { data } = await sb
           .from("feed_posts")
-          .select("id,title,description,author_name,author_location,media_paths_json")
+          .select("id,title,description,author_name,author_location,media_paths_json,expires_at")
           .eq("id", idParam)
           .maybeSingle();
-        if (data) {
+        if (data && (Number(data.expires_at || 0) === 0 || Number(data.expires_at) > nowMs)) {
           title = String(data.title || "").trim() || String(data.description || "").slice(0, 70) || title;
           description = String(data.description || description).slice(0, 280);
           author = String(data.author_name || author);
           location = String(data.author_location || "").trim() || "Angola";
           const firstMedia = parseFirstMedia(data.media_paths_json);
-          if (firstMedia.startsWith("http")) {
+          if (firstMedia.startsWith("https://")) {
             imageUrl = firstMedia;
-          } else if (firstMedia) {
+          } else if (firstMedia && !firstMedia.startsWith("http://")) {
             imageUrl = `${supabaseUrl}/storage/v1/object/public/product-media/social/${encodeURIComponent(idParam)}/${encodeURIComponent(firstMedia)}`;
           }
         }
@@ -109,7 +112,7 @@ Deno.serve(async (req: Request) => {
   const safeAuthor = escapeHtml(author);
   const safeLoc = escapeHtml(location);
   const safePrice = escapeHtml(priceText);
-  const safeImg = imageUrl.startsWith("https://") || imageUrl.startsWith("http://") ? escapeHtml(imageUrl) : "";
+  const safeImg = imageUrl.startsWith("https://") ? escapeHtml(imageUrl) : "";
   const safeRef = escapeHtml(refParam);
   const safeDeepLink = escapeHtml(deepLinkUrl);
 
@@ -158,6 +161,9 @@ Deno.serve(async (req: Request) => {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "public, max-age=120",
       "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy": "default-src 'none'; img-src https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';",
     },
   });
 });

@@ -70,7 +70,7 @@ class MainActivity : FragmentActivity() {
             if (resolvedViewModel == null) {
                 AngoMercadoTheme {
                     StartupErrorFallbackScreen(
-                        errorDetails = initError?.message ?: "Não foi possível preparar os dados locais.",
+                        errorDetails = "Não foi possível preparar os dados locais neste dispositivo.",
                         onRetry = { recreate() },
                     )
                 }
@@ -105,7 +105,8 @@ class MainActivity : FragmentActivity() {
             if (dataUri != null && dataUri.scheme == "konexao" && dataUri.host == "open") {
                 val type = dataUri.getQueryParameter("type").orEmpty().lowercase()
                 val id = dataUri.getQueryParameter("id").orEmpty().trim()
-                if (id.isNotBlank()) {
+                val safeIdRegex = Regex("^[A-Za-z0-9_.:-]{1,120}$")
+                if (safeIdRegex.matches(id)) {
                     val target = if (type == "product" || type == "produto") {
                         id
                     } else {

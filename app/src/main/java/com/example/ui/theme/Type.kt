@@ -12,8 +12,8 @@ import com.example.R
  * Sistema tipográfico profissional da Konexão:
  * - Títulos, nomes de utilizadores/lojas, cabeçalhos e botões principais usam **Poppins**
  *   (geométrica arredondada ao estilo MyAfricell, com peso real aplicado em Bold/SemiBold).
- * - Descrições livres, comentários e mensagens usam **Inter**
- *   (abertura ampla e espaçamento neutro para máxima clareza em leitura contínua).
+ * - Descrições livres, comentários e mensagens usam **Plus Jakarta Sans**
+ *   (geométrica humanista suave e muito legível em ecrãs móveis).
  * - Códigos Master, Nº de Conta e valores técnicos usam **JetBrains Mono**.
  */
 val MyAfricellDisplayFontFamily = FontFamily(
@@ -21,7 +21,7 @@ val MyAfricellDisplayFontFamily = FontFamily(
 )
 
 val CleanBodyFontFamily = FontFamily(
-    Font(R.font.inter, FontWeight.Normal),
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
 )
 
 val CodeMonoFontFamily = FontFamily(

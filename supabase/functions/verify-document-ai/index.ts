@@ -28,8 +28,25 @@ interface IncomingImage {
   mimeType?: string;
 }
 
+const SAFE_DEVICE_ID_RE = /^[A-Za-z0-9_-]{4,120}$/;
+const MAX_VERIFICATIONS_PER_DAY = 6;
+
 function getSecret(name: string): string {
   return (Deno.env.get(name) ?? "").trim().replace(/^['"]|['"]$/g, "");
+}
+
+function sanitizePromptField(raw: string, maxLen = 80): string {
+  return String(raw || "")
+    .replace(/[\r\n\t\x00-\x1F\x7F]+/g, " ")
+    .replace(/[<>`]/g, "")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function isOwnedStoragePath(deviceId: string, path: string): boolean {
+  const clean = String(path || "").trim().replace(/^\/+/, "");
+  if (!clean || clean.includes("..") || clean.includes("\\")) return false;
+  return clean.startsWith(`${deviceId}/`);
 }
 
 function stripCodeFences(raw: string): string {
@@ -236,9 +253,14 @@ async function handleAdminPending(body: Record<string, unknown>): Promise<Respon
   const rawItems: Array<Record<string, unknown>> = Array.isArray(rpcData.items) ? rpcData.items : [];
   const enrichedItems = await Promise.all(
     rawItems.map(async (item) => {
-      const biFrontPath = String(item?.bi_photo_path ?? "").trim();
-      const biBackPath = String(item?.bi_back_photo_path ?? "").trim();
-      const selfiePath = String(item?.selfie_photo_path ?? "").trim();
+      const ownerDeviceId = String(item?.device_id ?? "").trim();
+      const safePath = (p: unknown) => {
+        const s = String(p ?? "").trim();
+        return ownerDeviceId && isOwnedStoragePath(ownerDeviceId, s) ? s : "";
+      };
+      const biFrontPath = safePath(item?.bi_photo_path);
+      const biBackPath = safePath(item?.bi_back_photo_path);
+      const selfiePath = safePath(item?.selfie_photo_path);
 
       const [signedBiFront, signedBiBack, signedSelfie] = await Promise.all([
         createSignedDocUrl(adminClient, biFrontPath),
@@ -260,11 +282,11 @@ async function handleAdminPending(body: Record<string, unknown>): Promise<Respon
 
       const signedDocuments = await Promise.all(
         Object.entries(docPathsMap)
-          .filter(([, p]) => typeof p === "string" && p.trim().length > 0)
+          .filter(([, p]) => typeof p === "string" && safePath(p).length > 0)
           .map(async ([role, path]) => ({
             role,
-            path,
-            signedUrl: await createSignedDocUrl(adminClient, path),
+            path: safePath(path),
+            signedUrl: await createSignedDocUrl(adminClient, safePath(path)),
           })),
       );
 
@@ -288,7 +310,7 @@ async function handleDeleteMyDocs(body: Record<string, unknown>, req: Request): 
   if (!adminClient) {
     return jsonResponse({ ok: false, error: "Credenciais de servidor Supabase em falta." }, 500);
   }
-  if (!deviceId || !pinHash) {
+  if (!deviceId || !SAFE_DEVICE_ID_RE.test(deviceId) || !pinHash) {
     return jsonResponse({ ok: false, error: "Autenticação do utilizador necessária para apagar documentos." }, 401);
   }
 
@@ -344,37 +366,43 @@ Deno.serve(async (req: Request) => {
 
     const deviceId = String(body?.deviceId ?? req.headers.get("x-konexao-device-id") ?? "").trim();
     const verificationType = String(body?.verificationType ?? "BI_PERSONAL").trim().toUpperCase();
-    const documentNumber = String(body?.documentNumber ?? "").trim().toUpperCase();
-    const companyNif = String(body?.companyNif ?? "").replace(/\D/g, "").trim();
-    const expectedName = String(body?.expectedName ?? "").trim();
-    const expectedBirthDate = String(body?.expectedBirthDate ?? "").trim();
+    const documentNumber = sanitizePromptField(String(body?.documentNumber ?? "").toUpperCase(), 32);
+    const companyNif = String(body?.companyNif ?? "").replace(/\D/g, "").trim().slice(0, 20);
+    const expectedName = sanitizePromptField(String(body?.expectedName ?? ""), 80);
+    const expectedBirthDate = sanitizePromptField(String(body?.expectedBirthDate ?? ""), 20);
+
+    if (!deviceId || !SAFE_DEVICE_ID_RE.test(deviceId)) {
+      return jsonResponse({ ok: false, error: "Identificador de conta inválido." }, 400);
+    }
 
     const rawRolePaths = body?.rolePaths;
     const rolePaths: Record<string, string> = {};
     if (rawRolePaths && typeof rawRolePaths === "object" && !Array.isArray(rawRolePaths)) {
       for (const [k, v] of Object.entries(rawRolePaths)) {
-        const rk = String(k ?? "").trim().toLowerCase();
+        const rk = sanitizePromptField(String(k ?? "").toLowerCase(), 32).replace(/[^a-z0-9_]/g, "");
         const rv = String(v ?? "").trim();
-        if (rk && rv) rolePaths[rk] = rv;
+        if (rk && rv && isOwnedStoragePath(deviceId, rv)) {
+          rolePaths[rk] = rv;
+        }
       }
     }
     const storagePaths: string[] = Array.isArray(body?.storagePaths)
-      ? body.storagePaths.map((p: unknown) => String(p ?? "").trim()).filter(Boolean)
+      ? body.storagePaths
+          .map((p: unknown) => String(p ?? "").trim())
+          .filter((p) => p.length > 0 && isOwnedStoragePath(deviceId, p))
       : Object.values(rolePaths);
 
     const rawImages: IncomingImage[] = Array.isArray(body?.images) ? body.images : [];
     const images = rawImages
       .slice(0, MAX_IMAGES)
       .map((item) => ({
-        role: String(item?.role ?? "").trim().toLowerCase(),
+        role: sanitizePromptField(String(item?.role ?? "").toLowerCase(), 32).replace(/[^a-z0-9_]/g, ""),
         base64: String(item?.base64 ?? "").trim(),
-        mimeType: String(item?.mimeType ?? "image/jpeg").trim() || "image/jpeg",
+        mimeType: ["image/jpeg", "image/png", "image/webp"].includes(String(item?.mimeType ?? "").trim())
+          ? String(item.mimeType).trim()
+          : "image/jpeg",
       }))
       .filter((item) => item.role.length > 0 && item.base64.length > 0);
-
-    if (!deviceId) {
-      return jsonResponse({ ok: false, error: "Identificador de conta em falta." }, 400);
-    }
 
     for (const img of images) {
       if (img.base64.length > MAX_BASE64_LEN_PER_IMAGE) {
@@ -386,6 +414,22 @@ Deno.serve(async (req: Request) => {
     const roleError = validateRequiredRoles(verificationType, roles);
     if (roleError) {
       return jsonResponse({ ok: false, error: roleError }, 400);
+    }
+
+    // Rate limit no servidor para evitar abuso de créditos de IA
+    const preAdminClient = getAdminClient();
+    if (preAdminClient) {
+      const { data: rlData } = await preAdminClient.rpc("check_edge_rate_limit", {
+        p_bucket_key: `verify_doc:${deviceId}`,
+        p_max: MAX_VERIFICATIONS_PER_DAY,
+        p_window_seconds: 86400,
+      });
+      if (rlData && rlData.ok === false) {
+        return jsonResponse(
+          { ok: false, error: "Limite diário de tentativas de verificação atingido. Aguarde análise do administrador." },
+          429,
+        );
+      }
     }
 
     const targetTier = verificationType === "COMPANY_DOCS"
@@ -617,8 +661,9 @@ Responde EXCLUSIVAMENTE em JSON válido (sem markdown) com estas chaves exatas:
       providerUsed,
     });
   } catch (err) {
+    console.error("[verify-document-ai] erro interno:", err);
     return jsonResponse(
-      { ok: false, error: err instanceof Error ? err.message : String(err) },
+      { ok: false, error: "Erro interno ao processar verificação documental." },
       500,
     );
   }

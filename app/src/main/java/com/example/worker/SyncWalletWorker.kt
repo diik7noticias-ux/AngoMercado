@@ -45,11 +45,14 @@ class SyncWalletWorker(
                 Result.success()
             } else {
                 if (recipientAccount.isNotBlank() && amountDt > 0L) {
+                    val deviceSecret = container.securePrefs.getDeviceSecret()
                     val transferRes = cloudClient.transferDtCloud(
                         senderDeviceId = tx.deviceId,
                         recipientAccount = recipientAccount,
                         amountDt = amountDt,
                         note = note,
+                        pinHash = sellerPinHash,
+                        deviceSecret = deviceSecret,
                     )
                     val outcome = transferRes.getOrNull()
                     if (transferRes.isSuccess && outcome?.ok == true) {

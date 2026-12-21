@@ -53,11 +53,11 @@ on conflict (id) do update set
     updated_at = (extract(epoch from now()) * 1000)::bigint;
 
 -- 2. REGISTAR O ADMINISTRADOR PRINCIPAL NA TABELA DE MEMBROS ADMIN
--- Senha definida: api-key-kling-QwJwJuhRNFAL8yLrqdTebPsx3fs3kbEpUsGn9Eeob8A
--- Hash SHA-256 interno do app (diik7noticias@gmail.com:api-key-kling-...:angomercado_salt_v1):
--- 360c33b62bc6e4512da196c8696acac0801bdc44ab81d9e05540e45c193751aa
+-- IMPORTANTE: Nunca guarde senhas ou hashes reais neste ficheiro!
+-- Substitua '<COLOQUE_EMAIL_ADMIN>' e '<COLOQUE_HASH_OU_USE_SUPABASE_AUTH>' localmente antes de executar,
+-- ou crie o utilizador diretamente em Authentication -> Users no painel do Supabase.
 
-delete from public.admin_members where email <> 'diik7noticias@gmail.com';
+delete from public.admin_members where email <> '<COLOQUE_EMAIL_ADMIN>';
 
 insert into public.admin_members (
     email,
@@ -74,9 +74,9 @@ insert into public.admin_members (
     created_at,
     updated_at
 ) values (
-    'diik7noticias@gmail.com',
-    'Diik Notícias (Admin)',
-    '360c33b62bc6e4512da196c8696acac0801bdc44ab81d9e05540e45c193751aa',
+    '<COLOQUE_EMAIL_ADMIN>',
+    'Administrador Principal',
+    '',
     'SUPER_ADMIN',
     true,
     true,
@@ -89,8 +89,7 @@ insert into public.admin_members (
     (extract(epoch from now()) * 1000)::bigint
 )
 on conflict (email) do update set
-    display_name = 'Diik Notícias (Admin)',
-    password_hash = '360c33b62bc6e4512da196c8696acac0801bdc44ab81d9e05540e45c193751aa',
+    display_name = 'Administrador Principal',
     role = 'SUPER_ADMIN',
     can_review_payments = true,
     can_review_bi = true,
@@ -112,16 +111,15 @@ insert into public.app_config (
     updated_at
 ) values (
     1,
-    'diik7noticias@gmail.com',
-    '360c33b62bc6e4512da196c8696acac0801bdc44ab81d9e05540e45c193751aa',
+    '<COLOQUE_EMAIL_ADMIN>',
+    '',
     'AO06 0000 0000 0000 0000 0000 0',
     '923 000 000',
     'Konexão Administração',
     (extract(epoch from now()) * 1000)::bigint
 )
 on conflict (id) do update set
-    admin_email = 'diik7noticias@gmail.com',
-    password_hash = '360c33b62bc6e4512da196c8696acac0801bdc44ab81d9e05540e45c193751aa',
+    admin_email = '<COLOQUE_EMAIL_ADMIN>',
     payment_beneficiary = 'Konexão Administração',
     updated_at = (extract(epoch from now()) * 1000)::bigint;
 

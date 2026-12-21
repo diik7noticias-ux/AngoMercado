@@ -167,7 +167,34 @@ class SecurePrefsManager(context: Context) {
             .remove(KEY_SESSION_ACCOUNT_NUMBER)
             .remove(KEY_WALLET_BALANCE_DT)
             .remove(KEY_SESSION_TOKEN)
+            .remove(KEY_DEVICE_SECRET)
             .apply()
+    }
+
+    fun saveDeviceSecret(secret: String) {
+        val clean = secret.trim()
+        if (clean.isNotBlank()) {
+            putString(KEY_DEVICE_SECRET, clean)
+        }
+    }
+
+    fun getDeviceSecret(): String = getString(KEY_DEVICE_SECRET, "")
+
+    fun clearDeviceSecret() {
+        remove(KEY_DEVICE_SECRET)
+    }
+
+    fun saveAdminJwt(jwt: String) {
+        val clean = jwt.trim()
+        if (clean.isNotBlank()) {
+            putString(KEY_ADMIN_JWT, clean)
+        }
+    }
+
+    fun getAdminJwt(): String = getString(KEY_ADMIN_JWT, "")
+
+    fun clearAdminJwt() {
+        remove(KEY_ADMIN_JWT)
     }
 
     fun isBiometricRequiredForTransactions(): Boolean =
@@ -188,6 +215,8 @@ class SecurePrefsManager(context: Context) {
         const val KEY_SESSION_DEVICE_ID = "session_device_id"
         const val KEY_SESSION_ACCOUNT_NUMBER = "session_account_number"
         const val KEY_SESSION_TOKEN = "session_token"
+        const val KEY_DEVICE_SECRET = "device_secret_token"
+        const val KEY_ADMIN_JWT = "admin_supabase_jwt"
         const val KEY_WALLET_BALANCE_DT = "wallet_balance_dt"
         const val KEY_BIOMETRIC_TX_REQUIRED = "biometric_tx_required"
 

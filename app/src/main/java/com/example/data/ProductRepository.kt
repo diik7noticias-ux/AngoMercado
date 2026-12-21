@@ -143,9 +143,30 @@ class ProductRepository(
     private val notifStateStore: com.example.util.NotificationStateStore? =
         context?.let { com.example.util.NotificationStateStore(it) }
 
+    private val securePrefs: SecurePrefsManager? by lazy {
+        context?.let { SecurePrefsManager(it) }
+    }
+
+    private suspend fun ensureCloudDeviceSecret(profile: SellerProfileEntity): String {
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return ""
+        val cached = securePrefs?.getDeviceSecret().orEmpty()
+        if (cached.isNotBlank()) {
+            cloud.setUserDeviceSession(profile.deviceId, cached)
+            return cached
+        }
+        val issued = cloud.issueDeviceSecretSql(profile.deviceId, profile.pinHash).getOrDefault("")
+        if (issued.isNotBlank()) {
+            securePrefs?.saveDeviceSecret(issued)
+        } else {
+            cloud.setUserDeviceSession(profile.deviceId)
+        }
+        return issued
+    }
+
     fun clearAdminSession() {
         activeAdminEmail = ""
         activeAdminPasswordHash = ""
+        cloudClient?.clearAdminSession()
     }
 
     val isCloudConfigured: Boolean
@@ -1110,7 +1131,15 @@ class ProductRepository(
             ?: throw IllegalStateException("Transferências entre contas requerem ligação à internet e Supabase configurado.")
 
         val res = try {
-            cloud.transferDtCloud(sender.deviceId, cleanTarget, amountDt, note).getOrThrow()
+            val deviceSecret = ensureCloudDeviceSecret(sender)
+            cloud.transferDtCloud(
+                senderDeviceId = sender.deviceId,
+                recipientAccount = cleanTarget,
+                amountDt = amountDt,
+                note = note,
+                pinHash = sender.pinHash,
+                deviceSecret = deviceSecret,
+            ).getOrThrow()
         } catch (e: Exception) {
             val noConnectionBeforeSend = e is java.net.UnknownHostException || e is java.net.ConnectException
             if (!noConnectionBeforeSend) {
@@ -1725,7 +1754,13 @@ class ProductRepository(
         val cloud = cloudClient?.takeIf { it.isConfigured }
         var legacyFallbackNeeded = false
         if (cloud != null) {
-            val rpcRes = cloud.purchasePlanWithWalletSql(profile.deviceId, planType).getOrThrow()
+            val deviceSecret = ensureCloudDeviceSecret(profile)
+            val rpcRes = cloud.purchasePlanWithWalletSql(
+                deviceId = profile.deviceId,
+                planType = planType,
+                pinHash = profile.pinHash,
+                deviceSecret = deviceSecret,
+            ).getOrThrow()
             if (!rpcRes.ok) {
                 if (rpcRes.error == "RPC_NOT_FOUND") {
                     legacyFallbackNeeded = true
@@ -1796,7 +1831,14 @@ class ProductRepository(
         val cloud = cloudClient?.takeIf { it.isConfigured }
         var legacyFallbackNeeded = false
         if (cloud != null) {
-            val rpcRes = cloud.sponsorProductWithWalletSql(profile.deviceId, productId, durationHours).getOrThrow()
+            val deviceSecret = ensureCloudDeviceSecret(profile)
+            val rpcRes = cloud.sponsorProductWithWalletSql(
+                deviceId = profile.deviceId,
+                productId = productId,
+                durationHours = durationHours,
+                pinHash = profile.pinHash,
+                deviceSecret = deviceSecret,
+            ).getOrThrow()
             if (!rpcRes.ok) {
                 if (rpcRes.error == "RPC_NOT_FOUND") {
                     legacyFallbackNeeded = true
@@ -2505,17 +2547,17 @@ class ProductRepository(
         val cloud = cloudClient?.takeIf { it.isConfigured }
         if (cloud != null) {
             val authRes = cloud.authenticateAdminMemberSql(cleanEmail, hash).getOrNull()
-            if (authRes != null && authRes.error != "RPC_NOT_FOUND") {
-                if (authRes.ok && authRes.member != null) {
-                    activeAdminEmail = cleanEmail
-                    activeAdminPasswordHash = hash
-                    val cached = authRes.member.copy(passwordHash = hash)
-                    adminMemberDao.upsertMember(cached)
-                    syncAdminReceiptsFromCloud()
-                    return cached
-                }
-                return null
+            if (authRes != null && authRes.ok && authRes.member != null) {
+                activeAdminEmail = cleanEmail
+                activeAdminPasswordHash = hash
+                cloud.setAdminSession(cleanEmail, hash, "")
+                val cached = authRes.member.copy(passwordHash = hash)
+                adminMemberDao.upsertMember(cached)
+                syncAdminReceiptsFromCloud()
+                return cached
             }
+            // Quando a cloud está configurada, nunca fazer fallback silencioso para hash local em caso de erro/RPC ausente.
+            return null
         }
 
         ensurePrimaryAdminSeeded()
@@ -2572,8 +2614,8 @@ class ProductRepository(
 
         val finalHash = when {
             cleanPass.isNotEmpty() -> {
-                require(cleanPass.length in 4..InputSanitizer.MAX_PASSWORD) {
-                    "A senha deve ter entre 4 e ${InputSanitizer.MAX_PASSWORD} caracteres."
+                require(cleanPass.length in 8..InputSanitizer.MAX_PASSWORD) {
+                    "A senha deve ter entre 8 e ${InputSanitizer.MAX_PASSWORD} caracteres."
                 }
                 hashPassword(cleanEmail, cleanPass)
             }
@@ -3174,10 +3216,13 @@ class ProductRepository(
             if (cloud != null) {
                 // Garante publicação sem auto-patrocínio direto; só patrocina se a RPC atómica aprovar no servidor
                 cloud.uploadProduct(entity.copy(isFeatured = false, sponsoredUntil = 0L))
+                val deviceSecret = ensureCloudDeviceSecret(profileSnapshot)
                 val rpcRes = cloud.sponsorProductWithWalletSql(
                     deviceId = profileSnapshot.deviceId,
                     productId = productId,
                     durationHours = sponsorDays * 24,
+                    pinHash = profileSnapshot.pinHash,
+                    deviceSecret = deviceSecret,
                 ).getOrNull()
 
                 when {
@@ -3547,6 +3592,12 @@ class ProductRepository(
     ): Result<Pair<String, String>> {
         val cloud = cloudClient?.takeIf { it.isConfigured }
             ?: return Result.failure(IllegalStateException("Tradução indisponível sem ligação ao Supabase."))
+        val deviceId = sellerProfileDao.getProfileSnapshot()?.deviceId
+            ?: securePrefs?.getOrCreateInstallationActorId()
+            .orEmpty()
+        if (deviceId.isNotBlank()) {
+            cloud.setUserDeviceSession(deviceId, securePrefs?.getDeviceSecret().orEmpty())
+        }
         return cloud.invokeTranslateTextCloud(
             title = title,
             text = text,

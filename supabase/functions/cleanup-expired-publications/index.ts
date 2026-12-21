@@ -26,8 +26,19 @@ function getSecret(name: string): string {
 
 function getSupabaseAdmin() {
   const url = getSecret("SUPABASE_URL").replace(/\/+$/, "");
-  const key = getSecret("SUPABASE_SERVICE_ROLE_KEY") || getSecret("SUPABASE_ANON_KEY");
+  const key = getSecret("SUPABASE_SERVICE_ROLE_KEY");
   return { url, key };
+}
+
+function isAuthorizedCronRequest(req: Request, serviceRoleKey: string): boolean {
+  const cronSecret = getSecret("CRON_SECRET");
+  const authHeader = (req.headers.get("authorization") ?? "").trim();
+  const bearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+  const headerSecret = (req.headers.get("x-cron-secret") ?? "").trim();
+
+  if (serviceRoleKey && bearer === serviceRoleKey) return true;
+  if (cronSecret && (headerSecret === cronSecret || bearer === cronSecret)) return true;
+  return false;
 }
 
 function adminHeaders(key: string): Record<string, string> {
@@ -154,8 +165,15 @@ Deno.serve(async (req: Request) => {
     const { url, key } = getSupabaseAdmin();
     if (!url || !key) {
       return new Response(
-        JSON.stringify({ ok: false, error: "SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY em falta." }),
+        JSON.stringify({ ok: false, error: "Configuração de servidor em falta." }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    if (!isAuthorizedCronRequest(req, key)) {
+      return new Response(
+        JSON.stringify({ ok: false, error: "Não autorizado." }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
 
@@ -298,8 +316,9 @@ Deno.serve(async (req: Request) => {
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   } catch (err) {
+    console.error("[cleanup-expired-publications] erro interno:", err);
     return new Response(
-      JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+      JSON.stringify({ ok: false, error: "Erro interno ao executar limpeza." }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }

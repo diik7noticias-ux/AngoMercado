@@ -31,7 +31,8 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLPeerUnverifiedException
 
 val SUPABASE_PINS = listOf(
-    "sha256/B9zUXavotYYIs217h2OZnCqCTp2vB/2pNC1zDijcIAo="
+    "sha256/B9zUXavotYYIs217h2OZnCqCTp2vB/2pNC1zDijcIAo=",
+    "sha256/kIdp6NNEd8wsugYyyIYFsi1ylMCED3hZbSR8ZFsa/A4="
 )
 
 data class SqlRpcOutcome(
@@ -316,6 +317,7 @@ class SupabaseCloudClient(
     private val client: OkHttpClient by lazy {
         val certificatePinner = CertificatePinner.Builder()
             .add("ihemburcstvgrufrigzo.supabase.co", "sha256/B9zUXavotYYIs217h2OZnCqCTp2vB/2pNC1zDijcIAo=")
+            .add("ihemburcstvgrufrigzo.supabase.co", "sha256/kIdp6NNEd8wsugYyyIYFsi1ylMCED3hZbSR8ZFsa/A4=")
             .build()
 
         val builder = OkHttpClient.Builder()
@@ -348,6 +350,45 @@ class SupabaseCloudClient(
 
     @Volatile
     private var cachedPublicSellersAtMs: Long = 0L
+
+    @Volatile
+    private var sessionAdminEmail: String = ""
+
+    @Volatile
+    private var sessionAdminPasswordHash: String = ""
+
+    @Volatile
+    private var sessionAdminJwt: String = ""
+
+    @Volatile
+    private var sessionDeviceId: String = ""
+
+    @Volatile
+    private var sessionDeviceSecret: String = ""
+
+    fun setAdminSession(email: String, passwordHash: String, jwt: String = "") {
+        sessionAdminEmail = email.trim().lowercase()
+        sessionAdminPasswordHash = passwordHash.trim().lowercase()
+        sessionAdminJwt = jwt.trim()
+    }
+
+    fun clearAdminSession() {
+        sessionAdminEmail = ""
+        sessionAdminPasswordHash = ""
+        sessionAdminJwt = ""
+    }
+
+    fun setUserDeviceSession(deviceId: String, deviceSecret: String = "") {
+        sessionDeviceId = deviceId.trim()
+        if (deviceSecret.isNotBlank()) {
+            sessionDeviceSecret = deviceSecret.trim()
+        }
+    }
+
+    fun clearUserDeviceSession() {
+        sessionDeviceId = ""
+        sessionDeviceSecret = ""
+    }
 
     private fun Request.Builder.withSupabaseHeaders(prefer: String? = null): Request.Builder {
         if (validAnonKey) {
@@ -1455,17 +1496,58 @@ class SupabaseCloudClient(
         }
     }
 
+    suspend fun issueDeviceSecretSql(
+        deviceId: String,
+        pinHash: String = "",
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (!isConfigured || deviceId.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_device_id", deviceId.trim())
+                put("p_pin_hash", pinHash.trim().lowercase())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/issue_device_secret")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) throw IllegalStateException("RPC_NOT_FOUND")
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro ao emitir credencial (${resp.code})")
+                }
+                val json = JSONObject(bodyStr)
+                if (!json.optBoolean("ok", false)) {
+                    throw IllegalStateException(json.optString("error", "Falha ao autenticar dispositivo."))
+                }
+                val secret = json.optString("device_secret").trim()
+                if (secret.isNotBlank()) {
+                    setUserDeviceSession(deviceId, secret)
+                }
+                secret
+            }
+        }
+    }
+
     suspend fun purchasePlanWithWalletSql(
         deviceId: String,
         planType: String,
+        pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<SqlRpcOutcome> = withContext(Dispatchers.IO) {
         if (!isConfigured || deviceId.isBlank()) {
             return@withContext Result.success(SqlRpcOutcome(ok = true))
         }
         runCatching {
+            val effectiveSecret = deviceSecret.ifBlank { sessionDeviceSecret }
             val payload = JSONObject().apply {
                 put("p_device_id", deviceId)
                 put("p_plan_type", planType)
+                if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                if (effectiveSecret.isNotBlank()) put("p_device_secret", effectiveSecret)
             }
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/purchase_plan_with_wallet")
@@ -1490,15 +1572,20 @@ class SupabaseCloudClient(
         deviceId: String,
         productId: String,
         durationHours: Int,
+        pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<SqlRpcOutcome> = withContext(Dispatchers.IO) {
         if (!isConfigured || deviceId.isBlank()) {
             return@withContext Result.success(SqlRpcOutcome(ok = true))
         }
         runCatching {
+            val effectiveSecret = deviceSecret.ifBlank { sessionDeviceSecret }
             val payload = JSONObject().apply {
                 put("p_device_id", deviceId)
                 put("p_product_id", productId)
                 put("p_duration_hours", durationHours)
+                if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                if (effectiveSecret.isNotBlank()) put("p_device_secret", effectiveSecret)
             }
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/sponsor_product_with_wallet")
@@ -2137,14 +2224,19 @@ class SupabaseCloudClient(
         recipientAccount: String,
         amountDt: Long,
         note: String = "",
+        pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<DtTransferCloudResult> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
         runCatching {
+            val effectiveSecret = deviceSecret.ifBlank { sessionDeviceSecret }
             val payload = JSONObject().apply {
                 put("p_sender_device_id", senderDeviceId)
                 put("p_recipient_account", recipientAccount.trim().uppercase())
                 put("p_amount", amountDt)
                 put("p_note", note.trim())
+                if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                if (effectiveSecret.isNotBlank()) put("p_device_secret", effectiveSecret)
             }
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/transfer_dt")
@@ -4182,12 +4274,20 @@ class SupabaseCloudClient(
     private suspend fun postEdgeFunctionWithRetry(
         functionName: String,
         payloadJson: String,
+        extraHeaders: Map<String, String> = emptyMap(),
     ): String {
         val url = "$baseUrl/functions/v1/$functionName"
         fun executeOnce(useFallback: Boolean): String {
-            val req = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(url)
                 .withSupabaseHeaders()
+            if (sessionDeviceId.isNotBlank()) {
+                reqBuilder.header("x-konexao-device-id", sessionDeviceId)
+            }
+            extraHeaders.forEach { (k, v) ->
+                if (v.isNotBlank()) reqBuilder.header(k, v)
+            }
+            val req = reqBuilder
                 .post(payloadJson.toRequestBody(jsonMediaType))
                 .build()
             return edgeFunctionHttpClient(useRotatedHttp1Fallback = useFallback).newCall(req).execute().use { resp ->
@@ -4223,12 +4323,21 @@ class SupabaseCloudClient(
         }
     }
 
+    private fun adminEdgeHeaders(): Map<String, String> =
+        if (sessionAdminJwt.isNotBlank()) mapOf("Authorization" to "Bearer $sessionAdminJwt") else emptyMap()
+
     suspend fun invokePublishDueAgentSlotsCloud(): Result<List<SocialFeedPostEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
             runCatching {
-                val body = JSONObject().put("action", "publish_due_slots").toString()
-                val raw = postEdgeFunctionWithRetry("seed-agents-ai", body)
+                val payload = JSONObject().apply {
+                    put("action", "publish_due_slots")
+                    if (sessionAdminEmail.isNotBlank() && sessionAdminPasswordHash.isNotBlank()) {
+                        put("adminEmail", sessionAdminEmail)
+                        put("adminPasswordHash", sessionAdminPasswordHash)
+                    }
+                }
+                val raw = postEdgeFunctionWithRetry("seed-agents-ai", payload.toString(), adminEdgeHeaders())
                 val root = JSONObject(raw)
                 if (!root.optBoolean("ok", false)) {
                     throw IllegalStateException(root.optString("error", "Falha na Edge Function"))
@@ -4257,8 +4366,12 @@ class SupabaseCloudClient(
                     put("agentId", agentId)
                     put("topic", topic)
                     put("category", category)
+                    if (sessionAdminEmail.isNotBlank() && sessionAdminPasswordHash.isNotBlank()) {
+                        put("adminEmail", sessionAdminEmail)
+                        put("adminPasswordHash", sessionAdminPasswordHash)
+                    }
                 }
-                val raw = postEdgeFunctionWithRetry("seed-agents-ai", payload.toString())
+                val raw = postEdgeFunctionWithRetry("seed-agents-ai", payload.toString(), adminEdgeHeaders())
                 val root = JSONObject(raw)
                 if (!root.optBoolean("ok", false)) {
                     throw IllegalStateException(root.optString("error", "Falha na Edge Function"))
@@ -4275,8 +4388,14 @@ class SupabaseCloudClient(
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
             runCatching {
-                val body = JSONObject().put("action", "test_models").toString()
-                val raw = postEdgeFunctionWithRetry("seed-agents-ai", body)
+                val payload = JSONObject().apply {
+                    put("action", "test_models")
+                    if (sessionAdminEmail.isNotBlank() && sessionAdminPasswordHash.isNotBlank()) {
+                        put("adminEmail", sessionAdminEmail)
+                        put("adminPasswordHash", sessionAdminPasswordHash)
+                    }
+                }
+                val raw = postEdgeFunctionWithRetry("seed-agents-ai", payload.toString(), adminEdgeHeaders())
                 val root = JSONObject(raw)
                 if (!root.optBoolean("ok", false)) {
                     throw IllegalStateException(root.optString("error", "Erro ao testar chaves no Supabase"))
@@ -4689,68 +4808,49 @@ class SupabaseCloudClient(
             return@withContext Result.failure(IllegalStateException("Supabase não configurado neste dispositivo."))
         }
         val cleanUrl = downloadUrl.trim()
-            .takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            .takeIf { it.startsWith("https://", ignoreCase = true) }
             ?: "https://bit.ly/KonexaoOficial"
         val now = System.currentTimeMillis()
         runCatching {
-            if (adminEmail.isNotBlank() && adminPasswordHash.isNotBlank()) {
-                val rpcPayload = JSONObject().apply {
-                    put("p_admin_email", adminEmail.trim())
-                    put("p_admin_password_hash", adminPasswordHash.trim())
-                    put("p_force_update", forceUpdate)
-                    put("p_download_url", cleanUrl)
-                }
-                val rpcReq = Request.Builder()
-                    .url("$baseUrl/rest/v1/rpc/set_app_force_update")
-                    .withSupabaseHeaders()
-                    .post(rpcPayload.toString().toRequestBody(jsonMediaType))
-                    .build()
-                val rpcResult = client.newCall(rpcReq).execute().use { resp ->
-                    if (resp.code == 404) {
-                        null
-                    } else {
-                        val body = resp.body?.string().orEmpty()
-                        if (!resp.isSuccessful) {
-                            throw IllegalStateException("Erro ao atualizar app_settings (${resp.code}): ${body.take(120)}")
-                        }
-                        val root = JSONObject(body.ifBlank { "{}" })
-                        if (root.has("ok") && !root.optBoolean("ok", true)) {
-                            throw IllegalStateException(root.optString("error", "Sem permissão para alterar app_settings."))
-                        }
-                        AppSettingsInfo(
-                            forceUpdate = root.optBoolean("force_update", forceUpdate),
-                            downloadUrl = root.optString("download_url").trim().ifBlank { cleanUrl },
-                            updatedAt = root.optLong("updated_at", now),
-                        )
-                    }
-                }
-                if (rpcResult != null) return@runCatching rpcResult
+            val hasAdminCreds = adminEmail.isNotBlank() && adminPasswordHash.isNotBlank()
+            if (!hasAdminCreds && sessionAdminJwt.isBlank()) {
+                throw IllegalStateException("Sessão de administrador necessária para alterar atualização forçada.")
             }
-
-            // Fallback direto na tabela app_settings (id = 1)
-            val upsertBody = JSONObject().apply {
-                put("id", 1)
-                put("force_update", forceUpdate)
-                put("download_url", cleanUrl)
-                put("updated_at", now)
+            val rpcPayload = JSONObject().apply {
+                put("p_admin_email", adminEmail.trim())
+                put("p_admin_password_hash", adminPasswordHash.trim())
+                put("p_force_update", forceUpdate)
+                put("p_download_url", cleanUrl)
             }
-            val upsertReq = Request.Builder()
-                .url("$baseUrl/rest/v1/app_settings?on_conflict=id")
+            val rpcReqBuilder = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/set_app_force_update")
                 .withSupabaseHeaders()
-                .header("Prefer", "resolution=merge-duplicates,return=representation")
-                .post(upsertBody.toString().toRequestBody(jsonMediaType))
-                .build()
-            client.newCall(upsertReq).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    val errBody = resp.body?.string().orEmpty()
-                    throw IllegalStateException("Erro ao atualizar app_settings (${resp.code}): ${errBody.take(120)}")
-                }
+            if (sessionAdminJwt.isNotBlank()) {
+                rpcReqBuilder.header("Authorization", "Bearer $sessionAdminJwt")
             }
-            AppSettingsInfo(
-                forceUpdate = forceUpdate,
-                downloadUrl = cleanUrl,
-                updatedAt = now,
-            )
+            val rpcReq = rpcReqBuilder
+                .post(rpcPayload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(rpcReq).execute().use { resp ->
+                if (resp.code == 404) {
+                    throw IllegalStateException("Função segura set_app_force_update ausente no Supabase. Execute o SQL de blindagem.")
+                }
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro ao atualizar app_settings (${resp.code}): ${body.take(120)}")
+                }
+                val root = JSONObject(body.ifBlank { "{}" })
+                if (root.has("ok") && !root.optBoolean("ok", true)) {
+                    throw IllegalStateException(root.optString("error", "Sem permissão para alterar app_settings."))
+                }
+                AppSettingsInfo(
+                    forceUpdate = root.optBoolean("force_update", forceUpdate),
+                    downloadUrl = root.optString("download_url").trim()
+                        .takeIf { it.startsWith("https://", ignoreCase = true) }
+                        ?: cleanUrl,
+                    updatedAt = root.optLong("updated_at", now),
+                )
+            }
         }
     }
 

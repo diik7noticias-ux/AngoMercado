@@ -137,6 +137,17 @@ object FilebinUploadHelper {
         onProgress = onProgress,
     )
 
+    internal fun isAllowedDownloadUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.startsWith("https://", ignoreCase = true)) return true
+        if (trimmed.startsWith("http://127.0.0.1", ignoreCase = true) ||
+            trimmed.startsWith("http://localhost", ignoreCase = true)
+        ) {
+            return true
+        }
+        return false
+    }
+
     internal fun downloadFileWithRetryInternal(
         url: String,
         destFile: File,
@@ -145,6 +156,11 @@ object FilebinUploadHelper {
         client: OkHttpClient = httpClient,
         onProgress: (Float) -> Unit = {},
     ): Result<File> {
+        if (!isAllowedDownloadUrl(url)) {
+            return Result.failure(
+                SecurityException("Link de transferência inseguro (apenas HTTPS permitido)."),
+            )
+        }
         if (isDangerousFile(expectedFileName, expectedMimeType)) {
             return Result.failure(
                 SecurityException("Ficheiro bloqueado por segurança (extensão não permitida)."),
@@ -217,6 +233,7 @@ object FilebinUploadHelper {
             }
 
             if (isDangerousFile(expectedFileName, expectedMimeType) ||
+                hasExecutableMagicBytes(tempFile) ||
                 containsDangerousZipContent(tempFile, expectedFileName)
             ) {
                 tempFile.delete()
@@ -250,9 +267,31 @@ object FilebinUploadHelper {
         return false
     }
 
+    internal fun hasExecutableMagicBytes(file: File): Boolean {
+        if (!file.exists() || !file.isFile || file.length() < 4L) return false
+        return try {
+            val header = ByteArray(4)
+            val read = FileInputStream(file).use { it.read(header) }
+            if (read < 4) return false
+            val isPeMz = header[0] == 0x4D.toByte() && header[1] == 0x5A.toByte()
+            val isElf = header[0] == 0x7F.toByte() &&
+                header[1] == 0x45.toByte() &&
+                header[2] == 0x4C.toByte() &&
+                header[3] == 0x46.toByte()
+            val isDex = header[0] == 0x64.toByte() &&
+                header[1] == 0x65.toByte() &&
+                header[2] == 0x78.toByte() &&
+                header[3] == 0x0A.toByte()
+            isPeMz || isElf || isDex
+        } catch (_: Exception) {
+            true
+        }
+    }
+
     /**
      * Inspeciona os nomes internos de um ficheiro .zip (sem extrair para o disco)
      * para bloquear executáveis escondidos (.exe, .apk, .bat).
+     * Fail-closed: ficheiros .zip ilegíveis ou corrompidos são bloqueados.
      */
     fun containsDangerousZipContent(file: File, displayName: String = file.name): Boolean {
         val ext = displayName.trim().lowercase().substringAfterLast('.', "")
@@ -272,7 +311,7 @@ object FilebinUploadHelper {
             }
             false
         } catch (_: Exception) {
-            false
+            true
         }
     }
 
@@ -520,7 +559,10 @@ object FilebinUploadHelper {
             postToMain { onError("O ficheiro está vazio (0 bytes) e não pode ser enviado.") }
             return
         }
-        if (isDangerousFile(file.name, mimeType) || containsDangerousZipContent(file, file.name)) {
+        if (isDangerousFile(file.name, mimeType) ||
+            hasExecutableMagicBytes(file) ||
+            containsDangerousZipContent(file, file.name)
+        ) {
             postToMain { onError("Por segurança, ficheiros .exe, .apk e .bat (mesmo dentro de .zip) são bloqueados.") }
             return
         }

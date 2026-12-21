@@ -26,8 +26,7 @@ object SecurityUtils {
                 || Build.PRODUCT.contains("sdk_gphone")
                 || Build.PRODUCT.contains("emulator")
                 || Build.PRODUCT.contains("simulator")
-                || Build.FINGERPRINT.contains("vbox")
-                || Build.FINGERPRINT.contains("test-keys"))
+                || Build.FINGERPRINT.contains("vbox"))
     }
 
     /**

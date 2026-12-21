@@ -459,7 +459,7 @@ class SupabaseRealtimeManager(
                     forceUpdate = recordObj.optBoolean("force_update", false),
                     downloadUrl = recordObj.optString("download_url")
                         .trim()
-                        .takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                        .takeIf { it.startsWith("https://", ignoreCase = true) }
                         ?: "https://bit.ly/KonexaoOficial",
                     updatedAt = recordObj.optLong("updated_at", System.currentTimeMillis()),
                 )
