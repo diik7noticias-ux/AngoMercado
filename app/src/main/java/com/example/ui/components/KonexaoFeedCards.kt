@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.AddReaction
+import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.BarChart
@@ -79,6 +80,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Share
@@ -522,6 +524,525 @@ private fun MosaicTile(
     }
 }
 
+private sealed interface FeedMosaicItem {
+    data class Photo(val filename: String, val photoIndex: Int) : FeedMosaicItem
+    data class LegacyVideo(val filename: String, val thumbnailPath: String) : FeedMosaicItem
+    data class Attachment(
+        val attachment: PublishFileAttachment,
+        val mediaType: SmartMediaType,
+    ) : FeedMosaicItem
+}
+
+/**
+ * Mosaico unificado de fotos + vídeos + anexos:
+ * - Se existir qualquer vídeo (local ou anexo externo), o primeiro vídeo assume sempre
+ *   o espaço principal à esquerda (82%).
+ * - Todos os restantes ficheiros (2.º/3.º vídeo, fotos, áudios, documentos) ficam
+ *   empilhados na coluna lateral à direita (18%), estritamente limitados à altura principal.
+ * - Se não houver fotos nem vídeos, apresenta os áudios/documentos em cartão normal.
+ */
+@Composable
+private fun KonexaoUnifiedMediaMosaic(
+    filenames: List<String>,
+    attachments: List<PublishFileAttachment>,
+    repository: ProductRepository,
+    contentDescription: String,
+    accentColor: Color,
+    isProductVideo: Boolean = false,
+    productThumbnailPath: String = "",
+    onImageClick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    mainOverlayContent: (@Composable BoxScope.() -> Unit)? = null,
+) {
+    val orderedItems = remember(filenames, attachments, isProductVideo, productThumbnailPath) {
+        val raw = mutableListOf<FeedMosaicItem>()
+        if (isProductVideo && filenames.isNotEmpty()) {
+            raw.add(FeedMosaicItem.LegacyVideo(filenames.first(), productThumbnailPath))
+            filenames.drop(1).forEachIndexed { offset, fn ->
+                raw.add(FeedMosaicItem.Photo(fn, offset + 1))
+            }
+        } else {
+            filenames.forEachIndexed { idx, fn ->
+                raw.add(FeedMosaicItem.Photo(fn, idx))
+            }
+        }
+        attachments.forEach { att ->
+            raw.add(
+                FeedMosaicItem.Attachment(
+                    attachment = att,
+                    mediaType = detectSmartMediaType(att.fileName, att.mimeType),
+                ),
+            )
+        }
+        val firstVideoIdx = raw.indexOfFirst {
+            it is FeedMosaicItem.LegacyVideo ||
+                (it is FeedMosaicItem.Attachment && it.mediaType == SmartMediaType.VIDEO)
+        }
+        if (firstVideoIdx > 0) {
+            val promoted = raw.removeAt(firstVideoIdx)
+            raw.add(0, promoted)
+        }
+        raw
+    }
+
+    if (orderedItems.isEmpty()) return
+
+    var previewAttachment by remember { mutableStateOf<PublishFileAttachment?>(null) }
+    var showOverflowDialog by remember { mutableStateOf(false) }
+
+    if (previewAttachment != null) {
+        val att = previewAttachment!!
+        Dialog(
+            onDismissRequest = { previewAttachment = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = att.fileName.ifBlank { "Ficheiro" },
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { previewAttachment = null }) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Fechar pré-visualização",
+                            )
+                        }
+                    }
+                    PublishAttachmentFeedCard(
+                        attachment = att,
+                        accentColor = accentColor,
+                        repository = repository,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+
+    if (showOverflowDialog) {
+        val overflowItems = orderedItems.drop(3)
+        Dialog(
+            onDismissRequest = { showOverflowDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(480.dp)
+                    .padding(horizontal = 16.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Mais ficheiros (${overflowItems.size})",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        )
+                        IconButton(onClick = { showOverflowDialog = false }) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Fechar lista de ficheiros",
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        overflowItems.forEach { item ->
+                            when (item) {
+                                is FeedMosaicItem.Photo -> {
+                                    MosaicTile(
+                                        filename = item.filename,
+                                        repository = repository,
+                                        contentDescription = contentDescription,
+                                        onClick = {
+                                            showOverflowDialog = false
+                                            onImageClick(item.photoIndex)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(180.dp),
+                                    )
+                                }
+                                is FeedMosaicItem.LegacyVideo -> {
+                                    SmartMediaView(
+                                        mediaUrlOrFilename = item.filename,
+                                        repository = repository,
+                                        thumbnailPath = item.thumbnailPath,
+                                        mimeType = "video/mp4",
+                                        displayFileName = contentDescription.ifBlank { "Vídeo Konexão" },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                is FeedMosaicItem.Attachment -> {
+                                    PublishAttachmentFeedCard(
+                                        attachment = item.attachment,
+                                        accentColor = accentColor,
+                                        repository = repository,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val first = orderedItems.first()
+    val hasVisualMain = first is FeedMosaicItem.Photo ||
+        first is FeedMosaicItem.LegacyVideo ||
+        (first is FeedMosaicItem.Attachment && first.mediaType == SmartMediaType.VIDEO)
+
+    if (!hasVisualMain) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            orderedItems.forEach { item ->
+                if (item is FeedMosaicItem.Attachment) {
+                    PublishAttachmentFeedCard(
+                        attachment = item.attachment,
+                        accentColor = accentColor,
+                        repository = repository,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    val mosaicModifier = modifier
+        .fillMaxWidth()
+        .padding(horizontal = 6.dp)
+        .clip(RoundedCornerShape(12.dp))
+
+    val handleLateralClick: (FeedMosaicItem) -> Unit = { item ->
+        when (item) {
+            is FeedMosaicItem.Photo -> onImageClick(item.photoIndex)
+            is FeedMosaicItem.Attachment -> previewAttachment = item.attachment
+            is FeedMosaicItem.LegacyVideo -> Unit
+        }
+    }
+
+    val isMainVideo = first is FeedMosaicItem.LegacyVideo ||
+        (first is FeedMosaicItem.Attachment && first.mediaType == SmartMediaType.VIDEO)
+
+    val containerHeight = when (orderedItems.size) {
+        1 -> if (isMainVideo) 225.dp else 220.dp
+        2 -> if (isMainVideo) 225.dp else 220.dp
+        3 -> 225.dp
+        else -> 235.dp
+    }
+
+    val renderMainSlot: @Composable (Modifier) -> Unit = { slotMod ->
+        when (first) {
+            is FeedMosaicItem.Photo -> {
+                MainMediaSlot(
+                    filename = first.filename,
+                    repository = repository,
+                    contentDescription = contentDescription,
+                    isVideo = false,
+                    thumbnailPath = "",
+                    onClick = { onImageClick(first.photoIndex) },
+                    modifier = slotMod,
+                    mainOverlayContent = mainOverlayContent,
+                )
+            }
+            is FeedMosaicItem.LegacyVideo -> {
+                MainMediaSlot(
+                    filename = first.filename,
+                    repository = repository,
+                    contentDescription = contentDescription,
+                    isVideo = true,
+                    thumbnailPath = first.thumbnailPath,
+                    onClick = {},
+                    modifier = slotMod,
+                    mainOverlayContent = mainOverlayContent,
+                )
+            }
+            is FeedMosaicItem.Attachment -> {
+                Box(modifier = slotMod) {
+                    SmartMediaView(
+                        mediaUrlOrFilename = first.attachment.url,
+                        repository = repository,
+                        thumbnailPath = first.attachment.thumbnailUrl,
+                        mimeType = first.attachment.mimeType,
+                        displayFileName = first.attachment.fileName,
+                        fillContainerHeight = true,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("publish_attachment_card"),
+                    )
+                    mainOverlayContent?.invoke(this)
+                }
+            }
+        }
+    }
+
+    if (orderedItems.size == 1) {
+        Box(modifier = mosaicModifier.height(containerHeight)) {
+            renderMainSlot(Modifier.fillMaxSize())
+        }
+    } else {
+        val sideItems = orderedItems.drop(1).take(3)
+        val extraCount = (orderedItems.size - 4).coerceAtLeast(0)
+        Row(
+            modifier = mosaicModifier.height(containerHeight),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            renderMainSlot(
+                Modifier
+                    .weight(0.82f)
+                    .fillMaxHeight(),
+            )
+            Column(
+                modifier = Modifier
+                    .weight(0.18f)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                sideItems.forEachIndexed { idx, item ->
+                    val showMoreBadge = idx == sideItems.lastIndex && extraCount > 0
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    ) {
+                        LateralMosaicTile(
+                            item = item,
+                            repository = repository,
+                            contentDescription = contentDescription,
+                            onClick = {
+                                if (showMoreBadge) showOverflowDialog = true else handleLateralClick(item)
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (showMoreBadge) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.Black.copy(alpha = 0.55f))
+                                    .clickable { showOverflowDialog = true },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "+$extraCount",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LateralMosaicTile(
+    item: FeedMosaicItem,
+    repository: ProductRepository,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when (item) {
+        is FeedMosaicItem.Photo -> {
+            MosaicTile(
+                filename = item.filename,
+                repository = repository,
+                contentDescription = contentDescription,
+                onClick = onClick,
+                modifier = modifier,
+            )
+        }
+        is FeedMosaicItem.LegacyVideo -> {
+            LateralThumbnailBox(
+                thumbPath = item.thumbnailPath,
+                repository = repository,
+                isVideo = true,
+                label = "Vídeo",
+                onClick = onClick,
+                modifier = modifier,
+            )
+        }
+        is FeedMosaicItem.Attachment -> {
+            when (item.mediaType) {
+                SmartMediaType.VIDEO -> {
+                    LateralThumbnailBox(
+                        thumbPath = item.attachment.thumbnailUrl,
+                        repository = repository,
+                        isVideo = true,
+                        label = "Vídeo",
+                        onClick = onClick,
+                        modifier = modifier,
+                    )
+                }
+                SmartMediaType.PHOTO -> {
+                    val photoData = item.attachment.thumbnailUrl.ifBlank { item.attachment.url }
+                    MosaicTile(
+                        filename = photoData,
+                        repository = repository,
+                        contentDescription = item.attachment.fileName.ifBlank { contentDescription },
+                        onClick = onClick,
+                        modifier = modifier,
+                    )
+                }
+                SmartMediaType.AUDIO -> {
+                    LateralIconBox(
+                        icon = Icons.Outlined.AudioFile,
+                        label = "Áudio",
+                        onClick = onClick,
+                        modifier = modifier,
+                    )
+                }
+                else -> {
+                    LateralIconBox(
+                        icon = Icons.Outlined.Description,
+                        label = "Doc",
+                        onClick = onClick,
+                        modifier = modifier,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LateralThumbnailBox(
+    thumbPath: String,
+    repository: ProductRepository,
+    isVideo: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val isHttp = thumbPath.startsWith("http://") || thumbPath.startsWith("https://")
+    val file = remember(thumbPath, isHttp) {
+        if (thumbPath.isBlank() || isHttp) null else repository.resolveMediaFile(thumbPath)?.takeIf { it.exists() }
+    }
+    val modelData: Any? = if (thumbPath.isBlank()) null else if (isHttp) thumbPath else file
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF1A1C24))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (modelData != null) {
+            AsyncImage(
+                model = ImageRequest.Builder(context).data(modelData).crossfade(true).build(),
+                contentDescription = label,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.35f)),
+            )
+        }
+        if (isVideo) {
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.65f),
+                modifier = Modifier.size(28.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        imageVector = Icons.Outlined.PlayArrow,
+                        contentDescription = label,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LateralIconBox(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(2.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 /**
  * Cartão do Mercado (base visual clássica + mosaico de fotos):
  * - Cabeçalho: Avatar + Nome (toque abre Perfil do Autor) | Categoria/Destaque | Localização + Alcances/Horas
@@ -561,9 +1082,9 @@ fun ProductSocialCard(
         PublishAttachmentCodec.extract(product.description)
     }
     val attachments = parsedDescription.attachments
-    val firstAttachmentIsVideo = remember(attachments) {
-        val first = attachments.firstOrNull()
-        first != null && detectSmartMediaType(first.fileName, first.mimeType) == SmartMediaType.VIDEO
+    val hasAnyVideo = remember(product.mediaType, filenames, attachments) {
+        (product.mediaTypeEnum() == ProductMediaType.VIDEO && filenames.isNotEmpty()) ||
+            attachments.any { detectSmartMediaType(it.fileName, it.mimeType) == SmartMediaType.VIDEO }
     }
     val isSponsored = product.isSponsorActive()
     val isExpired = product.isExpired()
@@ -994,49 +1515,17 @@ fun ProductSocialCard(
             }
 
             if (filenames.isNotEmpty() || attachments.isNotEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (filenames.isNotEmpty()) {
-                        KonexaoPhotoMosaic(
-                            filenames = filenames,
-                            repository = repository,
-                            contentDescription = product.title,
-                            isVideo = product.mediaTypeEnum() == ProductMediaType.VIDEO,
-                            thumbnailPath = product.thumbnailPath,
-                            onImageClick = { idx -> fullScreenIndex = idx },
-                            mainOverlayContent = mainMediaOverlay,
-                        )
-                    }
-                    attachments.forEachIndexed { idx, attachment ->
-                        if (filenames.isEmpty() && idx == 0 && firstAttachmentIsVideo) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 6.dp)
-                                    .clip(RoundedCornerShape(12.dp)),
-                            ) {
-                                PublishAttachmentFeedCard(
-                                    attachment = attachment,
-                                    accentColor = warmGoldBorder,
-                                    repository = repository,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                mainMediaOverlay()
-                            }
-                        } else {
-                            PublishAttachmentFeedCard(
-                                attachment = attachment,
-                                accentColor = warmGoldBorder,
-                                repository = repository,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 6.dp),
-                            )
-                        }
-                    }
-                }
+                KonexaoUnifiedMediaMosaic(
+                    filenames = filenames,
+                    attachments = attachments,
+                    repository = repository,
+                    contentDescription = product.title,
+                    accentColor = warmGoldBorder,
+                    isProductVideo = product.mediaTypeEnum() == ProductMediaType.VIDEO,
+                    productThumbnailPath = product.thumbnailPath,
+                    onImageClick = { idx -> fullScreenIndex = idx },
+                    mainOverlayContent = mainMediaOverlay,
+                )
             }
 
             // 3. Título, fallback sem imagem principal e Descrição (tocar no título ou no texto expande a descrição)
@@ -1046,7 +1535,7 @@ fun ProductSocialCard(
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (filenames.isEmpty() && !firstAttachmentIsVideo) {
+                if (filenames.isEmpty() && !hasAnyVideo) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1256,7 +1745,7 @@ fun ProductSocialCard(
                                 if (showMoreMenu) {
                                     showMoreMenu = false
                                     lastMoreMenuDismissMs = now
-                                } else if (now - lastMoreMenuDismissMs > 250L) {
+                                } else if (now - lastMoreMenuDismissMs > 80L) {
                                     showMoreMenu = true
                                 }
                             }
@@ -1448,9 +1937,8 @@ fun UnifiedSocialCard(
         PublishAttachmentCodec.extract(post.description)
     }
     val attachments = parsedDescription.attachments
-    val firstAttachmentIsVideo = remember(attachments) {
-        val first = attachments.firstOrNull()
-        first != null && detectSmartMediaType(first.fileName, first.mimeType) == SmartMediaType.VIDEO
+    val hasAnyVideo = remember(attachments) {
+        attachments.any { detectSmartMediaType(it.fileName, it.mimeType) == SmartMediaType.VIDEO }
     }
     val isMundo = post.feedType == FeedType.MUNDO
     val isSponsored = post.isSponsorActive()
@@ -1711,6 +2199,21 @@ fun UnifiedSocialCard(
                                         )
                                     }
                                 }
+                            } else if (post.syncStatus == "FAILED") {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                                ) {
+                                    Text(
+                                        text = "Falhou",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                        ),
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
                             }
 
                             Surface(
@@ -1859,49 +2362,17 @@ fun UnifiedSocialCard(
                 }
             }
 
-            // 2. Mosaico de Fotos / Cartão SmartMedia no lugar da imagem principal
+            // 2. Mosaico unificado de Fotos / Vídeos / Anexos (vídeo sempre no espaço principal)
             if (filenames.isNotEmpty() || attachments.isNotEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (filenames.isNotEmpty()) {
-                        KonexaoPhotoMosaic(
-                            filenames = filenames,
-                            repository = repository,
-                            contentDescription = post.title,
-                            onImageClick = { idx -> fullScreenIndex = idx },
-                            mainOverlayContent = postMainOverlay,
-                        )
-                    }
-                    attachments.forEachIndexed { idx, attachment ->
-                        if (filenames.isEmpty() && idx == 0 && firstAttachmentIsVideo) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 6.dp)
-                                    .clip(RoundedCornerShape(12.dp)),
-                            ) {
-                                PublishAttachmentFeedCard(
-                                    attachment = attachment,
-                                    accentColor = MaterialTheme.colorScheme.primary,
-                                    repository = repository,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                postMainOverlay()
-                            }
-                        } else {
-                            PublishAttachmentFeedCard(
-                                attachment = attachment,
-                                accentColor = MaterialTheme.colorScheme.primary,
-                                repository = repository,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 6.dp),
-                            )
-                        }
-                    }
-                }
+                KonexaoUnifiedMediaMosaic(
+                    filenames = filenames,
+                    attachments = attachments,
+                    repository = repository,
+                    contentDescription = post.title,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    onImageClick = { idx -> fullScreenIndex = idx },
+                    mainOverlayContent = postMainOverlay,
+                )
             }
 
             // 3. Texto livre expansível (sem cabeçalho de título nos posts sociais)
@@ -1911,7 +2382,7 @@ fun UnifiedSocialCard(
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                if (filenames.isEmpty() && !firstAttachmentIsVideo) {
+                if (filenames.isEmpty() && !hasAnyVideo) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2036,7 +2507,7 @@ fun UnifiedSocialCard(
                                 if (showMoreMenu) {
                                     showMoreMenu = false
                                     lastMoreMenuDismissMs = now
-                                } else if (now - lastMoreMenuDismissMs > 250L) {
+                                } else if (now - lastMoreMenuDismissMs > 80L) {
                                     showMoreMenu = true
                                 }
                             }
@@ -2223,7 +2694,7 @@ private fun KonexaoCardReactionTrigger(
                 if (showEmojiPicker) {
                     showEmojiPicker = false
                     lastDismissMs = now
-                } else if (now - lastDismissMs > 250L) {
+                } else if (now - lastDismissMs > 80L) {
                     showEmojiPicker = true
                 }
             },
@@ -2320,10 +2791,7 @@ private fun KonexaoCardReactionTrigger(
                         ReactionEmojis.all.forEach { emoji ->
                             val count = reactionCounts[emoji] ?: 0
                             val isSelected = userReactionEmoji == emoji
-                            val scale by animateFloatAsState(
-                                targetValue = if (isSelected) 1.2f else 1f,
-                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-                            )
+                            val scale = if (isSelected) 1.08f else 1f
                             Surface(
                                 onClick = {
                                     showEmojiPicker = false

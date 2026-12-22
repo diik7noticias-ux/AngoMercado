@@ -410,6 +410,7 @@ fun PublishScreen(
         FilebinUploadHelper.uploadToFilebin(
             file = picked.file,
             mimeType = picked.mimeType,
+            authorName = sellerProfile?.name.orEmpty(),
             onProgress = { progress -> filebinUploadProgress = progress * if (localCoverFile != null) 0.9f else 1f },
             onSuccess = { finalUrl ->
                 runCatching { picked.file.delete() }
@@ -417,6 +418,7 @@ fun PublishScreen(
                     FilebinUploadHelper.uploadToFilebin(
                         file = localCoverFile,
                         mimeType = "image/jpeg",
+                        authorName = sellerProfile?.name.orEmpty(),
                         onProgress = { coverProg ->
                             filebinUploadProgress = 0.9f + (coverProg * 0.1f)
                         },

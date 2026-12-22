@@ -30,10 +30,19 @@ class UploadPostWorker(
                 container.database.socialFeedPostDao().updateSyncStatus(post.id, "SYNCED")
                 Result.success()
             } else {
-                Result.retry()
+                val errMsg = cloudResult.exceptionOrNull()?.message.orEmpty()
+                android.util.Log.w("UploadPostWorker", "Falha no envio do post ${post.id}: $errMsg")
+                val isPermanentClientError = Regex("HTTP\\s+4(?!08|29)\\d\\d").containsMatchIn(errMsg)
+                if (isPermanentClientError || runAttemptCount >= 5) {
+                    container.database.socialFeedPostDao().updateSyncStatus(post.id, "FAILED")
+                    Result.failure()
+                } else {
+                    Result.retry()
+                }
             }
         } catch (e: Exception) {
-            Result.retry()
+            android.util.Log.w("UploadPostWorker", "Exceção no envio do post ${post.id}: ${e.message}")
+            if (runAttemptCount >= 5) Result.failure() else Result.retry()
         }
     }
 }

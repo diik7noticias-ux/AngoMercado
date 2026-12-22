@@ -3618,9 +3618,9 @@ class SupabaseCloudClient(
                     .withSupabaseHeaders("resolution=merge-duplicates")
                     .post(buildPayload(true).toString().toRequestBody(jsonMediaType))
                     .build()
-                val firstCode = client.newCall(req).execute().use { resp ->
+                val (firstCode, firstBody) = client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) return@runCatching
-                    resp.code
+                    resp.code to resp.body?.string().orEmpty()
                 }
                 if (firstCode == 400 || firstCode == 404) {
                     val fallbackReq = Request.Builder()
@@ -3629,10 +3629,16 @@ class SupabaseCloudClient(
                         .post(buildPayload(false).toString().toRequestBody(jsonMediaType))
                         .build()
                     client.newCall(fallbackReq).execute().use { resp ->
-                        if (!resp.isSuccessful) throw IllegalStateException("Erro post social (${resp.code})")
+                        if (!resp.isSuccessful) {
+                            val errBody = resp.body?.string().orEmpty().take(180).trim()
+                            val detail = if (errBody.isNotBlank()) ": $errBody" else ""
+                            throw IllegalStateException("Erro post social (HTTP ${resp.code})$detail")
+                        }
                     }
                 } else {
-                    throw IllegalStateException("Erro post social ($firstCode)")
+                    val snippet = firstBody.take(180).trim()
+                    val detail = if (snippet.isNotBlank()) ": $snippet" else ""
+                    throw IllegalStateException("Erro post social (HTTP $firstCode)$detail")
                 }
             }
         }

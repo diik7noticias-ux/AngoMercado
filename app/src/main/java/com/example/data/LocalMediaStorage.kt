@@ -83,11 +83,11 @@ class LocalMediaStorage(private val context: Context) {
             uris.take(5).forEachIndexed { index, uri ->
                 val filename = "img_${productId}_${index}.jpg"
                 val destFile = File(mediaDir, filename)
-                val bitmap = decodeScaledBitmap(uri, maxDim = 1440)
+                val bitmap = decodeScaledBitmap(uri, maxDim = 1080)
                     ?: throw IllegalStateException("Não foi possível ler uma das fotos selecionadas.")
                 try {
                     FileOutputStream(destFile).use { out ->
-                        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 75, out)
                     }
                 } finally {
                     bitmap.recycle()
@@ -125,11 +125,11 @@ class LocalMediaStorage(private val context: Context) {
     suspend fun saveDocumentImage(prefix: String, uri: Uri): String = withContext(Dispatchers.IO) {
         val filename = "${prefix}_${System.currentTimeMillis()}.jpg"
         val destFile = File(mediaDir, filename)
-        val bitmap = decodeScaledBitmap(uri, maxDim = 1440)
+        val bitmap = decodeScaledBitmap(uri, maxDim = 1080)
             ?: throw IllegalStateException("Não foi possível ler a imagem selecionada.")
         try {
             FileOutputStream(destFile).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 75, out)
             }
         } finally {
             bitmap.recycle()

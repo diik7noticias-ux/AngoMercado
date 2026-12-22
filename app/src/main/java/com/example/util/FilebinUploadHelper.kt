@@ -18,6 +18,9 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.URLEncoder
+import java.text.Normalizer
+import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -39,6 +42,8 @@ object FilebinUploadHelper {
     private const val TEMP_SH_UPLOAD_URL = "https://temp.sh/upload"
     private const val POMF2_MAX_FILE_BYTES = 1024L * 1024L * 1024L // 1 GiB
     private const val CHUNK_SIZE_BYTES = 8 * 1024 // 8KB
+    private const val BROWSER_USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
     internal data class UploadEndpoints(
         val filebinBaseUrl: String = FILEBIN_BASE_URL,
@@ -95,8 +100,8 @@ object FilebinUploadHelper {
             .followRedirects(true)
             .followSslRedirects(true)
             .connectTimeout(25, TimeUnit.SECONDS)
-            .writeTimeout(120, TimeUnit.SECONDS)
-            .readTimeout(45, TimeUnit.SECONDS)
+            .writeTimeout(180, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
             .build()
     }
 
@@ -340,18 +345,78 @@ object FilebinUploadHelper {
     }
 
     /**
-     * Normaliza o nome do ficheiro para envio seguro.
+     * Normaliza o nome do ficheiro para envio seguro preservando sempre a extensão.
      */
     fun sanitizeUploadFilename(rawFilename: String): String {
-        val base = rawFilename
+        val cleaned = rawFilename
             .trim()
             .substringAfterLast('/')
             .substringAfterLast('\\')
+            .substringBefore('?')
+            .substringBefore('#')
+        val normalized = Normalizer.normalize(cleaned, Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
             .replace(Regex("[\\r\\n\\t]+"), "_")
             .replace(Regex("\\s+"), "_")
             .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .replace(Regex("_+"), "_")
+            .trim('_', '.')
+
+        if (normalized.isBlank()) {
+            return "ficheiro_${System.currentTimeMillis()}"
+        }
+
+        val dotIdx = normalized.lastIndexOf('.')
+        return if (dotIdx > 0 && dotIdx < normalized.length - 1) {
+            val rawExt = normalized.substring(dotIdx + 1).lowercase(Locale.ROOT)
+                .replace(Regex("[^a-z0-9]"), "")
+                .take(10)
+            val extSuffix = if (rawExt.isNotBlank()) ".$rawExt" else ""
+            val maxBaseLen = (100 - extSuffix.length).coerceAtLeast(8)
+            val base = normalized.substring(0, dotIdx).trim('_', '.').take(maxBaseLen).ifBlank { "ficheiro" }
+            "$base$extSuffix"
+        } else {
+            normalized.take(100)
+        }
+    }
+
+    /**
+     * Gera um nome canónico curto e limpo para envio externo (ex.: `kx_daniel_1734864000_a1b2.mp4`),
+     * preservando sempre a extensão original e evitando rejeições por caracteres especiais ou tamanho.
+     */
+    internal fun buildCanonicalUploadFilename(rawFilename: String, authorName: String = ""): String {
+        val sanitized = sanitizeUploadFilename(rawFilename)
+        val ext = sanitized.substringAfterLast('.', "")
+            .takeIf { sanitized.contains('.') && it.length in 1..10 }
+            ?.lowercase(Locale.ROOT)
+            ?.replace(Regex("[^a-z0-9]"), "")
+            .orEmpty()
+        val extSuffix = if (ext.isNotBlank()) ".$ext" else ""
+
+        val authorSlug = Normalizer.normalize(authorName.trim(), Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase(Locale.ROOT)
+            .replace(Regex("[^a-z0-9]+"), "_")
             .trim('_')
-        return base.ifBlank { "ficheiro_${System.currentTimeMillis()}" }.take(100)
+            .take(16)
+            .ifBlank { "user" }
+
+        val timestamp = System.currentTimeMillis() / 1000L
+        val shortId = UUID.randomUUID().toString().replace("-", "").take(4).lowercase(Locale.ROOT)
+        val core = "kx_${authorSlug}_${timestamp}_$shortId"
+        val maxCoreLen = (64 - extSuffix.length).coerceAtLeast(16)
+        return "${core.take(maxCoreLen)}$extSuffix"
+    }
+
+    private fun extractSanitizedErrorSnippet(responseBody: String): String {
+        val trimmed = responseBody.trim()
+        if (trimmed.isBlank()) return ""
+        val lower = trimmed.lowercase(Locale.ROOT)
+        if (lower.startsWith("<!doctype") || lower.startsWith("<html") || lower.contains("<body")) {
+            return ""
+        }
+        val clean = trimmed.replace(Regex("\\s+"), " ").take(80)
+        return sanitizeServerErrorText(clean)
     }
 
     /**
@@ -528,6 +593,7 @@ object FilebinUploadHelper {
         mimeType: String?,
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit,
+        authorName: String = "",
     ) {
         uploadToFilebin(
             file = file,
@@ -535,6 +601,7 @@ object FilebinUploadHelper {
             onProgress = {},
             onSuccess = onSuccess,
             onError = onError,
+            authorName = authorName,
         )
     }
 
@@ -549,6 +616,7 @@ object FilebinUploadHelper {
         onProgress: (Float) -> Unit,
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit,
+        authorName: String = "",
     ) {
         if (!file.exists() || !file.isFile) {
             postToMain { onError("Ficheiro não encontrado para envio.") }
@@ -571,6 +639,7 @@ object FilebinUploadHelper {
             val result = uploadWithCascadeSync(
                 file = file,
                 mimeType = mimeType,
+                authorName = authorName,
                 client = httpClient,
                 endpoints = UploadEndpoints(),
                 onProgress = { progress -> postToMain { onProgress(progress) } },
@@ -591,6 +660,7 @@ object FilebinUploadHelper {
     internal fun uploadWithCascadeSync(
         file: File,
         mimeType: String?,
+        authorName: String = "",
         client: OkHttpClient = httpClient,
         endpoints: UploadEndpoints = UploadEndpoints(),
         onProgress: (Float) -> Unit = {},
@@ -598,8 +668,8 @@ object FilebinUploadHelper {
         val expectedSize = file.length()
         val resolvedMime = mimeType?.trim()?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
         val mediaType = resolvedMime.toMediaTypeOrNull() ?: "application/octet-stream".toMediaTypeOrNull()
-        val safeFilename = sanitizeUploadFilename(file.name)
-        var lastErrorMsg = "Falha ao carregar para o servidor Konexão."
+        val safeFilename = buildCanonicalUploadFilename(file.name, authorName)
+        val attemptErrors = mutableListOf<String>()
 
         // Tentativa 1: Servidor principal (Filebin.net)
         uploadViaPrimaryFilebin(
@@ -611,7 +681,7 @@ object FilebinUploadHelper {
             baseUrl = endpoints.filebinBaseUrl,
             onProgress = onProgress,
         ).onSuccess { return Result.success(it) }
-            .onFailure { err -> lastErrorMsg = sanitizeServerErrorText(err.message) }
+            .onFailure { err -> attemptErrors.add("S1: ${sanitizeServerErrorText(err.message)}") }
 
         onProgress(0f)
 
@@ -626,7 +696,7 @@ object FilebinUploadHelper {
                 uploadUrl = endpoints.pomf2UploadUrl,
                 onProgress = onProgress,
             ).onSuccess { return Result.success(it) }
-                .onFailure { err -> lastErrorMsg = sanitizeServerErrorText(err.message) }
+                .onFailure { err -> attemptErrors.add("S2: ${sanitizeServerErrorText(err.message)}") }
 
             onProgress(0f)
         }
@@ -640,9 +710,14 @@ object FilebinUploadHelper {
             uploadUrl = endpoints.tempShUploadUrl,
             onProgress = onProgress,
         ).onSuccess { return Result.success(it) }
-            .onFailure { err -> lastErrorMsg = sanitizeServerErrorText(err.message) }
+            .onFailure { err -> attemptErrors.add("S3: ${sanitizeServerErrorText(err.message)}") }
 
-        return Result.failure(IllegalStateException(lastErrorMsg))
+        val summary = if (attemptErrors.isNotEmpty()) {
+            "Falha ao carregar para o servidor Konexão (${attemptErrors.joinToString(" | ")})."
+        } else {
+            "Falha ao carregar para o servidor Konexão."
+        }
+        return Result.failure(IllegalStateException(summary))
     }
 
     private fun uploadViaPrimaryFilebin(
@@ -665,22 +740,22 @@ object FilebinUploadHelper {
             val request = Request.Builder()
                 .url(postUrl)
                 .header("Accept", "application/json")
-                .header("User-Agent", "Mozilla/5.0")
+                .header("User-Agent", BROWSER_USER_AGENT)
                 .post(requestBody)
                 .build()
 
             client.newCall(request).execute().use { response ->
                 val bodyString = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    return Result.failure(
-                        IllegalStateException("Falha ao carregar para o servidor Konexão (HTTP ${response.code})."),
-                    )
+                    val snippet = extractSanitizedErrorSnippet(bodyString)
+                    val detail = if (snippet.isNotBlank()) "HTTP ${response.code}: $snippet" else "HTTP ${response.code}"
+                    return Result.failure(IllegalStateException(detail))
                 }
                 parseAndValidateFilebinResponse(bodyString, expectedSize, baseUrl = baseUrl)
             }
         } catch (e: Exception) {
             Result.failure(
-                IllegalStateException("Erro de rede no servidor Konexão: ${sanitizeServerErrorText(e.message)}"),
+                IllegalStateException("Erro de rede: ${sanitizeServerErrorText(e.message)}"),
             )
         }
     }
@@ -708,22 +783,22 @@ object FilebinUploadHelper {
             val request = Request.Builder()
                 .url(uploadUrl)
                 .header("Accept", "application/json")
-                .header("User-Agent", "Mozilla/5.0")
+                .header("User-Agent", BROWSER_USER_AGENT)
                 .post(multipartBody)
                 .build()
 
             client.newCall(request).execute().use { response ->
                 val bodyString = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    return Result.failure(
-                        IllegalStateException("Falha ao carregar para o servidor Konexão (HTTP ${response.code})."),
-                    )
+                    val snippet = extractSanitizedErrorSnippet(bodyString)
+                    val detail = if (snippet.isNotBlank()) "HTTP ${response.code}: $snippet" else "HTTP ${response.code}"
+                    return Result.failure(IllegalStateException(detail))
                 }
                 parseAndValidatePomf2Response(bodyString, expectedSize)
             }
         } catch (e: Exception) {
             Result.failure(
-                IllegalStateException("Erro de rede no servidor Konexão: ${sanitizeServerErrorText(e.message)}"),
+                IllegalStateException("Erro de rede: ${sanitizeServerErrorText(e.message)}"),
             )
         }
     }
@@ -749,22 +824,22 @@ object FilebinUploadHelper {
                 .build()
             val request = Request.Builder()
                 .url(uploadUrl)
-                .header("User-Agent", "Mozilla/5.0")
+                .header("User-Agent", BROWSER_USER_AGENT)
                 .post(multipartBody)
                 .build()
 
             client.newCall(request).execute().use { response ->
                 val bodyString = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    return Result.failure(
-                        IllegalStateException("Falha ao carregar para o servidor Konexão (HTTP ${response.code})."),
-                    )
+                    val snippet = extractSanitizedErrorSnippet(bodyString)
+                    val detail = if (snippet.isNotBlank()) "HTTP ${response.code}: $snippet" else "HTTP ${response.code}"
+                    return Result.failure(IllegalStateException(detail))
                 }
                 parseAndValidateTempShResponse(bodyString)
             }
         } catch (e: Exception) {
             Result.failure(
-                IllegalStateException("Erro de rede no servidor Konexão: ${sanitizeServerErrorText(e.message)}"),
+                IllegalStateException("Erro de rede: ${sanitizeServerErrorText(e.message)}"),
             )
         }
     }

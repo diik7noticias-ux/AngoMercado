@@ -327,23 +327,49 @@ class SocialAndChatRepository(
         feedPostDao.upsert(post)
 
         var synced = false
-        try {
-            val res = cloudClient?.takeIf { it.isConfigured }?.upsertSocialFeedPostCloud(post)
-            if (res?.isSuccess == true) {
-                synced = true
-                feedPostDao.upsert(post.copy(syncStatus = "SYNCED"))
-                val cloud = cloudClient
-                if (cloud != null && profile != null) {
-                    runCatching { notifyConnectedPeersForSocialPostCloud(cloud, post, profile.deviceId) }
+        var syncFailure: Throwable? = null
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud != null) {
+            try {
+                val res = cloud.upsertSocialFeedPostCloud(post)
+                if (res.isSuccess) {
+                    synced = true
+                    feedPostDao.upsert(post.copy(syncStatus = "SYNCED"))
+                    if (profile != null) {
+                        runCatching { notifyConnectedPeersForSocialPostCloud(cloud, post, profile.deviceId) }
+                    }
+                } else {
+                    syncFailure = res.exceptionOrNull()
                 }
+            } catch (e: Exception) {
+                syncFailure = e
+                synced = false
             }
-        } catch (e: Exception) {
-            synced = false
         }
 
         if (!synced) {
-            onOfflineAction?.invoke("Sem internet. A sua ação será enviada automaticamente quando a rede voltar.")
-            if (context != null) {
+            val isNetworkFailure = syncFailure is java.net.UnknownHostException ||
+                syncFailure is java.net.ConnectException ||
+                syncFailure is java.net.SocketTimeoutException ||
+                syncFailure is java.io.IOException ||
+                !com.example.util.NetworkUtils.isNetworkAvailable(context)
+            val errMsg = syncFailure?.message.orEmpty()
+            val isHttpPermanent = Regex("HTTP\\s+4(?!08|29)\\d\\d").containsMatchIn(errMsg)
+
+            if (syncFailure != null) {
+                android.util.Log.w("SocialAndChatRepo", "Falha ao sincronizar post ${post.id}: $errMsg", syncFailure)
+            }
+
+            if (cloud == null) {
+                onOfflineAction?.invoke("Servidor ainda não configurado. A publicação ficou guardada localmente.")
+            } else if (isNetworkFailure) {
+                onOfflineAction?.invoke("Sem internet. A sua ação será enviada automaticamente quando a rede voltar.")
+            } else {
+                val readableReason = errMsg.ifBlank { "Erro desconhecido no servidor." }.take(140)
+                onOfflineAction?.invoke("Não foi possível enviar para o servidor: $readableReason")
+            }
+
+            if (context != null && cloud != null && !isHttpPermanent) {
                 try {
                     val constraints = androidx.work.Constraints.Builder()
                         .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
@@ -355,7 +381,9 @@ class SocialAndChatRepository(
                         .addTag("upload_post_$postId")
                         .build()
                     androidx.work.WorkManager.getInstance(context).enqueue(workRequest)
-                } catch (e: Exception) {}
+                } catch (_: Exception) {}
+            } else if (isHttpPermanent) {
+                runCatching { feedPostDao.updateSyncStatus(post.id, "FAILED") }
             }
         }
         return post

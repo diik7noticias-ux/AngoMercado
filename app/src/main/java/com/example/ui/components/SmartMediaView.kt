@@ -505,7 +505,7 @@ fun SmartMediaView(
                                 ) {
                                     Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("⬇️ Baixar Vídeo")
+                                    Text("Baixar Vídeo")
                                 }
                             } else {
                                 Button(
@@ -516,7 +516,7 @@ fun SmartMediaView(
                                 ) {
                                     Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("▶️ Reproduzir Vídeo")
+                                    Text("Reproduzir Vídeo")
                                 }
                             }
                         }
