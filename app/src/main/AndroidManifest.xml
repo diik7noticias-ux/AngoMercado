@@ -62,6 +62,14 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="konexao" android:host="open" />
             </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="konexao.vercel.app" android:pathPrefix="/post/" />
+                <data android:scheme="https" android:host="konexao.vercel.app" android:pathPrefix="/produto/" />
+                <data android:scheme="https" android:host="konexao.vercel.app" android:pathPrefix="/item/" />
+            </intent-filter>
         </activity>
 
         <receiver

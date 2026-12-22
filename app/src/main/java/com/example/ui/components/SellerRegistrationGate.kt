@@ -489,7 +489,7 @@ private fun SellerAuthFlowContent(
         modifier = modifier
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 18.dp)
-            .animateContentSize(),
+            .animateContentSize(androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessHigh)),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         when (mode) {

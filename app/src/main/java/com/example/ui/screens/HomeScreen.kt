@@ -922,7 +922,7 @@ fun HomeScreen(
                 animate(
                     initialValue = current,
                     targetValue = target,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = spring(stiffness = Spring.StiffnessHigh),
                 ) { value, _ ->
                     bottomBarHiddenPx = value
                 }
@@ -1041,7 +1041,16 @@ fun HomeScreen(
                         .fillMaxSize()
                         .testTag("home_unified_feed"),
                 ) {
-                    items(unifiedItems, key = { it.stableKey }) { item ->
+                    items(
+                        items = unifiedItems,
+                        key = { it.stableKey },
+                        contentType = {
+                            when (it) {
+                                is UnifiedFeedItem.MarketItem -> "market"
+                                is UnifiedFeedItem.SocialItem -> "social"
+                            }
+                        },
+                    ) { item ->
                         when (item) {
                             is UnifiedFeedItem.MarketItem -> {
                                 val product = item.product

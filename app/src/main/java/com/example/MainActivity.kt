@@ -106,23 +106,47 @@ class MainActivity : FragmentActivity() {
         if (intent == null) return
         runCatching {
             val dataUri = intent.data
-            if (dataUri != null && dataUri.scheme == "konexao" && dataUri.host == "open") {
-                val type = dataUri.getQueryParameter("type").orEmpty().lowercase()
-                val id = dataUri.getQueryParameter("id").orEmpty().trim()
+            if (dataUri != null) {
                 val safeIdRegex = Regex("^[A-Za-z0-9_.:-]{1,120}$")
-                if (safeIdRegex.matches(id)) {
-                    val target = if (type == "product" || type == "produto") {
-                        id
-                    } else {
-                        "SOCIAL:COMUNIDADE:$id"
+                if (dataUri.scheme == "konexao" && dataUri.host == "open") {
+                    val type = dataUri.getQueryParameter("type").orEmpty().lowercase()
+                    val id = dataUri.getQueryParameter("id").orEmpty().trim()
+                    if (safeIdRegex.matches(id)) {
+                        val target = if (type == "product" || type == "produto") {
+                            id
+                        } else {
+                            "SOCIAL:COMUNIDADE:$id"
+                        }
+                        vm.handleDeepLinkIntent(
+                            targetProductId = target,
+                            openComments = false,
+                            notificationId = null,
+                        )
+                        intent.data = null
+                        return@runCatching
                     }
-                    vm.handleDeepLinkIntent(
-                        targetProductId = target,
-                        openComments = false,
-                        notificationId = null,
-                    )
-                    intent.data = null
-                    return@runCatching
+                } else if (dataUri.scheme == "https" && dataUri.host.equals("konexao.vercel.app", ignoreCase = true)) {
+                    val segments = dataUri.pathSegments
+                    val prefix = segments.getOrNull(0).orEmpty().lowercase()
+                    val id = segments.getOrNull(1).orEmpty().trim()
+                    if (safeIdRegex.matches(id) && (prefix == "post" || prefix == "produto" || prefix == "item")) {
+                        val target = when (prefix) {
+                            "produto" -> id
+                            "post" -> "SOCIAL:COMUNIDADE:$id"
+                            else -> if (id.startsWith("social_", ignoreCase = true) || id.startsWith("post_", ignoreCase = true)) {
+                                "SOCIAL:COMUNIDADE:$id"
+                            } else {
+                                id
+                            }
+                        }
+                        vm.handleDeepLinkIntent(
+                            targetProductId = target,
+                            openComments = false,
+                            notificationId = null,
+                        )
+                        intent.data = null
+                        return@runCatching
+                    }
                 }
             }
 

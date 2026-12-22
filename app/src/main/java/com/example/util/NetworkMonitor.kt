@@ -209,9 +209,13 @@ class NetworkMonitor(context: Context) {
                 handleConnectivityChanged(online = false)
                 return
             }
-            val reachable = probeHttpReachability("https://connectivitycheck.gstatic.com/generate_204") ||
+            val supabaseHealthUrl = runCatching {
+                val base = com.example.BuildConfig.SUPABASE_URL.trim().trimEnd('/')
+                if (base.startsWith("https://")) "$base/auth/v1/health" else ""
+            }.getOrDefault("")
+            val reachable = probeHttpReachability("https://connectivitycheck.gstatic.com/generate_24") ||
                 probeHttpReachability("https://clients3.google.com/generate_204") ||
-                probeHttpReachability("https://ihemburcstvgrufrigzo.supabase.co/auth/v1/health")
+                (supabaseHealthUrl.isNotBlank() && probeHttpReachability(supabaseHealthUrl))
             handleConnectivityChanged(online = reachable)
         } finally {
             isProbing.set(false)

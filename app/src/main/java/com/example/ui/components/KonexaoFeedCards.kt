@@ -456,6 +456,26 @@ fun KonexaoPhotoMosaic(
     }
 }
 
+private fun resolveImageModel(
+    filename: String,
+    repository: ProductRepository,
+    remoteFallbackPathPrefix: String = "",
+): Any? {
+    val clean = filename.trim()
+    if (clean.isBlank()) return null
+    if (clean.startsWith("http://") || clean.startsWith("https://")) return clean
+    val localFile = repository.resolveMediaFile(clean)?.takeIf { it.exists() && it.length() > 0L }
+    if (localFile != null) return localFile
+    if (remoteFallbackPathPrefix.isNotBlank()) {
+        val base = runCatching { com.example.BuildConfig.SUPABASE_URL.trim().trimEnd('/') }.getOrDefault("")
+        if (base.startsWith("https://")) {
+            val encodedName = java.net.URLEncoder.encode(clean, "UTF-8").replace("+", "%20")
+            return "$base/storage/v1/object/public/product-media/${remoteFallbackPathPrefix.trim('/')}/$encodedName"
+        }
+    }
+    return null
+}
+
 @Composable
 private fun MainMediaSlot(
     filename: String,
@@ -465,6 +485,7 @@ private fun MainMediaSlot(
     thumbnailPath: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    remoteFallbackPathPrefix: String = "",
     mainOverlayContent: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     Box(modifier = modifier) {
@@ -483,6 +504,7 @@ private fun MainMediaSlot(
                 filename = filename,
                 repository = repository,
                 contentDescription = contentDescription,
+                remoteFallbackPathPrefix = remoteFallbackPathPrefix,
                 onClick = onClick,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -498,13 +520,12 @@ private fun MosaicTile(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    remoteFallbackPathPrefix: String = "",
 ) {
     val context = LocalContext.current
-    val isHttp = filename.startsWith("http://") || filename.startsWith("https://")
-    val file = remember(filename, isHttp) {
-        if (isHttp) null else repository.resolveMediaFile(filename)?.takeIf { it.exists() }
+    val modelData = remember(filename, remoteFallbackPathPrefix) {
+        resolveImageModel(filename, repository, remoteFallbackPathPrefix)
     }
-    val modelData = if (isHttp) filename else file
 
     Box(
         modifier = modifier
@@ -514,7 +535,10 @@ private fun MosaicTile(
     ) {
         if (modelData != null) {
             AsyncImage(
-                model = ImageRequest.Builder(context).data(modelData).crossfade(true).build(),
+                model = ImageRequest.Builder(context)
+                    .data(modelData)
+                    .crossfade(false)
+                    .build(),
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
@@ -550,6 +574,7 @@ private fun KonexaoUnifiedMediaMosaic(
     accentColor: Color,
     isProductVideo: Boolean = false,
     productThumbnailPath: String = "",
+    remoteFallbackPathPrefix: String = "",
     onImageClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
     mainOverlayContent: (@Composable BoxScope.() -> Unit)? = null,
@@ -688,6 +713,7 @@ private fun KonexaoUnifiedMediaMosaic(
                                         filename = item.filename,
                                         repository = repository,
                                         contentDescription = contentDescription,
+                                        remoteFallbackPathPrefix = remoteFallbackPathPrefix,
                                         onClick = {
                                             showOverflowDialog = false
                                             onImageClick(item.photoIndex)
@@ -781,6 +807,7 @@ private fun KonexaoUnifiedMediaMosaic(
                     contentDescription = contentDescription,
                     isVideo = false,
                     thumbnailPath = "",
+                    remoteFallbackPathPrefix = remoteFallbackPathPrefix,
                     onClick = { onImageClick(first.photoIndex) },
                     modifier = slotMod,
                     mainOverlayContent = mainOverlayContent,
@@ -793,6 +820,7 @@ private fun KonexaoUnifiedMediaMosaic(
                     contentDescription = contentDescription,
                     isVideo = true,
                     thumbnailPath = first.thumbnailPath,
+                    remoteFallbackPathPrefix = remoteFallbackPathPrefix,
                     onClick = {},
                     modifier = slotMod,
                     mainOverlayContent = mainOverlayContent,
@@ -850,6 +878,7 @@ private fun KonexaoUnifiedMediaMosaic(
                             item = item,
                             repository = repository,
                             contentDescription = contentDescription,
+                            remoteFallbackPathPrefix = remoteFallbackPathPrefix,
                             onClick = {
                                 if (showMoreBadge) showOverflowDialog = true else handleLateralClick(item)
                             },
@@ -883,6 +912,7 @@ private fun LateralMosaicTile(
     item: FeedMosaicItem,
     repository: ProductRepository,
     contentDescription: String,
+    remoteFallbackPathPrefix: String = "",
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -892,6 +922,7 @@ private fun LateralMosaicTile(
                 filename = item.filename,
                 repository = repository,
                 contentDescription = contentDescription,
+                remoteFallbackPathPrefix = remoteFallbackPathPrefix,
                 onClick = onClick,
                 modifier = modifier,
             )
@@ -902,6 +933,7 @@ private fun LateralMosaicTile(
                 repository = repository,
                 isVideo = true,
                 label = "Vídeo",
+                remoteFallbackPathPrefix = remoteFallbackPathPrefix,
                 onClick = onClick,
                 modifier = modifier,
             )
@@ -914,6 +946,7 @@ private fun LateralMosaicTile(
                         repository = repository,
                         isVideo = true,
                         label = "Vídeo",
+                        remoteFallbackPathPrefix = remoteFallbackPathPrefix,
                         onClick = onClick,
                         modifier = modifier,
                     )
@@ -924,6 +957,7 @@ private fun LateralMosaicTile(
                         filename = photoData,
                         repository = repository,
                         contentDescription = item.attachment.fileName.ifBlank { contentDescription },
+                        remoteFallbackPathPrefix = remoteFallbackPathPrefix,
                         onClick = onClick,
                         modifier = modifier,
                     )
@@ -957,13 +991,12 @@ private fun LateralThumbnailBox(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    remoteFallbackPathPrefix: String = "",
 ) {
     val context = LocalContext.current
-    val isHttp = thumbPath.startsWith("http://") || thumbPath.startsWith("https://")
-    val file = remember(thumbPath, isHttp) {
-        if (thumbPath.isBlank() || isHttp) null else repository.resolveMediaFile(thumbPath)?.takeIf { it.exists() }
+    val modelData = remember(thumbPath, remoteFallbackPathPrefix) {
+        if (thumbPath.isBlank()) null else resolveImageModel(thumbPath, repository, remoteFallbackPathPrefix)
     }
-    val modelData: Any? = if (thumbPath.isBlank()) null else if (isHttp) thumbPath else file
 
     Box(
         modifier = modifier
@@ -974,7 +1007,10 @@ private fun LateralThumbnailBox(
     ) {
         if (modelData != null) {
             AsyncImage(
-                model = ImageRequest.Builder(context).data(modelData).crossfade(true).build(),
+                model = ImageRequest.Builder(context)
+                    .data(modelData)
+                    .crossfade(false)
+                    .build(),
                 contentDescription = label,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -982,7 +1018,7 @@ private fun LateralThumbnailBox(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.35f)),
+                    .background(Color.Black.copy(alpha = 0.25f)),
             )
         }
         if (isVideo) {
@@ -1225,7 +1261,7 @@ fun ProductSocialCard(
                     ) {
                         if (avatarFile != null) {
                             AsyncImage(
-                                model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
+                                model = ImageRequest.Builder(context).data(avatarFile).crossfade(false).build(),
                                 contentDescription = "Perfil de ${product.sellerName}",
                                 contentScale = ContentScale.Crop,
                                 alignment = Alignment.TopCenter,
@@ -1406,6 +1442,7 @@ fun ProductSocialCard(
                     filenames = filenames,
                     initialIndex = fullScreenIndex!!,
                     repository = repository,
+                    remoteFallbackPathPrefix = "products/${product.id}",
                 ) {
                     fullScreenIndex = null
                 }
@@ -1523,6 +1560,7 @@ fun ProductSocialCard(
                     accentColor = warmGoldBorder,
                     isProductVideo = product.mediaTypeEnum() == ProductMediaType.VIDEO,
                     productThumbnailPath = product.thumbnailPath,
+                    remoteFallbackPathPrefix = "products/${product.id}",
                     onImageClick = { idx -> fullScreenIndex = idx },
                     mainOverlayContent = mainMediaOverlay,
                 )
@@ -2088,7 +2126,7 @@ fun UnifiedSocialCard(
                     ) {
                         if (avatarFile != null) {
                             AsyncImage(
-                                model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
+                                model = ImageRequest.Builder(context).data(avatarFile).crossfade(false).build(),
                                 contentDescription = "Perfil de ${post.authorName}",
                                 contentScale = ContentScale.Crop,
                                 alignment = Alignment.TopCenter,
@@ -2322,6 +2360,7 @@ fun UnifiedSocialCard(
                     filenames = filenames,
                     initialIndex = fullScreenIndex!!,
                     repository = repository,
+                    remoteFallbackPathPrefix = "social/${post.id}",
                 ) {
                     fullScreenIndex = null
                 }
@@ -2370,6 +2409,7 @@ fun UnifiedSocialCard(
                     repository = repository,
                     contentDescription = post.title,
                     accentColor = MaterialTheme.colorScheme.primary,
+                    remoteFallbackPathPrefix = "social/${post.id}",
                     onImageClick = { idx -> fullScreenIndex = idx },
                     mainOverlayContent = postMainOverlay,
                 )
@@ -2910,6 +2950,7 @@ fun AuthorProfileBottomSheet(
             filenames = listOf(effectiveAvatarPath),
             initialIndex = 0,
             repository = repository,
+            remoteFallbackPathPrefix = "avatars",
             onDismiss = { showAvatarViewer = false },
         )
     }
@@ -2963,7 +3004,7 @@ fun AuthorProfileBottomSheet(
                 ) {
                     if (avatarFile != null) {
                         AsyncImage(
-                            model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
+                            model = ImageRequest.Builder(context).data(avatarFile).crossfade(false).build(),
                             contentDescription = "Foto de perfil de ${author.name}",
                             contentScale = ContentScale.Crop,
                             alignment = Alignment.TopCenter,
@@ -3535,6 +3576,7 @@ fun FullScreenImageViewer(
     filenames: List<String>,
     initialIndex: Int = 0,
     repository: ProductRepository,
+    remoteFallbackPathPrefix: String = "",
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -3554,11 +3596,9 @@ fun FullScreenImageViewer(
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
                 val filename = filenames[page]
-                val isHttp = filename.startsWith("http://") || filename.startsWith("https://")
-                val file = remember(filename, isHttp) {
-                    if (isHttp) null else repository.resolveMediaFile(filename)?.takeIf { it.exists() }
+                val modelData = remember(filename, remoteFallbackPathPrefix) {
+                    resolveImageModel(filename, repository, remoteFallbackPathPrefix)
                 }
-                val modelData = if (isHttp) filename else file
 
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -3566,7 +3606,7 @@ fun FullScreenImageViewer(
                 ) {
                     if (modelData != null) {
                         AsyncImage(
-                            model = ImageRequest.Builder(context).data(modelData).crossfade(true).build(),
+                            model = ImageRequest.Builder(context).data(modelData).crossfade(false).build(),
                             contentDescription = "Imagem em tela cheia",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize(),
@@ -4120,7 +4160,7 @@ fun ExpandableTextWithCopyTranslate(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
+            .animateContentSize(spring(stiffness = Spring.StiffnessHigh)),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (displayTitle.isNotBlank() || cleanText.isNotBlank()) {

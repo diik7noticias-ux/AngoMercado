@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
-import okhttp3.CertificatePinner
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -29,11 +28,6 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLPeerUnverifiedException
-
-val SUPABASE_PINS = listOf(
-    "sha256/B9zUXavotYYIs217h2OZnCqCTp2vB/2pNC1zDijcIAo=",
-    "sha256/kIdp6NNEd8wsugYyyIYFsi1ylMCED3hZbSR8ZFsa/A4="
-)
 
 data class SqlRpcOutcome(
     val ok: Boolean,
@@ -316,19 +310,17 @@ class SupabaseCloudClient(
     }
 
     private val client: OkHttpClient by lazy {
-        val certificatePinner = CertificatePinner.Builder()
-            .add("ihemburcstvgrufrigzo.supabase.co", "sha256/B9zUXavotYYIs217h2OZnCqCTp2vB/2pNC1zDijcIAo=")
-            .add("ihemburcstvgrufrigzo.supabase.co", "sha256/kIdp6NNEd8wsugYyyIYFsi1ylMCED3hZbSR8ZFsa/A4=")
-            .build()
-
-        val builder = OkHttpClient.Builder()
+        // Confia na cadeia oficial de CAs do Android + TLS 1.2/1.3 + verificação de hostname
+        // (cleartextTrafficPermitted="false" em network_security_config.xml).
+        // Evita bloqueios totais em APKs Release quando a Cloudflare/Supabase roda certificados automaticamente.
+        OkHttpClient.Builder()
             .dns(ipv4FirstDns)
             .retryOnConnectionFailure(true)
             .addInterceptor { chain ->
                 try {
                     chain.proceed(chain.request())
                 } catch (e: SSLPeerUnverifiedException) {
-                    Log.e(TAG, "Falha de SSL Pinning: ${e.message}", e)
+                    Log.e(TAG, "Falha de verificação TLS/SSL: ${e.message}", e)
                     notifySslPinningError()
                     throw IOException(SSL_PINNING_ERROR_MESSAGE, e)
                 }
@@ -336,12 +328,7 @@ class SupabaseCloudClient(
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(25, TimeUnit.SECONDS)
-
-        if (!BuildConfig.DEBUG) {
-            builder.certificatePinner(certificatePinner)
-        }
-
-        builder.build()
+            .build()
     }
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -447,7 +434,7 @@ class SupabaseCloudClient(
         private const val PUBLIC_SELLERS_FALLBACK_SELECT =
             "device_id,account_number,seller_tier,name,bio,origin_province,origin_municipality,target_province,target_municipality,avatar_path,plan_type,plan_started_at,plan_expires_at,bi_status,connections_count,account_type,marital_status,company_nif,updated_at"
         const val SSL_PINNING_ERROR_MESSAGE =
-            "Erro de segurança na ligação. Verifique a sua rede Wi-Fi e tente novamente."
+            "Falha de segurança na ligação HTTPS. Verifique a data/hora do telemóvel ou a sua rede e tente novamente."
 
         private val _sslErrorEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
         val sslErrorEvents: SharedFlow<String> = _sslErrorEvents.asSharedFlow()
@@ -3572,9 +3559,11 @@ class SupabaseCloudClient(
                     if (!fname.startsWith("http://") && !fname.startsWith("https://")) {
                         val f = mediaStorage.getMediaFile(fname)
                         if (f != null && f.exists()) {
-                            runCatching {
-                                uploadMediaFile("product-media", "social/${post.id}/$fname", f, "image/jpeg")
+                            var uploadRes = uploadMediaFile("product-media", "social/${post.id}/$fname", f, "image/jpeg")
+                            if (uploadRes.isFailure) {
+                                uploadRes = uploadMediaFile("product-media", "social/${post.id}/$fname", f, "image/jpeg")
                             }
+                            uploadRes.getOrThrow()
                         }
                     }
                 }
@@ -4689,7 +4678,7 @@ class SupabaseCloudClient(
             } catch (secondErr: IOException) {
                 Log.w(TAG, "Edge Function $functionName falhou na 2.ª tentativa: ${secondErr.message}")
                 throw IOException(
-                    "Sem ligação ao servidor de tradução/IA. Verifique a sua internet e tente novamente.",
+                    "Sem ligação ao servidor de tradução. Verifique a sua internet e tente novamente.",
                     secondErr,
                 )
             }

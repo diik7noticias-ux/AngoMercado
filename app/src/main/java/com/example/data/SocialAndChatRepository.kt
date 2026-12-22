@@ -348,12 +348,19 @@ class SocialAndChatRepository(
         }
 
         if (!synced) {
-            val isNetworkFailure = syncFailure is java.net.UnknownHostException ||
-                syncFailure is java.net.ConnectException ||
-                syncFailure is java.net.SocketTimeoutException ||
-                syncFailure is java.io.IOException ||
-                !com.example.util.NetworkUtils.isNetworkAvailable(context)
             val errMsg = syncFailure?.message.orEmpty()
+            val isSslFailure = syncFailure is javax.net.ssl.SSLException ||
+                syncFailure?.cause is javax.net.ssl.SSLException ||
+                errMsg.contains("HTTPS", ignoreCase = true) ||
+                errMsg.contains("SSL", ignoreCase = true) ||
+                errMsg == SupabaseCloudClient.SSL_PINNING_ERROR_MESSAGE
+            val isNetworkFailure = !isSslFailure && (
+                syncFailure is java.net.UnknownHostException ||
+                    syncFailure is java.net.ConnectException ||
+                    syncFailure is java.net.SocketTimeoutException ||
+                    syncFailure is java.io.IOException ||
+                    !com.example.util.NetworkUtils.isNetworkAvailable(context)
+                )
             val isHttpPermanent = Regex("HTTP\\s+4(?!08|29)\\d\\d").containsMatchIn(errMsg)
 
             if (syncFailure != null) {
@@ -362,6 +369,8 @@ class SocialAndChatRepository(
 
             if (cloud == null) {
                 onOfflineAction?.invoke("Servidor ainda não configurado. A publicação ficou guardada localmente.")
+            } else if (isSslFailure) {
+                onOfflineAction?.invoke(SupabaseCloudClient.SSL_PINNING_ERROR_MESSAGE)
             } else if (isNetworkFailure) {
                 onOfflineAction?.invoke("Sem internet. A sua ação será enviada automaticamente quando a rede voltar.")
             } else {
@@ -1820,6 +1829,7 @@ class SocialAndChatRepository(
             )
         }
         chatDao.upsertMessages(createdMessages)
+        context?.let { com.example.util.KonexaoMessageSounds.playSent(it) }
 
         val lastPreview = ChatAttachmentCodec.friendlyPreviewText(cleanedItems.last())
         val lastAt = createdMessages.last().createdAt
@@ -2386,6 +2396,13 @@ class SocialAndChatRepository(
 
                         val ctx = context
                         val store = notifStateStore
+                        val isNewIncomingForSound = latestMsg != null &&
+                            latestMsg.id !in existingLocal &&
+                            !isChatMessageFromMe(latestMsg, myDeviceId, myPhoneKey, myName) &&
+                            (System.currentTimeMillis() - latestMsg.createdAt) <= 90_000L
+                        if (ctx != null && isNewIncomingForSound) {
+                            com.example.util.KonexaoMessageSounds.playReceived(ctx, latestMsg!!.id)
+                        }
                         val isFreshIncoming = latestMsg != null &&
                             convId != activeConversationId &&
                             actualUnread > 0 &&

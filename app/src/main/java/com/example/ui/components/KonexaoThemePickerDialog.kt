@@ -150,7 +150,7 @@ fun KonexaoThemePickerDialog(
                             val isSelected = spec.id == selectedThemeId
                             val scale by animateFloatAsState(
                                 targetValue = if (isSelected) 1.12f else 1f,
-                                animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 1400f),
                                 label = "swatch_scale_${spec.id}",
                             )
                             Box(

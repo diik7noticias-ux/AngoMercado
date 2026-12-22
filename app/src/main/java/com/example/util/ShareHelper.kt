@@ -8,6 +8,8 @@ import com.example.data.ProductRepository
 
 object ShareHelper {
 
+    private const val WEB_BASE_URL = "https://konexao.vercel.app"
+
     fun shareProduct(
         context: Context,
         product: ProductEntity,
@@ -22,7 +24,7 @@ object ShareHelper {
 
         val caption = buildString {
             if (boostedMessage || product.isFeatured) {
-                append("🔥 *ANÚNCIO EM DESTAQUE NO ANGOMERCADO* 🔥\n\n")
+                append("🔥 *ANÚNCIO EM DESTAQUE NA KONEXÃO* 🔥\n\n")
             }
             append("🛍️ *${product.title}*\n")
             append("💰 Preço: $priceText\n")
@@ -135,20 +137,14 @@ object ShareHelper {
     ): String {
         val cleanId = postId.trim()
         val encodedId = java.net.URLEncoder.encode(cleanId, "UTF-8")
-        val typeParam = if (isProduct) "product" else "post"
+        val pathSegment = if (isProduct) "produto" else "post"
         val cleanCode = inviteCode?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
         val refQuery = if (cleanCode != null) {
-            "&ref=" + java.net.URLEncoder.encode(cleanCode, "UTF-8")
+            "?ref=" + java.net.URLEncoder.encode(cleanCode, "UTF-8")
         } else {
             ""
         }
-        val supabaseBase = runCatching { com.example.BuildConfig.SUPABASE_URL.trim().trimEnd('/') }
-            .getOrDefault("")
-        return if (supabaseBase.startsWith("http://") || supabaseBase.startsWith("https://")) {
-            "$supabaseBase/functions/v1/open-post?type=$typeParam&id=$encodedId$refQuery"
-        } else {
-            "konexao://open?type=$typeParam&id=$encodedId$refQuery"
-        }
+        return "$WEB_BASE_URL/$pathSegment/$encodedId$refQuery"
     }
 
     fun sharePostLink(context: Context, title: String, shareUrl: String) {

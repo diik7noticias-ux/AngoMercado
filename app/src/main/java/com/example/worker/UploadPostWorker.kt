@@ -42,7 +42,12 @@ class UploadPostWorker(
             }
         } catch (e: Exception) {
             android.util.Log.w("UploadPostWorker", "Exceção no envio do post ${post.id}: ${e.message}")
-            if (runAttemptCount >= 5) Result.failure() else Result.retry()
+            if (runAttemptCount >= 5) {
+                container.database.socialFeedPostDao().updateSyncStatus(post.id, "FAILED")
+                Result.failure()
+            } else {
+                Result.retry()
+            }
         }
     }
 }

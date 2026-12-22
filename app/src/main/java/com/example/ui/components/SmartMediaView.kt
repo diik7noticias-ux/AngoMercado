@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,9 +26,11 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -477,46 +480,60 @@ fun SmartMediaView(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color.Black.copy(alpha = if (fallbackLocalCover != null) 0.35f else 0.15f)),
+                                .background(Color.Black.copy(alpha = if (fallbackLocalCover != null) 0.14f else 0.12f)),
                         )
 
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(16.dp),
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(10.dp),
                         ) {
                             if (isDownloading) {
-                                CircularProgressIndicator(
-                                    progress = { downloadProgress },
-                                    color = Color.White,
-                                    modifier = Modifier.size(48.dp),
-                                )
-                                Text(
-                                    text = "A descarregar... ${(downloadProgress * 100).toInt()}%",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White,
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color.Black.copy(alpha = 0.72f),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    ) {
+                                        CircularProgressIndicator(
+                                            progress = { downloadProgress },
+                                            color = Color.White,
+                                            strokeWidth = 2.5.dp,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Text(
+                                            text = "${(downloadProgress * 100).toInt()}%",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                        )
+                                    }
+                                }
                             } else if (!isDownloaded) {
                                 Button(
                                     onClick = { startSecureDownload() },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .testTag("smart_media_download_video"),
                                 ) {
-                                    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Baixar Vídeo")
+                                    Text("Baixar Vídeo", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                                 }
                             } else {
                                 Button(
                                     onClick = { isPlayingInlineVideo = true },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .testTag("smart_media_play_video"),
                                 ) {
-                                    Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Reproduzir Vídeo")
+                                    Text("Reproduzir", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                                 }
                             }
                         }
@@ -528,74 +545,121 @@ fun SmartMediaView(
         SmartMediaType.AUDIO -> {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                modifier = modifier.then(
+                    if (fillContainerHeight) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .height(148.dp)
+                    },
+                ),
             ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
+                                ),
+                            ),
+                        ),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(44.dp),
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(bottom = 18.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.Mic,
-                                contentDescription = "Áudio",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                            modifier = Modifier.size(62.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isPlayingAudio) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
+                                    contentDescription = "Áudio",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                            }
                         }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = effectiveName,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = when {
-                                isDownloading -> "A descarregar... ${(downloadProgress * 100).toInt()}%"
-                                isPlayingAudio -> "A reproduzir áudio..."
-                                isDownloaded -> "Áudio guardado localmente"
-                                else -> "Nota de voz / Áudio Konexão"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (isDownloading || isPlayingAudio) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                            ) {
+                                Text(
+                                    text = if (isDownloading) {
+                                        "${(downloadProgress * 100).toInt()}%"
+                                    } else {
+                                        "A reproduzir"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
                     }
 
-                    if (isDownloading) {
-                        CircularProgressIndicator(modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
-                    } else if (!isDownloaded) {
-                        Button(
-                            onClick = { startSecureDownload() },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("smart_media_download_audio"),
-                        ) {
-                            Text("⬇️ Baixar Áudio", maxLines = 1)
-                        }
-                    } else {
-                        Button(
-                            onClick = { toggleAudioPlayback() },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("smart_media_play_audio"),
-                        ) {
-                            Icon(
-                                imageVector = if (isPlayingAudio) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (isPlayingAudio) "⏸️ Pausar" else "▶️ Reproduzir", maxLines = 1)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp),
+                    ) {
+                        if (isDownloading) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                            ) {
+                                CircularProgressIndicator(
+                                    progress = { downloadProgress },
+                                    modifier = Modifier
+                                        .padding(6.dp)
+                                        .size(22.dp),
+                                    strokeWidth = 2.5.dp,
+                                )
+                            }
+                        } else if (!isDownloaded) {
+                            Button(
+                                onClick = { startSecureDownload() },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("smart_media_download_audio"),
+                            ) {
+                                Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Baixar Áudio", maxLines = 1, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                            }
+                        } else {
+                            Button(
+                                onClick = { toggleAudioPlayback() },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("smart_media_play_audio"),
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlayingAudio) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    if (isPlayingAudio) "Pausar" else "Reproduzir",
+                                    maxLines = 1,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                )
+                            }
                         }
                     }
                 }
@@ -603,79 +667,136 @@ fun SmartMediaView(
         }
 
         SmartMediaType.DOCUMENT -> {
+            val docExtension = remember(effectiveName) {
+                effectiveName.substringAfterLast('.', "").trim().uppercase().take(5)
+                    .takeIf { it.isNotEmpty() && it.all(Char::isLetterOrDigit) }
+                    ?: "DOC"
+            }
+            val docAccent = when (docExtension) {
+                "PDF" -> Color(0xFFDC2626)
+                "DOC", "DOCX", "TXT", "RTF" -> Color(0xFF2563EB)
+                "XLS", "XLSX", "CSV" -> Color(0xFF16A34A)
+                "PPT", "PPTX" -> Color(0xFFEA580C)
+                "ZIP", "RAR", "7Z" -> Color(0xFFB45309)
+                else -> MaterialTheme.colorScheme.secondary
+            }
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                modifier = modifier.then(
+                    if (fillContainerHeight) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .height(148.dp)
+                    },
+                ),
             ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    docAccent.copy(alpha = 0.14f),
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
+                                ),
+                            ),
+                        ),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.size(44.dp),
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(bottom = 18.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.Description,
-                                contentDescription = "Documento",
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = docAccent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.5.dp, docAccent.copy(alpha = 0.35f)),
+                            modifier = Modifier.size(62.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Description,
+                                    contentDescription = "Documento $docExtension",
+                                    tint = docAccent,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = docAccent.copy(alpha = 0.18f),
+                        ) {
+                            Text(
+                                text = if (isDownloading) {
+                                    "${(downloadProgress * 100).toInt()}%"
+                                } else {
+                                    docExtension
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = docAccent,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
                             )
                         }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = effectiveName,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = when {
-                                isDownloading -> "A descarregar... ${(downloadProgress * 100).toInt()}%"
-                                isDownloaded -> "Ficheiro pronto para abrir"
-                                else -> "Documento seguro"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
 
-                    if (isDownloading) {
-                        CircularProgressIndicator(modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
-                    } else if (!isDownloaded) {
-                        Button(
-                            onClick = { startSecureDownload() },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("smart_media_download_doc"),
-                        ) {
-                            Text("⬇️ Baixar Ficheiro", maxLines = 1)
-                        }
-                    } else {
-                        Button(
-                            onClick = {
-                                val target = localFile
-                                if (target != null && target.exists()) {
-                                    val resolvedMime = resolveEffectiveMimeType(effectiveName, mimeType)
-                                    ChatFileHelper.openFileWithFileProvider(context, target, resolvedMime) { _, msg ->
-                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp),
+                    ) {
+                        if (isDownloading) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                            ) {
+                                CircularProgressIndicator(
+                                    progress = { downloadProgress },
+                                    modifier = Modifier
+                                        .padding(6.dp)
+                                        .size(22.dp),
+                                    strokeWidth = 2.5.dp,
+                                )
+                            }
+                        } else if (!isDownloaded) {
+                            Button(
+                                onClick = { startSecureDownload() },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("smart_media_download_doc"),
+                            ) {
+                                Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Baixar Ficheiro", maxLines = 1, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    val target = localFile
+                                    if (target != null && target.exists()) {
+                                        val resolvedMime = resolveEffectiveMimeType(effectiveName, mimeType)
+                                        ChatFileHelper.openFileWithFileProvider(context, target, resolvedMime) { _, msg ->
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    } else {
+                                        isDownloaded = false
                                     }
-                                } else {
-                                    isDownloaded = false
-                                }
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("smart_media_open_doc"),
-                        ) {
-                            Text("📂 Abrir Ficheiro", maxLines = 1)
+                                },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("smart_media_open_doc"),
+                            ) {
+                                Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Abrir Ficheiro", maxLines = 1, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                            }
                         }
                     }
                 }

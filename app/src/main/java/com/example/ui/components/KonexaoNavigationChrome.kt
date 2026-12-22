@@ -62,6 +62,8 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -249,30 +251,19 @@ fun KonexaoTopBar(
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = statusStripBg,
-                            border = BorderStroke(0.5.dp, statusColor.copy(alpha = 0.5f)),
+                            border = BorderStroke(0.6.dp, statusColor.copy(alpha = 0.55f)),
                             modifier = Modifier.testTag("topbar_internet_status_subtitle"),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(5.dp)
-                                        .clip(CircleShape)
-                                        .background(statusColor),
-                                )
-                                Text(
-                                    text = if (isOnline) "Online" else "Offline",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.5.sp,
-                                        lineHeight = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    color = statusColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                Icon(
+                                    imageVector = if (isOnline) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
+                                    contentDescription = if (isOnline) "Com internet" else "Sem internet",
+                                    tint = statusColor,
+                                    modifier = Modifier.size(13.dp),
                                 )
                                 if (!isOnline && isBluetoothP2pActive) {
                                     Icon(
@@ -280,7 +271,7 @@ fun KonexaoTopBar(
                                         contentDescription = "Bluetooth P2P ativo",
                                         tint = statusColor,
                                         modifier = Modifier
-                                            .size(10.dp)
+                                            .size(12.dp)
                                             .testTag("status_bar_p2p_icon"),
                                     )
                                 }
@@ -296,26 +287,25 @@ fun KonexaoTopBar(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (sellerProfile != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(CircleShape)
                                 .clickable(onClick = onProfileClick)
-                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                                .padding(2.dp)
                                 .testTag("topbar_center_avatar"),
                         ) {
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 modifier = Modifier
-                                    .size(30.dp)
-                                    .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                                    .size(38.dp)
+                                    .border(1.8.dp, MaterialTheme.colorScheme.primary, CircleShape),
                             ) {
                                 if (avatarFile != null) {
                                     AsyncImage(
-                                        model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
+                                        model = ImageRequest.Builder(context).data(avatarFile).crossfade(false).build(),
                                         contentDescription = "Perfil de ${sellerProfile.name}",
                                         contentScale = ContentScale.Crop,
                                         alignment = Alignment.TopCenter,
@@ -325,19 +315,12 @@ fun KonexaoTopBar(
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
                                             text = sellerProfile.name.firstOrNull()?.uppercaseChar()?.toString() ?: "K",
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         )
                                     }
                                 }
                             }
-                            Text(
-                                text = sellerProfile.name.substringBefore(" ").take(10),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
                     } else {
                         Surface(
@@ -378,8 +361,7 @@ fun KonexaoTopBar(
                 IconButton(
                     onClick = onConversasClick,
                     modifier = Modifier
-                        .size(42.dp)
-                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
                         .testTag("topbar_conversas_button"),
                 ) {
                     BadgedBox(
@@ -410,14 +392,14 @@ fun KonexaoTopBar(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
+                            modifier = Modifier.size(27.dp),
                         )
                     }
                 }
                 IconButton(
                     onClick = onNotificationsClick,
                     modifier = Modifier
-                        .size(42.dp)
-                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
                         .testTag("topbar_notifications_button"),
                 ) {
                     BadgedBox(
@@ -448,6 +430,7 @@ fun KonexaoTopBar(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
+                            modifier = Modifier.size(27.dp),
                         )
                     }
                 }
@@ -455,8 +438,7 @@ fun KonexaoTopBar(
             IconButton(
                 onClick = onToggleSearchOpen,
                 modifier = Modifier
-                    .size(42.dp)
-                    .minimumInteractiveComponentSize()
+                    .size(48.dp)
                     .testTag("topbar_search_toggle"),
             ) {
                 BadgedBox(
@@ -481,6 +463,7 @@ fun KonexaoTopBar(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
+                        modifier = Modifier.size(27.dp),
                     )
                 }
             }

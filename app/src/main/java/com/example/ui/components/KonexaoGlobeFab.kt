@@ -214,11 +214,11 @@ fun KonexaoGlobeSpeedDial(
         val progress by animateFloatAsState(
             targetValue = if (isExpanded) 1f else 0f,
             animationSpec = spring(
-                dampingRatio = 0.78f,
+                dampingRatio = 0.88f,
                 stiffness = if (isExpanded) {
-                    (820f - index * 45f).coerceAtLeast(520f)
+                    (1800f - index * 60f).coerceAtLeast(1300f)
                 } else {
-                    950f
+                    2000f
                 },
             ),
             label = "globe_arc_progress_$index",
