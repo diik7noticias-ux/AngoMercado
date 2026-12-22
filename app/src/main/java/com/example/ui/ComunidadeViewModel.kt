@@ -754,13 +754,15 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun cancelConnectionRequestByPeerName(peerName: String) {
-        val match = connectionsState.value.firstOrNull {
-            it.peerName.equals(peerName.trim(), ignoreCase = true) &&
+        val clean = peerName.trim()
+        val matches = connectionsState.value.filter {
+            it.peerName.equals(clean, ignoreCase = true) &&
                 it.status == ConnectionStatus.PENDING_OUTGOING
-        } ?: return
+        }
+        if (matches.isEmpty()) return
         viewModelScope.launch {
-            socialChatRepository.removeConnection(match.id)
-            container.emitFeedbackSuspend("Pedido de conexão para ${match.peerName} cancelado.")
+            matches.forEach { socialChatRepository.removeConnection(it.id) }
+            container.emitFeedbackSuspend("Pedido de conexão para ${matches.first().peerName} cancelado.")
         }
     }
 
@@ -773,13 +775,14 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
 
     fun disconnectByPeerName(peerName: String) {
         val clean = peerName.trim()
-        val match = connectionsState.value.firstOrNull {
+        val matches = connectionsState.value.filter {
             it.peerName.equals(clean, ignoreCase = true) &&
                 it.status == ConnectionStatus.ACCEPTED
-        } ?: return
+        }
+        if (matches.isEmpty()) return
         viewModelScope.launch {
-            socialChatRepository.removeConnection(match.id)
-            container.emitFeedbackSuspend("Desconectado de ${match.peerName}.")
+            matches.forEach { socialChatRepository.removeConnection(it.id) }
+            container.emitFeedbackSuspend("Desconectado de ${matches.first().peerName}.")
         }
     }
 

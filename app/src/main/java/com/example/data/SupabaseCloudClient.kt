@@ -430,9 +430,9 @@ class SupabaseCloudClient(
     companion object {
         private const val TAG = "SupabaseCloudClient"
         private const val PUBLIC_SELLERS_SELECT =
-            "device_id,account_number,seller_tier,name,bio,contact,origin_province,origin_municipality,target_province,target_municipality,avatar_path,plan_type,plan_started_at,plan_expires_at,bi_status,connections_count,account_type,marital_status,company_nif,updated_at"
+            "device_id,account_number,seller_tier,account_type,name,bio,origin_province,origin_municipality,target_province,target_municipality,avatar_path,bi_status,connections_count,marital_status,updated_at"
         private const val PUBLIC_SELLERS_FALLBACK_SELECT =
-            "device_id,account_number,seller_tier,name,bio,origin_province,origin_municipality,target_province,target_municipality,avatar_path,plan_type,plan_started_at,plan_expires_at,bi_status,connections_count,account_type,marital_status,company_nif,updated_at"
+            "device_id,account_number,seller_tier,name,bio,origin_province,origin_municipality,target_province,target_municipality,avatar_path,bi_status,connections_count,updated_at"
         const val SSL_PINNING_ERROR_MESSAGE =
             "Falha de segurança na ligação HTTPS. Verifique a data/hora do telemóvel ou a sua rede e tente novamente."
 
@@ -2632,22 +2632,19 @@ class SupabaseCloudClient(
             }
 
             fun fetchFromViewOrTable(queryParams: String): List<SellerProfileEntity> {
-                val viewUrl = "$baseUrl/rest/v1/public_sellers?select=$PUBLIC_SELLERS_SELECT&$queryParams"
-                val viewResp = runCatching {
-                    val req = Request.Builder().url(viewUrl).withSupabaseHeaders().get().build()
+                fun tryFetch(table: String, selectCols: String): String? = runCatching {
+                    val url = "$baseUrl/rest/v1/$table?select=$selectCols&$queryParams"
+                    val req = Request.Builder().url(url).withSupabaseHeaders().get().build()
                     client.newCall(req).execute().use { resp ->
                         if (resp.isSuccessful) resp.body?.string().orEmpty() else null
                     }
                 }.getOrNull()
 
-                val rawJson = viewResp ?: run {
-                    val dirUrl = "$baseUrl/rest/v1/public_sellers_directory?select=$PUBLIC_SELLERS_SELECT&$queryParams"
-                    val req = Request.Builder().url(dirUrl).withSupabaseHeaders().get().build()
-                    client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) throw IllegalStateException("Erro ao pesquisar utilizadores (${resp.code})")
-                        resp.body?.string().orEmpty()
-                    }
-                }
+                val rawJson = tryFetch("public_sellers", PUBLIC_SELLERS_SELECT)
+                    ?: tryFetch("public_sellers_directory", PUBLIC_SELLERS_SELECT)
+                    ?: tryFetch("public_sellers", PUBLIC_SELLERS_FALLBACK_SELECT)
+                    ?: tryFetch("public_sellers_directory", PUBLIC_SELLERS_FALLBACK_SELECT)
+                    ?: throw IllegalStateException("Erro ao pesquisar utilizadores na nuvem.")
                 if (rawJson.isBlank()) return emptyList()
                 val arr = JSONArray(rawJson)
                 val out = ArrayList<SellerProfileEntity>(arr.length())
@@ -2755,21 +2752,25 @@ class SupabaseCloudClient(
                 .get()
                 .build()
             val body = client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching null
-                resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) null else resp.body?.string().orEmpty()
             }
-            val arr = JSONArray(body)
-            var matchedObj: JSONObject? = null
-            for (i in 0 until arr.length()) {
-                val candidate = arr.getJSONObject(i)
-                val candidateDigits = candidate.optString("contact").filter { it.isDigit() }
-                if (candidateDigits.takeLast(9) == suffix) {
-                    matchedObj = candidate
-                    break
+            if (!body.isNullOrBlank()) {
+                val arr = JSONArray(body)
+                var matchedObj: JSONObject? = null
+                for (i in 0 until arr.length()) {
+                    val candidate = arr.getJSONObject(i)
+                    val candidateDigits = candidate.optString("contact").filter { it.isDigit() }
+                    if (candidateDigits.takeLast(9) == suffix) {
+                        matchedObj = candidate
+                        break
+                    }
+                }
+                if (matchedObj != null) {
+                    return@runCatching parseSellerJson(matchedObj).also { ensureAvatarCached(it.avatarPath) }
                 }
             }
-            if (matchedObj == null) return@runCatching null
-            parseSellerJson(matchedObj).also { ensureAvatarCached(it.avatarPath) }
+            // Com RLS fechado em public.sellers (Trilho F), resolve via RPC segura resolve_chat_peer
+            resolveChatPeerCloud(phone = contact).getOrNull()
         }
     }
 

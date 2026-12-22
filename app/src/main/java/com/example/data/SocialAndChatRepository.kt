@@ -666,16 +666,18 @@ class SocialAndChatRepository(
             }.orEmpty()
         }
         if (!isAgentFollow && resolvedTargetDeviceId.isBlank() && cloud != null) {
-            resolvedTargetDeviceId = (if (peerPhone.isNotBlank()) {
-                cloud.fetchSellerByContact(peerPhone.trim()).getOrNull()?.deviceId
-            } else null)
+            resolvedTargetDeviceId = cloud.resolveChatPeerCloud(
+                phone = peerPhone.trim(),
+                name = cleanName,
+            ).getOrNull()?.deviceId
                 ?.trim()
                 .orEmpty()
                 .ifBlank {
-                    cloud.resolveChatPeerCloud(
-                        phone = peerPhone.trim(),
-                        name = cleanName,
-                    ).getOrNull()?.deviceId.orEmpty()
+                    if (peerPhone.isNotBlank()) {
+                        cloud.fetchSellerByContact(peerPhone.trim()).getOrNull()?.deviceId.orEmpty().trim()
+                    } else {
+                        ""
+                    }
                 }
         }
 
@@ -741,7 +743,7 @@ class SocialAndChatRepository(
         // 4. Usar RPC atómica na nuvem quando ambos deviceIds estão presentes
         var handledByRpc = false
         if (!isAgentFollow && resolvedId.startsWith("creq__") && effectiveStatus == ConnectionStatus.PENDING_OUTGOING && cloud != null) {
-            val rpcOutcome = cloud.requestOrAcceptConnectionRpc(
+            val rpcResult = cloud.requestOrAcceptConnectionRpc(
                 myDeviceId = myDeviceId,
                 peerDeviceId = resolvedTargetDeviceId,
                 myName = authProfile.name.ifBlank { "Utilizador Konexão" },
@@ -750,7 +752,8 @@ class SocialAndChatRepository(
                 myBadge = authProfile.tierLabel(),
                 createdAt = now,
                 pinHash = authProfile.pinHash,
-            ).getOrNull()
+            )
+            val rpcOutcome = rpcResult.getOrNull()
 
             if (rpcOutcome != null) {
                 if (!rpcOutcome.ok) {
@@ -764,6 +767,11 @@ class SocialAndChatRepository(
                     rpcOutcome.status.equals(ConnectionStatus.ACCEPTED, ignoreCase = true)
                 ) {
                     finalStatus = ConnectionStatus.ACCEPTED
+                }
+            } else if (rpcResult.isFailure) {
+                val err = rpcResult.exceptionOrNull()
+                if (err is IllegalStateException && !err.message.isNullOrBlank()) {
+                    throw err
                 }
             }
         }
@@ -861,6 +869,9 @@ class SocialAndChatRepository(
 
         cloud.fetchCloudConnectionsForDevice(myDeviceId, pinHash = profile.pinHash).onSuccess { remoteRows ->
             var countChanged = false
+            val remoteIds = remoteRows.mapTo(HashSet()) { it.id }
+            val myNameLower = profile.name.trim().lowercase()
+
             for (remote in remoteRows) {
                 when {
                     remote.id.endsWith("__$myDeviceId") -> {
@@ -891,9 +902,20 @@ class SocialAndChatRepository(
                                     onNewNotification?.invoke(reqNotif)
                                 }
                             }
-                        } else if (local.status != ConnectionStatus.BLOCKED && local.status != remote.status) {
-                            connectionDao.upsert(local.copy(status = remote.status))
-                            countChanged = true
+                        } else {
+                            val betterName = remote.peerName.takeIf { it.isNotBlank() && it != "Utilizador Konexão" } ?: local.peerName
+                            val updatedStatus = if (local.status != ConnectionStatus.BLOCKED) remote.status else local.status
+                            if (local.status != updatedStatus || local.peerName != betterName) {
+                                connectionDao.upsert(
+                                    local.copy(
+                                        status = updatedStatus,
+                                        peerName = betterName,
+                                        peerLocation = remote.peerLocation.takeIf { it.isNotBlank() && it != "Angola" } ?: local.peerLocation,
+                                        peerBadge = remote.peerBadge.ifBlank { local.peerBadge },
+                                    ),
+                                )
+                                if (local.status != updatedStatus) countChanged = true
+                            }
                         }
                     }
 
@@ -901,35 +923,45 @@ class SocialAndChatRepository(
                         val local = connectionDao.getById(remote.id)
                         if (local == null) {
                             val targetDeviceId = remote.id.split("__").getOrNull(2).orEmpty()
-                            val targetProfile = if (targetDeviceId.isNotBlank()) {
+                            val remoteNameUsable = remote.peerName.isNotBlank() &&
+                                remote.peerName != "Utilizador Konexão" &&
+                                remote.peerName.trim().lowercase() != myNameLower
+                            val targetProfile = if (targetDeviceId.isNotBlank() && !remoteNameUsable) {
                                 cloud.fetchSellerProfileCloud(targetDeviceId).getOrNull()
+                                    ?: cloud.resolveChatPeerCloud(deviceId = targetDeviceId).getOrNull()
                             } else {
                                 null
                             }
-                            if (targetProfile != null) {
-                                val mappedStatus = if (remote.status == ConnectionStatus.PENDING_INCOMING) {
-                                    ConnectionStatus.PENDING_OUTGOING
-                                } else {
-                                    remote.status
-                                }
-                                val restored = UserConnectionEntity(
-                                    id = remote.id,
-                                    peerName = targetProfile.name.ifBlank { "Utilizador Konexão" },
-                                    peerPhone = targetProfile.contact,
-                                    peerLocation = "${targetProfile.originMunicipality}, ${targetProfile.originProvince}",
-                                    peerBadge = targetProfile.tierLabel(),
-                                    status = mappedStatus,
-                                    createdAt = remote.createdAt,
-                                )
-                                connectionDao.upsert(restored)
-                                if (mappedStatus == ConnectionStatus.ACCEPTED) {
-                                    countChanged = true
-                                }
+                            val mappedStatus = if (remote.status == ConnectionStatus.PENDING_INCOMING) {
+                                ConnectionStatus.PENDING_OUTGOING
+                            } else {
+                                remote.status
+                            }
+                            val restored = UserConnectionEntity(
+                                id = remote.id,
+                                peerName = targetProfile?.name?.ifBlank { null }
+                                    ?: if (remoteNameUsable) remote.peerName else "Utilizador Konexão",
+                                peerPhone = targetProfile?.contact?.ifBlank { null }
+                                    ?: if (remoteNameUsable) remote.peerPhone else "",
+                                peerLocation = targetProfile?.let { "${it.originMunicipality}, ${it.originProvince}" }
+                                    ?.takeIf { it.isNotBlank() && it != ", " }
+                                    ?: remote.peerLocation.ifBlank { "Angola" },
+                                peerBadge = targetProfile?.tierLabel()?.ifBlank { null }
+                                    ?: remote.peerBadge,
+                                status = mappedStatus,
+                                createdAt = remote.createdAt,
+                            )
+                            connectionDao.upsert(restored)
+                            if (mappedStatus == ConnectionStatus.ACCEPTED) {
+                                countChanged = true
                             }
                             continue
                         }
                         if (local.status == ConnectionStatus.PENDING_OUTGOING && remote.status == ConnectionStatus.ACCEPTED) {
-                            val updated = local.copy(status = ConnectionStatus.ACCEPTED)
+                            val updated = local.copy(
+                                status = ConnectionStatus.ACCEPTED,
+                                peerName = remote.peerName.takeIf { it.isNotBlank() && it != "Utilizador Konexão" && it.trim().lowercase() != myNameLower } ?: local.peerName,
+                            )
                             connectionDao.upsert(updated)
                             countChanged = true
 
@@ -955,6 +987,22 @@ class SocialAndChatRepository(
                     }
                 }
             }
+
+            // Reconciliar remoções vindas da nuvem (ex.: o outro utilizador desconectou ou cancelou o pedido)
+            if (remoteRows.size < 200) {
+                val nowMs = System.currentTimeMillis()
+                val staleLocals = connectionDao.getAllSnapshot().filter { local ->
+                    local.id.startsWith("creq__") &&
+                        local.id !in remoteIds &&
+                        local.status != ConnectionStatus.BLOCKED &&
+                        (nowMs - local.createdAt) > 60_000L
+                }
+                for (stale in staleLocals) {
+                    connectionDao.deleteById(stale.id)
+                    countChanged = true
+                }
+            }
+
             if (deduplicateMutualHumanConnections(myDeviceId, cloud)) {
                 countChanged = true
             }
@@ -1127,14 +1175,40 @@ class SocialAndChatRepository(
     }
 
     suspend fun removeConnection(id: String) {
-        connectionDao.deleteById(id)
+        val target = connectionDao.getById(id)
+        val myProfile = sellerProfileDao.getProfileSnapshot()
+        val myDeviceId = myProfile?.deviceId.orEmpty().trim()
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+
+        val idsToRemove = linkedSetOf(id)
         if (id.startsWith("creq__")) {
-            val myProfile = sellerProfileDao.getProfileSnapshot()
-            cloudClient?.takeIf { it.isConfigured }?.deleteConnectionCloud(
-                id = id,
-                deviceId = myProfile?.deviceId.orEmpty(),
-                pinHash = myProfile?.pinHash.orEmpty(),
-            )
+            val parts = id.split("__")
+            val a = parts.getOrNull(1).orEmpty()
+            val b = parts.getOrNull(2).orEmpty()
+            if (a.isNotBlank() && b.isNotBlank()) {
+                idsToRemove.add("creq__${b}__${a}")
+            }
+        }
+        if (target != null && !target.isEditorialAgentFollow()) {
+            val targetPeerId = ConnectedPublicationMatcher.extractPeerDeviceId(target.id, myDeviceId).orEmpty()
+            findMatchingHumanConnections(
+                all = connectionDao.getAllSnapshot(),
+                myDeviceId = myDeviceId,
+                targetDeviceId = targetPeerId,
+                peerPhone = target.peerPhone,
+                peerName = target.peerName,
+            ).forEach { idsToRemove.add(it.id) }
+        }
+
+        for (remId in idsToRemove) {
+            connectionDao.deleteById(remId)
+            if (remId.startsWith("creq__") && cloud != null) {
+                cloud.deleteConnectionCloud(
+                    id = remId,
+                    deviceId = myDeviceId,
+                    pinHash = myProfile?.pinHash.orEmpty(),
+                )
+            }
         }
         refreshOwnConnectionsCount()
     }
