@@ -52,6 +52,7 @@ import com.example.ui.GuestCommenterMemory
 import com.example.ui.components.CommentBubbleCard
 import com.example.ui.components.GuestCommentIdentitySelector
 import com.example.util.DeviceLocationResolver
+import com.example.util.PublishAttachmentCodec
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -142,13 +143,18 @@ internal fun SocialPostCommentsSheet(
                         text = "Comentários (${comments.size})",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     )
-                    Text(
-                        text = post.title,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    val headerPreview = remember(post.description, post.title) {
+                        PublishAttachmentCodec.friendlyPreviewText(post.description).ifBlank { post.title }
+                    }
+                    if (headerPreview.isNotBlank()) {
+                        Text(
+                            text = headerPreview,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(imageVector = Icons.Outlined.Close, contentDescription = "Fechar comentários")

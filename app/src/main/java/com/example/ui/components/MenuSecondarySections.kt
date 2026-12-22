@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Block
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
@@ -62,6 +65,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -69,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.AppThemePalette
 import com.example.data.ChatIdentityHelper
 import com.example.data.ConnectionStatus
 import com.example.data.FeedbackKind
@@ -78,6 +83,7 @@ import com.example.data.SavedPostEntity
 import com.example.data.SocialFeedPostEntity
 import com.example.data.ThemeModePreference
 import com.example.data.UserConnectionEntity
+import com.example.ui.theme.resolveKonexaoThemeSpec
 import com.example.util.BiometricAuthHelper
 import com.example.util.FormatUtils
 
@@ -618,6 +624,7 @@ fun MenuFeedbackReportSection(
 @Composable
 fun MenuSettingsSection(
     themeMode: String,
+    appColorTheme: String = AppThemePalette.SOLAR,
     wellbeingDailyLimit: Int,
     wellbeingPauseMinutes: Int,
     isLoggedIn: Boolean = true,
@@ -625,6 +632,7 @@ fun MenuSettingsSection(
     onToggleBiometricTx: (Boolean) -> Unit = {},
     onOpenBiometricSettings: () -> Unit = {},
     onSelectThemeMode: (String) -> Unit,
+    onOpenThemePicker: () -> Unit = {},
     onSaveWellbeing: (dailyLimitMinutes: Int, pauseIntervalMinutes: Int) -> Unit,
     onOpenProfileSecurity: () -> Unit,
     onOpenProfileFreeEdit: (() -> Unit)? = null,
@@ -633,6 +641,7 @@ fun MenuSettingsSection(
 ) {
     var limitSlider by remember(wellbeingDailyLimit) { mutableFloatStateOf(wellbeingDailyLimit.toFloat()) }
     var pauseSlider by remember(wellbeingPauseMinutes) { mutableFloatStateOf(wellbeingPauseMinutes.toFloat()) }
+    val activeThemeSpec = remember(appColorTheme) { resolveKonexaoThemeSpec(appColorTheme) }
 
     Card(
         shape = MaterialTheme.shapes.large,
@@ -665,6 +674,59 @@ fun MenuSettingsSection(
                     leadingIcon = { Icon(Icons.Outlined.BrightnessAuto, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     modifier = Modifier.testTag("settings_theme_system"),
                 )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Surface(
+                onClick = onOpenThemePicker,
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_open_theme_picker"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(activeThemeSpec.gradientColors))
+                            .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Palette,
+                            contentDescription = "Paleta de cores ${activeThemeSpec.title}",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Tema de Cores: ${activeThemeSpec.title}",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Personalizar paleta e ver pré-visualização",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = "Abrir seletor de temas",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

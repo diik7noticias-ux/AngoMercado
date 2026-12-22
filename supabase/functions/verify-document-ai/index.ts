@@ -200,7 +200,7 @@ async function callMistralVision(prompt: string, images: IncomingImage[], apiKey
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...corsHeaders, "Content-Type": "application/json", "X-Content-Type-Options": "nosniff" },
   });
 }
 
@@ -227,24 +227,115 @@ async function createSignedDocUrl(
   return data.signedUrl;
 }
 
-async function handleAdminPending(body: Record<string, unknown>): Promise<Response> {
-  const adminEmail = String(body?.adminEmail ?? "").trim();
-  const adminPasswordHash = String(body?.adminPasswordHash ?? "").trim();
+function getClientIp(req: Request): string {
+  return (req.headers.get("x-forwarded-for") ?? req.headers.get("cf-connecting-ip") ?? "")
+    .split(",")[0]
+    .trim()
+    .replace(/[^0-9A-Fa-f:.]/g, "")
+    .slice(0, 45) || "unknown_ip";
+}
+
+function getBearerJwt(req: Request): string {
+  const auth = (req.headers.get("authorization") ?? "").trim();
+  const bearer = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
+  const anonKey = getSecret("SUPABASE_ANON_KEY");
+  if (!bearer || bearer === anonKey || bearer.split(".").length !== 3) return "";
+  return bearer;
+}
+
+async function verifyCallerDevice(
+  adminClient: ReturnType<typeof createClient>,
+  deviceId: string,
+  pinHash: string,
+  deviceSecret: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const { data, error } = await adminClient.rpc("verify_device_or_pin_for_edge", {
+    p_device_id: deviceId,
+    p_pin_hash: pinHash,
+    p_device_secret: deviceSecret,
+  });
+  if (error) {
+    return { ok: false, error: "Não foi possível validar a autenticação da conta." };
+  }
+  if (!data?.ok) {
+    return { ok: false, error: String(data?.error ?? "Autenticação da conta necessária.") };
+  }
+  return { ok: true };
+}
+
+function hasValidImageMagicBytes(base64: string): boolean {
+  try {
+    const sample = atob(base64.slice(0, 32));
+    if (sample.length < 4) return false;
+    const b0 = sample.charCodeAt(0);
+    const b1 = sample.charCodeAt(1);
+    const b2 = sample.charCodeAt(2);
+    const b3 = sample.charCodeAt(3);
+    const isJpeg = b0 === 0xFF && b1 === 0xD8 && b2 === 0xFF;
+    const isPng = b0 === 0x89 && b1 === 0x50 && b2 === 0x4E && b3 === 0x47;
+    const isWebp = b0 === 0x52 && b1 === 0x49 && b2 === 0x46 && b3 === 0x46;
+    return isJpeg || isPng || isWebp;
+  } catch {
+    return false;
+  }
+}
+
+async function handleCreateUploadUrl(body: Record<string, unknown>, req: Request): Promise<Response> {
+  const deviceId = String(body?.deviceId ?? req.headers.get("x-konexao-device-id") ?? "").trim();
+  const pinHash = String(body?.pinHash ?? "").trim().toLowerCase();
+  const deviceSecret = String(body?.deviceSecret ?? "").trim();
+  const rawRole = String(body?.role ?? "doc").trim().toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 32) || "doc";
   const adminClient = getAdminClient();
   if (!adminClient) {
+    return jsonResponse({ ok: false, error: "Configuração de servidor Supabase em falta." }, 500);
+  }
+  if (!deviceId || !SAFE_DEVICE_ID_RE.test(deviceId)) {
+    return jsonResponse({ ok: false, error: "Identificador de conta inválido." }, 400);
+  }
+  const auth = await verifyCallerDevice(adminClient, deviceId, pinHash, deviceSecret);
+  if (!auth.ok) {
+    return jsonResponse({ ok: false, error: auth.error || "Autenticação necessária." }, 401);
+  }
+  const ip = getClientIp(req);
+  const [{ data: rlIp }, { data: rlDev }] = await Promise.all([
+    adminClient.rpc("check_edge_rate_limit", { p_bucket_key: `upload_doc_ip:${ip}`, p_max: 25, p_window_seconds: 3600 }),
+    adminClient.rpc("check_edge_rate_limit", { p_bucket_key: `upload_doc:${deviceId}`, p_max: 15, p_window_seconds: 3600 }),
+  ]);
+  if ((rlIp && rlIp.ok === false) || (rlDev && rlDev.ok === false)) {
+    return jsonResponse({ ok: false, error: "Muitos uploads seguidos. Aguarde antes de tentar novamente." }, 429);
+  }
+  const safePath = `${deviceId}/${rawRole}_${Date.now()}_${crypto.randomUUID().slice(0, 8)}.jpg`;
+  const { data, error } = await adminClient.storage
+    .from("verification-docs")
+    .createSignedUploadUrl(safePath);
+  if (error || !data?.signedUrl) {
+    return jsonResponse({ ok: false, error: "Não foi possível preparar o upload seguro." }, 500);
+  }
+  return jsonResponse({ ok: true, path: safePath, signedUrl: data.signedUrl, token: data.token });
+}
+
+async function handleAdminPending(req: Request): Promise<Response> {
+  const jwt = getBearerJwt(req);
+  const supabaseUrl = getSecret("SUPABASE_URL");
+  const anonKey = getSecret("SUPABASE_ANON_KEY");
+  const adminClient = getAdminClient();
+  if (!adminClient || !supabaseUrl || !anonKey) {
     return jsonResponse({ ok: false, error: "Credenciais de servidor Supabase em falta." }, 500);
   }
-  if (!adminEmail || !adminPasswordHash) {
-    return jsonResponse({ ok: false, error: "Sessão administrativa necessária." }, 401);
+  if (!jwt) {
+    return jsonResponse({ ok: false, error: "Sessão Supabase Auth do Administrador necessária." }, 401);
   }
 
-  const { data: rpcData, error: rpcErr } = await adminClient.rpc("get_pending_verifications", {
-    p_admin_email: adminEmail,
-    p_admin_hash: adminPasswordHash,
+  const jwtClient = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: `Bearer ${jwt}` } },
+  });
+  const { data: rpcData, error: rpcErr } = await jwtClient.rpc("get_pending_verifications", {
+    p_admin_email: "",
+    p_admin_hash: "",
   });
 
   if (rpcErr) {
-    return jsonResponse({ ok: false, error: `Erro RPC get_pending_verifications: ${rpcErr.message}` }, 500);
+    return jsonResponse({ ok: false, error: "Erro ao validar permissão administrativa." }, 500);
   }
   if (!rpcData?.ok) {
     return jsonResponse({ ok: false, error: rpcData?.error || "Sem permissão administrativa." }, 403);
@@ -358,13 +449,18 @@ Deno.serve(async (req: Request) => {
     const action = String(body?.action ?? "VERIFY").trim().toUpperCase();
 
     if (action === "ADMIN_PENDING") {
-      return await handleAdminPending(body);
+      return await handleAdminPending(req);
+    }
+    if (action === "CREATE_UPLOAD_URL") {
+      return await handleCreateUploadUrl(body, req);
     }
     if (action === "DELETE_MY_DOCS") {
       return await handleDeleteMyDocs(body, req);
     }
 
     const deviceId = String(body?.deviceId ?? req.headers.get("x-konexao-device-id") ?? "").trim();
+    const pinHash = String(body?.pinHash ?? "").trim().toLowerCase();
+    const deviceSecret = String(body?.deviceSecret ?? "").trim();
     const verificationType = String(body?.verificationType ?? "BI_PERSONAL").trim().toUpperCase();
     const documentNumber = sanitizePromptField(String(body?.documentNumber ?? "").toUpperCase(), 32);
     const companyNif = String(body?.companyNif ?? "").replace(/\D/g, "").trim().slice(0, 20);
@@ -373,6 +469,15 @@ Deno.serve(async (req: Request) => {
 
     if (!deviceId || !SAFE_DEVICE_ID_RE.test(deviceId)) {
       return jsonResponse({ ok: false, error: "Identificador de conta inválido." }, 400);
+    }
+
+    const preAdminClient = getAdminClient();
+    if (!preAdminClient) {
+      return jsonResponse({ ok: false, error: "Configuração de servidor em falta." }, 500);
+    }
+    const callerAuth = await verifyCallerDevice(preAdminClient, deviceId, pinHash, deviceSecret);
+    if (!callerAuth.ok) {
+      return jsonResponse({ ok: false, error: callerAuth.error || "Autenticação da conta necessária." }, 401);
     }
 
     const rawRolePaths = body?.rolePaths;
@@ -408,6 +513,9 @@ Deno.serve(async (req: Request) => {
       if (img.base64.length > MAX_BASE64_LEN_PER_IMAGE) {
         return jsonResponse({ ok: false, error: "Uma das fotos excede o tamanho máximo permitido." }, 413);
       }
+      if (!hasValidImageMagicBytes(img.base64)) {
+        return jsonResponse({ ok: false, error: "Uma das imagens enviadas está corrompida ou não é JPEG/PNG/WEBP." }, 400);
+      }
     }
 
     const roles = new Set(images.map((i) => i.role));
@@ -416,20 +524,25 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ ok: false, error: roleError }, 400);
     }
 
-    // Rate limit no servidor para evitar abuso de créditos de IA
-    const preAdminClient = getAdminClient();
-    if (preAdminClient) {
-      const { data: rlData } = await preAdminClient.rpc("check_edge_rate_limit", {
+    // Rate limit duplo (IP + dispositivo) para evitar abuso de créditos de IA
+    const clientIp = getClientIp(req);
+    const [{ data: rlIp }, { data: rlDev }] = await Promise.all([
+      preAdminClient.rpc("check_edge_rate_limit", {
+        p_bucket_key: `verify_doc_ip:${clientIp}`,
+        p_max: 12,
+        p_window_seconds: 86400,
+      }),
+      preAdminClient.rpc("check_edge_rate_limit", {
         p_bucket_key: `verify_doc:${deviceId}`,
         p_max: MAX_VERIFICATIONS_PER_DAY,
         p_window_seconds: 86400,
-      });
-      if (rlData && rlData.ok === false) {
-        return jsonResponse(
-          { ok: false, error: "Limite diário de tentativas de verificação atingido. Aguarde análise do administrador." },
-          429,
-        );
-      }
+      }),
+    ]);
+    if ((rlIp && rlIp.ok === false) || (rlDev && rlDev.ok === false)) {
+      return jsonResponse(
+        { ok: false, error: "Limite diário de tentativas de verificação atingido. Aguarde análise do administrador." },
+        429,
+      );
     }
 
     const targetTier = verificationType === "COMPANY_DOCS"

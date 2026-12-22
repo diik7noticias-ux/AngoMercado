@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -17,6 +18,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -122,6 +124,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -138,6 +142,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -164,6 +169,7 @@ import com.example.data.ReactionEmojis
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedPostEntity
 import com.example.data.SponsorScope
+import com.example.ui.theme.LocalKonexaoThemeGradient
 import com.example.ui.theme.iosTabular
 import com.example.util.FormatUtils
 import com.example.util.PublishAttachmentCodec
@@ -275,26 +281,6 @@ fun KonexaoPhotoMosaic(
     modifier: Modifier = Modifier,
     mainOverlayContent: (@Composable BoxScope.() -> Unit)? = null,
 ) {
-    if (isVideo && filenames.isNotEmpty()) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp)
-                .clip(RoundedCornerShape(12.dp)),
-        ) {
-            SmartMediaView(
-                mediaUrlOrFilename = filenames.first(),
-                repository = repository,
-                thumbnailPath = thumbnailPath,
-                mimeType = "video/mp4",
-                displayFileName = contentDescription.ifBlank { "Vídeo Konexão" },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            mainOverlayContent?.invoke(this)
-        }
-        return
-    }
-
     if (filenames.isEmpty()) return
 
     val mosaicModifier = modifier
@@ -304,44 +290,44 @@ fun KonexaoPhotoMosaic(
 
     when (filenames.size) {
         1 -> {
-            Box(modifier = mosaicModifier.height(220.dp)) {
-                MosaicTile(
+            Box(modifier = mosaicModifier.height(if (isVideo) 225.dp else 220.dp)) {
+                MainMediaSlot(
                     filename = filenames[0],
                     repository = repository,
                     contentDescription = contentDescription,
+                    isVideo = isVideo,
+                    thumbnailPath = thumbnailPath,
                     onClick = { onImageClick(0) },
                     modifier = Modifier.fillMaxSize(),
+                    mainOverlayContent = mainOverlayContent,
                 )
-                mainOverlayContent?.invoke(this)
             }
         }
 
         2 -> {
             Row(
-                modifier = mosaicModifier.height(210.dp),
+                modifier = mosaicModifier.height(220.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(
+                MainMediaSlot(
+                    filename = filenames[0],
+                    repository = repository,
+                    contentDescription = contentDescription,
+                    isVideo = isVideo,
+                    thumbnailPath = thumbnailPath,
+                    onClick = { onImageClick(0) },
                     modifier = Modifier
-                        .weight(1.25f)
+                        .weight(0.82f)
                         .fillMaxHeight(),
-                ) {
-                    MosaicTile(
-                        filename = filenames[0],
-                        repository = repository,
-                        contentDescription = contentDescription,
-                        onClick = { onImageClick(0) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    mainOverlayContent?.invoke(this)
-                }
+                    mainOverlayContent = mainOverlayContent,
+                )
                 MosaicTile(
                     filename = filenames[1],
                     repository = repository,
                     contentDescription = contentDescription,
                     onClick = { onImageClick(1) },
                     modifier = Modifier
-                        .weight(0.75f)
+                        .weight(0.18f)
                         .fillMaxHeight(),
                 )
             }
@@ -352,20 +338,18 @@ fun KonexaoPhotoMosaic(
                 modifier = mosaicModifier.height(225.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(
+                MainMediaSlot(
+                    filename = filenames[0],
+                    repository = repository,
+                    contentDescription = contentDescription,
+                    isVideo = isVideo,
+                    thumbnailPath = thumbnailPath,
+                    onClick = { onImageClick(0) },
                     modifier = Modifier
                         .weight(0.82f)
                         .fillMaxHeight(),
-                ) {
-                    MosaicTile(
-                        filename = filenames[0],
-                        repository = repository,
-                        contentDescription = contentDescription,
-                        onClick = { onImageClick(0) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    mainOverlayContent?.invoke(this)
-                }
+                    mainOverlayContent = mainOverlayContent,
+                )
                 Column(
                     modifier = Modifier
                         .weight(0.18f)
@@ -397,23 +381,21 @@ fun KonexaoPhotoMosaic(
         else -> {
             val extraCount = filenames.size - 4
             Row(
-                modifier = mosaicModifier.height(240.dp),
+                modifier = mosaicModifier.height(235.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(
+                MainMediaSlot(
+                    filename = filenames[0],
+                    repository = repository,
+                    contentDescription = contentDescription,
+                    isVideo = isVideo,
+                    thumbnailPath = thumbnailPath,
+                    onClick = { onImageClick(0) },
                     modifier = Modifier
                         .weight(0.82f)
                         .fillMaxHeight(),
-                ) {
-                    MosaicTile(
-                        filename = filenames[0],
-                        repository = repository,
-                        contentDescription = contentDescription,
-                        onClick = { onImageClick(0) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    mainOverlayContent?.invoke(this)
-                }
+                    mainOverlayContent = mainOverlayContent,
+                )
                 Column(
                     modifier = Modifier
                         .weight(0.18f)
@@ -469,6 +451,41 @@ fun KonexaoPhotoMosaic(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MainMediaSlot(
+    filename: String,
+    repository: ProductRepository,
+    contentDescription: String,
+    isVideo: Boolean,
+    thumbnailPath: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    mainOverlayContent: (@Composable BoxScope.() -> Unit)? = null,
+) {
+    Box(modifier = modifier) {
+        if (isVideo) {
+            SmartMediaView(
+                mediaUrlOrFilename = filename,
+                repository = repository,
+                thumbnailPath = thumbnailPath,
+                mimeType = "video/mp4",
+                displayFileName = contentDescription.ifBlank { "Vídeo Konexão" },
+                fillContainerHeight = true,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            MosaicTile(
+                filename = filename,
+                repository = repository,
+                contentDescription = contentDescription,
+                onClick = onClick,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        mainOverlayContent?.invoke(this)
     }
 }
 
@@ -551,8 +568,8 @@ fun ProductSocialCard(
     val isSponsored = product.isSponsorActive()
     val isExpired = product.isExpired()
     val remainingHours = product.remainingHours()
-    val warmGoldBorder = Color(0xFFE0B47E)
-    val sponsorAmber = Color(0xFFD97706)
+    val warmGoldBorder = MaterialTheme.colorScheme.secondary
+    val sponsorAmber = Color(0xFFC88A1E)
     val reactionCounts = remember(product.reactionsJson, product.likesCount, product.firesCount) {
         product.effectiveReactionCounts()
     }
@@ -613,20 +630,35 @@ fun ProductSocialCard(
         )
     }
 
+    val isDark = isSystemInDarkTheme()
+    val cardShape = RoundedCornerShape(14.dp)
+    val themeGradientColors = LocalKonexaoThemeGradient.current
+    val solarGradient = Brush.horizontalGradient(themeGradientColors)
     Card(
-        shape = RoundedCornerShape(14.dp),
+        shape = cardShape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = if (isSponsored) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isSponsored) 3.dp else 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(
-                width = if (isSponsored) 1.6.dp else 1.2.dp,
-                color = if (isSponsored) warmGoldBorder else warmGoldBorder.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(14.dp),
+            .shadow(
+                elevation = 1.dp,
+                shape = cardShape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = 0.08f),
+                spotColor = Color.Black.copy(alpha = 0.12f),
             )
-            .clip(RoundedCornerShape(14.dp))
+            .border(
+                width = if (isSponsored) 1.2.dp else 0.75.dp,
+                color = if (isSponsored) themeGradientColors.first().copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                shape = cardShape,
+            )
+            .clip(cardShape)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(onClick = onClick)
@@ -637,6 +669,14 @@ fun ProductSocialCard(
             .testTag("product_card_${product.id}"),
     ) {
         Column {
+            if (isSponsored) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(solarGradient),
+                )
+            }
             // 1. Cabeçalho (Avatar à esquerda | Nome + Tipo + Localização + ⚡ + Conexões)
             Row(
                 modifier = Modifier
@@ -936,7 +976,7 @@ fun ProductSocialCard(
                         } else if (!product.priceOnRequest && product.priceKwanza > 0L) {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
-                                color = Color(0xFF334155).copy(alpha = 0.88f),
+                                color = Color(0xFF1F212B).copy(alpha = 0.88f),
                             ) {
                                 Text(
                                     text = "Não negociável",
@@ -944,7 +984,7 @@ fun ProductSocialCard(
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 10.sp,
                                     ),
-                                    color = Color(0xFFE2E8F0),
+                                    color = Color(0xFFF6F7FA),
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
                             }
@@ -1096,8 +1136,8 @@ fun ProductSocialCard(
             }
 
             HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                thickness = 0.5.dp,
             )
 
             // 4. Rodapé do Mercado: [👁] à esquerda | [Comentar/Comentários] [Contactar] no centro | [Reagir/Reações + total] à direita
@@ -1414,8 +1454,8 @@ fun UnifiedSocialCard(
     }
     val isMundo = post.feedType == FeedType.MUNDO
     val isSponsored = post.isSponsorActive()
-    val warmGoldBorder = Color(0xFFE0B47E)
-    val sponsorAmber = Color(0xFFD97706)
+    val warmGoldBorder = MaterialTheme.colorScheme.secondary
+    val sponsorAmber = Color(0xFFC88A1E)
     val reactionCounts = remember(post.reactionsJson, post.likesCount, post.dislikesCount) {
         post.effectiveReactionCounts()
     }
@@ -1487,22 +1527,35 @@ fun UnifiedSocialCard(
         else -> MaterialTheme.colorScheme.secondary
     }
 
+    val isDark = isSystemInDarkTheme()
+    val cardShape = RoundedCornerShape(14.dp)
+    val themeGradientColors = LocalKonexaoThemeGradient.current
+    val solarGradient = Brush.horizontalGradient(themeGradientColors)
     Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isSponsored) 3.dp else 2.dp),
+        shape = cardShape,
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSponsored) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(
-                width = if (isSponsored) 1.6.dp else 1.2.dp,
-                color = when {
-                    isSponsored -> warmGoldBorder
-                    isMundo -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                    else -> warmGoldBorder.copy(alpha = 0.5f)
-                },
-                shape = RoundedCornerShape(14.dp),
+            .shadow(
+                elevation = 1.dp,
+                shape = cardShape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = 0.08f),
+                spotColor = Color.Black.copy(alpha = 0.12f),
             )
-            .clip(RoundedCornerShape(14.dp))
+            .border(
+                width = if (isSponsored) 1.2.dp else 0.75.dp,
+                color = if (isSponsored) themeGradientColors.first().copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                shape = cardShape,
+            )
+            .clip(cardShape)
             .then(
                 if (onOpenDetails != null) {
                     Modifier.clickable(onClick = onOpenDetails)
@@ -1513,6 +1566,14 @@ fun UnifiedSocialCard(
             .testTag("social_post_card_${post.id}"),
     ) {
         Column {
+            if (isSponsored) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(solarGradient),
+                )
+            }
             // 1. Cabeçalho (Avatar à esquerda | Nome + Tipo + Localização + ⚡ + Conexões)
             Row(
                 modifier = Modifier
@@ -1843,7 +1904,7 @@ fun UnifiedSocialCard(
                 }
             }
 
-            // 3. Título & Descrição expansível (tocar no título ou no texto expande a descrição)
+            // 3. Texto livre expansível (sem cabeçalho de título nos posts sociais)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1869,15 +1930,20 @@ fun UnifiedSocialCard(
                     }
                 }
 
-                if (post.title.isNotBlank() || parsedDescription.cleanText.isNotBlank()) {
+                val fallbackLegacyText = remember(post.title, parsedDescription) {
+                    PublishAttachmentCodec.cleanTitleIfAutoAttachment(post.title, parsedDescription)
+                }
+                val socialBodyText = when {
+                    parsedDescription.cleanText.isNotBlank() -> post.description
+                    fallbackLegacyText.isNotBlank() -> fallbackLegacyText
+                    else -> post.description
+                }
+
+                if (parsedDescription.cleanText.isNotBlank() || fallbackLegacyText.isNotBlank()) {
                     ExpandableTextWithCopyTranslate(
-                        title = post.title,
-                        text = post.description,
+                        title = "",
+                        text = socialBodyText,
                         repository = repository,
-                        titleStyle = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
-                        ),
                         linkColor = MaterialTheme.colorScheme.primary,
                         showAttachmentsInline = false,
                         onOpenDetails = onOpenDetails,
@@ -1885,7 +1951,10 @@ fun UnifiedSocialCard(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                thickness = 0.5.dp,
+            )
 
             // 4. Rodapé Comunidade/Mundo: [👁] à esquerda | [Comentar/Comentários] | [Reagir/Reações + total] à direita
             val commentButtonLabel = if (post.commentsCount > 0) {
@@ -2251,6 +2320,10 @@ private fun KonexaoCardReactionTrigger(
                         ReactionEmojis.all.forEach { emoji ->
                             val count = reactionCounts[emoji] ?: 0
                             val isSelected = userReactionEmoji == emoji
+                            val scale by animateFloatAsState(
+                                targetValue = if (isSelected) 1.2f else 1f,
+                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                            )
                             Surface(
                                 onClick = {
                                     showEmojiPicker = false
@@ -2264,6 +2337,7 @@ private fun KonexaoCardReactionTrigger(
                                 },
                                 modifier = Modifier
                                     .height(40.dp)
+                                    .scale(scale)
                                     .testTag("${testTagPrefix}_emoji_${emoji}_$itemId"),
                             ) {
                                 Row(
@@ -3608,8 +3682,12 @@ fun ExpandableTextWithCopyTranslate(
                 if (cleanText.isNotBlank()) {
                     LinkifiedText(
                         text = cleanText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontStyle = FontStyle.Italic,
+                            lineHeight = 22.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
                         linkColor = linkColor,
                         maxLines = if (isExpanded) Int.MAX_VALUE else if (displayTitle.isBlank()) 3 else 2,
                         overflow = TextOverflow.Ellipsis,

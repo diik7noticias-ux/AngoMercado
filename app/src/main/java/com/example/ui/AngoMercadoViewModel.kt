@@ -26,6 +26,7 @@ import com.example.data.SellerProfileEntity
 import com.example.data.SellerRecoverySqlOutcome
 import com.example.data.SellerTier
 import com.example.data.SuperAdminDeviceStats
+import com.example.data.AppThemePalette
 import com.example.data.ThemeModePreference
 import com.example.util.InputSanitizer
 import com.example.util.LocalNotificationHelper
@@ -151,6 +152,11 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         securePrefs.getString(SecurePrefsManager.KEY_THEME_MODE, ThemeModePreference.SYSTEM),
     )
     val themeModeState: StateFlow<String> = _themeModeState.asStateFlow()
+
+    private val _appColorThemeState = MutableStateFlow(
+        securePrefs.getString(SecurePrefsManager.KEY_APP_COLOR_THEME, AppThemePalette.SOLAR),
+    )
+    val appColorThemeState: StateFlow<String> = _appColorThemeState.asStateFlow()
 
     private val _wellbeingDailyLimit = MutableStateFlow(
         securePrefs.getInt(SecurePrefsManager.KEY_WELLBEING_DAILY_LIMIT, 60),
@@ -696,6 +702,17 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     fun setThemeMode(mode: String) {
         _themeModeState.value = mode
         securePrefs.putString(SecurePrefsManager.KEY_THEME_MODE, mode)
+    }
+
+    fun setAppColorTheme(themeId: String) {
+        val normalized = when (themeId.uppercase()) {
+            AppThemePalette.AMEIXA -> AppThemePalette.AMEIXA
+            AppThemePalette.OCEANO -> AppThemePalette.OCEANO
+            AppThemePalette.NOITE -> AppThemePalette.NOITE
+            else -> AppThemePalette.SOLAR
+        }
+        _appColorThemeState.value = normalized
+        securePrefs.putString(SecurePrefsManager.KEY_APP_COLOR_THEME, normalized)
     }
 
     fun setBiometricTxRequired(required: Boolean) {

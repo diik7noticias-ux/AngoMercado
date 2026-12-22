@@ -595,9 +595,9 @@ private fun SearchPersonBadge(
             }
         }
         val (badgeBg, badgeText, badgeColor) = when {
-            badge.contains("Empresa", ignoreCase = true) -> Triple(Color(0xFFEDE9FE), "Empresa", Color(0xFF4F46E5))
-            badge.contains("Loja", ignoreCase = true) -> Triple(Color(0xFFFEF3C7), "Loja Oficial", Color(0xFFB45309))
-            badge.contains("Verificad", ignoreCase = true) -> Triple(Color(0xFFDBEAFE), "Verificado", Color(0xFF2563EB))
+            badge.contains("Empresa", ignoreCase = true) -> Triple(MaterialTheme.colorScheme.primaryContainer, "Empresa", MaterialTheme.colorScheme.primary)
+            badge.contains("Loja", ignoreCase = true) -> Triple(MaterialTheme.colorScheme.secondaryContainer, "Loja Oficial", MaterialTheme.colorScheme.secondary)
+            badge.contains("Verificad", ignoreCase = true) -> Triple(MaterialTheme.colorScheme.tertiaryContainer, "Verificado", MaterialTheme.colorScheme.tertiary)
             else -> Triple(MaterialTheme.colorScheme.surfaceVariant, "Básico", MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Surface(
@@ -1526,17 +1526,17 @@ fun KonexaoFullscreenSearchOverlay(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         val avatarBg = when {
-                                            person.isSponsored -> Color(0xFFFEF3C7)
-                                            person.badge.contains("Empresa", true) -> Color(0xFFEDE9FE)
-                                            person.isStore -> Color(0xFFFEF3C7)
-                                            person.badge.contains("Verificad", true) -> Color(0xFFDBEAFE)
+                                            person.isSponsored -> MaterialTheme.colorScheme.secondaryContainer
+                                            person.badge.contains("Empresa", true) -> MaterialTheme.colorScheme.primaryContainer
+                                            person.isStore -> MaterialTheme.colorScheme.secondaryContainer
+                                            person.badge.contains("Verificad", true) -> MaterialTheme.colorScheme.tertiaryContainer
                                             else -> MaterialTheme.colorScheme.primaryContainer
                                         }
                                         val avatarTextColor = when {
-                                            person.isSponsored -> Color(0xFFB45309)
-                                            person.badge.contains("Empresa", true) -> Color(0xFF4F46E5)
-                                            person.isStore -> Color(0xFFB45309)
-                                            person.badge.contains("Verificad", true) -> Color(0xFF2563EB)
+                                            person.isSponsored -> MaterialTheme.colorScheme.onSecondaryContainer
+                                            person.badge.contains("Empresa", true) -> MaterialTheme.colorScheme.primary
+                                            person.isStore -> MaterialTheme.colorScheme.secondary
+                                            person.badge.contains("Verificad", true) -> MaterialTheme.colorScheme.tertiary
                                             else -> MaterialTheme.colorScheme.onPrimaryContainer
                                         }
                                         Surface(
@@ -1877,9 +1877,9 @@ fun KonexaoFullscreenSearchOverlay(
                                             )
                                             if (post.authorBadge.isNotBlank()) {
                                                 val badgeColor = when {
-                                                    post.authorBadge.contains("Empresa", ignoreCase = true) -> Color(0xFF4F46E5)
-                                                    post.authorBadge.contains("Loja", ignoreCase = true) -> Color(0xFFB45309)
-                                                    post.authorBadge.contains("Verificad", ignoreCase = true) -> Color(0xFF2563EB)
+                                                    post.authorBadge.contains("Empresa", ignoreCase = true) -> MaterialTheme.colorScheme.primary
+                                                    post.authorBadge.contains("Loja", ignoreCase = true) -> MaterialTheme.colorScheme.secondary
+                                                    post.authorBadge.contains("Verificad", ignoreCase = true) -> MaterialTheme.colorScheme.tertiary
                                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                                 }
                                                 Text(

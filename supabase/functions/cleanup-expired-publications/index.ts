@@ -11,8 +11,9 @@
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret",
   "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+  "X-Content-Type-Options": "nosniff",
 };
 
 const HOUR_MS = 3_600_000;
@@ -30,14 +31,23 @@ function getSupabaseAdmin() {
   return { url, key };
 }
 
+function constantTimeEquals(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 function isAuthorizedCronRequest(req: Request, serviceRoleKey: string): boolean {
   const cronSecret = getSecret("CRON_SECRET");
   const authHeader = (req.headers.get("authorization") ?? "").trim();
   const bearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
   const headerSecret = (req.headers.get("x-cron-secret") ?? "").trim();
 
-  if (serviceRoleKey && bearer === serviceRoleKey) return true;
-  if (cronSecret && (headerSecret === cronSecret || bearer === cronSecret)) return true;
+  if (serviceRoleKey && constantTimeEquals(bearer, serviceRoleKey)) return true;
+  if (cronSecret && (constantTimeEquals(headerSecret, cronSecret) || constantTimeEquals(bearer, cronSecret))) return true;
   return false;
 }
 

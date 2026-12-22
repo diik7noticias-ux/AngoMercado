@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -100,6 +101,7 @@ fun KonexaoGlobeSpeedDial(
     onOpenMyPosts: () -> Unit,
     onOpenPublish: () -> Unit = {},
     onOpenMenu: () -> Unit,
+    onOpenThemes: () -> Unit = {},
     onOpenLogin: () -> Unit,
     onOpenAdmin: () -> Unit = {},
     onLogout: () -> Unit,
@@ -122,7 +124,31 @@ fun KonexaoGlobeSpeedDial(
     }
 
     val arcActions = if (!isLoggedIn) {
-        emptyList()
+        listOf(
+            GlobeArcAction(
+                id = "themes",
+                label = "Temas",
+                icon = Icons.Outlined.Palette,
+                selected = false,
+                testTag = "globe_menu_themes",
+                onClick = {
+                    onExpandedChange(false)
+                    onOpenThemes()
+                },
+            ),
+            GlobeArcAction(
+                id = "login",
+                label = "Entrar",
+                icon = Icons.AutoMirrored.Outlined.Login,
+                selected = false,
+                isPrimaryAction = true,
+                testTag = "globe_menu_login",
+                onClick = {
+                    onExpandedChange(false)
+                    onOpenLogin()
+                },
+            ),
+        )
     } else {
         listOf(
             GlobeArcAction(
@@ -134,6 +160,17 @@ fun KonexaoGlobeSpeedDial(
                 onClick = {
                     onExpandedChange(false)
                     onOpenMenu()
+                },
+            ),
+            GlobeArcAction(
+                id = "themes",
+                label = "Temas",
+                icon = Icons.Outlined.Palette,
+                selected = false,
+                testTag = "globe_menu_themes",
+                onClick = {
+                    onExpandedChange(false)
+                    onOpenThemes()
                 },
             ),
             GlobeArcAction(
@@ -210,7 +247,7 @@ fun KonexaoGlobeSpeedDial(
             )
         }
 
-        val radiusPx = with(density) { if (isLoggedIn) 190.dp.toPx() else 156.dp.toPx() }
+        val radiusPx = with(density) { if (isLoggedIn) 206.dp.toPx() else 142.dp.toPx() }
 
         val bottomPadding = if (currentRoute == AppRoutes.ROUTE_HOME) {
             lerp(16.dp, 6.dp, homeBottomBarVisibleFraction.coerceIn(0f, 1f))
@@ -315,9 +352,9 @@ fun KonexaoGlobeSpeedDial(
             val fabCenterX = fabX + fabPlaceable.width / 2f
             val fabCenterY = fabY + fabPlaceable.height / 2f
 
-            val startAngleDeg = 8.0
-            val endAngleDeg = 88.0
             val count = actionPlaceables.size
+            val startAngleDeg = if (count <= 2) 20.0 else 8.0
+            val endAngleDeg = if (count <= 2) 76.0 else 88.0
 
             layout(width, height) {
                 actionPlaceables.forEachIndexed { index, placeable ->

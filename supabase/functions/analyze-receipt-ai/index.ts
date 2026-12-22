@@ -62,8 +62,13 @@ Deno.serve(async (req: Request) => {
       .trim()
       .replace(/[^A-Za-z0-9_-]/g, "")
       .slice(0, 80);
-    const clientIp = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim().slice(0, 45);
-    const rateKey = `analyze_receipt:${deviceId || clientIp || "unknown"}`;
+    const clientIp = (req.headers.get("x-forwarded-for") ?? req.headers.get("cf-connecting-ip") ?? "")
+      .split(",")[0]
+      .trim()
+      .replace(/[^0-9A-Fa-f:.]/g, "")
+      .slice(0, 45) || "unknown_ip";
+    const pinHash = String(body?.pinHash ?? "").trim().toLowerCase();
+    const deviceSecret = String(body?.deviceSecret ?? "").trim();
 
     if (!imageBase64) {
       return jsonResponse({ ok: false, error: "Imagem do comprovativo em falta." }, 400);
@@ -74,36 +79,83 @@ Deno.serve(async (req: Request) => {
     if (!/^[A-Za-z0-9+/=\r\n]+$/.test(imageBase64)) {
       return jsonResponse({ ok: false, error: "Formato de imagem inválido." }, 400);
     }
+    let validMagic = false;
+    try {
+      const head = atob(imageBase64.slice(0, 32));
+      validMagic =
+        head.length >= 4 &&
+        ((head.charCodeAt(0) === 0xff && head.charCodeAt(1) === 0xd8 && head.charCodeAt(2) === 0xff) ||
+          (head.charCodeAt(0) === 0x89 && head.charCodeAt(1) === 0x50 && head.charCodeAt(2) === 0x4e && head.charCodeAt(3) === 0x47) ||
+          (head.charCodeAt(0) === 0x52 && head.charCodeAt(1) === 0x49 && head.charCodeAt(2) === 0x46 && head.charCodeAt(3) === 0x46));
+    } catch {
+      validMagic = false;
+    }
+    if (!validMagic) {
+      return jsonResponse({ ok: false, error: "O ficheiro enviado não é uma imagem válida (JPEG/PNG/WEBP)." }, 400);
+    }
 
-    // Ler conta oficial exclusivamente do servidor + aplicar rate limit anti-abuso
+    // Autenticar utilizador + ler conta oficial exclusivamente do servidor + rate limit duplo (IP + dispositivo)
     const adminClient = getAdminClient();
+    if (!adminClient) {
+      return jsonResponse({ ok: false, error: "Configuração de servidor em falta." }, 500);
+    }
+    if (!deviceId) {
+      return jsonResponse({ ok: false, error: "Identificador de conta em falta." }, 400);
+    }
+    const { data: authData } = await adminClient.rpc("verify_device_or_pin_for_edge", {
+      p_device_id: deviceId,
+      p_pin_hash: pinHash,
+      p_device_secret: deviceSecret,
+    });
+    if (!authData?.ok) {
+      return jsonResponse({ ok: false, error: String(authData?.error ?? "Autenticação da conta necessária.") }, 401);
+    }
+
+    const [{ data: rlIp }, { data: rlDev }] = await Promise.all([
+      adminClient.rpc("check_edge_rate_limit", {
+        p_bucket_key: `analyze_receipt_ip:${clientIp}`,
+        p_max: 20,
+        p_window_seconds: 3600,
+      }),
+      adminClient.rpc("check_edge_rate_limit", {
+        p_bucket_key: `analyze_receipt:${deviceId}`,
+        p_max: MAX_RECEIPT_ANALYSES_PER_HOUR,
+        p_window_seconds: 3600,
+      }),
+    ]);
+    if ((rlIp && rlIp.ok === false) || (rlDev && rlDev.ok === false)) {
+      return jsonResponse({ ok: false, error: "Limite de análises atingido. Aguarde antes de tentar novamente." }, 429);
+    }
+
     let expectedExpress = "";
     let expectedIban = "";
     let expectedBeneficiary = "Konexão Administração";
 
-    if (adminClient) {
-      const { data: rlData } = await adminClient.rpc("check_edge_rate_limit", {
-        p_bucket_key: rateKey,
-        p_max: MAX_RECEIPT_ANALYSES_PER_HOUR,
-        p_window_seconds: 3600,
-      });
-      if (rlData && rlData.ok === false) {
-        return jsonResponse({ ok: false, error: "Limite de análises atingido. Aguarde antes de tentar novamente." }, 429);
-      }
-
-      const { data: payCfg } = await adminClient.rpc("get_official_payment_config");
-      if (payCfg && typeof payCfg === "object") {
-        expectedExpress = sanitizePromptValue(String((payCfg as Record<string, unknown>).payment_express_phone ?? ""), 40);
-        expectedIban = sanitizePromptValue(String((payCfg as Record<string, unknown>).payment_iban ?? ""), 50);
-        expectedBeneficiary = sanitizePromptValue(String((payCfg as Record<string, unknown>).payment_beneficiary ?? "Konexão Administração"), 80);
-      }
+    const { data: payCfg } = await adminClient.rpc("get_official_payment_config");
+    if (payCfg && typeof payCfg === "object") {
+      expectedExpress = sanitizePromptValue(String((payCfg as Record<string, unknown>).payment_express_phone ?? ""), 40);
+      expectedIban = sanitizePromptValue(String((payCfg as Record<string, unknown>).payment_iban ?? ""), 50);
+      expectedBeneficiary = sanitizePromptValue(String((payCfg as Record<string, unknown>).payment_beneficiary ?? "Konexão Administração"), 80);
     }
 
-    // Fallback apenas se a BD ainda não tiver get_official_payment_config
+    // Fail-closed: nunca aceitar IBAN/Express vindo do cliente!
     if (!expectedExpress && !expectedIban) {
-      expectedExpress = sanitizePromptValue(String(body?.expectedExpress ?? ""), 40);
-      expectedIban = sanitizePromptValue(String(body?.expectedIban ?? ""), 50);
-      expectedBeneficiary = sanitizePromptValue(String(body?.expectedBeneficiary ?? "Konexão Administração"), 80);
+      return jsonResponse({
+        ok: true,
+        aiAvailable: false,
+        result: {
+          is_valid_receipt: false,
+          amount_dt: 0,
+          payer_name: "",
+          tx_date_time: "",
+          extracted_op_ref: "",
+          bank_channel: "",
+          destination_matches: false,
+          tamper_risk: "PENDING",
+          tamper_reason: "Dados bancários oficiais ainda não configurados no servidor.",
+          dossier_summary: "Configure o IBAN ou Express oficial no painel Admin — comprovativo encaminhado para conferência manual.",
+        },
+      });
     }
 
     const geminiKey = getSecret("GEMINI_API_KEY");

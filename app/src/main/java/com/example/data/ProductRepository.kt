@@ -166,6 +166,7 @@ class ProductRepository(
     fun clearAdminSession() {
         activeAdminEmail = ""
         activeAdminPasswordHash = ""
+        securePrefs?.clearAdminJwt()
         cloudClient?.clearAdminSession()
     }
 
@@ -343,7 +344,8 @@ class ProductRepository(
         val localProfile = sellerProfileDao.getProfileSnapshot() ?: return
         if (localProfile.deviceId.isBlank()) return
 
-        cloud.fetchSellerProfileCloud(localProfile.deviceId, localProfile.pinHash).onSuccess { remoteProfile ->
+        val deviceSecret = ensureCloudDeviceSecret(localProfile)
+        cloud.fetchSellerProfileCloud(localProfile.deviceId, localProfile.pinHash, deviceSecret).onSuccess { remoteProfile ->
             if (remoteProfile != null) {
                 val hasPendingOutgoingWalletTx = walletTransactionDao.getPendingTransactions().any {
                     it.type == WalletTxType.TRANSFER_OUT
@@ -402,7 +404,7 @@ class ProductRepository(
             }
         }
 
-        cloud.fetchReceiptsForDeviceCloud(localProfile.deviceId, localProfile.pinHash).onSuccess { remoteReceipts ->
+        cloud.fetchReceiptsForDeviceCloud(localProfile.deviceId, localProfile.pinHash, deviceSecret).onSuccess { remoteReceipts ->
             remoteReceipts.forEach { remote ->
                 val existing = receiptDao.getReceiptById(remote.id)
                 val preservedImagePath = existing?.receiptImagePath?.takeIf {
@@ -424,7 +426,7 @@ class ProductRepository(
 
         syncNotificationsFromCloud()
 
-        cloud.fetchWalletTransactionsCloud(localProfile.deviceId, localProfile.pinHash).onSuccess { remoteTxs ->
+        cloud.fetchWalletTransactionsCloud(localProfile.deviceId, localProfile.pinHash, deviceSecret).onSuccess { remoteTxs ->
             remoteTxs.forEach { tx ->
                 walletTransactionDao.insertTransaction(tx)
             }
@@ -461,7 +463,7 @@ class ProductRepository(
         cloud.fetchAllReceiptsCloud(activeAdminEmail, activeAdminPasswordHash).onSuccess { remoteReceipts ->
             remoteReceipts.forEach { r -> receiptDao.insertReceipt(r) }
         }
-        if (activeAdminEmail.isNotBlank() && activeAdminPasswordHash.isNotBlank()) {
+        if (activeAdminEmail.isNotBlank()) {
             cloud.fetchAdminMembersSafe(activeAdminEmail, activeAdminPasswordHash).onSuccess { remoteMembers ->
                 remoteMembers.forEach { m -> adminMemberDao.upsertMember(m) }
             }
@@ -1346,7 +1348,13 @@ class ProductRepository(
         var outcome: DocumentAiVerificationOutcome? = null
 
         if (cloud != null) {
-            val uploadRes = cloud.uploadDocumentBundleToCloud(profile.deviceId, fileByRole)
+            val deviceSecret = ensureCloudDeviceSecret(profile)
+            val uploadRes = cloud.uploadDocumentBundleToCloud(
+                deviceId = profile.deviceId,
+                roleFiles = fileByRole,
+                pinHash = profile.pinHash,
+                deviceSecret = deviceSecret,
+            )
             uploadedRolePaths = uploadRes.getOrElse { err ->
                 mediaStorage.deleteFiles(allSavedNames)
                 throw IllegalStateException("Falha ao enviar os documentos para verificação segura: ${err.message}")
@@ -1368,6 +1376,8 @@ class ProductRepository(
                 expectedBirthDate = expectedBirthDate,
                 imagesBase64 = imagesBase64,
                 rolePaths = uploadedRolePaths,
+                pinHash = profile.pinHash,
+                deviceSecret = deviceSecret,
             ).getOrNull()
         }
 
@@ -1496,6 +1506,7 @@ class ProductRepository(
         }
 
         val receiptId = UUID.randomUUID().toString().take(12)
+        val receiptDeviceSecret = if (cloud != null) ensureCloudDeviceSecret(profile) else ""
         val adminCfg = adminConfigDao.getConfigSnapshot()
         val aiResult = aiReceiptAnalyzer.analyzeReceipt(
             imageFile = imageFile,
@@ -1579,7 +1590,12 @@ class ProductRepository(
         )
 
         if (cloud != null) {
-            val cloudRes = cloud.uploadReceiptAndSubmitDossierSql(receipt, imageFile)
+            val cloudRes = cloud.uploadReceiptAndSubmitDossierSql(
+                receipt = receipt,
+                imageFile = imageFile,
+                pinHash = profile.pinHash,
+                deviceSecret = receiptDeviceSecret,
+            )
             cloudRes.onFailure { err ->
                 mediaStorage.deleteFiles(listOf(savedImage))
                 throw err
@@ -2367,7 +2383,12 @@ class ProductRepository(
         if (!cloud.isConfigured) return
         val localProfile = sellerProfileDao.getProfileSnapshot() ?: return
         pruneExpiredNotifications()
-        cloud.fetchNotificationsCloud(localProfile.deviceId).onSuccess { remoteNotifs ->
+        val deviceSecret = ensureCloudDeviceSecret(localProfile)
+        cloud.fetchNotificationsCloud(
+            deviceId = localProfile.deviceId,
+            pinHash = localProfile.pinHash,
+            deviceSecret = deviceSecret,
+        ).onSuccess { remoteNotifs ->
             remoteNotifs.forEach { n ->
                 upsertNotificationIfNew(n, localProfile)
             }
@@ -2546,17 +2567,18 @@ class ProductRepository(
 
         val cloud = cloudClient?.takeIf { it.isConfigured }
         if (cloud != null) {
-            val authRes = cloud.authenticateAdminMemberSql(cleanEmail, hash).getOrNull()
-            if (authRes != null && authRes.ok && authRes.member != null) {
+            val authRes = cloud.signInAdminWithSupabaseAuth(cleanEmail, password).getOrNull()
+            if (authRes != null && authRes.ok && authRes.member != null && authRes.jwt.isNotBlank()) {
                 activeAdminEmail = cleanEmail
-                activeAdminPasswordHash = hash
-                cloud.setAdminSession(cleanEmail, hash, "")
-                val cached = authRes.member.copy(passwordHash = hash)
+                activeAdminPasswordHash = ""
+                securePrefs?.saveAdminJwt(authRes.jwt)
+                cloud.setAdminSession(cleanEmail, "", authRes.jwt)
+                val cached = authRes.member.copy(passwordHash = "")
                 adminMemberDao.upsertMember(cached)
                 syncAdminReceiptsFromCloud()
                 return cached
             }
-            // Quando a cloud está configurada, nunca fazer fallback silencioso para hash local em caso de erro/RPC ausente.
+            // Com a cloud configurada, exige sempre JWT real do Supabase Auth (sem fallback por hash local).
             return null
         }
 
@@ -3424,7 +3446,14 @@ class ProductRepository(
         mediaStorage.deleteFiles(toDelete)
 
         cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
-            cloud.deleteCloudProduct(product.id)
+            val profile = sellerProfileDao.getProfileSnapshot()
+            val deviceSecret = profile?.let { ensureCloudDeviceSecret(it) }.orEmpty()
+            cloud.deleteCloudProduct(
+                productId = product.id,
+                deviceId = profile?.deviceId.orEmpty(),
+                pinHash = profile?.pinHash.orEmpty(),
+                deviceSecret = deviceSecret,
+            )
             val cloudPaths = toDelete.map { "products/${product.id}/$it" }
             if (cloudPaths.isNotEmpty()) {
                 cloud.deleteStorageObjects("product-media", cloudPaths)

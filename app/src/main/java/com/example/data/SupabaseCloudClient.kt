@@ -87,6 +87,7 @@ data class SellerRecoverySqlOutcome(
 data class AdminAuthSqlOutcome(
     val ok: Boolean,
     val member: AdminMemberEntity? = null,
+    val jwt: String = "",
     val error: String = "",
 )
 
@@ -398,6 +399,20 @@ class SupabaseCloudClient(
             }.onFailure { err ->
                 Log.w(TAG, "Cabeçalho Supabase inválido: ${err.message}")
             }
+        }
+        if (!prefer.isNullOrBlank()) {
+            runCatching { header("Prefer", prefer) }
+        }
+        return this
+    }
+
+    private fun Request.Builder.withAdminHeaders(prefer: String? = null): Request.Builder {
+        if (validAnonKey) {
+            runCatching { header("apikey", anonKey) }
+        }
+        val bearer = sessionAdminJwt.ifBlank { anonKey }
+        if (bearer.isNotBlank()) {
+            runCatching { header("Authorization", "Bearer $bearer") }
         }
         if (!prefer.isNullOrBlank()) {
             runCatching { header("Prefer", prefer) }
@@ -748,16 +763,52 @@ class SupabaseCloudClient(
             }
         }
 
-    suspend fun deleteCloudProduct(productId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun deleteCloudProduct(
+        productId: String,
+        deviceId: String = "",
+        pinHash: String = "",
+        deviceSecret: String = "",
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.success(Unit)
         runCatching {
+            val effDevice = deviceId.trim().ifBlank { sessionDeviceId }
+            val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+            if (effDevice.isNotBlank() && (pinHash.isNotBlank() || effSecret.isNotBlank())) {
+                val payload = JSONObject().apply {
+                    put("p_device_id", effDevice)
+                    put("p_product_id", productId.trim())
+                    if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                    if (effSecret.isNotBlank()) put("p_device_secret", effSecret)
+                }
+                val rpcReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/delete_my_product_rpc")
+                    .withSupabaseHeaders()
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                val rpcDone = client.newCall(rpcReq).execute().use { resp ->
+                    when {
+                        resp.isSuccessful -> {
+                            val root = JSONObject(resp.body?.string().orEmpty().ifBlank { "{}" })
+                            if (!root.optBoolean("ok", false)) {
+                                throw IllegalStateException(root.optString("error", "Sem permissão para apagar anúncio."))
+                            }
+                            true
+                        }
+                        resp.code == 404 -> false
+                        else -> throw IllegalStateException("Erro ao apagar anúncio (${resp.code})")
+                    }
+                }
+                if (rpcDone) return@runCatching
+            }
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/products?id=eq.$productId")
                 .withSupabaseHeaders()
                 .delete()
                 .build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("Erro ao apagar anúncio (${resp.code})")
+                if (!resp.isSuccessful && resp.code != 403 && resp.code != 404) {
+                    throw IllegalStateException("Erro ao apagar anúncio (${resp.code})")
+                }
             }
         }
     }
@@ -1028,7 +1079,11 @@ class SupabaseCloudClient(
 
     // --- SELLERS, BI + SELFIE (VIA SUPABASE SQL) ---
 
-    suspend fun upsertSeller(profile: SellerProfileEntity): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun upsertSeller(
+        profile: SellerProfileEntity,
+        pinHash: String = profile.pinHash,
+        deviceSecret: String = "",
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.success(Unit)
         runCatching {
             RateLimitHelper.checkRateLimit(
@@ -1047,16 +1102,14 @@ class SupabaseCloudClient(
                     }
                 }
             }
-            fun buildPayload(includeExtended: Boolean) = JSONObject().apply {
+            val payload = JSONObject().apply {
                 put("device_id", profile.deviceId)
                 put("account_number", profile.accountNumber)
                 put("seller_tier", profile.sellerTier)
-                if (includeExtended) {
-                    put("account_type", profile.accountType)
-                    put("access_code", profile.accessCode)
-                    put("pin_hash", profile.pinHash)
-                    put("marital_status", profile.maritalStatus)
-                }
+                put("account_type", profile.accountType)
+                put("access_code", profile.accessCode)
+                put("pin_hash", profile.pinHash)
+                put("marital_status", profile.maritalStatus)
                 put("company_nif", profile.companyNif)
                 put("name", profile.name)
                 put("bio", profile.bio)
@@ -1066,44 +1119,31 @@ class SupabaseCloudClient(
                 put("target_province", profile.targetProvince)
                 put("target_municipality", profile.targetMunicipality)
                 put("avatar_path", profile.avatarPath)
-                put("plan_type", profile.planType)
-                put("plan_started_at", profile.planStartedAt)
-                put("plan_expires_at", profile.planExpiresAt)
-                put("wallet_balance_kz", profile.walletBalanceKz)
-                put("verification_bonus_granted", profile.verificationBonusGranted)
-                put("last_sensitive_edit_at", profile.lastSensitiveEditAt)
                 put("bi_number", profile.biNumber)
                 put("bi_photo_path", profile.biPhotoPath)
                 put("bi_back_photo_path", profile.biBackPhotoPath)
                 put("selfie_photo_path", profile.selfiePhotoPath)
-                put("bi_status", profile.biStatus)
-                put("bi_rejection_reason", profile.biRejectionReason)
-                put("ai_verification_summary", profile.aiVerificationSummary)
                 put("updated_at", profile.updatedAt)
             }
-            val req = Request.Builder()
-                .url("$baseUrl/rest/v1/sellers?on_conflict=device_id")
-                .withSupabaseHeaders("resolution=merge-duplicates")
-                .post(buildPayload(true).toString().toRequestBody(jsonMediaType))
-                .build()
-            val firstCode = client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) return@runCatching
-                if (resp.code == 400 || resp.code == 404) resp.code else {
-                    val errBody = resp.body?.string().orEmpty()
-                    throw IllegalStateException("Erro ao sincronizar vendedor (${resp.code}): $errBody")
-                }
+            val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+            val rpcPayload = JSONObject().apply {
+                put("p_payload", payload)
+                if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                if (effSecret.isNotBlank()) put("p_device_secret", effSecret)
             }
-            if (firstCode == 400 || firstCode == 404) {
-                val fallbackReq = Request.Builder()
-                    .url("$baseUrl/rest/v1/sellers?on_conflict=device_id")
-                    .withSupabaseHeaders("resolution=merge-duplicates")
-                    .post(buildPayload(false).toString().toRequestBody(jsonMediaType))
-                    .build()
-                client.newCall(fallbackReq).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        val errBody = resp.body?.string().orEmpty()
-                        throw IllegalStateException("Erro ao sincronizar vendedor (${resp.code}): $errBody")
-                    }
+            val rpcReq = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/upsert_my_seller_profile")
+                .withSupabaseHeaders()
+                .post(rpcPayload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(rpcReq).execute().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro ao sincronizar perfil seguro (${resp.code}): ${bodyStr.take(140)}")
+                }
+                val root = JSONObject(bodyStr.ifBlank { "{}" })
+                if (!root.optBoolean("ok", false)) {
+                    throw IllegalStateException(root.optString("error", "Sem permissão para atualizar este perfil."))
                 }
             }
         }
@@ -1125,17 +1165,79 @@ class SupabaseCloudClient(
         }
     }
 
+    private suspend fun createSignedVerificationUploadUrl(
+        deviceId: String,
+        role: String,
+        pinHash: String = "",
+        deviceSecret: String = "",
+    ): Pair<String, String> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("action", "CREATE_UPLOAD_URL")
+            put("deviceId", deviceId.trim())
+            put("role", role.trim().lowercase())
+            if (pinHash.isNotBlank()) put("pinHash", pinHash.trim().lowercase())
+            if (deviceSecret.isNotBlank()) put("deviceSecret", deviceSecret.trim())
+        }
+        val req = Request.Builder()
+            .url("$baseUrl/functions/v1/verify-document-ai")
+            .withSupabaseHeaders()
+            .header("x-konexao-device-id", deviceId.trim())
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val bodyStr = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                val msg = runCatching { JSONObject(bodyStr).optString("error") }.getOrNull().orEmpty()
+                throw IllegalStateException(msg.ifBlank { "Erro ao preparar upload seguro (${resp.code})." })
+            }
+            val root = JSONObject(bodyStr)
+            if (!root.optBoolean("ok", false)) {
+                throw IllegalStateException(root.optString("error", "Sem permissão para enviar documento."))
+            }
+            val path = root.optString("path").trim()
+            val signedUrl = root.optString("signedUrl").trim()
+            if (path.isBlank() || !signedUrl.startsWith("https://")) {
+                throw IllegalStateException("URL de upload seguro inválida.")
+            }
+            path to signedUrl
+        }
+    }
+
+    private suspend fun uploadToSignedUrl(
+        signedUrl: String,
+        file: File,
+        mimeType: String = "image/jpeg",
+    ) = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url(signedUrl)
+            .put(file.asRequestBody(mimeType.toMediaType()))
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("Falha no envio seguro do ficheiro (${resp.code}).")
+            }
+        }
+    }
+
     suspend fun uploadDocumentBundleToCloud(
         deviceId: String,
         roleFiles: Map<String, File>,
+        pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<Map<String, String>> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
         runCatching {
             val uploadedByRole = linkedMapOf<String, String>()
+            val effSecret = deviceSecret.ifBlank { sessionDeviceSecret }
             for ((role, file) in roleFiles) {
                 if (!file.exists()) continue
-                val path = "$deviceId/${role}_${file.name}"
-                uploadMediaFile("verification-docs", path, file).getOrThrow()
+                val (path, signedUrl) = createSignedVerificationUploadUrl(
+                    deviceId = deviceId,
+                    role = role,
+                    pinHash = pinHash,
+                    deviceSecret = effSecret,
+                )
+                uploadToSignedUrl(signedUrl, file, "image/jpeg")
                 uploadedByRole[role] = path
             }
             uploadedByRole
@@ -1151,6 +1253,8 @@ class SupabaseCloudClient(
         expectedBirthDate: String,
         imagesBase64: List<Pair<String, String>>,
         rolePaths: Map<String, String>,
+        pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<DocumentAiVerificationOutcome> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
         runCatching {
@@ -1167,9 +1271,12 @@ class SupabaseCloudClient(
             for ((role, path) in rolePaths) {
                 rolePathsObj.put(role, path)
             }
+            val effSecret = deviceSecret.ifBlank { sessionDeviceSecret }
             val payload = JSONObject().apply {
                 put("action", "VERIFY")
                 put("deviceId", deviceId)
+                if (pinHash.isNotBlank()) put("pinHash", pinHash.trim().lowercase())
+                if (effSecret.isNotBlank()) put("deviceSecret", effSecret)
                 put("verificationType", verificationType)
                 put("documentNumber", documentNumber)
                 put("companyNif", companyNif)
@@ -1188,7 +1295,8 @@ class SupabaseCloudClient(
             client.newCall(req).execute().use { resp ->
                 val bodyStr = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    throw IllegalStateException("Serviço de verificação indisponível (${resp.code}).")
+                    val msg = runCatching { JSONObject(bodyStr).optString("error") }.getOrNull().orEmpty()
+                    throw IllegalStateException(msg.ifBlank { "Serviço de verificação indisponível (${resp.code})." })
                 }
                 val json = JSONObject(bodyStr)
                 if (!json.optBoolean("ok", false)) {
@@ -1223,18 +1331,16 @@ class SupabaseCloudClient(
         if (!isConfigured) {
             return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
         }
-        if (adminEmail.isBlank() || adminPasswordHash.isBlank()) {
+        if (sessionAdminJwt.isBlank() && (adminEmail.isBlank() || adminPasswordHash.isBlank())) {
             return@withContext Result.failure(IllegalStateException("Sessão administrativa necessária."))
         }
         runCatching {
             val payload = JSONObject().apply {
                 put("action", "ADMIN_PENDING")
-                put("adminEmail", adminEmail.trim())
-                put("adminPasswordHash", adminPasswordHash.trim())
             }
             val req = Request.Builder()
                 .url("$baseUrl/functions/v1/verify-document-ai")
-                .withSupabaseHeaders()
+                .withAdminHeaders()
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { resp ->
@@ -1693,7 +1799,7 @@ class SupabaseCloudClient(
             }
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/approve_bi_and_grant_bonus")
-                .withSupabaseHeaders()
+                .withAdminHeaders()
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { resp ->
@@ -1734,7 +1840,7 @@ class SupabaseCloudClient(
             }
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/reject_bi_secure")
-                .withSupabaseHeaders()
+                .withAdminHeaders()
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { resp ->
@@ -1776,16 +1882,14 @@ class SupabaseCloudClient(
                 put("p_file_sha256", fileSha256)
             }
             val rpcReq = Request.Builder()
-                .url("$baseUrl/rest/v1/rpc/check_receipt_file_hash_exists")
+                .url("$baseUrl/rest/v1/rpc/check_receipt_sha256_exists")
                 .withSupabaseHeaders()
                 .post(rpcPayload.toString().toRequestBody(jsonMediaType))
                 .build()
             val rpcOutcome = client.newCall(rpcReq).execute().use { resp ->
                 if (resp.isSuccessful) {
                     val raw = resp.body?.string().orEmpty().trim()
-                    if (raw == "true" || raw == "false") {
-                        return@use raw.toBoolean()
-                    }
+                    if (raw == "true" || raw == "false") return@use raw.toBoolean()
                     runCatching { JSONObject(raw).optBoolean("exists", false) }.getOrDefault(false)
                 } else if (resp.code == 404) {
                     null
@@ -1795,18 +1899,18 @@ class SupabaseCloudClient(
             }
             if (rpcOutcome != null) return@runCatching rpcOutcome
 
-            val encoded = java.net.URLEncoder.encode(fileSha256, "UTF-8")
-            val req = Request.Builder()
-                .url("$baseUrl/rest/v1/payment_receipts?select=id&file_sha256=eq.$encoded&limit=1")
+            val legacyReq = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/check_receipt_file_hash_exists")
                 .withSupabaseHeaders()
-                .get()
+                .post(rpcPayload.toString().toRequestBody(jsonMediaType))
                 .build()
-            client.newCall(req).execute().use { resp ->
+            client.newCall(legacyReq).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     throw IllegalStateException("Não foi possível validar o comprovativo no servidor (${resp.code}).")
                 }
-                val arr = JSONArray(resp.body?.string().orEmpty())
-                arr.length() > 0
+                val raw = resp.body?.string().orEmpty().trim()
+                if (raw == "true" || raw == "false") return@use raw.toBoolean()
+                runCatching { JSONObject(raw).optBoolean("exists", false) }.getOrDefault(false)
             }
         }
     }
@@ -1814,13 +1918,71 @@ class SupabaseCloudClient(
     suspend fun uploadReceiptAndSubmitDossierSql(
         receipt: PaymentReceiptEntity,
         imageFile: File,
+        pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<Unit> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
         runCatching {
-            val objectPath = "receipts/${receipt.id}.jpg"
-            uploadMediaFile("verification-docs", objectPath, imageFile).getOrThrow()
+            val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+            val (objectPath, signedUrl) = createSignedVerificationUploadUrl(
+                deviceId = receipt.deviceId,
+                role = "receipt",
+                pinHash = pinHash,
+                deviceSecret = effSecret,
+            )
+            uploadToSignedUrl(signedUrl, imageFile, "image/jpeg")
 
-            val rpcPayload = JSONObject().apply {
+            val receiptJson = JSONObject().apply {
+                put("id", receipt.id)
+                put("seller_name", receipt.sellerName)
+                put("seller_phone", receipt.sellerPhone)
+                put("payer_name", receipt.payerName)
+                put("plan_type", receipt.planType)
+                put("amount_kz", receipt.amountKz)
+                put("transaction_ref", receipt.transactionRef)
+                put("receipt_image_path", objectPath)
+                put("tx_date_time", receipt.txDateTime)
+                put("bank_channel", receipt.bankChannel)
+                put("ai_risk_level", receipt.aiRiskLevel)
+                put("ai_dossier_summary", receipt.aiDossierSummary)
+                put("destination_matches", receipt.destinationMatches)
+                put("file_sha256", receipt.fileSha256)
+                put("tx_fingerprint", receipt.txFingerprint)
+                put("created_at", receipt.createdAt)
+            }
+            val v2Payload = JSONObject().apply {
+                put("p_device_id", receipt.deviceId.trim())
+                if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                if (effSecret.isNotBlank()) put("p_device_secret", effSecret)
+                put("p_receipt", receiptJson)
+            }
+            val v2Req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/submit_payment_receipt_v2")
+                .withSupabaseHeaders()
+                .post(v2Payload.toString().toRequestBody(jsonMediaType))
+                .build()
+
+            val v2Handled = client.newCall(v2Req).execute().use { resp ->
+                when {
+                    resp.code == 404 -> false
+                    !resp.isSuccessful -> {
+                        val bodyStr = resp.body?.string().orEmpty()
+                        throw IllegalStateException("Erro SQL ao enviar comprovativo (${resp.code}): $bodyStr")
+                    }
+                    else -> {
+                        val json = JSONObject(resp.body?.string().orEmpty().ifBlank { "{}" })
+                        if (!json.optBoolean("ok", false)) {
+                            throw IllegalArgumentException(
+                                json.optString("error", "Este comprovativo não pôde ser validado."),
+                            )
+                        }
+                        true
+                    }
+                }
+            }
+            if (v2Handled) return@runCatching
+
+            val legacyPayload = JSONObject().apply {
                 put("p_id", receipt.id)
                 put("p_device_id", receipt.deviceId)
                 put("p_seller_name", receipt.sellerName)
@@ -1839,26 +2001,18 @@ class SupabaseCloudClient(
                 put("p_tx_fingerprint", receipt.txFingerprint)
                 put("p_created_at", receipt.createdAt)
             }
-            val rpcReq = Request.Builder()
+            val legacyReq = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/submit_receipt_dossier")
                 .withSupabaseHeaders()
-                .post(rpcPayload.toString().toRequestBody(jsonMediaType))
+                .post(legacyPayload.toString().toRequestBody(jsonMediaType))
                 .build()
-
-            client.newCall(rpcReq).execute().use { resp ->
-                if (resp.code == 404) {
-                    // Fallback to direct REST insert if RPC function wasn't created yet
-                    submitReceiptToCloud(receipt, imageFile, alreadyUploaded = true).getOrThrow()
-                    return@runCatching
-                }
+            client.newCall(legacyReq).execute().use { resp ->
                 val bodyStr = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    deleteStorageObjects("verification-docs", listOf(objectPath))
                     throw IllegalStateException("Erro SQL ao enviar comprovativo (${resp.code}): $bodyStr")
                 }
-                val json = JSONObject(bodyStr)
+                val json = JSONObject(bodyStr.ifBlank { "{}" })
                 if (!json.optBoolean("ok", false)) {
-                    deleteStorageObjects("verification-docs", listOf(objectPath))
                     throw IllegalArgumentException(
                         json.optString("error", "Este comprovativo não pôde ser validado."),
                     )
@@ -1887,7 +2041,7 @@ class SupabaseCloudClient(
             }
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/approve_receipt_and_credit")
-                .withSupabaseHeaders()
+                .withAdminHeaders()
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { resp ->
@@ -1924,7 +2078,7 @@ class SupabaseCloudClient(
             }
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/reject_receipt_secure")
-                .withSupabaseHeaders()
+                .withAdminHeaders()
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { resp ->
@@ -1988,91 +2142,90 @@ class SupabaseCloudClient(
     ): Result<List<PaymentReceiptEntity>> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
         runCatching {
-            if (adminEmail.isNotBlank() && adminPasswordHash.isNotBlank()) {
-                val payload = JSONObject().apply {
-                    put("p_admin_email", adminEmail.trim().lowercase())
-                    put("p_admin_hash", adminPasswordHash.trim())
-                }
-                val rpcReq = Request.Builder()
-                    .url("$baseUrl/rest/v1/rpc/get_receipts_admin")
-                    .withSupabaseHeaders()
-                    .post(payload.toString().toRequestBody(jsonMediaType))
-                    .build()
-                val rpcBody = client.newCall(rpcReq).execute().use { resp ->
-                    when {
-                        resp.isSuccessful -> resp.body?.string().orEmpty()
-                        resp.code == 404 -> null
-                        else -> throw IllegalStateException("Erro comprovativos admin (${resp.code})")
-                    }
-                }
-                if (rpcBody != null) {
-                    val root = JSONObject(rpcBody)
-                    if (!root.optBoolean("ok", false)) {
-                        throw IllegalStateException(root.optString("error", "Sem permissão."))
-                    }
-                    val arr = root.optJSONArray("receipts") ?: JSONArray()
-                    return@runCatching parseReceiptsJsonArray(arr.toString(), downloadImages = true)
-                }
+            if (sessionAdminJwt.isBlank() && (adminEmail.isBlank() || adminPasswordHash.isBlank())) {
+                throw IllegalStateException("Sessão de administrador necessária.")
             }
-            val req = Request.Builder()
-                .url("$baseUrl/rest/v1/payment_receipts?order=created_at.desc&limit=150")
-                .withSupabaseHeaders()
-                .get()
+            val payload = JSONObject().apply {
+                put("p_admin_email", adminEmail.trim().lowercase())
+                put("p_admin_hash", adminPasswordHash.trim())
+            }
+            val rpcReq = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/get_receipts_admin")
+                .withAdminHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
-            val body = client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("Erro comprovativos (${resp.code})")
+            val rpcBody = client.newCall(rpcReq).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Erro comprovativos admin (${resp.code})")
                 resp.body?.string().orEmpty()
             }
-            parseReceiptsJsonArray(body, downloadImages = true)
+            val root = JSONObject(rpcBody.ifBlank { "{}" })
+            if (!root.optBoolean("ok", false)) {
+                throw IllegalStateException(root.optString("error", "Sem permissão."))
+            }
+            val arr = root.optJSONArray("receipts") ?: JSONArray()
+            parseReceiptsJsonArray(arr.toString(), downloadImages = true)
         }
     }
 
     suspend fun fetchReceiptsForDeviceCloud(
         deviceId: String,
         pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<List<PaymentReceiptEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || deviceId.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
             }
             runCatching {
-                if (pinHash.isNotBlank()) {
-                    val payload = JSONObject().apply {
-                        put("p_device_id", deviceId.trim())
-                        put("p_pin_hash", pinHash.trim().lowercase())
-                    }
-                    val rpcReq = Request.Builder()
-                        .url("$baseUrl/rest/v1/rpc/get_my_receipts")
-                        .withSupabaseHeaders()
-                        .post(payload.toString().toRequestBody(jsonMediaType))
-                        .build()
-                    val rpcBody = client.newCall(rpcReq).execute().use { resp ->
-                        when {
-                            resp.isSuccessful -> resp.body?.string().orEmpty()
-                            resp.code == 404 -> null
-                            else -> throw IllegalStateException("Erro comprovativos do vendedor (${resp.code})")
-                        }
-                    }
-                    if (rpcBody != null) {
-                        val root = JSONObject(rpcBody)
-                        if (!root.optBoolean("ok", false)) {
-                            throw IllegalStateException(root.optString("error", "PIN inválido."))
-                        }
-                        val arr = root.optJSONArray("receipts") ?: JSONArray()
-                        return@runCatching parseReceiptsJsonArray(arr.toString(), downloadImages = false)
+                val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+                if (pinHash.isBlank() && effSecret.isBlank()) {
+                    throw IllegalStateException("Autenticação necessária para consultar comprovativos.")
+                }
+                val v2Payload = JSONObject().apply {
+                    put("p_device_id", deviceId.trim())
+                    if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                    if (effSecret.isNotBlank()) put("p_device_secret", effSecret)
+                }
+                val v2Req = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/get_my_receipts_v2")
+                    .withSupabaseHeaders()
+                    .post(v2Payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                val v2Body = client.newCall(v2Req).execute().use { resp ->
+                    when {
+                        resp.isSuccessful -> resp.body?.string().orEmpty()
+                        resp.code == 404 -> null
+                        else -> throw IllegalStateException("Erro comprovativos do vendedor (${resp.code})")
                     }
                 }
-                val encodedDev = java.net.URLEncoder.encode(deviceId, "UTF-8")
-                val req = Request.Builder()
-                    .url("$baseUrl/rest/v1/payment_receipts?device_id=eq.$encodedDev&order=created_at.desc&limit=60")
+                if (v2Body != null) {
+                    val root = JSONObject(v2Body.ifBlank { "{}" })
+                    if (!root.optBoolean("ok", false)) {
+                        throw IllegalStateException(root.optString("error", "Sessão inválida."))
+                    }
+                    val arr = root.optJSONArray("receipts") ?: JSONArray()
+                    return@runCatching parseReceiptsJsonArray(arr.toString(), downloadImages = false)
+                }
+
+                val legacyPayload = JSONObject().apply {
+                    put("p_device_id", deviceId.trim())
+                    put("p_pin_hash", pinHash.trim().lowercase())
+                }
+                val rpcReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/get_my_receipts")
                     .withSupabaseHeaders()
-                    .get()
+                    .post(legacyPayload.toString().toRequestBody(jsonMediaType))
                     .build()
-                val body = client.newCall(req).execute().use { resp ->
+                val rpcBody = client.newCall(rpcReq).execute().use { resp ->
                     if (!resp.isSuccessful) throw IllegalStateException("Erro comprovativos do vendedor (${resp.code})")
                     resp.body?.string().orEmpty()
                 }
-                parseReceiptsJsonArray(body, downloadImages = false)
+                val root = JSONObject(rpcBody.ifBlank { "{}" })
+                if (!root.optBoolean("ok", false)) {
+                    throw IllegalStateException(root.optString("error", "PIN inválido."))
+                }
+                val arr = root.optJSONArray("receipts") ?: JSONArray()
+                parseReceiptsJsonArray(arr.toString(), downloadImages = false)
             }
         }
 
@@ -2336,101 +2489,130 @@ class SupabaseCloudClient(
     suspend fun fetchWalletTransactionsCloud(
         deviceId: String,
         pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<List<WalletTransactionEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || deviceId.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
             }
             runCatching {
-                if (pinHash.isNotBlank()) {
-                    val payload = JSONObject().apply {
-                        put("p_device_id", deviceId.trim())
-                        put("p_pin_hash", pinHash.trim().lowercase())
-                    }
-                    val rpcReq = Request.Builder()
-                        .url("$baseUrl/rest/v1/rpc/get_my_wallet_transactions")
-                        .withSupabaseHeaders()
-                        .post(payload.toString().toRequestBody(jsonMediaType))
-                        .build()
-                    val rpcBody = client.newCall(rpcReq).execute().use { resp ->
-                        when {
-                            resp.isSuccessful -> resp.body?.string().orEmpty()
-                            resp.code == 404 -> null
-                            else -> throw IllegalStateException("Erro movimentos carteira (${resp.code})")
-                        }
-                    }
-                    if (rpcBody != null) {
-                        val root = JSONObject(rpcBody)
-                        if (!root.optBoolean("ok", false)) {
-                            throw IllegalStateException(root.optString("error", "PIN inválido."))
-                        }
-                        val arr = root.optJSONArray("transactions") ?: JSONArray()
-                        return@runCatching parseWalletTransactionsJsonArray(arr, deviceId)
+                val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+                if (pinHash.isBlank() && effSecret.isBlank()) {
+                    throw IllegalStateException("Autenticação necessária para consultar movimentos.")
+                }
+                val v2Payload = JSONObject().apply {
+                    put("p_device_id", deviceId.trim())
+                    if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                    if (effSecret.isNotBlank()) put("p_device_secret", effSecret)
+                }
+                val v2Req = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/get_my_wallet_transactions_v2")
+                    .withSupabaseHeaders()
+                    .post(v2Payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                val v2Body = client.newCall(v2Req).execute().use { resp ->
+                    when {
+                        resp.isSuccessful -> resp.body?.string().orEmpty()
+                        resp.code == 404 -> null
+                        else -> throw IllegalStateException("Erro movimentos carteira (${resp.code})")
                     }
                 }
-                val encodedDev = java.net.URLEncoder.encode(deviceId, "UTF-8")
-                val req = Request.Builder()
-                    .url("$baseUrl/rest/v1/wallet_transactions?device_id=eq.$encodedDev&order=created_at.desc&limit=60")
+                if (v2Body != null) {
+                    val root = JSONObject(v2Body.ifBlank { "{}" })
+                    if (!root.optBoolean("ok", false)) {
+                        throw IllegalStateException(root.optString("error", "Sessão inválida."))
+                    }
+                    val arr = root.optJSONArray("transactions") ?: JSONArray()
+                    return@runCatching parseWalletTransactionsJsonArray(arr, deviceId)
+                }
+
+                val legacyPayload = JSONObject().apply {
+                    put("p_device_id", deviceId.trim())
+                    put("p_pin_hash", pinHash.trim().lowercase())
+                }
+                val rpcReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/get_my_wallet_transactions")
                     .withSupabaseHeaders()
-                    .get()
+                    .post(legacyPayload.toString().toRequestBody(jsonMediaType))
                     .build()
-                val body = client.newCall(req).execute().use { resp ->
+                val rpcBody = client.newCall(rpcReq).execute().use { resp ->
                     if (!resp.isSuccessful) throw IllegalStateException("Erro movimentos carteira (${resp.code})")
                     resp.body?.string().orEmpty()
                 }
-                parseWalletTransactionsJsonArray(JSONArray(body), deviceId)
+                val root = JSONObject(rpcBody.ifBlank { "{}" })
+                if (!root.optBoolean("ok", false)) {
+                    throw IllegalStateException(root.optString("error", "PIN inválido."))
+                }
+                val arr = root.optJSONArray("transactions") ?: JSONArray()
+                parseWalletTransactionsJsonArray(arr, deviceId)
             }
         }
 
     suspend fun fetchSellerProfileCloud(
         deviceId: String,
         pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<SellerProfileEntity?> = withContext(Dispatchers.IO) {
         if (!isConfigured || deviceId.isBlank()) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
         runCatching {
-            if (pinHash.isNotBlank()) {
-                val payload = JSONObject().apply {
+            val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+            if (pinHash.isNotBlank() || effSecret.isNotBlank()) {
+                val v2Payload = JSONObject().apply {
                     put("p_device_id", deviceId.trim())
-                    put("p_pin_hash", pinHash.trim().lowercase())
+                    if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                    if (effSecret.isNotBlank()) put("p_device_secret", effSecret)
                 }
-                val rpcReq = Request.Builder()
-                    .url("$baseUrl/rest/v1/rpc/get_my_seller_profile")
+                val v2Req = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/get_my_seller_profile_v2")
                     .withSupabaseHeaders()
-                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .post(v2Payload.toString().toRequestBody(jsonMediaType))
                     .build()
-                val rpcBody = client.newCall(rpcReq).execute().use { resp ->
+                val v2Body = client.newCall(v2Req).execute().use { resp ->
                     when {
                         resp.isSuccessful -> resp.body?.string().orEmpty()
                         resp.code == 404 -> null
                         else -> throw IllegalStateException("Erro perfil (${resp.code})")
                     }
                 }
-                if (rpcBody != null) {
-                    val root = JSONObject(rpcBody)
+                if (v2Body != null) {
+                    val root = JSONObject(v2Body.ifBlank { "{}" })
                     if (!root.optBoolean("ok", false)) {
-                        throw IllegalStateException(root.optString("error", "PIN inválido."))
+                        throw IllegalStateException(root.optString("error", "Sessão inválida."))
                     }
                     val sellerObj = root.optJSONObject("seller") ?: return@runCatching null
                     return@runCatching parseSellerJson(sellerObj).also { ensureAvatarCached(it.avatarPath) }
                 }
+
+                if (pinHash.isNotBlank()) {
+                    val legacyPayload = JSONObject().apply {
+                        put("p_device_id", deviceId.trim())
+                        put("p_pin_hash", pinHash.trim().lowercase())
+                    }
+                    val rpcReq = Request.Builder()
+                        .url("$baseUrl/rest/v1/rpc/get_my_seller_profile")
+                        .withSupabaseHeaders()
+                        .post(legacyPayload.toString().toRequestBody(jsonMediaType))
+                        .build()
+                    val rpcBody = client.newCall(rpcReq).execute().use { resp ->
+                        when {
+                            resp.isSuccessful -> resp.body?.string().orEmpty()
+                            resp.code == 404 -> null
+                            else -> throw IllegalStateException("Erro perfil (${resp.code})")
+                        }
+                    }
+                    if (rpcBody != null) {
+                        val root = JSONObject(rpcBody.ifBlank { "{}" })
+                        if (!root.optBoolean("ok", false)) {
+                            throw IllegalStateException(root.optString("error", "PIN inválido."))
+                        }
+                        val sellerObj = root.optJSONObject("seller") ?: return@runCatching null
+                        return@runCatching parseSellerJson(sellerObj).also { ensureAvatarCached(it.avatarPath) }
+                    }
+                }
             }
             val encodedDev = java.net.URLEncoder.encode(deviceId.trim(), "UTF-8")
-            val primaryBody = runCatching {
-                val req = Request.Builder()
-                    .url("$baseUrl/rest/v1/sellers?device_id=eq.$encodedDev&limit=1")
-                    .withSupabaseHeaders()
-                    .get()
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) "" else resp.body?.string().orEmpty()
-                }
-            }.getOrDefault("")
-            val primaryArr = runCatching { JSONArray(primaryBody) }.getOrNull()
-            if (primaryArr != null && primaryArr.length() > 0) {
-                return@runCatching parseSellerJson(primaryArr.getJSONObject(0)).also { ensureAvatarCached(it.avatarPath) }
-            }
             val viewReq = Request.Builder()
-                .url("$baseUrl/rest/v1/public_sellers?select=$PUBLIC_SELLERS_SELECT&device_id=eq.$encodedDev&limit=1")
+                .url("$baseUrl/rest/v1/public_sellers_directory?device_id=eq.$encodedDev&limit=1")
                 .withSupabaseHeaders()
                 .get()
                 .build()
@@ -2438,7 +2620,7 @@ class SupabaseCloudClient(
                 if (!resp.isSuccessful) return@runCatching null
                 resp.body?.string().orEmpty()
             }
-            val viewArr = JSONArray(viewBody)
+            val viewArr = JSONArray(viewBody.ifBlank { "[]" })
             if (viewArr.length() == 0) return@runCatching null
             parseSellerJson(viewArr.getJSONObject(0)).also { ensureAvatarCached(it.avatarPath) }
         }
@@ -2472,8 +2654,8 @@ class SupabaseCloudClient(
                 }.getOrNull()
 
                 val rawJson = viewResp ?: run {
-                    val tableUrl = "$baseUrl/rest/v1/sellers?select=$PUBLIC_SELLERS_FALLBACK_SELECT&$queryParams"
-                    val req = Request.Builder().url(tableUrl).withSupabaseHeaders().get().build()
+                    val dirUrl = "$baseUrl/rest/v1/public_sellers_directory?select=$PUBLIC_SELLERS_SELECT&$queryParams"
+                    val req = Request.Builder().url(dirUrl).withSupabaseHeaders().get().build()
                     client.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) throw IllegalStateException("Erro ao pesquisar utilizadores (${resp.code})")
                         resp.body?.string().orEmpty()
@@ -2692,23 +2874,53 @@ class SupabaseCloudClient(
         )
     }
 
-    suspend fun fetchNotificationsCloud(deviceId: String): Result<List<AppNotificationEntity>> =
+    suspend fun fetchNotificationsCloud(
+        deviceId: String,
+        pinHash: String = "",
+        deviceSecret: String = "",
+    ): Result<List<AppNotificationEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || deviceId.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
             }
             runCatching {
-                val encodedDev = java.net.URLEncoder.encode(deviceId, "UTF-8")
-                val req = Request.Builder()
-                    .url("$baseUrl/rest/v1/app_notifications?or=(device_id.eq.$encodedDev,device_id.eq.ALL_SELLERS)&order=created_at.desc&limit=60")
-                    .withSupabaseHeaders()
-                    .get()
-                    .build()
-                val body = client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("Erro notificações (${resp.code})")
-                    resp.body?.string().orEmpty()
+                val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+                val payload = JSONObject().apply {
+                    put("p_device_id", deviceId.trim())
+                    if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                    if (effSecret.isNotBlank()) put("p_device_secret", effSecret)
                 }
-                val arr = JSONArray(body)
+                val rpcReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/get_my_notifications_v2")
+                    .withSupabaseHeaders()
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                val rpcBody = client.newCall(rpcReq).execute().use { resp ->
+                    when {
+                        resp.isSuccessful -> resp.body?.string().orEmpty()
+                        resp.code == 404 -> null
+                        else -> throw IllegalStateException("Erro notificações (${resp.code})")
+                    }
+                }
+                val arr = if (rpcBody != null) {
+                    val root = JSONObject(rpcBody.ifBlank { "{}" })
+                    if (!root.optBoolean("ok", false)) {
+                        throw IllegalStateException(root.optString("error", "Sessão inválida."))
+                    }
+                    root.optJSONArray("notifications") ?: JSONArray()
+                } else {
+                    val encodedDev = java.net.URLEncoder.encode(deviceId, "UTF-8")
+                    val req = Request.Builder()
+                        .url("$baseUrl/rest/v1/app_notifications?or=(device_id.eq.$encodedDev,device_id.eq.ALL_SELLERS)&order=created_at.desc&limit=60")
+                        .withSupabaseHeaders()
+                        .get()
+                        .build()
+                    val body = client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) throw IllegalStateException("Erro notificações (${resp.code})")
+                        resp.body?.string().orEmpty()
+                    }
+                    JSONArray(body.ifBlank { "[]" })
+                }
                 buildList {
                     for (i in 0 until arr.length()) {
                         val o = arr.getJSONObject(i)
@@ -2874,6 +3086,85 @@ class SupabaseCloudClient(
             }
         }
 
+    suspend fun signInAdminWithSupabaseAuth(
+        email: String,
+        password: String,
+    ): Result<AdminAuthSqlOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        runCatching {
+            val authPayload = JSONObject().apply {
+                put("email", email.trim().lowercase())
+                put("password", password)
+            }
+            val authReq = Request.Builder()
+                .url("$baseUrl/auth/v1/token?grant_type=password")
+                .header("apikey", anonKey)
+                .header("Content-Type", "application/json")
+                .post(authPayload.toString().toRequestBody(jsonMediaType))
+                .build()
+            val jwt = client.newCall(authReq).execute().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val msg = runCatching {
+                        val j = JSONObject(bodyStr)
+                        j.optString("error_description").ifBlank { j.optString("msg") }
+                    }.getOrNull().orEmpty()
+                    return@runCatching AdminAuthSqlOutcome(
+                        ok = false,
+                        error = msg.ifBlank { "E-mail ou senha administrativa incorretos." },
+                    )
+                }
+                JSONObject(bodyStr).optString("access_token").trim()
+            }
+            if (jwt.isBlank()) {
+                return@runCatching AdminAuthSqlOutcome(ok = false, error = "Token de sessão administrativo ausente.")
+            }
+
+            val profileReq = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/get_my_admin_profile")
+                .header("apikey", anonKey)
+                .header("Authorization", "Bearer $jwt")
+                .post("{}".toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(profileReq).execute().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@runCatching AdminAuthSqlOutcome(
+                        ok = false,
+                        error = "Sem permissão de administrador para este e-mail (${resp.code}).",
+                    )
+                }
+                val json = JSONObject(bodyStr)
+                if (!json.optBoolean("ok", false)) {
+                    return@runCatching AdminAuthSqlOutcome(
+                        ok = false,
+                        error = json.optString("error", "Este e-mail não tem permissão administrativa."),
+                    )
+                }
+                val o = json.optJSONObject("member")
+                    ?: return@runCatching AdminAuthSqlOutcome(ok = false, error = "Perfil admin inválido.")
+                val member = AdminMemberEntity(
+                    email = o.getString("email").trim().lowercase(),
+                    displayName = o.optString("display_name"),
+                    passwordHash = "",
+                    role = o.optString("role", AdminRoles.MODERATOR),
+                    canReviewPayments = o.optBoolean("can_review_payments", false),
+                    canReviewBi = o.optBoolean("can_review_bi", false),
+                    canModerateProducts = o.optBoolean("can_moderate_products", false),
+                    canManagePaymentInfo = o.optBoolean("can_manage_payment_info", false),
+                    canManageAdmins = o.optBoolean("can_manage_admins", false),
+                    isPrimary = o.optBoolean("is_primary", false),
+                    isActive = o.optBoolean("is_active", true),
+                    createdAt = o.optLong("created_at", System.currentTimeMillis()),
+                    updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
+                )
+                sessionAdminEmail = member.email
+                sessionAdminJwt = jwt
+                AdminAuthSqlOutcome(ok = true, member = member, jwt = jwt)
+            }
+        }
+    }
+
     suspend fun fetchAdminMembersSafe(
         adminEmail: String,
         adminPasswordHash: String,
@@ -2888,7 +3179,7 @@ class SupabaseCloudClient(
             }
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/list_admin_members_safe")
-                .withSupabaseHeaders()
+                .withAdminHeaders()
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             val bodyStr = client.newCall(req).execute().use { resp ->
@@ -2949,7 +3240,7 @@ class SupabaseCloudClient(
             }
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/upsert_admin_member_secure")
-                .withSupabaseHeaders()
+                .withAdminHeaders()
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { resp ->
@@ -2975,7 +3266,7 @@ class SupabaseCloudClient(
             }
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/delete_admin_member_secure")
-                .withSupabaseHeaders()
+                .withAdminHeaders()
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { resp ->
@@ -3005,7 +3296,7 @@ class SupabaseCloudClient(
             }
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/update_payment_config_secure")
-                .withSupabaseHeaders()
+                .withAdminHeaders()
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { resp ->
@@ -3362,10 +3653,44 @@ class SupabaseCloudClient(
             }
         }
 
-    suspend fun deleteCloudSocialPost(postId: String): Result<Unit> =
+    suspend fun deleteCloudSocialPost(
+        postId: String,
+        deviceId: String = "",
+        pinHash: String = "",
+        deviceSecret: String = "",
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || postId.isBlank()) return@withContext Result.success(Unit)
             runCatching {
+                val effDevice = deviceId.trim().ifBlank { sessionDeviceId }
+                val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+                if (effDevice.isNotBlank() && (pinHash.isNotBlank() || effSecret.isNotBlank())) {
+                    val payload = JSONObject().apply {
+                        put("p_device_id", effDevice)
+                        put("p_post_id", postId.trim())
+                        if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                        if (effSecret.isNotBlank()) put("p_device_secret", effSecret)
+                    }
+                    val rpcReq = Request.Builder()
+                        .url("$baseUrl/rest/v1/rpc/delete_my_feed_post_rpc")
+                        .withSupabaseHeaders()
+                        .post(payload.toString().toRequestBody(jsonMediaType))
+                        .build()
+                    val rpcDone = client.newCall(rpcReq).execute().use { resp ->
+                        when {
+                            resp.isSuccessful -> {
+                                val root = JSONObject(resp.body?.string().orEmpty().ifBlank { "{}" })
+                                if (!root.optBoolean("ok", false)) {
+                                    throw IllegalStateException(root.optString("error", "Sem permissão para eliminar publicação."))
+                                }
+                                true
+                            }
+                            resp.code == 404 -> false
+                            else -> throw IllegalStateException("Erro ao eliminar publicação (${resp.code})")
+                        }
+                    }
+                    if (rpcDone) return@runCatching
+                }
                 val encodedId = java.net.URLEncoder.encode(postId.trim(), "UTF-8")
                 val req = Request.Builder()
                     .url("$baseUrl/rest/v1/feed_posts?id=eq.$encodedId")
@@ -3373,7 +3698,7 @@ class SupabaseCloudClient(
                     .delete()
                     .build()
                 client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful && resp.code != 404) {
+                    if (!resp.isSuccessful && resp.code != 403 && resp.code != 404) {
                         throw IllegalStateException("Erro ao eliminar publicação (${resp.code})")
                     }
                 }
@@ -4039,11 +4364,14 @@ class SupabaseCloudClient(
         myLocation: String,
         myBadge: String,
         createdAt: Long,
+        pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<ConnectionRpcOutcome?> = withContext(Dispatchers.IO) {
         if (!isConfigured || myDeviceId.isBlank() || peerDeviceId.isBlank()) {
             return@withContext Result.success(null)
         }
         runCatching {
+            val effSecret = deviceSecret.ifBlank { sessionDeviceSecret }
             val payload = JSONObject().apply {
                 put("p_my_id", myDeviceId.trim())
                 put("p_peer_id", peerDeviceId.trim())
@@ -4052,6 +4380,8 @@ class SupabaseCloudClient(
                 put("p_my_location", myLocation.ifBlank { "Angola" })
                 put("p_my_badge", myBadge.trim())
                 put("p_created_at", createdAt)
+                if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                if (effSecret.isNotBlank()) put("p_device_secret", effSecret)
             }
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/request_or_accept_connection_rpc")
@@ -4081,51 +4411,79 @@ class SupabaseCloudClient(
         }
     }
 
-    suspend fun upsertConnectionCloud(conn: UserConnectionEntity): Result<Unit> =
+    suspend fun upsertConnectionCloud(
+        conn: UserConnectionEntity,
+        deviceId: String = "",
+        pinHash: String = "",
+        deviceSecret: String = "",
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.success(Unit)
             runCatching {
-                val payload = JSONObject().apply {
-                    put("id", conn.id)
-                    put("peer_name", conn.peerName)
-                    put("peer_phone", conn.peerPhone)
-                    put("peer_location", conn.peerLocation)
-                    put("peer_badge", conn.peerBadge)
-                    put("status", conn.status)
-                    put("created_at", conn.createdAt)
-                }
-                val req = Request.Builder()
-                    .url("$baseUrl/rest/v1/user_connections?on_conflict=id")
-                    .withSupabaseHeaders("resolution=merge-duplicates")
-                    .post(payload.toString().toRequestBody(jsonMediaType))
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    val errStr = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) {
-                        throw IllegalStateException(
-                            extractSupabaseErrorDetail(resp.code, errStr, "Erro conexão"),
-                        )
+                val effDevice = deviceId.trim().ifBlank { sessionDeviceId }
+                val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+                if (effDevice.isNotBlank() && (pinHash.isNotBlank() || effSecret.isNotBlank())) {
+                    val payload = JSONObject().apply {
+                        put("p_device_id", effDevice)
+                        if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                        if (effSecret.isNotBlank()) put("p_device_secret", effSecret)
+                        put("p_connection_id", conn.id)
+                        put("p_status", conn.status)
+                        put("p_peer_name", conn.peerName)
+                        put("p_peer_phone", conn.peerPhone)
+                        put("p_peer_location", conn.peerLocation)
+                        put("p_peer_badge", conn.peerBadge)
                     }
+                    val req = Request.Builder()
+                        .url("$baseUrl/rest/v1/rpc/update_my_connection_rpc")
+                        .withSupabaseHeaders()
+                        .post(payload.toString().toRequestBody(jsonMediaType))
+                        .build()
+                    client.newCall(req).execute().use { resp ->
+                        val bodyStr = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException(
+                                extractSupabaseErrorDetail(resp.code, bodyStr, "Erro conexão"),
+                            )
+                        }
+                        val root = JSONObject(bodyStr.ifBlank { "{}" })
+                        if (!root.optBoolean("ok", false)) {
+                            throw IllegalStateException(root.optString("error", "Sem permissão para atualizar conexão."))
+                        }
+                    }
+                    return@runCatching
                 }
             }
         }
 
-    suspend fun fetchCloudConnectionsForDevice(deviceId: String): Result<List<UserConnectionEntity>> =
+    suspend fun fetchCloudConnectionsForDevice(
+        deviceId: String,
+        pinHash: String = "",
+        deviceSecret: String = "",
+    ): Result<List<UserConnectionEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || deviceId.isBlank()) return@withContext Result.success(emptyList())
             runCatching {
-                val enc = java.net.URLEncoder.encode(deviceId, "UTF-8")
-                val url = "$baseUrl/rest/v1/user_connections?or=(id.like.creq__*__$enc,id.like.creq__${enc}__*)&order=created_at.desc&limit=100"
-                val req = Request.Builder()
-                    .url(url)
+                val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+                val payload = JSONObject().apply {
+                    put("p_device_id", deviceId.trim())
+                    if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                    if (effSecret.isNotBlank()) put("p_device_secret", effSecret)
+                }
+                val rpcReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/get_my_connections_v2")
                     .withSupabaseHeaders()
-                    .get()
+                    .post(payload.toString().toRequestBody(jsonMediaType))
                     .build()
-                val body = client.newCall(req).execute().use { resp ->
+                val body = client.newCall(rpcReq).execute().use { resp ->
                     if (!resp.isSuccessful) throw IllegalStateException("Erro ao sincronizar conexões (${resp.code})")
                     resp.body?.string().orEmpty()
                 }
-                val arr = JSONArray(body)
+                val root = JSONObject(body.ifBlank { "{}" })
+                if (!root.optBoolean("ok", false)) {
+                    throw IllegalStateException(root.optString("error", "Sessão inválida."))
+                }
+                val arr = root.optJSONArray("connections") ?: JSONArray()
                 buildList {
                     for (i in 0 until arr.length()) {
                         val o = arr.getJSONObject(i)
@@ -4145,15 +4503,28 @@ class SupabaseCloudClient(
             }
         }
 
-    suspend fun deleteConnectionCloud(id: String): Result<Unit> =
+    suspend fun deleteConnectionCloud(
+        id: String,
+        deviceId: String = "",
+        pinHash: String = "",
+        deviceSecret: String = "",
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || id.isBlank()) return@withContext Result.success(Unit)
             runCatching {
-                val enc = java.net.URLEncoder.encode(id, "UTF-8")
+                val effDevice = deviceId.trim().ifBlank { sessionDeviceId }
+                val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+                if (effDevice.isBlank() || (pinHash.isBlank() && effSecret.isBlank())) return@runCatching
+                val payload = JSONObject().apply {
+                    put("p_device_id", effDevice)
+                    if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                    if (effSecret.isNotBlank()) put("p_device_secret", effSecret)
+                    put("p_connection_id", id.trim())
+                }
                 val req = Request.Builder()
-                    .url("$baseUrl/rest/v1/user_connections?id=eq.$enc")
+                    .url("$baseUrl/rest/v1/rpc/delete_my_connection_rpc")
                     .withSupabaseHeaders()
-                    .delete()
+                    .post(payload.toString().toRequestBody(jsonMediaType))
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw IllegalStateException("Erro ao remover conexão (${resp.code})")
@@ -4165,32 +4536,28 @@ class SupabaseCloudClient(
         deviceId: String,
         sellerContact: String,
         connectionsCount: Int,
+        pinHash: String = "",
+        deviceSecret: String = "",
     ) = withContext(Dispatchers.IO) {
-        if (!isConfigured) return@withContext
-        val safeCount = connectionsCount.coerceAtLeast(0)
-        if (deviceId.isNotBlank()) {
-            runCatching {
-                val enc = java.net.URLEncoder.encode(deviceId, "UTF-8")
-                val sellerBody = JSONObject().put("connections_count", safeCount).toString().toRequestBody(jsonMediaType)
-                client.newCall(
-                    Request.Builder()
-                        .url("$baseUrl/rest/v1/sellers?device_id=eq.$enc")
-                        .withSupabaseHeaders()
-                        .patch(sellerBody)
-                        .build(),
-                ).execute().close()
-
-                val postBody = JSONObject().put("author_connections_count", safeCount).toString().toRequestBody(jsonMediaType)
-                client.newCall(
-                    Request.Builder()
-                        .url("$baseUrl/rest/v1/feed_posts?author_id=eq.$enc")
-                        .withSupabaseHeaders()
-                        .patch(postBody)
-                        .build(),
-                ).execute().close()
+        if (!isConfigured || deviceId.isBlank()) return@withContext
+        val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+        if (pinHash.isBlank() && effSecret.isBlank()) return@withContext
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_device_id", deviceId.trim())
+                if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                if (effSecret.isNotBlank()) put("p_device_secret", effSecret)
             }
+            client.newCall(
+                Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/sync_my_connections_count_rpc")
+                    .withSupabaseHeaders()
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build(),
+            ).execute().close()
         }
-        if (sellerContact.isNotBlank()) {
+        if (false && sellerContact.isNotBlank()) {
+            val safeCount = connectionsCount.coerceAtLeast(0)
             runCatching {
                 val enc = java.net.URLEncoder.encode(sellerContact, "UTF-8")
                 val prodBody = JSONObject().put("author_connections_count", safeCount).toString().toRequestBody(jsonMediaType)
@@ -4429,12 +4796,16 @@ class SupabaseCloudClient(
             if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
             runCatching {
                 val payload = JSONObject().apply {
-                    put("action", "translate")
                     put("title", title)
                     put("text", text)
                     put("targetLanguage", targetLanguage)
                 }
-                val raw = postEdgeFunctionWithRetry("seed-agents-ai", payload.toString())
+                val deviceHeaders = if (sessionDeviceId.isNotBlank()) {
+                    mapOf("x-konexao-device-id" to sessionDeviceId)
+                } else {
+                    emptyMap()
+                }
+                val raw = postEdgeFunctionWithRetry("translate-post", payload.toString(), deviceHeaders)
                 val root = JSONObject(raw)
                 if (!root.optBoolean("ok", false)) {
                     throw IllegalStateException(root.optString("error", "Não foi possível traduzir o texto."))
@@ -4446,7 +4817,7 @@ class SupabaseCloudClient(
                     root.has("translation")
                 if (!hasTranslateKeys) {
                     throw IllegalStateException(
-                        "A função de tradução no Supabase está desatualizada. Reimplante a Edge Function seed-agents-ai.",
+                        "A função de tradução no Supabase está desatualizada. Implante a Edge Function translate-post.",
                     )
                 }
                 val translatedTitle = root.optString("translatedTitle", "")
@@ -4461,7 +4832,7 @@ class SupabaseCloudClient(
                 }
                 translatedTitle to translatedText
             }.onFailure { err ->
-                Log.w(TAG, "Edge Function seed-agents-ai (translate) indisponível: ${err.message}")
+                Log.w(TAG, "Edge Function translate-post indisponível: ${err.message}")
             }
         }
 
@@ -4482,9 +4853,8 @@ class SupabaseCloudClient(
                     put("imageBase64", imageBase64)
                     put("fileSha256", fileSha256)
                     put("planType", planType)
-                    put("expectedExpress", expectedExpress)
-                    put("expectedIban", expectedIban)
-                    put("expectedBeneficiary", expectedBeneficiary)
+                    if (sessionDeviceId.isNotBlank()) put("deviceId", sessionDeviceId)
+                    if (sessionDeviceSecret.isNotBlank()) put("deviceSecret", sessionDeviceSecret)
                 }
                 val raw = postEdgeFunctionWithRetry("analyze-receipt-ai", payload.toString())
                 val root = JSONObject(raw)
@@ -4599,7 +4969,7 @@ class SupabaseCloudClient(
         if (!isConfigured) {
             return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
         }
-        if (adminEmail.isBlank() || adminPasswordHash.isBlank()) {
+        if (sessionAdminJwt.isBlank() && (adminEmail.isBlank() || adminPasswordHash.isBlank())) {
             return@withContext Result.failure(IllegalStateException("Sessão de Super Administrador necessária."))
         }
         runCatching {
@@ -4609,7 +4979,7 @@ class SupabaseCloudClient(
             }
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/get_super_admin_device_stats")
-                .withSupabaseHeaders()
+                .withAdminHeaders()
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             val bodyStr = client.newCall(req).execute().use { resp ->
@@ -4865,7 +5235,7 @@ class SupabaseCloudClient(
             return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
         }
         runCatching {
-            if (adminEmail.isNotBlank() && adminPasswordHash.isNotBlank()) {
+            if (sessionAdminJwt.isNotBlank() || (adminEmail.isNotBlank() && adminPasswordHash.isNotBlank())) {
                 val rpcPayload = JSONObject().apply {
                     put("p_admin_email", adminEmail.trim())
                     put("p_admin_password_hash", adminPasswordHash.trim())
@@ -4873,7 +5243,7 @@ class SupabaseCloudClient(
                 }
                 val rpcReq = Request.Builder()
                     .url("$baseUrl/rest/v1/rpc/get_admin_macro_stats")
-                    .withSupabaseHeaders()
+                    .withAdminHeaders()
                     .post(rpcPayload.toString().toRequestBody(jsonMediaType))
                     .build()
                 val rpcParsed: AdminMacroStats? = client.newCall(rpcReq).execute().use { resp ->
@@ -5088,14 +5458,14 @@ class SupabaseCloudClient(
             return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
         }
         runCatching {
-            if (adminEmail.isNotBlank() && adminPasswordHash.isNotBlank()) {
+            if (sessionAdminJwt.isNotBlank() || (adminEmail.isNotBlank() && adminPasswordHash.isNotBlank())) {
                 val rpcPayload = JSONObject().apply {
                     put("p_admin_email", adminEmail.trim())
                     put("p_admin_password_hash", adminPasswordHash.trim())
                 }
                 val rpcReq = Request.Builder()
                     .url("$baseUrl/rest/v1/rpc/get_device_analytics_summary")
-                    .withSupabaseHeaders()
+                    .withAdminHeaders()
                     .post(rpcPayload.toString().toRequestBody(jsonMediaType))
                     .build()
                 val parsed: DeviceAnalyticsSummary? = client.newCall(rpcReq).execute().use { resp ->

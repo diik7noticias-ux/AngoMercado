@@ -43,34 +43,21 @@ object SecurityUtils {
         }
         val paths = arrayOf(
             "/system/app/Superuser.apk",
+            "/system/app/Magisk.apk",
             "/sbin/su",
+            "/sbin/.magisk",
             "/system/bin/su",
+            "/system/bin/magisk",
             "/system/xbin/su",
             "/data/local/xbin/su",
             "/data/local/bin/su",
             "/system/sd/xbin/su",
             "/system/bin/failsafe/su",
-            "/data/local/su"
+            "/data/local/su",
+            "/data/adb/magisk",
+            "/data/adb/ksu",
         )
-        for (path in paths) {
-            if (File(path).exists()) {
-                return true
-            }
-        }
-        return runSuCommand()
-    }
-
-    private fun runSuCommand(): Boolean {
-        var process: Process? = null
-        try {
-            process = Runtime.getRuntime().exec(arrayOf("which", "su"))
-            val reader = process.inputStream.bufferedReader()
-            return reader.readLine() != null
-        } catch (e: Exception) {
-            return false
-        } finally {
-            process?.destroy()
-        }
+        return paths.any { path -> runCatching { File(path).exists() }.getOrDefault(false) }
     }
 
     /**

@@ -76,6 +76,7 @@ class MainActivity : FragmentActivity() {
                 }
             } else {
                 val themeMode by resolvedViewModel.themeModeState.collectAsStateWithLifecycle()
+                val appColorTheme by resolvedViewModel.appColorThemeState.collectAsStateWithLifecycle()
                 val darkTheme = when (themeMode) {
                     ThemeModePreference.LIGHT -> false
                     ThemeModePreference.DARK -> true
@@ -84,7 +85,10 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(Unit) {
                     dispatchNotificationIntent(intent)
                 }
-                AngoMercadoTheme(darkTheme = darkTheme) {
+                AngoMercadoTheme(
+                    darkTheme = darkTheme,
+                    colorTheme = appColorTheme,
+                ) {
                     AngoMercadoApp(viewModel = resolvedViewModel)
                 }
             }

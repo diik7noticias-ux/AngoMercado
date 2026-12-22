@@ -712,6 +712,7 @@ class SocialAndChatRepository(
                 myLocation = "${authProfile.originMunicipality}, ${authProfile.originProvince}",
                 myBadge = authProfile.tierLabel(),
                 createdAt = now,
+                pinHash = authProfile.pinHash,
             ).getOrNull()
 
             if (rpcOutcome != null) {
@@ -766,22 +767,19 @@ class SocialAndChatRepository(
                         status = ConnectionStatus.PENDING_INCOMING,
                         createdAt = now,
                     )
-                    cloud.upsertConnectionCloud(cloudRow)
+                    cloud.upsertConnectionCloud(
+                        conn = cloudRow,
+                        deviceId = myDeviceId,
+                        pinHash = authProfile.pinHash,
+                    )
                 }
-                val reqNotif = AppNotificationEntity(
-                    id = "creq_notif_${myDeviceId}_$resolvedTargetDeviceId",
-                    title = "Novo pedido de conexão",
-                    message = "${authProfile.name.ifBlank { "Alguém" }} quer conectar-se contigo. Aceite em Menu > Konexões > Pedidos.",
-                    category = "CONNECTION_REQUEST",
-                    targetProductId = "MENU:CONNECTIONS",
-                    openComments = false,
-                    isRead = false,
-                    createdAt = now,
-                )
-                runCatching { cloud.pushNotificationCloud(resolvedTargetDeviceId, reqNotif) }
             }
         } else if (!resolvedId.startsWith("creq__") && !isAgentFollow) {
-            cloud?.upsertConnectionCloud(item)
+            cloud?.upsertConnectionCloud(
+                conn = item,
+                deviceId = myDeviceId,
+                pinHash = authProfile.pinHash,
+            )
         }
 
         refreshOwnConnectionsCount()
@@ -820,10 +818,11 @@ class SocialAndChatRepository(
 
     suspend fun syncConnectionsFromCloud() {
         val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
-        val myDeviceId = sellerProfileDao.getProfileSnapshot()?.deviceId?.trim().orEmpty()
+        val profile = sellerProfileDao.getProfileSnapshot() ?: return
+        val myDeviceId = profile.deviceId.trim()
         if (myDeviceId.isBlank()) return
 
-        cloud.fetchCloudConnectionsForDevice(myDeviceId).onSuccess { remoteRows ->
+        cloud.fetchCloudConnectionsForDevice(myDeviceId, pinHash = profile.pinHash).onSuccess { remoteRows ->
             var countChanged = false
             for (remote in remoteRows) {
                 when {
@@ -1003,7 +1002,14 @@ class SocialAndChatRepository(
                 changed = true
             }
             if (mutualPending) {
-                runCatching { cloud.upsertConnectionCloud(mergedWinner) }
+                val myProfile = sellerProfileDao.getProfileSnapshot()
+                runCatching {
+                    cloud.upsertConnectionCloud(
+                        conn = mergedWinner,
+                        deviceId = myProfile?.deviceId.orEmpty(),
+                        pinHash = myProfile?.pinHash.orEmpty(),
+                    )
+                }
                 val notifId = "conn_acc_${mergedWinner.id}"
                 if (notificationDao?.getNotificationById(notifId) == null) {
                     val notif = AppNotificationEntity(
@@ -1025,7 +1031,14 @@ class SocialAndChatRepository(
                 if (dup.id == mergedWinner.id) continue
                 connectionDao.deleteById(dup.id)
                 if (dup.id.startsWith("creq__")) {
-                    runCatching { cloud.deleteConnectionCloud(dup.id) }
+                    val myProfile = sellerProfileDao.getProfileSnapshot()
+                    runCatching {
+                        cloud.deleteConnectionCloud(
+                            id = dup.id,
+                            deviceId = myProfile?.deviceId.orEmpty(),
+                            pinHash = myProfile?.pinHash.orEmpty(),
+                        )
+                    }
                 }
                 changed = true
             }
@@ -1060,37 +1073,31 @@ class SocialAndChatRepository(
         refreshOwnConnectionsCount()
 
         val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        val myProfile = sellerProfileDao.getProfileSnapshot()
         if (conn.id.startsWith("creq__")) {
-            val parts = conn.id.split("__")
-            val requesterId = parts.getOrNull(1).orEmpty()
-            cloud.upsertConnectionCloud(updated)
-
-            if (conn.status == ConnectionStatus.PENDING_INCOMING &&
-                newStatus == ConnectionStatus.ACCEPTED &&
-                requesterId.isNotBlank()
-            ) {
-                val myName = sellerProfileDao.getProfileSnapshot()?.name?.ifBlank { "Um utilizador" } ?: "Um utilizador"
-                val notif = AppNotificationEntity(
-                    id = "conn_acc_${conn.id}",
-                    title = "Conexão aceite!",
-                    message = "$myName aceitou o teu pedido de conexão. Já podes enviar mensagem!",
-                    category = "CONNECTION_ACCEPTED",
-                    targetProductId = "MENU:CONNECTIONS",
-                    openComments = false,
-                    isRead = false,
-                    createdAt = System.currentTimeMillis(),
-                )
-                cloud.pushNotificationCloud(requesterId, notif)
-            }
+            cloud.upsertConnectionCloud(
+                conn = updated,
+                deviceId = myProfile?.deviceId.orEmpty(),
+                pinHash = myProfile?.pinHash.orEmpty(),
+            )
         } else {
-            cloud.upsertConnectionCloud(updated)
+            cloud.upsertConnectionCloud(
+                conn = updated,
+                deviceId = myProfile?.deviceId.orEmpty(),
+                pinHash = myProfile?.pinHash.orEmpty(),
+            )
         }
     }
 
     suspend fun removeConnection(id: String) {
         connectionDao.deleteById(id)
         if (id.startsWith("creq__")) {
-            cloudClient?.takeIf { it.isConfigured }?.deleteConnectionCloud(id)
+            val myProfile = sellerProfileDao.getProfileSnapshot()
+            cloudClient?.takeIf { it.isConfigured }?.deleteConnectionCloud(
+                id = id,
+                deviceId = myProfile?.deviceId.orEmpty(),
+                pinHash = myProfile?.pinHash.orEmpty(),
+            )
         }
         refreshOwnConnectionsCount()
     }
@@ -1109,6 +1116,7 @@ class SocialAndChatRepository(
             deviceId = profile.deviceId,
             sellerContact = profile.contact,
             connectionsCount = acceptedCount,
+            pinHash = profile.pinHash,
         )
     }
 
@@ -2650,7 +2658,14 @@ class SocialAndChatRepository(
             mediaStorage?.deleteFiles(imageFiles)
         }
         cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
-            runCatching { cloud.deleteCloudSocialPost(post.id) }
+            val ownProfile = sellerProfileDao.getProfileSnapshot()
+            runCatching {
+                cloud.deleteCloudSocialPost(
+                    postId = post.id,
+                    deviceId = ownProfile?.deviceId.orEmpty(),
+                    pinHash = ownProfile?.pinHash.orEmpty(),
+                )
+            }
             val cloudPaths = imageFiles.map { "social/${post.id}/$it" }
             if (cloudPaths.isNotEmpty()) {
                 runCatching { cloud.deleteStorageObjects("product-media", cloudPaths) }
@@ -2679,7 +2694,13 @@ class SocialAndChatRepository(
                         post.authorName.equals(ownProfile.name, ignoreCase = true)
                     )
                 if (isOwnUserPost && cloud != null) {
-                    runCatching { cloud.deleteCloudSocialPost(post.id) }
+                    runCatching {
+                        cloud.deleteCloudSocialPost(
+                            postId = post.id,
+                            deviceId = ownProfile.deviceId,
+                            pinHash = ownProfile.pinHash,
+                        )
+                    }
                     val cloudPaths = imageFiles.map { "social/${post.id}/$it" }
                     if (cloudPaths.isNotEmpty()) {
                         runCatching { cloud.deleteStorageObjects("product-media", cloudPaths) }

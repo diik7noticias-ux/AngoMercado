@@ -156,6 +156,7 @@ fun SmartMediaView(
     thumbnailPath: String = "",
     mimeType: String? = null,
     displayFileName: String = "",
+    fillContainerHeight: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -404,9 +405,15 @@ fun SmartMediaView(
         SmartMediaType.VIDEO -> {
             Card(
                 shape = RoundedCornerShape(12.dp),
-                modifier = modifier
-                    .fillMaxWidth()
-                    .height(260.dp),
+                modifier = modifier.then(
+                    if (fillContainerHeight) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .height(260.dp)
+                    },
+                ),
             ) {
                 Box(
                     modifier = Modifier
@@ -683,8 +690,15 @@ fun SmartMediaView(
             }
             Box(
                 modifier = modifier
-                    .fillMaxWidth()
-                    .height(260.dp)
+                    .then(
+                        if (fillContainerHeight) {
+                            Modifier.fillMaxSize()
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .height(260.dp)
+                        },
+                    )
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {

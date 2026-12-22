@@ -11,6 +11,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -81,6 +82,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -108,6 +110,7 @@ import com.example.data.SocialFeedPostEntity
 import com.example.data.SponsorScope
 import com.example.data.WalletTransactionEntity
 import com.example.data.WalletTxType
+import com.example.ui.theme.LocalKonexaoThemeGradient
 import com.example.ui.theme.iosMono
 import com.example.ui.theme.iosTabular
 import com.example.util.BiometricAuthHelper
@@ -503,11 +506,18 @@ fun UnifiedWalletBody(
             )
         }
 
-        // 1. CARTÃO PRINCIPAL — SALDO & Nº DE CONTA
+        // 1. CARTÃO PRINCIPAL — SALDO & Nº DE CONTA (Degradê do tema ativo)
+        val walletGradient = Brush.linearGradient(
+            colors = LocalKonexaoThemeGradient.current,
+        )
         Card(
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(walletGradient),
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
@@ -521,13 +531,13 @@ fun UnifiedWalletBody(
                     Text(
                         text = "Saldo disponível",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                        color = Color.White.copy(alpha = 0.88f),
                     )
                     val (statusLabel, statusBg, statusTint) = when {
-                        canTopUpAndTransfer -> Triple("Verificada ✓", Color(0xFF15803D).copy(alpha = 0.16f), Color(0xFF14532D))
-                        !isStore -> Triple("Membro", MaterialTheme.colorScheme.surface.copy(alpha = 0.72f), MaterialTheme.colorScheme.onSurface)
-                        biStatus == BiVerificationStatus.PENDING -> Triple("BI em análise", Color(0xFFF59E0B).copy(alpha = 0.22f), Color(0xFF92400E))
-                        else -> Triple("Por verificar", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+                        canTopUpAndTransfer -> Triple("Verificada ✓", Color.White.copy(alpha = 0.22f), Color.White)
+                        !isStore -> Triple("Membro", Color.White.copy(alpha = 0.22f), Color.White)
+                        biStatus == BiVerificationStatus.PENDING -> Triple("BI em análise", Color(0xFFFFF3CD), Color(0xFF7A4D00))
+                        else -> Triple("Por verificar", Color.White.copy(alpha = 0.20f), Color.White)
                     }
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -547,13 +557,13 @@ fun UnifiedWalletBody(
                         Text(
                             text = FormatUtils.formatDt(profile?.walletBalanceKz ?: 0L),
                             style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold).iosTabular(),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = Color.White,
                             modifier = Modifier.testTag("wallet_balance_value"),
                         )
                         Text(
                             text = "Equivalência: 1 DT = 1 Kz",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                            color = Color.White.copy(alpha = 0.80f),
                         )
                     }
                 } else {
@@ -565,9 +575,9 @@ fun UnifiedWalletBody(
                         Text(
                             text = "••••• DT",
                             style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold).iosTabular(),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = Color.White,
                         )
-                        OutlinedButton(
+                        Surface(
                             onClick = {
                                 autenticarBiometria(
                                     title = "Ver Saldo da Carteira",
@@ -576,17 +586,29 @@ fun UnifiedWalletBody(
                                     isBalanceUnlocked = true
                                 }
                             },
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White.copy(alpha = 0.22f),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("wallet_unlock_balance_button"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Fingerprint,
-                                contentDescription = "Desbloquear saldo com biometria",
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Mostrar")
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Fingerprint,
+                                    contentDescription = "Desbloquear saldo com biometria",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Mostrar",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                )
+                            }
                         }
                     }
                 }

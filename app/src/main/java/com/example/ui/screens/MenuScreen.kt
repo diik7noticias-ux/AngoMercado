@@ -132,6 +132,7 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.data.AdminConfigEntity
 import com.example.data.AngolaGeography
+import com.example.data.AppThemePalette
 import com.example.data.BiVerificationStatus
 import com.example.data.DtTransferCloudResult
 import com.example.data.PaymentReceiptEntity
@@ -258,11 +259,13 @@ fun MenuScreen(
     savedPosts: List<SavedPostEntity> = emptyList(),
     feedbackReports: List<FeedbackReportEntity> = emptyList(),
     themeMode: String = ThemeModePreference.SYSTEM,
+    appColorTheme: String = AppThemePalette.SOLAR,
     wellbeingDailyLimit: Int = 60,
     wellbeingPauseMinutes: Int = 20,
     biometricTxRequired: Boolean = false,
     onToggleBiometricTx: (Boolean) -> Unit = {},
     onSelectThemeMode: (String) -> Unit = {},
+    onOpenThemePicker: () -> Unit = {},
     onSaveWellbeing: (Int, Int) -> Unit = { _, _ -> },
     onAddConnection: (String, String, String) -> Unit = { _, _, _ -> },
     onUpdateConnectionStatus: (UserConnectionEntity, String) -> Unit = { _, _ -> },
@@ -793,6 +796,7 @@ fun MenuScreen(
                     MenuSection.SETTINGS -> {
                         MenuSettingsSection(
                             themeMode = themeMode,
+                            appColorTheme = appColorTheme,
                             wellbeingDailyLimit = wellbeingDailyLimit,
                             wellbeingPauseMinutes = wellbeingPauseMinutes,
                             isLoggedIn = sellerProfile != null,
@@ -800,6 +804,7 @@ fun MenuScreen(
                             onToggleBiometricTx = onToggleBiometricTx,
                             onOpenBiometricSettings = { navigateSubSection(MenuSection.BIOMETRIC_SETTINGS) },
                             onSelectThemeMode = onSelectThemeMode,
+                            onOpenThemePicker = onOpenThemePicker,
                             onSaveWellbeing = onSaveWellbeing,
                             onOpenProfileSecurity = onOpenVerifyAccount,
                             onOpenProfileFreeEdit = if (sellerProfile != null) {
@@ -1108,7 +1113,7 @@ private fun MenuHubContent(
                 biometricTxRequired -> "Saldo protegido 🔒"
                 else -> FormatUtils.formatDt(sellerProfile.walletBalanceKz)
             },
-            accentColor = Color(0xFF10B981),
+            accentColor = MaterialTheme.colorScheme.tertiary,
             onClick = onOpenWallet,
             testTag = "menu_option_wallet",
             modifier = Modifier.weight(1f),
@@ -1138,7 +1143,7 @@ private fun MenuHubContent(
                 icon = Icons.AutoMirrored.Outlined.TrendingUp,
                 title = "Painel B2B",
                 subtitle = "$topDemandsCount procura(s)",
-                accentColor = Color(0xFF0284C7),
+                accentColor = MaterialTheme.colorScheme.primary,
                 onClick = onOpenMostSearched,
                 testTag = "menu_option_most_searched",
                 modifier = Modifier.weight(1f),
@@ -1192,7 +1197,7 @@ private fun MenuHubContent(
             icon = Icons.Outlined.Lightbulb,
             title = "Sugestões",
             subtitle = "Ideias e melhorias",
-            accentColor = Color(0xFFD97706),
+            accentColor = MaterialTheme.colorScheme.secondary,
             onClick = onOpenSuggestions,
             testTag = "menu_option_suggestions",
             modifier = Modifier.weight(1f),

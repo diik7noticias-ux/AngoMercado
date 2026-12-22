@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -945,126 +946,6 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Barra de filtros hierárquicos: esconde suavemente ao rolar para baixo e reaparece ao rolar para cima/topo
-        AnimatedVisibility(
-            visible = isCategoryRowVisible || isSearchBarOpen,
-            enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
-            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
-        ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 1.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("home_fixed_filters_header"),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.testTag("home_category_level1_row"),
-                    ) {
-                    if (hasAnyHomeFilter) {
-                        item(key = "home_clear_filters_chip") {
-                            FilterChip(
-                                selected = true,
-                                onClick = resetHomeFiltersAndSearch,
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.FilterAltOff,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = "Limpar filtro",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                        ),
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
-                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
-                                ),
-                                modifier = Modifier.testTag("home_clear_filters_chip"),
-                            )
-                        }
-                    }
-                    items(HomeCategoryFilter.level1Options, key = { it }) { category ->
-                        val selected = selectedCategory == category
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                if (selected) {
-                                    selectedCategory = HomeCategoryFilter.ALL
-                                    selectedSubcategory = null
-                                } else {
-                                    selectedCategory = category
-                                    selectedSubcategory = null
-                                }
-                            },
-                            label = {
-                                Text(
-                                    text = category,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    ),
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            ),
-                            modifier = Modifier.testTag("home_category_chip_$category"),
-                        )
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = activeSubcategories.isNotEmpty(),
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
-                ) {
-                    LazyRow(
-                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.testTag("home_category_level2_row"),
-                    ) {
-                        items(activeSubcategories, key = { "${selectedCategory}_$it" }) { sub ->
-                            val subSelected = selectedSubcategory == sub
-                            FilterChip(
-                                selected = subSelected,
-                                onClick = {
-                                    selectedSubcategory = if (subSelected) null else sub
-                                },
-                                label = {
-                                    Text(
-                                        text = sub,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (subSelected) FontWeight.Bold else FontWeight.Medium,
-                                        ),
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                ),
-                                modifier = Modifier.testTag("home_subcategory_chip_$sub"),
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                )
-            }
-        }
-        }
 
         PullToRefreshBox(
             isRefreshing = isRefreshing,
@@ -1154,8 +1035,8 @@ fun HomeScreen(
             } else {
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(start = 1.dp, end = 1.dp, top = 8.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("home_unified_feed"),

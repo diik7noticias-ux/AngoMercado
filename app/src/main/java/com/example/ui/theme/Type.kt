@@ -9,23 +9,30 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 
 /**
- * Sistema tipográfico profissional da Konexão:
- * - Títulos, nomes de utilizadores/lojas, cabeçalhos e botões principais usam **Poppins**
- *   (geométrica arredondada ao estilo MyAfricell, com peso real aplicado em Bold/SemiBold).
- * - Descrições livres, comentários e mensagens usam **Plus Jakarta Sans**
- *   (geométrica humanista suave e muito legível em ecrãs móveis).
- * - Códigos Master, Nº de Conta e valores técnicos usam **JetBrains Mono**.
+ * Sistema tipográfico profissional da Konexão (Opção 2 — Super-App):
+ * - Títulos, marca, preços em destaque e botões principais usam **Poppins** (pesos reais 400–800).
+ * - Textos livres, publicações, comentários e chat usam **Inter** (pesos reais 400–700).
+ * - Códigos Master, IBAN, referências e valores técnicos usam **JetBrains Mono** (pesos reais 400/500/700).
  */
 val MyAfricellDisplayFontFamily = FontFamily(
     Font(R.font.poppins, FontWeight.Normal),
+    Font(R.font.poppins_medium, FontWeight.Medium),
+    Font(R.font.poppins_semibold, FontWeight.SemiBold),
+    Font(R.font.poppins_bold, FontWeight.Bold),
+    Font(R.font.poppins_extrabold, FontWeight.ExtraBold),
 )
 
 val CleanBodyFontFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
+    Font(R.font.inter, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold),
 )
 
 val CodeMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Normal),
+    Font(R.font.jetbrains_mono_medium, FontWeight.Medium),
+    Font(R.font.jetbrains_mono_bold, FontWeight.Bold),
 )
 
 /** Aliases públicos mantidos para compatibilidade em todo o projeto. */

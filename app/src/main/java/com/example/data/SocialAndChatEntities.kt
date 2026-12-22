@@ -454,6 +454,13 @@ object ThemeModePreference {
     const val DARK = "DARK"
 }
 
+object AppThemePalette {
+    const val SOLAR = "SOLAR"
+    const val AMEIXA = "AMEIXA"
+    const val OCEANO = "OCEANO"
+    const val NOITE = "NOITE"
+}
+
 object ConnectionKind {
     const val AGENT_FOLLOW_PHONE = "AGENT_FOLLOW"
 }

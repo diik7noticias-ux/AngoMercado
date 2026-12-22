@@ -92,6 +92,8 @@ import com.example.ui.components.KonexaoEditProductDialog
 import com.example.ui.components.KonexaoEditSocialPostDialog
 import com.example.ui.components.KonexaoFullscreenSearchOverlay
 import com.example.ui.components.KonexaoGlobeSpeedDial
+import com.example.ui.components.KonexaoApplyingThemeOverlay
+import com.example.ui.components.KonexaoThemePickerDialog
 import com.example.ui.components.KonexaoTopBar
 import com.example.ui.components.SearchPersonResult
 import com.example.ui.components.SellerAuthDialog
@@ -253,6 +255,7 @@ fun AngoMercadoApp(
     val savedPosts by comunidadeViewModel.savedPostsState.collectAsStateWithLifecycle()
     val feedbackReports by comunidadeViewModel.feedbackReportsState.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeModeState.collectAsStateWithLifecycle()
+    val appColorTheme by viewModel.appColorThemeState.collectAsStateWithLifecycle()
     val wellbeingDailyLimit by viewModel.wellbeingDailyLimit.collectAsStateWithLifecycle()
     val wellbeingPauseMinutes by viewModel.wellbeingPauseMinutes.collectAsStateWithLifecycle()
     val biometricTxRequired by viewModel.biometricTxRequiredState.collectAsStateWithLifecycle()
@@ -416,8 +419,11 @@ fun AngoMercadoApp(
         AppRoutes.ROUTE_MY_POSTS,
     ) || isActiveChatThread
     val isOnboardingActive = onboardingCompleted != true
+    var showThemePickerDialog by remember { mutableStateOf(false) }
+    var applyingThemeId by remember { mutableStateOf<String?>(null) }
     val isModalPopupOpen = showAuthDialog || isSearchBarOpen || pendingReportTarget != null ||
-        pendingEditProduct != null || pendingEditSocialPost != null || pendingBoostTarget != null
+        pendingEditProduct != null || pendingEditSocialPost != null || pendingBoostTarget != null ||
+        showThemePickerDialog || applyingThemeId != null
     val showGlobeFab = !isAppInitializing &&
         !isOnboardingActive &&
         !isModalPopupOpen &&
@@ -1064,11 +1070,13 @@ fun AngoMercadoApp(
                                 savedPosts = savedPosts,
                                 feedbackReports = feedbackReports,
                                 themeMode = themeMode,
+                                appColorTheme = appColorTheme,
                                 wellbeingDailyLimit = wellbeingDailyLimit,
                                 wellbeingPauseMinutes = wellbeingPauseMinutes,
                                 biometricTxRequired = biometricTxRequired,
                                 onToggleBiometricTx = viewModel::setBiometricTxRequired,
                                 onSelectThemeMode = viewModel::setThemeMode,
+                                onOpenThemePicker = { showThemePickerDialog = true },
                                 onSaveWellbeing = viewModel::updateWellbeingSettings,
                                 onAddConnection = { name, phone, loc ->
                                     comunidadeViewModel.connectWithPeer(peerName = name, peerPhone = phone, peerLocation = loc)
@@ -1447,6 +1455,7 @@ fun AngoMercadoApp(
                     requestedMenuSection = null
                     navController.navigate(AppRoutes.ROUTE_MENU)
                 },
+                onOpenThemes = { showThemePickerDialog = true },
                 onOpenLogin = { showAuthDialog = true },
                 onOpenAdmin = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
                 onLogout = {
@@ -1729,6 +1738,30 @@ fun AngoMercadoApp(
             )
         }
 
+        if (showThemePickerDialog) {
+            KonexaoThemePickerDialog(
+                currentThemeId = appColorTheme,
+                currentThemeMode = themeMode,
+                onDismiss = { showThemePickerDialog = false },
+                onApplyTheme = { chosenThemeId, chosenMode ->
+                    showThemePickerDialog = false
+                    applyingThemeId = chosenThemeId
+                    scope.launch {
+                        kotlinx.coroutines.delay(380L)
+                        viewModel.setAppColorTheme(chosenThemeId)
+                        viewModel.setThemeMode(chosenMode)
+                        kotlinx.coroutines.delay(580L)
+                        applyingThemeId = null
+                    }
+                },
+            )
+        }
+
+        KonexaoApplyingThemeOverlay(
+            visible = applyingThemeId != null,
+            themeId = applyingThemeId,
+        )
+
         SnackbarHost(
             hostState = topSnackbarHostState,
             modifier = Modifier
@@ -1738,8 +1771,8 @@ fun AngoMercadoApp(
                 .testTag("top_offline_snackbar"),
         ) { data ->
             Snackbar(
-                containerColor = Color(0xFF1E293B),
-                contentColor = Color.White,
+                containerColor = Color(0xFF1C1E26),
+                contentColor = Color(0xFFF6F7FA),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.padding(bottom = 8.dp),
             ) {
