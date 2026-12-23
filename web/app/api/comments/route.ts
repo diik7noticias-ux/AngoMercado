@@ -1,14 +1,20 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionUser, isSameOriginRequest } from "@/lib/session";
+import { PROVINCE_OPTIONS } from "@/lib/format";
+import { TEXT_LIMITS, sanitizeMultiLine, sanitizeSingleLine } from "@/lib/limits";
 import { fetchCommentsForItem, supabase } from "@/lib/supabase";
+import {
+  enforceIpRateLimit,
+  getHashedClientActorId,
+  isSameOriginRequest,
+} from "@/lib/webSecurity";
 
 export const dynamic = "force-dynamic";
 
-const GUEST_ID_REGEX = /^web_[a-zA-Z0-9_-]{8,64}$/;
+const ALLOWED_PROVINCES = new Set(PROVINCE_OPTIONS.filter((p) => p !== "Todas"));
 
 export async function GET(req: NextRequest) {
-  const itemId = req.nextUrl.searchParams.get("itemId")?.trim() || "";
+  const itemId = req.nextUrl.searchParams.get("itemId")?.trim().slice(0, 120) || "";
   const rawKind = req.nextUrl.searchParams.get("kind")?.trim().toLowerCase() || "post";
   const kind = rawKind === "product" ? "product" : "post";
 
@@ -49,7 +55,10 @@ export async function POST(req: NextRequest) {
     itemId?: unknown;
     kind?: unknown;
     text?: unknown;
-    guestId?: unknown;
+    anonymous?: unknown;
+    authorName?: unknown;
+    province?: unknown;
+    parentCommentId?: unknown;
   };
   try {
     body = (await req.json()) as typeof body;
@@ -60,11 +69,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const itemId = typeof body.itemId === "string" ? body.itemId.trim().slice(0, 120) : "";
+  const itemId = sanitizeSingleLine(body.itemId, 120);
   const rawKind = typeof body.kind === "string" ? body.kind.trim().toLowerCase() : "post";
   const kind = rawKind === "product" ? "product" : "post";
-  const cleanText = typeof body.text === "string" ? body.text.trim() : "";
-  const rawGuestId = typeof body.guestId === "string" ? body.guestId.trim() : "";
+  const rawText = typeof body.text === "string" ? body.text.trim() : "";
+  const isAnonymous = body.anonymous === true;
+  const rawAuthorName = typeof body.authorName === "string" ? body.authorName.trim() : "";
+  const rawProvince = sanitizeSingleLine(body.province, 40);
+  const parentCommentId = sanitizeSingleLine(body.parentCommentId, 120) || null;
 
   if (!itemId) {
     return NextResponse.json(
@@ -72,50 +84,82 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
-  if (cleanText.length < 1 || cleanText.length > 400) {
+
+  if (rawText.length < TEXT_LIMITS.COMMENT_TEXT_MIN) {
     return NextResponse.json(
-      { ok: false, error: "O comentário deve ter entre 1 e 400 caracteres." },
+      {
+        ok: false,
+        error: `O comentário deve ter pelo menos ${TEXT_LIMITS.COMMENT_TEXT_MIN} caracteres.`,
+      },
+      { status: 400 }
+    );
+  }
+  if (rawText.length > TEXT_LIMITS.COMMENT_TEXT_MAX) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `O comentário não pode ultrapassar ${TEXT_LIMITS.COMMENT_TEXT_MAX} caracteres.`,
+      },
       { status: 400 }
     );
   }
 
-  const user = await getSessionUser();
-  let actorId = "";
-  let authorName = "Visitante";
-  let authorLocation = "Web";
+  const cleanText = sanitizeMultiLine(rawText, TEXT_LIMITS.COMMENT_TEXT_MAX);
+  if (cleanText.length < TEXT_LIMITS.COMMENT_TEXT_MIN) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `O comentário deve ter pelo menos ${TEXT_LIMITS.COMMENT_TEXT_MIN} caracteres.`,
+      },
+      { status: 400 }
+    );
+  }
 
-  if (user?.sellerId) {
-    actorId = user.sellerId;
-    authorName = user.name?.trim() || "Utilizador Konexão";
-    authorLocation =
-      [user.originMunicipality, user.originProvince].filter(Boolean).join(", ") || "Angola";
-  } else {
-    if (!GUEST_ID_REGEX.test(rawGuestId)) {
+  let authorName = "Anónimo";
+  if (!isAnonymous) {
+    const cleanName = sanitizeSingleLine(rawAuthorName, TEXT_LIMITS.COMMENT_NAME_MAX + 1);
+    if (cleanName.length < TEXT_LIMITS.COMMENT_NAME_MIN) {
       return NextResponse.json(
-        { ok: false, error: "Identificação de visitante inválida. Recarregue a página." },
+        {
+          ok: false,
+          error: `Digite o seu nome (mínimo ${TEXT_LIMITS.COMMENT_NAME_MIN} caracteres) ou escolha comentar como Anónimo.`,
+        },
         { status: 400 }
       );
     }
-    actorId = rawGuestId;
-  }
-
-  try {
-    const { data: rlData } = await supabase.rpc("check_rate_limit", {
-      p_key: `web_guest:${actorId}`,
-      p_max: 5,
-      p_window_seconds: 900,
-    });
-    if (
-      rlData &&
-      typeof rlData === "object" &&
-      (rlData as Record<string, unknown>).ok === false
-    ) {
+    if (cleanName.length > TEXT_LIMITS.COMMENT_NAME_MAX) {
       return NextResponse.json(
-        { ok: false, error: "Muitos comentários. Tente novamente em alguns minutos." },
-        { status: 429 }
+        {
+          ok: false,
+          error: `O nome não pode ultrapassar ${TEXT_LIMITS.COMMENT_NAME_MAX} caracteres.`,
+        },
+        { status: 400 }
       );
     }
+    authorName =
+      cleanName.toLowerCase() === "anonimo" || cleanName.toLowerCase() === "anónimo"
+        ? "Anónimo"
+        : cleanName;
+  }
 
+  const authorLocation = ALLOWED_PROVINCES.has(rawProvince) ? rawProvince : "Luanda";
+
+  // Rate limit por endereço IP real no servidor (máx. 6 comentários / 15 min)
+  const rl = await enforceIpRateLimit(req, "cmt", 6, 900);
+  if (!rl.allowed) {
+    const waitMins = Math.max(1, Math.ceil((rl.retryAfterSeconds ?? 60) / 60));
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `Limite de comentários atingido para este IP. Tente novamente em cerca de ${waitMins} min.`,
+      },
+      { status: 429 }
+    );
+  }
+
+  const actorId = getHashedClientActorId(req);
+
+  try {
     const commentId = `cmt_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
     const now = Date.now();
 
@@ -126,7 +170,7 @@ export async function POST(req: NextRequest) {
         p_author_name: authorName,
         p_author_location: authorLocation,
         p_text: cleanText,
-        p_parent_comment_id: null,
+        p_parent_comment_id: parentCommentId,
         p_is_seller_reply: false,
         p_author_actor_id: actorId,
         p_created_at: now,
@@ -175,7 +219,7 @@ export async function POST(req: NextRequest) {
           author_name: authorName,
           author_location: authorLocation,
           text: cleanText,
-          parent_comment_id: null,
+          parent_comment_id: parentCommentId,
           is_reply: false,
           created_at: now,
         },
@@ -183,14 +227,67 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // kind === "post" (sem RPC dedicada no setup.sql: insere em feed_comments e atualiza contador)
+    // kind === "post": tenta RPC segura add_feed_comment (atualiza contador atomicamente)
+    const { data: rpcData, error: rpcError } = await supabase.rpc("add_feed_comment", {
+      p_id: commentId,
+      p_post_id: itemId,
+      p_author_name: authorName,
+      p_author_location: authorLocation,
+      p_text: cleanText,
+      p_parent_comment_id: parentCommentId,
+      p_actor_id: actorId,
+      p_created_at: now,
+    });
+
+    if (!rpcError && rpcData && typeof rpcData === "object") {
+      const result = rpcData as Record<string, unknown>;
+      if (result.ok !== true) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              typeof result.error === "string"
+                ? result.error
+                : "Não foi possível publicar o comentário.",
+          },
+          { status: 400 }
+        );
+      }
+
+      return NextResponse.json({
+        ok: true,
+        comment: {
+          id: commentId,
+          author_name: authorName,
+          author_location: authorLocation,
+          text: cleanText,
+          parent_comment_id: parentCommentId,
+          is_reply: false,
+          created_at: now,
+        },
+        comments_count: Number(result.comments_count ?? 0),
+      });
+    }
+
+    // Fallback temporário caso add_feed_comment ainda não tenha sido executada no SQL Editor
+    const rpcCode = (rpcError as { code?: string } | null)?.code || "";
+    const rpcMsg = (rpcError as { message?: string } | null)?.message || "";
+    const missingRpc =
+      rpcCode === "PGRST202" || rpcMsg.toLowerCase().includes("could not find the function");
+    if (!missingRpc) {
+      return NextResponse.json(
+        { ok: false, error: "Não foi possível publicar o comentário agora." },
+        { status: 500 }
+      );
+    }
+
     const { error: insertErr } = await supabase.from("feed_comments").insert({
       id: commentId,
       post_id: itemId,
       author_name: authorName,
       author_location: authorLocation,
       text: cleanText,
-      parent_comment_id: null,
+      parent_comment_id: parentCommentId,
       is_seed_reply: false,
       created_at: now,
     });
@@ -202,18 +299,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let totalCount = 0;
     const { count } = await supabase
       .from("feed_comments")
       .select("id", { count: "exact", head: true })
       .eq("post_id", itemId);
-    if (typeof count === "number" && count >= 0) {
-      totalCount = count;
-      await supabase
-        .from("feed_posts")
-        .update({ comments_count: totalCount })
-        .eq("id", itemId);
-    }
 
     return NextResponse.json({
       ok: true,
@@ -222,11 +311,11 @@ export async function POST(req: NextRequest) {
         author_name: authorName,
         author_location: authorLocation,
         text: cleanText,
-        parent_comment_id: null,
+        parent_comment_id: parentCommentId,
         is_reply: false,
         created_at: now,
       },
-      comments_count: totalCount,
+      comments_count: typeof count === "number" ? count : 0,
     });
   } catch {
     return NextResponse.json(

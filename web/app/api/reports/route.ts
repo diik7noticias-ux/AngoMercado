@@ -1,11 +1,17 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionUser, isSameOriginRequest } from "@/lib/session";
+import {
+  ALLOWED_REPORT_REASONS,
+  TEXT_LIMITS,
+  sanitizeMultiLine,
+  sanitizeSingleLine,
+} from "@/lib/limits";
 import { supabase } from "@/lib/supabase";
+import { enforceIpRateLimit, isSameOriginRequest } from "@/lib/webSecurity";
 
 export const dynamic = "force-dynamic";
 
-const GUEST_ID_REGEX = /^web_[a-zA-Z0-9_-]{8,64}$/;
+const ALLOWED_REASONS_SET = new Set<string>(ALLOWED_REPORT_REASONS);
 
 export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) {
@@ -28,7 +34,6 @@ export async function POST(req: NextRequest) {
     reason?: unknown;
     details?: unknown;
     kind?: unknown;
-    guestId?: unknown;
   };
   try {
     body = (await req.json()) as typeof body;
@@ -39,16 +44,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const targetId = typeof body.targetId === "string" ? body.targetId.trim().slice(0, 120) : "";
-  const targetAuthor =
-    typeof body.targetAuthor === "string" ? body.targetAuthor.trim().slice(0, 100) : "";
-  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
-  const details = typeof body.details === "string" ? body.details.trim().slice(0, 600) : "";
+  const targetId = sanitizeSingleLine(body.targetId, 120);
+  const targetAuthor = sanitizeSingleLine(body.targetAuthor, 80);
+  const rawReason = sanitizeSingleLine(body.reason, TEXT_LIMITS.REPORT_REASON_MAX);
+  const rawDetails = typeof body.details === "string" ? body.details.trim() : "";
   const itemKind =
     typeof body.kind === "string" && body.kind.trim().toLowerCase() === "product"
       ? "product"
       : "post";
-  const rawGuestId = typeof body.guestId === "string" ? body.guestId.trim() : "";
 
   if (!targetId) {
     return NextResponse.json(
@@ -56,48 +59,97 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
-  if (reason.length < 2 || reason.length > 400) {
+  if (!ALLOWED_REASONS_SET.has(rawReason)) {
     return NextResponse.json(
-      { ok: false, error: "Indique o motivo da denúncia (entre 2 e 400 caracteres)." },
+      { ok: false, error: "Selecione um motivo de denúncia válido." },
+      { status: 400 }
+    );
+  }
+  if (rawDetails.length > TEXT_LIMITS.REPORT_DETAILS_MAX) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `Os detalhes não podem ultrapassar ${TEXT_LIMITS.REPORT_DETAILS_MAX} caracteres.`,
+      },
       { status: 400 }
     );
   }
 
-  const user = await getSessionUser();
-  const validGuestId = GUEST_ID_REGEX.test(rawGuestId) ? rawGuestId : "";
-  const actorKey = user?.sellerId || validGuestId || "anon_web";
+  const cleanDetails = sanitizeMultiLine(rawDetails, TEXT_LIMITS.REPORT_DETAILS_MAX);
+
+  // Rate limit por endereço IP real no servidor (máx. 4 denúncias/sugestões / 15 min)
+  const rl = await enforceIpRateLimit(req, "fb", 4, 900);
+  if (!rl.allowed) {
+    const waitMins = Math.max(1, Math.ceil((rl.retryAfterSeconds ?? 60) / 60));
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `Muitos envios deste endereço IP. Tente novamente em cerca de ${waitMins} min.`,
+      },
+      { status: 429 }
+    );
+  }
 
   try {
-    const { data: rlData } = await supabase.rpc("check_rate_limit", {
-      p_key: `web_report:${actorKey}`,
-      p_max: 5,
-      p_window_seconds: 900,
-    });
-    if (
-      rlData &&
-      typeof rlData === "object" &&
-      (rlData as Record<string, unknown>).ok === false
-    ) {
-      return NextResponse.json(
-        { ok: false, error: "Muitas denúncias enviadas. Tente novamente mais tarde." },
-        { status: 429 }
-      );
+    const reportId = `rep_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    const fullDetails = cleanDetails
+      ? `[${itemKind}] ${cleanDetails}`
+      : `[${itemKind}] Enviado via Web`;
+    const now = Date.now();
+
+    const { data: rpcData, error: rpcError } = await supabase.rpc(
+      "submit_public_feedback_rpc",
+      {
+        p_id: reportId,
+        p_kind: "REPORT",
+        p_target_id: targetId,
+        p_target_author: targetAuthor,
+        p_reason: rawReason,
+        p_details: fullDetails,
+        p_reporter_name: "Visitante Web",
+        p_created_at: now,
+      }
+    );
+
+    if (!rpcError && rpcData && typeof rpcData === "object") {
+      const resObj = rpcData as Record<string, unknown>;
+      if (resObj.ok !== true) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              typeof resObj.error === "string"
+                ? resObj.error
+                : "Não foi possível registar a denúncia.",
+          },
+          { status: 400 }
+        );
+      }
+      return NextResponse.json({ ok: true, id: reportId });
     }
 
-    const reportId = `rep_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-    const fullDetails = details ? `[${itemKind}] ${details}` : `[${itemKind}] Enviado via Web`;
+    const rpcCode = (rpcError as { code?: string } | null)?.code || "";
+    const rpcMsg = (rpcError as { message?: string } | null)?.message || "";
+    const missingRpc =
+      rpcCode === "PGRST202" || rpcMsg.toLowerCase().includes("could not find the function");
+    if (!missingRpc) {
+      return NextResponse.json(
+        { ok: false, error: "Não foi possível registar a denúncia agora." },
+        { status: 500 }
+      );
+    }
 
     const { error } = await supabase.from("feedback_reports").insert({
       id: reportId,
       kind: "REPORT",
       target_id: targetId,
       target_author: targetAuthor,
-      reason,
+      reason: rawReason,
       details: fullDetails,
-      reporter_name: user?.name?.trim() || "Visitante Web",
-      reporter_contact: user?.contact?.trim() || "",
+      reporter_name: "Visitante Web",
+      reporter_contact: "",
       status: "OPEN",
-      created_at: Date.now(),
+      created_at: now,
     });
 
     if (error) {

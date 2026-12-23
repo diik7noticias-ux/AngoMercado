@@ -55,7 +55,7 @@ function escapePostgrestQuoted(value: string): string {
 function sanitizeSearchTerm(raw: string): string {
   return raw
     .trim()
-    .slice(0, 100)
+    .slice(0, 80)
     .replace(/[(),."']/g, " ")
     .replace(/[%_\\]/g, "\\$&")
     .replace(/\s+/g, " ")

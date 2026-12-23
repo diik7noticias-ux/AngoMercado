@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { Download, Smartphone } from "lucide-react";
+import { Download } from "lucide-react";
 import { APP_DOWNLOAD_URL } from "@/lib/format";
 import { useUIModals } from "./UIModalsContext";
 
@@ -66,8 +66,13 @@ export default function APKRequiredModal({
         className="w-full max-w-md rounded-3xl border border-white/15 bg-konexao-surface p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-konexao-accent/20 text-konexao-accent">
-          <Smartphone className="h-6 w-6" aria-hidden="true" />
+        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl border border-white/15 bg-konexao-surface shadow-lg">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/icons/icon-192.png"
+            alt="Konexão App"
+            className="h-full w-full object-cover"
+          />
         </div>
 
         <h2

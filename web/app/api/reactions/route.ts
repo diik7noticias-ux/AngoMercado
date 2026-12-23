@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionUser, isSameOriginRequest } from "@/lib/session";
+import { sanitizeSingleLine } from "@/lib/limits";
 import { supabase } from "@/lib/supabase";
+import {
+  enforceIpRateLimit,
+  getHashedClientActorId,
+  isSameOriginRequest,
+} from "@/lib/webSecurity";
 
 export const dynamic = "force-dynamic";
-
-const GUEST_ID_REGEX = /^web_[a-zA-Z0-9_-]{8,64}$/;
 
 export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req)) {
@@ -24,7 +27,6 @@ export async function POST(req: NextRequest) {
   let body: {
     productId?: unknown;
     reactionType?: unknown;
-    guestId?: unknown;
   };
   try {
     body = (await req.json()) as typeof body;
@@ -35,12 +37,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const productId =
-    typeof body.productId === "string" ? body.productId.trim().slice(0, 120) : "";
+  const productId = sanitizeSingleLine(body.productId, 120);
   const rawType =
     typeof body.reactionType === "string" ? body.reactionType.trim().toUpperCase() : "LIKE";
   const reactionType = rawType === "FIRE" ? "FIRE" : "LIKE";
-  const rawGuestId = typeof body.guestId === "string" ? body.guestId.trim() : "";
 
   if (!productId) {
     return NextResponse.json(
@@ -49,34 +49,23 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const user = await getSessionUser();
-  const validGuestId = GUEST_ID_REGEX.test(rawGuestId) ? rawGuestId : "";
-  const actorId = user?.sellerId || validGuestId;
-
-  if (!actorId) {
+  // Rate limit por endereço IP real no servidor (máx. 15 reações / 15 min)
+  const rl = await enforceIpRateLimit(req, "react", 15, 900);
+  if (!rl.allowed) {
+    const waitMins = Math.max(1, Math.ceil((rl.retryAfterSeconds ?? 60) / 60));
     return NextResponse.json(
-      { ok: false, error: "Identificação de visitante inválida. Recarregue a página." },
-      { status: 400 }
+      {
+        ok: false,
+        error: `Muitas reações seguidas deste IP. Tente novamente em cerca de ${waitMins} min.`,
+      },
+      { status: 429 }
     );
   }
 
-  try {
-    const { data: rlData } = await supabase.rpc("check_rate_limit", {
-      p_key: `web_guest:${actorId}`,
-      p_max: 10,
-      p_window_seconds: 900,
-    });
-    if (
-      rlData &&
-      typeof rlData === "object" &&
-      (rlData as Record<string, unknown>).ok === false
-    ) {
-      return NextResponse.json(
-        { ok: false, error: "Muitas reações seguidas. Tente novamente em alguns minutos." },
-        { status: 429 }
-      );
-    }
+  // Ator derivado exclusivamente do IP real no servidor (impossível falsificar no browser)
+  const actorId = getHashedClientActorId(req);
 
+  try {
     const { data, error } = await supabase.rpc("react_to_product", {
       p_product_id: productId,
       p_actor_id: actorId,

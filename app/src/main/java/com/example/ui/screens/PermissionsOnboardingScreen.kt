@@ -1,11 +1,9 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -414,21 +412,9 @@ private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
     }.getOrDefault(false)
 }
 
-@SuppressLint("BatteryLife")
 private fun openBatteryOptimizationSettings(context: Context) {
-    val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-        data = Uri.parse("package:${context.packageName}")
+    val settingsIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    val openedDirect = runCatching {
-        context.startActivity(directIntent)
-        true
-    }.getOrDefault(false)
-
-    if (!openedDirect) {
-        val fallbackIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { context.startActivity(fallbackIntent) }
-    }
+    runCatching { context.startActivity(settingsIntent) }
 }

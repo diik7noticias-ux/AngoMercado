@@ -3,11 +3,9 @@ import "./globals.css";
 import Footer from "@/components/Footer";
 import GlobalCommentsSheet from "@/components/GlobalCommentsSheet";
 import GlobeFab from "@/components/GlobeFab";
-import GuestBootstrap from "@/components/GuestBootstrap";
 import Header from "@/components/Header";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import { UIModalsProvider } from "@/components/UIModalsContext";
-import { AuthProvider } from "@/contexts/AuthContext";
 
 export const viewport: Viewport = {
   themeColor: "#6366F1",
@@ -52,15 +50,12 @@ export default function RootLayout({
     <html lang="pt-AO" className="dark">
       <body className="flex min-h-screen flex-col bg-konexao-bg text-slate-100 antialiased">
         <UIModalsProvider>
-          <AuthProvider>
-            <GuestBootstrap />
-            <ServiceWorkerRegister />
-            <Header />
-            <main className="flex-1">{children}</main>
-            <Footer />
-            <GlobeFab />
-            <GlobalCommentsSheet />
-          </AuthProvider>
+          <ServiceWorkerRegister />
+          <Header />
+          <main className="flex-1">{children}</main>
+          <Footer />
+          <GlobeFab />
+          <GlobalCommentsSheet />
         </UIModalsProvider>
       </body>
     </html>

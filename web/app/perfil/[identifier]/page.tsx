@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   Bot,
@@ -21,7 +20,6 @@ import {
   isCommercialAccount,
   resolveMediaUrl,
 } from "@/lib/format";
-import { getSessionUser } from "@/lib/session";
 import {
   fetchSellerByIdentifier,
   fetchUnifiedFeedByAuthor,
@@ -63,10 +61,7 @@ export default async function SellerProfilePage({
   params,
 }: SellerProfilePageProps) {
   const rawIdentifier = decodeURIComponent(params.identifier);
-  const [{ seller, matchedBy }, sessionUser] = await Promise.all([
-    fetchSellerByIdentifier(rawIdentifier),
-    getSessionUser(),
-  ]);
+  const { seller, matchedBy } = await fetchSellerByIdentifier(rawIdentifier);
 
   // Privacidade: apenas usamos seller_contact na consulta quando a conta é comercial (STORE/COMPANY).
   const targetDeviceId = seller?.device_id?.trim() || rawIdentifier;
@@ -120,12 +115,6 @@ export default async function SellerProfilePage({
         `Olá ${displayName}! Encontrei o seu perfil na Konexão.`
       )
     : null;
-
-  const isOwner = Boolean(
-    sessionUser &&
-      ((seller?.device_id && sessionUser.sellerId === seller.device_id) ||
-        (!seller && sessionUser.sellerId === rawIdentifier))
-  );
 
   return (
     <div className="mx-auto max-w-[700px] px-0 py-6 pb-12 sm:px-6 sm:py-8">
@@ -206,14 +195,6 @@ export default async function SellerProfilePage({
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/10 pt-4">
-              {isOwner && (
-                <Link
-                  href="/perfil/editar"
-                  className="inline-flex min-h-[42px] shrink-0 items-center justify-center rounded-xl border border-konexao-primary/50 bg-konexao-primary/20 px-4 py-2 text-xs font-bold text-white transition hover:bg-konexao-primary/35 sm:text-sm"
-                >
-                  Editar perfil
-                </Link>
-              )}
               {canShowCommercialPhone && whatsappUrl && (
                 <a
                   href={whatsappUrl}
@@ -225,13 +206,13 @@ export default async function SellerProfilePage({
                   <span>Contactar</span>
                 </a>
               )}
-              {!isOwner && !canShowCommercialPhone && (
+              {!canShowCommercialPhone && (
                 <APKActionButton
                   context="chat"
                   className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-konexao-accent px-4 py-2 text-xs font-extrabold text-slate-950 transition hover:brightness-110 sm:text-sm"
                 >
                   <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                  <span>Conversar</span>
+                  <span>Conversar no app</span>
                 </APKActionButton>
               )}
             </div>

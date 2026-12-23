@@ -24,15 +24,18 @@ export default function SobrePage() {
             províncias de Angola de forma simples, rápida e segura.
           </p>
           <p>
-            Na versão web (também instalável como <strong className="text-white">PWA</strong>)
-            pode explorar o feed unificado em tempo real, pesquisar produtos e temas, filtrar
-            por categoria e província, consultar perfis públicos, iniciar sessão com telefone
-            e PIN e editar as informações do seu perfil.
+            O site da Konexão funciona exclusivamente como{" "}
+            <strong className="text-white">vitrine pública para visitantes</strong>: sem
+            registo nem início de sessão no navegador, pode explorar o feed unificado em
+            tempo real, pesquisar produtos e temas, filtrar por categoria e província,
+            consultar perfis públicos, reagir, comentar e enviar sugestões de melhoria.
           </p>
           <p>
-            Para publicar anúncios ou conteúdos, alterar a foto de perfil, conversar em tempo
-            real, verificar o BI ou gerir a carteira digital, utilize o aplicativo oficial
-            Konexão para Android.
+            Por segurança da sua conta e dos seus dados, todas as operações pessoais e
+            comerciais — como criar conta, iniciar sessão, verificar o Bilhete de Identidade
+            (BI), publicar anúncios, editar o perfil, conversar em tempo real e gerir a
+            carteira — são realizadas exclusivamente no{" "}
+            <strong className="text-white">aplicativo oficial Konexão para Android</strong>.
           </p>
         </div>
         <div className="mt-6">

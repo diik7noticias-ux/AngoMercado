@@ -336,7 +336,14 @@ class SocialAndChatRepository(
                     synced = true
                     feedPostDao.upsert(post.copy(syncStatus = "SYNCED"))
                     if (profile != null) {
-                        runCatching { notifyConnectedPeersForSocialPostCloud(cloud, post, profile.deviceId) }
+                        runCatching {
+                            notifyConnectedPeersForSocialPostCloud(
+                                cloud = cloud,
+                                post = post,
+                                ownDeviceId = profile.deviceId,
+                                pinHash = profile.pinHash,
+                            )
+                        }
                     }
                 } else {
                     syncFailure = res.exceptionOrNull()
@@ -422,6 +429,7 @@ class SocialAndChatRepository(
         cloud: SupabaseCloudClient,
         post: SocialFeedPostEntity,
         ownDeviceId: String,
+        pinHash: String = "",
     ) {
         val accepted = connectionDao.getAllSnapshot().filter {
             it.status == ConnectionStatus.ACCEPTED && !it.isEditorialAgentFollow()
@@ -454,7 +462,14 @@ class SocialAndChatRepository(
                 createdAt = now,
                 feedPostId = post.id,
             )
-            runCatching { cloud.pushNotificationCloud(peerId, notif) }
+            runCatching {
+                cloud.pushNotificationCloud(
+                    deviceId = peerId,
+                    notif = notif,
+                    senderDeviceId = ownDeviceId,
+                    pinHash = pinHash,
+                )
+            }
         }
     }
 
@@ -592,7 +607,14 @@ class SocialAndChatRepository(
                     createdAt = comment.createdAt,
                     feedPostId = post.id,
                 )
-                runCatching { cloud.pushNotificationCloud(post.authorId, notif) }
+                runCatching {
+                    cloud.pushNotificationCloud(
+                        deviceId = post.authorId,
+                        notif = notif,
+                        senderDeviceId = myDeviceId,
+                        pinHash = profile?.pinHash.orEmpty(),
+                    )
+                }
             }
         }
     }
@@ -820,7 +842,14 @@ class SocialAndChatRepository(
                     isRead = false,
                     createdAt = now,
                 )
-                runCatching { cloud.pushNotificationCloud(resolvedTargetDeviceId, notif) }
+                runCatching {
+                    cloud.pushNotificationCloud(
+                        deviceId = resolvedTargetDeviceId,
+                        notif = notif,
+                        senderDeviceId = myDeviceId,
+                        pinHash = authProfile.pinHash,
+                    )
+                }
             } else if (finalStatus == ConnectionStatus.PENDING_OUTGOING) {
                 if (!handledByRpc) {
                     val cloudRow = UserConnectionEntity(
@@ -1009,7 +1038,7 @@ class SocialAndChatRepository(
             }
 
             // Reconciliar remoções vindas da nuvem (ex.: o outro utilizador desconectou ou cancelou o pedido)
-            if (remoteRows.size < 200) {
+            if (remoteRows.size < 5000) {
                 val nowMs = System.currentTimeMillis()
                 val staleLocals = connectionDao.getAllSnapshot().filter { local ->
                     local.id.startsWith("creq__") &&
@@ -2365,8 +2394,7 @@ class SocialAndChatRepository(
                     rc.lastMessageAt > local.lastMessageAt ||
                     rc.id == activeConversationId ||
                     needsMessageInspection ||
-                    initialUnread > 0 ||
-                    (rc.lastMessageAt > 0L && !lastSenderIsMe)
+                    (initialUnread > 0 && local.unreadCount == 0)
                 ) {
                     updatedIds.add(rc.id)
                 }
@@ -2374,7 +2402,7 @@ class SocialAndChatRepository(
             if (!activeConversationId.isNullOrBlank()) {
                 updatedIds.add(activeConversationId)
             }
-            for (convId in updatedIds.take(30)) {
+            for (convId in updatedIds.take(40)) {
                 cloud.fetchMessagesForConversationCloud(
                     conversationId = convId,
                     deviceId = myDeviceId,

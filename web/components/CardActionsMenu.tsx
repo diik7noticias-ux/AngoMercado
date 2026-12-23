@@ -12,17 +12,10 @@ import {
   X,
 } from "lucide-react";
 import type { UnifiedItemKind } from "@/lib/format";
-import { getOrCreateGuestId } from "@/lib/guest";
+import { ALLOWED_REPORT_REASONS, TEXT_LIMITS } from "@/lib/limits";
 import { useUIModals } from "./UIModalsContext";
 
-const REPORT_REASONS = [
-  "Burla ou fraude",
-  "Conteúdo impróprio ou ofensivo",
-  "Informação falsa ou enganosa",
-  "Spam ou duplicado",
-  "Produto/serviço proibido",
-  "Outro motivo",
-];
+const REPORT_REASONS = ALLOWED_REPORT_REASONS;
 
 interface CardActionsMenuProps {
   itemId: string;
@@ -44,7 +37,7 @@ export default function CardActionsMenu({
   const { showToast } = useUIModals();
   const [open, setOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const [selectedReason, setSelectedReason] = useState(REPORT_REASONS[0]);
+  const [selectedReason, setSelectedReason] = useState<string>(REPORT_REASONS[0]);
   const [details, setDetails] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
@@ -149,8 +142,7 @@ export default function CardActionsMenu({
           targetAuthor: authorName,
           kind,
           reason: selectedReason,
-          details: details.trim(),
-          guestId: getOrCreateGuestId(),
+          details: details.trim().slice(0, TEXT_LIMITS.REPORT_DETAILS_MAX),
         }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
@@ -305,18 +297,25 @@ export default function CardActionsMenu({
               </div>
 
               <div>
-                <label
-                  htmlFor={`report-details-${itemId}`}
-                  className="mb-1.5 block text-xs font-semibold text-slate-300"
-                >
-                  Detalhes adicionais (opcional)
-                </label>
+                <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-400">
+                  <label
+                    htmlFor={`report-details-${itemId}`}
+                    className="text-xs font-semibold text-slate-300"
+                  >
+                    Detalhes adicionais (opcional)
+                  </label>
+                  <span>
+                    {details.length}/{TEXT_LIMITS.REPORT_DETAILS_MAX}
+                  </span>
+                </div>
                 <textarea
                   id={`report-details-${itemId}`}
                   rows={3}
-                  maxLength={600}
+                  maxLength={TEXT_LIMITS.REPORT_DETAILS_MAX}
                   value={details}
-                  onChange={(e) => setDetails(e.target.value)}
+                  onChange={(e) =>
+                    setDetails(e.target.value.slice(0, TEXT_LIMITS.REPORT_DETAILS_MAX))
+                  }
                   placeholder="Explique brevemente o problema encontrado..."
                   className="w-full resize-none rounded-xl border border-white/15 bg-black/40 px-3 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-konexao-primary"
                 />

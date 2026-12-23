@@ -4,8 +4,7 @@ import CommentsBottomSheet from "./CommentsBottomSheet";
 import { useUIModals } from "./UIModalsContext";
 
 export default function GlobalCommentsSheet() {
-  const { commentsSheet, closeCommentsSheet, openLoginModal, openApkModal } =
-    useUIModals();
+  const { commentsSheet, closeCommentsSheet } = useUIModals();
 
   return (
     <CommentsBottomSheet
@@ -14,8 +13,6 @@ export default function GlobalCommentsSheet() {
       kind={commentsSheet.kind}
       commentsCount={commentsSheet.commentsCount}
       onClose={closeCommentsSheet}
-      onOpenLogin={openLoginModal}
-      onOpenApkChat={() => openApkModal("chat")}
     />
   );
 }

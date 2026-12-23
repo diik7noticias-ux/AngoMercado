@@ -307,6 +307,16 @@ class ProductRepository(
                 }
                 dao.insertProduct(merged)
             }
+            if (remoteList.size < 600) {
+                val remoteIdSet = remoteIds.toHashSet()
+                val nowMs = System.currentTimeMillis()
+                val staleLocals = dao.getAllProductsSnapshot().filter { local ->
+                    !remoteIdSet.contains(local.id) && (nowMs - local.createdAt) > 120_000L
+                }
+                for (stale in staleLocals) {
+                    dao.deleteProductById(stale.id)
+                }
+            }
         }
 
         // Sync global payment coordinates without overwriting local admin credentials
@@ -1284,8 +1294,7 @@ class ProductRepository(
     suspend fun checkPublishEligibility(): PublishEligibility {
         val profile = sellerProfileDao.getProfileSnapshot()
         val now = System.currentTimeMillis()
-        val since24h = now - (24L * 60 * 60 * 1000L)
-        val todayCount = dao.countCreatedSince(since24h)
+        val since24h = now - (24L * 60L * 60L * 1000L)
 
         if (profile == null) {
             return PublishEligibility(
@@ -1293,18 +1302,33 @@ class ProductRepository(
                 isPlanActive = true,
                 remainingDays = 0,
                 planType = "",
-                todayCount = todayCount,
+                todayCount = 0,
                 reason = "Registe primeiro o seu perfil de vendedor.",
             )
         }
 
+        val myPhone9 = profile.contact.filter { it.isDigit() }.takeLast(9)
+        val todayCount = dao.getAllProductsSnapshot().count { product ->
+            product.createdAt >= since24h && (
+                (myPhone9.length >= 9 && product.sellerContact.filter { it.isDigit() }.takeLast(9) == myPhone9) ||
+                    (profile.name.isNotBlank() && product.sellerName.equals(profile.name, ignoreCase = true))
+                )
+        }
+        val limit = profile.dailyPublishLimit()
+        val canPublish = todayCount < limit
+
         return PublishEligibility(
-            canPublish = true,
+            canPublish = canPublish,
             isPlanActive = true,
             remainingDays = 99,
-            planType = "",
+            planType = profile.sellerTier,
             todayCount = todayCount,
-            dailyLimit = 9999,
+            dailyLimit = limit,
+            reason = if (canPublish) {
+                null
+            } else {
+                "Atingiu o limite diário de $limit publicações da sua conta (${profile.tierLabel()}). Tente novamente amanhã ou evolua a sua conta."
+            },
         )
     }
 
@@ -1975,8 +1999,21 @@ class ProductRepository(
             )
             cloud.updateSellerWalletCloud(updated.deviceId, effectiveNewBalance)
             cloud.upsertWalletTransactionCloud(tx, updated.pinHash)
-            cloud.pushNotificationCloud(updated.deviceId, notif)
+            cloud.pushNotificationCloud(
+                deviceId = updated.deviceId,
+                notif = notif,
+                senderDeviceId = updated.deviceId,
+                pinHash = updated.pinHash,
+                deviceSecret = ensureCloudDeviceSecret(updated),
+            )
         } else if (cloud != null) {
+            cloud.pushNotificationCloud(
+                deviceId = updated.deviceId,
+                notif = notif,
+                senderDeviceId = updated.deviceId,
+                pinHash = updated.pinHash,
+                deviceSecret = ensureCloudDeviceSecret(updated),
+            )
             syncSellerReceiptsAndWalletFromCloud()
         }
         return sellerProfileDao.getProfileSnapshot() ?: updated
@@ -2002,14 +2039,59 @@ class ProductRepository(
         val sponsoredUntil = now + durationMs
         val scopeLabel = if (cleanScope == SponsorScope.NATIONAL) "Todo o Angola" else "Região Local"
 
-        val itemTitle: String
-        val newExpiresAt: Long
-        if (isProduct) {
+        val productSnapshot = if (isProduct) {
             val product = dao.getProductById(targetId)
                 ?: throw IllegalStateException("Anúncio não encontrado.")
             require(!product.isSponsorActive(now)) { "Este anúncio já está impulsionado." }
-            itemTitle = product.title
-            newExpiresAt = maxOf(product.expiresAt, sponsoredUntil)
+            product
+        } else {
+            null
+        }
+        val postDao = if (!isProduct) {
+            socialFeedPostDao ?: throw IllegalStateException("Repositório social indisponível.")
+        } else {
+            null
+        }
+        val postSnapshot = if (!isProduct) {
+            val post = postDao!!.getPostById(targetId)
+                ?: throw IllegalStateException("Publicação não encontrada.")
+            require(!post.isSponsorActive(now)) { "Esta publicação já está impulsionada." }
+            post
+        } else {
+            null
+        }
+
+        var effectiveNewBalance = profile.walletBalanceKz - cost
+        var legacyFallbackNeeded = false
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        val deviceSecret = if (cloud != null) ensureCloudDeviceSecret(profile) else ""
+        if (cloud != null) {
+            val rpcRes = cloud.boostItemWithWalletSql(
+                deviceId = profile.deviceId,
+                itemType = if (isProduct) "PRODUCT" else "FEED_POST",
+                targetId = targetId,
+                scope = cleanScope,
+                days = validDays,
+                pinHash = profile.pinHash,
+                deviceSecret = deviceSecret,
+            ).getOrThrow()
+            if (!rpcRes.ok) {
+                if (rpcRes.error == "RPC_NOT_FOUND") {
+                    legacyFallbackNeeded = true
+                } else {
+                    syncSellerReceiptsAndWalletFromCloud()
+                    throw IllegalStateException(rpcRes.error.ifBlank { "Não foi possível impulsionar a publicação." })
+                }
+            } else {
+                effectiveNewBalance = rpcRes.newBalance
+            }
+        }
+
+        val itemTitle: String
+        val newExpiresAt: Long
+        if (isProduct && productSnapshot != null) {
+            itemTitle = productSnapshot.title
+            newExpiresAt = maxOf(productSnapshot.expiresAt, sponsoredUntil)
             dao.updateSponsorWithScope(
                 id = targetId,
                 isFeatured = true,
@@ -2017,30 +2099,28 @@ class ProductRepository(
                 sponsorScope = cleanScope,
                 expiresAt = newExpiresAt,
             )
-            cloudClient?.takeIf { it.isConfigured }?.patchProductFields(
-                targetId,
-                JSONObject()
-                    .put("is_featured", true)
-                    .put("sponsored_until", sponsoredUntil)
-                    .put("sponsor_scope", cleanScope)
-                    .put("expires_at", newExpiresAt),
-            )
+            if (cloud != null && legacyFallbackNeeded) {
+                cloud.patchProductFields(
+                    targetId,
+                    JSONObject()
+                        .put("is_featured", true)
+                        .put("sponsored_until", sponsoredUntil)
+                        .put("sponsor_scope", cleanScope)
+                        .put("expires_at", newExpiresAt),
+                )
+            }
         } else {
-            val postDao = socialFeedPostDao
-                ?: throw IllegalStateException("Repositório social indisponível.")
-            val post = postDao.getPostById(targetId)
-                ?: throw IllegalStateException("Publicação não encontrada.")
-            require(!post.isSponsorActive(now)) { "Esta publicação já está impulsionada." }
+            val post = postSnapshot!!
             itemTitle = post.title.ifBlank { PublishAttachmentCodec.friendlyPreviewText(post.description).take(40) }
             newExpiresAt = maxOf(post.expiresAt, sponsoredUntil)
-            postDao.updateSponsorWithScope(
+            postDao!!.updateSponsorWithScope(
                 id = targetId,
                 isFeatured = true,
                 sponsoredUntil = sponsoredUntil,
                 sponsorScope = cleanScope,
                 expiresAt = newExpiresAt,
             )
-            cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
+            if (cloud != null && legacyFallbackNeeded) {
                 val updatedPost = post.copy(
                     isFeatured = true,
                     sponsoredUntil = sponsoredUntil,
@@ -2051,7 +2131,6 @@ class ProductRepository(
             }
         }
 
-        val effectiveNewBalance = profile.walletBalanceKz - cost
         val updated = profile.copy(
             walletBalanceKz = effectiveNewBalance,
             updatedAt = now,
@@ -2073,16 +2152,28 @@ class ProductRepository(
             title = "Publicação Impulsionada! ⚡",
             message = "\"$itemTitle\" ganhou destaque ($scopeLabel) por $validDays dia${if (validDays > 1) "s" else ""} (-$cost DT).",
             category = "SYSTEM",
-            targetProductId = if (isProduct) targetId else null,
+            targetProductId = if (isProduct) targetId else "SOCIAL:${postSnapshot?.feedType ?: FeedType.COMUNIDADE}:$targetId",
             isRead = false,
             createdAt = now,
+            productId = if (isProduct) targetId else null,
+            feedPostId = if (!isProduct) targetId else null,
         )
         notificationDao.insertNotification(notif)
 
-        cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
-            cloud.updateSellerWalletCloud(updated.deviceId, effectiveNewBalance)
-            cloud.upsertWalletTransactionCloud(tx, updated.pinHash)
-            cloud.pushNotificationCloud(updated.deviceId, notif)
+        if (cloud != null) {
+            if (legacyFallbackNeeded) {
+                cloud.updateSellerWalletCloud(updated.deviceId, effectiveNewBalance)
+                cloud.upsertWalletTransactionCloud(tx, updated.pinHash)
+            } else {
+                syncSellerReceiptsAndWalletFromCloud()
+            }
+            cloud.pushNotificationCloud(
+                deviceId = updated.deviceId,
+                notif = notif,
+                senderDeviceId = updated.deviceId,
+                pinHash = updated.pinHash,
+                deviceSecret = deviceSecret,
+            )
         }
         return sellerProfileDao.getProfileSnapshot() ?: updated
     }
@@ -2318,9 +2409,18 @@ class ProductRepository(
     suspend fun markNotificationRead(id: String) {
         notificationDao.markAsRead(id)
         notifStateStore?.markRead(listOf(id))
-        val deviceId = sellerProfileDao.getProfileSnapshot()?.deviceId.orEmpty()
-        if (deviceId.isNotBlank()) {
-            runCatching { cloudClient?.takeIf { it.isConfigured }?.markNotificationsReadCloud(deviceId, listOf(id)) }
+        val profile = sellerProfileDao.getProfileSnapshot() ?: return
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        if (profile.deviceId.isNotBlank()) {
+            val secret = ensureCloudDeviceSecret(profile)
+            runCatching {
+                cloud.markNotificationsReadCloud(
+                    deviceId = profile.deviceId,
+                    ids = listOf(id),
+                    pinHash = profile.pinHash,
+                    deviceSecret = secret,
+                )
+            }
         }
     }
 
@@ -2328,9 +2428,18 @@ class ProductRepository(
         val currentIds = notificationDao.getAllSnapshot().map { it.id }
         notificationDao.markAllAsRead()
         notifStateStore?.markRead(currentIds)
-        val deviceId = sellerProfileDao.getProfileSnapshot()?.deviceId.orEmpty()
-        if (deviceId.isNotBlank()) {
-            runCatching { cloudClient?.takeIf { it.isConfigured }?.markNotificationsReadCloud(deviceId, null) }
+        val profile = sellerProfileDao.getProfileSnapshot() ?: return
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        if (profile.deviceId.isNotBlank()) {
+            val secret = ensureCloudDeviceSecret(profile)
+            runCatching {
+                cloud.markNotificationsReadCloud(
+                    deviceId = profile.deviceId,
+                    ids = null,
+                    pinHash = profile.pinHash,
+                    deviceSecret = secret,
+                )
+            }
         }
     }
 
@@ -2339,10 +2448,17 @@ class ProductRepository(
         if (readItems.isEmpty()) return
         notifStateStore?.markDismissed(readItems)
         notificationDao.deleteReadNotifications()
-        val deviceId = sellerProfileDao.getProfileSnapshot()?.deviceId.orEmpty()
-        if (deviceId.isNotBlank()) {
+        val profile = sellerProfileDao.getProfileSnapshot() ?: return
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        if (profile.deviceId.isNotBlank()) {
+            val secret = ensureCloudDeviceSecret(profile)
             runCatching {
-                cloudClient?.takeIf { it.isConfigured }?.deleteNotificationsCloud(deviceId, readItems.map { it.id })
+                cloud.deleteNotificationsCloud(
+                    deviceId = profile.deviceId,
+                    ids = readItems.map { it.id },
+                    pinHash = profile.pinHash,
+                    deviceSecret = secret,
+                )
             }
         }
     }
@@ -2353,9 +2469,18 @@ class ProductRepository(
             notifStateStore?.markDismissed(listOf(target))
         }
         notificationDao.deleteById(id)
-        val deviceId = sellerProfileDao.getProfileSnapshot()?.deviceId.orEmpty()
-        if (deviceId.isNotBlank()) {
-            runCatching { cloudClient?.takeIf { it.isConfigured }?.deleteNotificationsCloud(deviceId, listOf(id)) }
+        val profile = sellerProfileDao.getProfileSnapshot() ?: return
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        if (profile.deviceId.isNotBlank()) {
+            val secret = ensureCloudDeviceSecret(profile)
+            runCatching {
+                cloud.deleteNotificationsCloud(
+                    deviceId = profile.deviceId,
+                    ids = listOf(id),
+                    pinHash = profile.pinHash,
+                    deviceSecret = secret,
+                )
+            }
         }
     }
 
@@ -2364,9 +2489,18 @@ class ProductRepository(
         if (allItems.isEmpty()) return
         notifStateStore?.markDismissed(allItems)
         notificationDao.clearAll()
-        val deviceId = sellerProfileDao.getProfileSnapshot()?.deviceId.orEmpty()
-        if (deviceId.isNotBlank()) {
-            runCatching { cloudClient?.takeIf { it.isConfigured }?.deleteNotificationsCloud(deviceId, null) }
+        val profile = sellerProfileDao.getProfileSnapshot() ?: return
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        if (profile.deviceId.isNotBlank()) {
+            val secret = ensureCloudDeviceSecret(profile)
+            runCatching {
+                cloud.deleteNotificationsCloud(
+                    deviceId = profile.deviceId,
+                    ids = null,
+                    pinHash = profile.pinHash,
+                    deviceSecret = secret,
+                )
+            }
         }
     }
 
@@ -3017,9 +3151,15 @@ class ProductRepository(
     suspend fun renewProduct(productId: String) {
         val newExpiresAt = System.currentTimeMillis() + (48 * 60 * 60 * 1000L)
         dao.renewProduct(productId, newExpiresAt)
-        cloudClient?.takeIf { it.isConfigured }?.patchProductFields(
-            productId,
-            JSONObject().put("expires_at", newExpiresAt),
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        val profile = sellerProfileDao.getProfileSnapshot()
+        val deviceSecret = profile?.let { ensureCloudDeviceSecret(it) }.orEmpty()
+        cloud.updateMyProductRpc(
+            productId = productId,
+            deviceId = profile?.deviceId.orEmpty(),
+            pinHash = profile?.pinHash.orEmpty(),
+            deviceSecret = deviceSecret,
+            expiresAt = newExpiresAt,
         )
     }
 
@@ -3172,7 +3312,14 @@ class ProductRepository(
                         ?.let { cloud.fetchSellerByContact(it).getOrNull()?.deviceId }
                 }
                 if (!sellerDeviceId.isNullOrBlank() && sellerDeviceId != localProfile?.deviceId) {
-                    cloud.pushNotificationCloud(sellerDeviceId, notif.copy(id = "pcom_${comment.id}_$sellerDeviceId"))
+                    val deviceSecret = localProfile?.let { ensureCloudDeviceSecret(it) }.orEmpty()
+                    cloud.pushNotificationCloud(
+                        deviceId = sellerDeviceId,
+                        notif = notif.copy(id = "pcom_${comment.id}_$sellerDeviceId"),
+                        senderDeviceId = localProfile?.deviceId ?: primaryActor,
+                        pinHash = localProfile?.pinHash.orEmpty(),
+                        deviceSecret = deviceSecret,
+                    )
                 }
             } else if (!isOwnProduct) {
                 notificationDao.insertNotification(notif)
@@ -3225,8 +3372,8 @@ class ProductRepository(
                 "Adicione pelo menos 1 ficheiro ou foto à publicação."
             }
         }
-        require(totalFilesCount <= 4) {
-            "Pode adicionar no máximo 4 ficheiros por publicação (independentemente do tipo)."
+        require(totalFilesCount <= 5) {
+            "Pode adicionar no máximo 5 ficheiros por publicação (independentemente do tipo)."
         }
 
         val productId = UUID.randomUUID().toString().take(12)
@@ -3295,7 +3442,10 @@ class ProductRepository(
         if (isSponsored && profileSnapshot != null) {
             if (cloud != null) {
                 // Garante publicação sem auto-patrocínio direto; só patrocina se a RPC atómica aprovar no servidor
-                cloud.uploadProduct(entity.copy(isFeatured = false, sponsoredUntil = 0L))
+                cloud.uploadProduct(
+                    product = entity.copy(isFeatured = false, sponsoredUntil = 0L),
+                    sellerDeviceId = profileSnapshot.deviceId,
+                )
                 val deviceSecret = ensureCloudDeviceSecret(profileSnapshot)
                 val rpcRes = cloud.sponsorProductWithWalletSql(
                     deviceId = profileSnapshot.deviceId,
@@ -3322,8 +3472,23 @@ class ProductRepository(
                             createdAt = now,
                         )
                         notificationDao.insertNotification(notif)
-                        cloud.pushNotificationCloud(updatedProfile.deviceId, notif)
+                        cloud.pushNotificationCloud(
+                            deviceId = updatedProfile.deviceId,
+                            notif = notif,
+                            senderDeviceId = updatedProfile.deviceId,
+                            pinHash = updatedProfile.pinHash,
+                            deviceSecret = deviceSecret,
+                        )
                         syncSellerReceiptsAndWalletFromCloud()
+                        runCatching {
+                            notifyConnectedPeersForProductCloud(
+                                cloud = cloud,
+                                product = entity,
+                                ownDeviceId = updatedProfile.deviceId,
+                                pinHash = updatedProfile.pinHash,
+                                deviceSecret = deviceSecret,
+                            )
+                        }
                         return entity
                     }
                     rpcRes != null && !rpcRes.ok && rpcRes.error == "RPC_NOT_FOUND" -> {
@@ -3397,11 +3562,23 @@ class ProductRepository(
                 notificationDao.insertNotification(notif)
             }
         } else {
-            cloud?.uploadProduct(entity)
+            cloud?.uploadProduct(
+                product = entity,
+                sellerDeviceId = profileSnapshot?.deviceId.orEmpty(),
+            )
         }
 
         if (cloud != null && profileSnapshot != null) {
-            runCatching { notifyConnectedPeersForProductCloud(cloud, entity, profileSnapshot.deviceId) }
+            val deviceSecret = ensureCloudDeviceSecret(profileSnapshot)
+            runCatching {
+                notifyConnectedPeersForProductCloud(
+                    cloud = cloud,
+                    product = entity,
+                    ownDeviceId = profileSnapshot.deviceId,
+                    pinHash = profileSnapshot.pinHash,
+                    deviceSecret = deviceSecret,
+                )
+            }
         }
 
         return entity
@@ -3411,6 +3588,8 @@ class ProductRepository(
         cloud: SupabaseCloudClient,
         product: ProductEntity,
         ownDeviceId: String,
+        pinHash: String = "",
+        deviceSecret: String = "",
     ) {
         val cDao = connectionDao ?: return
         val accepted = cDao.getAllSnapshot().filter {
@@ -3442,7 +3621,15 @@ class ProductRepository(
                 createdAt = now,
                 productId = product.id,
             )
-            runCatching { cloud.pushNotificationCloud(peerId, notif) }
+            runCatching {
+                cloud.pushNotificationCloud(
+                    deviceId = peerId,
+                    notif = notif,
+                    senderDeviceId = ownDeviceId,
+                    pinHash = pinHash,
+                    deviceSecret = deviceSecret,
+                )
+            }
         }
     }
 
@@ -3481,15 +3668,22 @@ class ProductRepository(
             priceOnRequest = newPriceOnRequest,
             isNegotiable = newIsNegotiable,
         )
-        cloudClient?.takeIf { it.isConfigured }?.patchProductFields(
-            product.id,
-            JSONObject()
-                .put("title", cleanTitle)
-                .put("description", composedDesc)
-                .put("price_kwanza", effectivePrice)
-                .put("price_on_request", newPriceOnRequest)
-                .put("is_negotiable", newIsNegotiable),
-        )
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud != null) {
+            val profile = sellerProfileDao.getProfileSnapshot()
+            val deviceSecret = profile?.let { ensureCloudDeviceSecret(it) }.orEmpty()
+            cloud.updateMyProductRpc(
+                productId = product.id,
+                deviceId = profile?.deviceId.orEmpty(),
+                pinHash = profile?.pinHash.orEmpty(),
+                deviceSecret = deviceSecret,
+                title = cleanTitle,
+                description = composedDesc,
+                priceKwanza = effectivePrice,
+                priceOnRequest = newPriceOnRequest,
+                isNegotiable = newIsNegotiable,
+            ).getOrThrow()
+        }
     }
 
     suspend fun deleteProduct(product: ProductEntity) {

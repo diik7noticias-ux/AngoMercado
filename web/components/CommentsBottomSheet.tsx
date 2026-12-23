@@ -1,12 +1,20 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { MessageCircle, Send, X } from "lucide-react";
-import { useAuth } from "@/contexts/AuthContext";
-import { PublicComment, UnifiedItemKind, formatRelativeTime } from "@/lib/format";
-import { getOrCreateGuestId } from "@/lib/guest";
+import { EyeOff, MessageCircle, Send, User, X } from "lucide-react";
+import {
+  PROVINCE_OPTIONS,
+  PublicComment,
+  UnifiedItemKind,
+  formatRelativeTime,
+} from "@/lib/format";
+import { TEXT_LIMITS } from "@/lib/limits";
 import { SmartAvatar } from "./SmartImage";
 import { useUIModals } from "./UIModalsContext";
+
+const GUEST_NAME_STORAGE_KEY = "konexao_visitor_comment_name";
+const GUEST_PROVINCE_STORAGE_KEY = "konexao_visitor_comment_province";
+const COMMENT_PROVINCES = PROVINCE_OPTIONS.filter((p) => p !== "Todas");
 
 interface CommentsBottomSheetProps {
   open: boolean;
@@ -14,8 +22,6 @@ interface CommentsBottomSheetProps {
   kind: UnifiedItemKind;
   commentsCount: number;
   onClose: () => void;
-  onOpenLogin: () => void;
-  onOpenApkChat: () => void;
 }
 
 export default function CommentsBottomSheet({
@@ -24,20 +30,42 @@ export default function CommentsBottomSheet({
   kind,
   commentsCount,
   onClose,
-  onOpenLogin,
 }: CommentsBottomSheetProps) {
-  const { user } = useAuth();
   const { showToast } = useUIModals();
   const [comments, setComments] = useState<PublicComment[]>([]);
   const [serverCount, setServerCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Mesmas opções do aplicativo Android: Escrever nome ou Anónimo + província
+  const [commentAsAnonymous, setCommentAsAnonymous] = useState(false);
+  const [guestName, setGuestName] = useState("");
+  const [province, setProvince] = useState("Luanda");
   const [commentText, setCommentText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [visible, setVisible] = useState(false);
 
-  // Trigger CSS slide-up transition after mount/open
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const savedName = window.localStorage.getItem(GUEST_NAME_STORAGE_KEY)?.trim() || "";
+      if (
+        savedName &&
+        savedName.toLowerCase() !== "anónimo" &&
+        savedName.toLowerCase() !== "anonimo"
+      ) {
+        setGuestName(savedName.slice(0, TEXT_LIMITS.COMMENT_NAME_MAX));
+      }
+      const savedProvince = window.localStorage.getItem(GUEST_PROVINCE_STORAGE_KEY)?.trim() || "";
+      if (savedProvince && COMMENT_PROVINCES.includes(savedProvince)) {
+        setProvince(savedProvince);
+      }
+    } catch {
+      // Ignora indisponibilidade de localStorage
+    }
+  }, []);
+
   useEffect(() => {
     if (open) {
       const raf = requestAnimationFrame(() => setVisible(true));
@@ -98,21 +126,64 @@ export default function CommentsBottomSheet({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const trimmed = commentText.trim();
-    if (!trimmed || submitting) return;
+    if (submitting) return;
+
+    const trimmedText = commentText.trim();
+    const trimmedName = guestName.trim();
+
+    if (!commentAsAnonymous) {
+      if (trimmedName.length < TEXT_LIMITS.COMMENT_NAME_MIN) {
+        setSubmitError(
+          `Digite o seu nome (mínimo ${TEXT_LIMITS.COMMENT_NAME_MIN} caracteres) ou escolha comentar como Anónimo.`
+        );
+        return;
+      }
+      if (trimmedName.length > TEXT_LIMITS.COMMENT_NAME_MAX) {
+        setSubmitError(
+          `O nome não pode ultrapassar ${TEXT_LIMITS.COMMENT_NAME_MAX} caracteres.`
+        );
+        return;
+      }
+    }
+
+    if (trimmedText.length < TEXT_LIMITS.COMMENT_TEXT_MIN) {
+      setSubmitError(
+        `O comentário deve ter pelo menos ${TEXT_LIMITS.COMMENT_TEXT_MIN} caracteres.`
+      );
+      return;
+    }
+    if (trimmedText.length > TEXT_LIMITS.COMMENT_TEXT_MAX) {
+      setSubmitError(
+        `O comentário não pode ultrapassar ${TEXT_LIMITS.COMMENT_TEXT_MAX} caracteres.`
+      );
+      return;
+    }
 
     setSubmitting(true);
     setSubmitError(null);
 
     try {
+      if (typeof window !== "undefined") {
+        try {
+          if (!commentAsAnonymous && trimmedName) {
+            window.localStorage.setItem(GUEST_NAME_STORAGE_KEY, trimmedName);
+          }
+          window.localStorage.setItem(GUEST_PROVINCE_STORAGE_KEY, province);
+        } catch {
+          // Ignora erro de localStorage
+        }
+      }
+
       const res = await fetch("/api/comments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           itemId,
           kind,
-          text: trimmed,
-          guestId: user ? "" : getOrCreateGuestId(),
+          text: trimmedText,
+          anonymous: commentAsAnonymous,
+          authorName: commentAsAnonymous ? "" : trimmedName,
+          province,
         }),
       });
       const data = (await res.json()) as {
@@ -152,6 +223,8 @@ export default function CommentsBottomSheet({
         ? comments.length
         : commentsCount;
 
+  const trimmedTextLen = commentText.length;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-sm"
@@ -161,17 +234,15 @@ export default function CommentsBottomSheet({
       onClick={onClose}
     >
       <div
-        className={`flex h-[85vh] w-full max-w-2xl flex-col rounded-t-3xl border-x border-t border-white/15 bg-konexao-surface shadow-2xl transition-transform duration-300 ease-out ${
+        className={`flex h-[88vh] w-full max-w-2xl flex-col rounded-t-3xl border-x border-t border-white/15 bg-konexao-surface shadow-2xl transition-transform duration-300 ease-out ${
           visible ? "translate-y-0" : "translate-y-full"
         }`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Drag handle visual */}
         <div className="flex justify-center pt-2.5">
           <span className="h-1 w-10 rounded-full bg-white/20" aria-hidden="true" />
         </div>
 
-        {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <MessageCircle className="h-5 w-5 text-konexao-primary" aria-hidden="true" />
@@ -217,13 +288,17 @@ export default function CommentsBottomSheet({
                 Ainda não há comentários
               </p>
               <p className="mt-1 text-xs text-slate-400">
-                Seja o primeiro a deixar um comentário abaixo.
+                Seja o primeiro a deixar uma pergunta ou comentário abaixo.
               </p>
             </div>
           ) : (
             <ul className="space-y-3">
               {comments.map((c) => {
                 const relTime = formatRelativeTime(c.created_at);
+                const isAnon =
+                  c.author_name?.trim().toLowerCase() === "anónimo" ||
+                  c.author_name?.trim().toLowerCase() === "anonimo";
+                const displayAuthor = isAnon ? "Anónimo" : c.author_name || "Anónimo";
                 return (
                   <li
                     key={c.id}
@@ -232,14 +307,23 @@ export default function CommentsBottomSheet({
                     }`}
                   >
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-konexao-primary/25 text-xs font-bold text-white">
-                      <SmartAvatar name={c.author_name || "U"} />
+                      {isAnon ? (
+                        <EyeOff className="h-4 w-4 text-slate-300" aria-hidden="true" />
+                      ) : (
+                        <SmartAvatar name={displayAuthor} />
+                      )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate text-xs font-bold text-white sm:text-sm">
-                            {c.author_name}
+                            {displayAuthor}
                           </span>
+                          {c.author_location && (
+                            <span className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-medium text-slate-400">
+                              {c.author_location}
+                            </span>
+                          )}
                           {c.is_reply && (
                             <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] font-bold text-indigo-300">
                               Resposta
@@ -252,7 +336,7 @@ export default function CommentsBottomSheet({
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-slate-200">
+                      <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-slate-200">
                         {c.text}
                       </p>
                     </div>
@@ -263,58 +347,168 @@ export default function CommentsBottomSheet({
           )}
         </div>
 
-        {/* Rodapé com envio ativo para utilizadores logados e visitantes */}
+        {/* Rodapé com opções idênticas ao app Android (Escrever nome ou Anónimo) + limites estritos */}
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className="border-t border-white/10 bg-konexao-bg/90 p-4"
+          className="space-y-3 border-t border-white/10 bg-konexao-bg/95 p-4"
         >
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={commentText}
-              onChange={(e) => {
-                setCommentText(e.target.value);
-                if (submitError) setSubmitError(null);
-              }}
-              maxLength={400}
-              disabled={submitting}
-              placeholder={
-                user
-                  ? "Escreva um comentário..."
-                  : "Escreva um comentário como visitante"
-              }
-              aria-label="Escreva um comentário"
-              className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-white/15 bg-black/40 px-4 py-2.5 text-sm text-white placeholder-slate-400 outline-none transition focus:border-konexao-primary disabled:opacity-60"
-            />
-            <button
-              type="submit"
-              disabled={submitting || commentText.trim().length === 0}
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-konexao-accent px-4 py-2.5 text-sm font-extrabold text-slate-950 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Send className="h-4 w-4" aria-hidden="true" />
-              <span>{submitting ? "..." : "Enviar"}</span>
-            </button>
+          <div>
+            <p className="mb-1.5 text-xs font-semibold text-slate-300">
+              Como deseja comentar?
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => {
+                  setCommentAsAnonymous(false);
+                  setSubmitError(null);
+                }}
+                className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                  !commentAsAnonymous
+                    ? "border-konexao-primary bg-konexao-primary/20 text-white"
+                    : "border-white/15 bg-black/30 text-slate-300 hover:border-white/25"
+                }`}
+              >
+                <User className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Escrever nome</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => {
+                  setCommentAsAnonymous(true);
+                  setSubmitError(null);
+                }}
+                className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                  commentAsAnonymous
+                    ? "border-konexao-primary bg-konexao-primary/20 text-white"
+                    : "border-white/15 bg-black/30 text-slate-300 hover:border-white/25"
+                }`}
+              >
+                <EyeOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Anónimo</span>
+              </button>
+            </div>
+          </div>
+
+          {!commentAsAnonymous ? (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_150px]">
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
+                  <label htmlFor="comment-guest-name" className="font-semibold">
+                    O seu nome *
+                  </label>
+                  <span>
+                    {guestName.length}/{TEXT_LIMITS.COMMENT_NAME_MAX}
+                  </span>
+                </div>
+                <input
+                  id="comment-guest-name"
+                  type="text"
+                  value={guestName}
+                  onChange={(e) => {
+                    setGuestName(e.target.value.slice(0, TEXT_LIMITS.COMMENT_NAME_MAX));
+                    if (submitError) setSubmitError(null);
+                  }}
+                  maxLength={TEXT_LIMITS.COMMENT_NAME_MAX}
+                  disabled={submitting}
+                  placeholder="Ex: João Pedro"
+                  className="min-h-[40px] w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none transition focus:border-konexao-primary disabled:opacity-60"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="comment-province"
+                  className="mb-1 block text-[11px] font-semibold text-slate-400"
+                >
+                  Província
+                </label>
+                <select
+                  id="comment-province"
+                  value={province}
+                  onChange={(e) => setProvince(e.target.value)}
+                  disabled={submitting}
+                  className="min-h-[40px] w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs font-semibold text-white outline-none transition focus:border-konexao-primary disabled:opacity-60"
+                >
+                  {COMMENT_PROVINCES.map((p) => (
+                    <option key={p} value={p} className="bg-slate-900">
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-slate-200">
+              <span className="inline-flex items-center gap-2 font-medium">
+                <EyeOff className="h-4 w-4 shrink-0 text-slate-300" aria-hidden="true" />
+                Vai publicar este comentário como Anónimo
+              </span>
+              <select
+                aria-label="Província do comentário"
+                value={province}
+                onChange={(e) => setProvince(e.target.value)}
+                disabled={submitting}
+                className="rounded-lg border border-white/15 bg-black/40 px-2 py-1 text-[11px] font-semibold text-white outline-none focus:border-konexao-primary"
+              >
+                {COMMENT_PROVINCES.map((p) => (
+                  <option key={p} value={p} className="bg-slate-900">
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={commentText}
+                onChange={(e) => {
+                  setCommentText(e.target.value.slice(0, TEXT_LIMITS.COMMENT_TEXT_MAX));
+                  if (submitError) setSubmitError(null);
+                }}
+                maxLength={TEXT_LIMITS.COMMENT_TEXT_MAX}
+                disabled={submitting}
+                placeholder="Escrever comentário ou dúvida..."
+                aria-label="Escrever comentário"
+                className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-white/15 bg-black/40 px-4 py-2.5 text-sm text-white placeholder-slate-400 outline-none transition focus:border-konexao-primary disabled:opacity-60"
+              />
+              <button
+                type="submit"
+                disabled={submitting || commentText.trim().length < TEXT_LIMITS.COMMENT_TEXT_MIN}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-konexao-accent px-4 py-2.5 text-sm font-extrabold text-slate-950 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Send className="h-4 w-4" aria-hidden="true" />
+                <span>{submitting ? "..." : "Enviar"}</span>
+              </button>
+            </div>
+            <div className="mt-1 flex items-center justify-between px-1 text-[11px] text-slate-400">
+              <span>
+                Mínimo {TEXT_LIMITS.COMMENT_TEXT_MIN} caracteres · Protegido contra spam por IP
+              </span>
+              <span
+                className={
+                  trimmedTextLen >= TEXT_LIMITS.COMMENT_TEXT_MAX - 20
+                    ? "font-semibold text-amber-400"
+                    : ""
+                }
+              >
+                {trimmedTextLen}/{TEXT_LIMITS.COMMENT_TEXT_MAX}
+              </span>
+            </div>
           </div>
 
           {submitError && (
-            <p className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-200">
+            <p
+              role="alert"
+              className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-200"
+            >
               {submitError}
-            </p>
-          )}
-
-          {!user && (
-            <p className="mt-2 text-center text-[11px] text-slate-400">
-              A comentar como <span className="font-semibold text-slate-200">Visitante</span>.{" "}
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenLogin();
-                }}
-                className="font-semibold text-indigo-400 underline underline-offset-2 transition hover:text-indigo-300"
-              >
-                Entrar com a sua conta
-              </button>
             </p>
           )}
         </form>

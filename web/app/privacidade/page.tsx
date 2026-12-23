@@ -17,21 +17,21 @@ export default function PrivacidadePage() {
         </h1>
         <div className="mt-5 space-y-4 text-sm leading-relaxed text-slate-300 sm:text-base">
           <p>
-            A versão web da Konexão permite explorar o feed unificado público, iniciar
-            sessão com o seu número de telefone e PIN de 6 dígitos (através de sessão
-            segura em cookie HttpOnly) e editar os dados públicos do seu perfil.
+            A versão web da Konexão foi desenhada exclusivamente para visitantes: não existe
+            início de sessão, criação de conta nem armazenamento de cookies de autenticação no
+            navegador.
           </p>
           <p>
-            O PIN é processado de forma criptográfica para validação de sessão e nunca é
-            armazenado em texto simples no navegador. Os contactos telefónicos de contas
-            pessoais (<strong className="text-white">PERSON</strong>) não são expostos
-            publicamente no site; apenas contas comerciais autorizadas apresentam
-            contacto direto.
+            Para proteger a comunidade contra spam e abuso, os comentários, reações, denúncias
+            e sugestões enviados pelo site utilizam proteção temporária por limite de endereço
+            IP (tratado de forma criptográfica em hash, sem expor o seu IP em texto simples).
           </p>
           <p>
-            Operações sensíveis — como criação de conta, verificação de Bilhete de
-            Identidade (BI), alteração de foto de perfil, chat em tempo real e gestão da
-            carteira — são realizadas exclusivamente no aplicativo oficial Android.
+            Os contactos telefónicos de contas pessoais (
+            <strong className="text-white">PERSON</strong>) nunca são expostos publicamente no
+            site; apenas contas comerciais autorizadas apresentam contacto direto. Todas as
+            operações de conta, verificação de Bilhete de Identidade (BI), chat em tempo real e
+            carteira são feitas exclusivamente no aplicativo oficial Android Konexão.
           </p>
           <p className="text-xs text-slate-400">Última atualização: Dezembro de 2026.</p>
         </div>

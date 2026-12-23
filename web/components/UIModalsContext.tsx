@@ -4,7 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { CheckCircle2, Share } from "lucide-react";
 import type { UnifiedItemKind } from "@/lib/format";
 import APKRequiredModal, { APKRequiredContext } from "./APKRequiredModal";
-import LoginModal from "./LoginModal";
+import SuggestionModal from "./SuggestionModal";
 
 export interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -13,19 +13,6 @@ export interface BeforeInstallPromptEvent extends Event {
     platform: string;
   }>;
   prompt(): Promise<void>;
-}
-
-interface AuthUser {
-  sellerId: string;
-  name: string;
-  contact: string;
-  accountType: string;
-  biStatus: string;
-  sellerTier: string;
-  bio: string;
-  originProvince: string;
-  originMunicipality: string;
-  avatarPath: string;
 }
 
 export interface CommentsSheetState {
@@ -45,12 +32,9 @@ interface UIModalsContextValue {
   // APK modal
   openApkModal: (context: APKRequiredContext) => void;
   closeApkModal: () => void;
-  // Login modal
-  isLoginModalOpen: boolean;
-  openLoginModal: () => void;
-  closeLoginModal: () => void;
-  onLoginSuccessHandler: ((user: AuthUser) => void) | null;
-  setLoginSuccessHandler: (fn: ((user: AuthUser) => void) | null) => void;
+  // Sugestão de melhoria
+  openSuggestionModal: () => void;
+  closeSuggestionModal: () => void;
   // Comments bottom sheet
   commentsSheet: CommentsSheetState;
   openCommentsSheet: (payload: {
@@ -73,9 +57,7 @@ export function UIModalsProvider({ children }: { children: React.ReactNode }) {
 
   const [apkModalOpen, setApkModalOpen] = useState(false);
   const [apkModalContext, setApkModalContext] = useState<APKRequiredContext>("publish");
-
-  const [loginModalOpen, setLoginModalOpen] = useState(false);
-  const [loginHandler, setLoginHandler] = useState<((user: AuthUser) => void) | null>(null);
+  const [suggestionModalOpen, setSuggestionModalOpen] = useState(false);
 
   const [commentsSheet, setCommentsSheet] = useState<CommentsSheetState>({
     open: false,
@@ -142,12 +124,8 @@ export function UIModalsProvider({ children }: { children: React.ReactNode }) {
 
   const closeApkModal = useCallback(() => setApkModalOpen(false), []);
 
-  const openLoginModal = useCallback(() => setLoginModalOpen(true), []);
-  const closeLoginModal = useCallback(() => setLoginModalOpen(false), []);
-
-  const setLoginSuccessHandler = useCallback((fn: ((user: AuthUser) => void) | null) => {
-    setLoginHandler(() => fn);
-  }, []);
+  const openSuggestionModal = useCallback(() => setSuggestionModalOpen(true), []);
+  const closeSuggestionModal = useCallback(() => setSuggestionModalOpen(false), []);
 
   const openCommentsSheet = useCallback(
     (payload: { itemId: string; kind: UnifiedItemKind; commentsCount: number }) => {
@@ -185,11 +163,8 @@ export function UIModalsProvider({ children }: { children: React.ReactNode }) {
         openIosInstallModal,
         openApkModal,
         closeApkModal,
-        isLoginModalOpen: loginModalOpen,
-        openLoginModal,
-        closeLoginModal,
-        onLoginSuccessHandler: loginHandler,
-        setLoginSuccessHandler,
+        openSuggestionModal,
+        closeSuggestionModal,
         commentsSheet,
         openCommentsSheet,
         closeCommentsSheet,
@@ -198,17 +173,9 @@ export function UIModalsProvider({ children }: { children: React.ReactNode }) {
     >
       {children}
 
-      <LoginModal
-        open={loginModalOpen}
-        onClose={closeLoginModal}
-        onLoginSuccess={(u) => {
-          loginHandler?.(u);
-          closeLoginModal();
-        }}
-        onOpenSignup={() => {
-          closeLoginModal();
-          openApkModal("signup");
-        }}
+      <SuggestionModal
+        open={suggestionModalOpen}
+        onClose={closeSuggestionModal}
       />
 
       <APKRequiredModal

@@ -199,7 +199,13 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
             var tick = 0
             while (isActive) {
                 val activeConvId = container.activeChatConversationId.value
-                val delayMs = if (!activeConvId.isNullOrBlank()) 5_000L else 15_000L
+                val realtimeConnected = container.realtimeManager.isConnected.value
+                val delayMs = when {
+                    !activeConvId.isNullOrBlank() && realtimeConnected -> 8_000L
+                    !activeConvId.isNullOrBlank() -> 4_500L
+                    realtimeConnected -> 25_000L
+                    else -> 12_000L
+                }
                 delay(delayMs)
                 if (repository.isCloudConfigured) {
                     val syncFeedsNow = activeConvId.isNullOrBlank() || (tick % 3 == 0)

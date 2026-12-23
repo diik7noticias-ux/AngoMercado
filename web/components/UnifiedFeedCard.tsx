@@ -31,7 +31,6 @@ import {
   isItemSponsoredOrFeatured,
   isProductItem,
 } from "@/lib/format";
-import { getOrCreateGuestId } from "@/lib/guest";
 import APKActionButton from "./APKActionButton";
 import CardActionsMenu from "./CardActionsMenu";
 import { SmartAvatar, SmartImage } from "./SmartImage";
@@ -107,7 +106,6 @@ export default function UnifiedFeedCard({ item }: UnifiedFeedCardProps) {
         body: JSON.stringify({
           productId: item.id,
           reactionType: "LIKE",
-          guestId: getOrCreateGuestId(),
         }),
       });
       const data = (await res.json()) as {
