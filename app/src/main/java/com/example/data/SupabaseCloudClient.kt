@@ -3839,34 +3839,26 @@ class SupabaseCloudClient(
         limit: Int = 60,
         deviceId: String = "",
         pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<List<RemoteConversationRecord>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
             runCatching {
-                if (deviceId.isNotBlank() && pinHash.isNotBlank()) {
-                    val payload = JSONObject().apply {
-                        put("p_device_id", deviceId.trim())
-                        put("p_pin_hash", pinHash.trim().lowercase())
-                    }
-                    val rpcReq = Request.Builder()
-                        .url("$baseUrl/rest/v1/rpc/get_my_conversations")
-                        .withSupabaseHeaders()
-                        .post(payload.toString().toRequestBody(jsonMediaType))
-                        .build()
-                    val rpcBody = client.newCall(rpcReq).execute().use { resp ->
-                        val bodyStr = resp.body?.string().orEmpty()
-                        when {
-                            resp.isSuccessful -> bodyStr
-                            resp.code == 404 -> null
-                            else -> throw IllegalStateException(
-                                extractSupabaseErrorDetail(resp.code, bodyStr, "Erro conversas"),
-                            )
-                        }
-                    }
+                val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+                if (deviceId.isNotBlank() && (pinHash.isNotBlank() || effSecret.isNotBlank())) {
+                    val rpcBody = callChatRpcWithSecretFallback(
+                        rpcName = "get_my_conversations",
+                        basePayload = JSONObject().apply {
+                            put("p_device_id", deviceId.trim())
+                            if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                        },
+                        deviceSecret = effSecret,
+                        fallbackLabel = "Erro conversas",
+                    )
                     if (rpcBody != null) {
                         val root = JSONObject(rpcBody)
                         if (!root.optBoolean("ok", false)) {
-                            throw IllegalStateException(root.optString("error", "PIN inválido."))
+                            throw IllegalStateException(root.optString("error", "Sessão inválida."))
                         }
                         val arr = root.optJSONArray("conversations") ?: JSONArray()
                         return@runCatching parseConversationsJsonArray(arr)
@@ -3890,19 +3882,55 @@ class SupabaseCloudClient(
             }
         }
 
+    private fun callChatRpcWithSecretFallback(
+        rpcName: String,
+        basePayload: JSONObject,
+        deviceSecret: String,
+        fallbackLabel: String,
+    ): String? {
+        fun exec(payload: JSONObject): String? {
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/$rpcName")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            return client.newCall(req).execute().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                when {
+                    resp.isSuccessful -> bodyStr
+                    resp.code == 404 -> null
+                    else -> throw IllegalStateException(
+                        extractSupabaseErrorDetail(resp.code, bodyStr, fallbackLabel),
+                    )
+                }
+            }
+        }
+        if (deviceSecret.isNotBlank()) {
+            val withSecret = JSONObject(basePayload.toString()).apply {
+                put("p_device_secret", deviceSecret)
+            }
+            val first = exec(withSecret)
+            if (first != null) return first
+            if (basePayload.optString("p_pin_hash").isBlank()) return null
+        }
+        return exec(basePayload)
+    }
+
     suspend fun upsertConversationCloud(
         conv: ChatConversationEntity,
         lastSenderId: String = "",
         deviceId: String = "",
         pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.success(Unit)
             runCatching {
-                if (deviceId.isNotBlank() && pinHash.isNotBlank()) {
+                val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+                if (deviceId.isNotBlank() && (pinHash.isNotBlank() || effSecret.isNotBlank())) {
                     val rpcPayload = JSONObject().apply {
                         put("p_device_id", deviceId.trim())
-                        put("p_pin_hash", pinHash.trim().lowercase())
+                        if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
                         put("p_id", conv.id)
                         put("p_context_type", conv.contextType)
                         put("p_context_title", conv.contextTitle)
@@ -3921,21 +3949,12 @@ class SupabaseCloudClient(
                         put("p_last_message_at", conv.lastMessageAt)
                         put("p_last_sender_id", lastSenderId)
                     }
-                    val rpcReq = Request.Builder()
-                        .url("$baseUrl/rest/v1/rpc/upsert_conversation")
-                        .withSupabaseHeaders()
-                        .post(rpcPayload.toString().toRequestBody(jsonMediaType))
-                        .build()
-                    val rpcBody = client.newCall(rpcReq).execute().use { resp ->
-                        val bodyStr = resp.body?.string().orEmpty()
-                        when {
-                            resp.isSuccessful -> bodyStr
-                            resp.code == 404 -> null
-                            else -> throw IllegalStateException(
-                                extractSupabaseErrorDetail(resp.code, bodyStr, "Erro conversa"),
-                            )
-                        }
-                    }
+                    val rpcBody = callChatRpcWithSecretFallback(
+                        rpcName = "upsert_conversation",
+                        basePayload = rpcPayload,
+                        deviceSecret = effSecret,
+                        fallbackLabel = "Erro conversa",
+                    )
                     if (rpcBody != null) {
                         val root = JSONObject(rpcBody)
                         if (!root.optBoolean("ok", false)) {
@@ -4003,33 +4022,26 @@ class SupabaseCloudClient(
         limit: Int = 120,
         deviceId: String = "",
         pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<List<ChatMessageEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || conversationId.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
             }
             runCatching {
-                if (deviceId.isNotBlank() && pinHash.isNotBlank()) {
+                val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+                if (deviceId.isNotBlank() && (pinHash.isNotBlank() || effSecret.isNotBlank())) {
                     val payload = JSONObject().apply {
                         put("p_device_id", deviceId.trim())
-                        put("p_pin_hash", pinHash.trim().lowercase())
+                        if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
                         put("p_conversation_id", conversationId.trim())
                     }
-                    val rpcReq = Request.Builder()
-                        .url("$baseUrl/rest/v1/rpc/get_messages")
-                        .withSupabaseHeaders()
-                        .post(payload.toString().toRequestBody(jsonMediaType))
-                        .build()
-                    val rpcBody = client.newCall(rpcReq).execute().use { resp ->
-                        val bodyStr = resp.body?.string().orEmpty()
-                        when {
-                            resp.isSuccessful -> bodyStr
-                            resp.code == 404 -> null
-                            else -> throw IllegalStateException(
-                                extractSupabaseErrorDetail(resp.code, bodyStr, "Erro mensagens"),
-                            )
-                        }
-                    }
+                    val rpcBody = callChatRpcWithSecretFallback(
+                        rpcName = "get_messages",
+                        basePayload = payload,
+                        deviceSecret = effSecret,
+                        fallbackLabel = "Erro mensagens",
+                    )
                     if (rpcBody != null) {
                         val root = JSONObject(rpcBody)
                         if (!root.optBoolean("ok", false)) {
@@ -4061,22 +4073,16 @@ class SupabaseCloudClient(
     suspend fun upsertTextMessageCloud(
         msg: ChatMessageEntity,
         pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.success(Unit)
             runCatching {
-                RateLimitHelper.checkRateLimit(
-                    supabaseUrl = baseUrl,
-                    anonKey = anonKey,
-                    client = client,
-                    actionKey = "send_message:${msg.senderId}",
-                    maxLimit = 30,
-                    windowSeconds = 60,
-                ).getOrThrow()
-                if (msg.senderId.isNotBlank() && pinHash.isNotBlank()) {
+                val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+                if (msg.senderId.isNotBlank() && (pinHash.isNotBlank() || effSecret.isNotBlank())) {
                     val rpcPayload = JSONObject().apply {
                         put("p_device_id", msg.senderId.trim())
-                        put("p_pin_hash", pinHash.trim().lowercase())
+                        if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
                         put("p_conversation_id", msg.conversationId.trim())
                         put("p_message_id", msg.id)
                         put("p_sender_name", msg.senderName)
@@ -4084,21 +4090,12 @@ class SupabaseCloudClient(
                         put("p_reply_to_text", msg.replyToText)
                         put("p_reply_to_sender", msg.replyToSender)
                     }
-                    val rpcReq = Request.Builder()
-                        .url("$baseUrl/rest/v1/rpc/send_message")
-                        .withSupabaseHeaders()
-                        .post(rpcPayload.toString().toRequestBody(jsonMediaType))
-                        .build()
-                    val rpcBody = client.newCall(rpcReq).execute().use { resp ->
-                        val bodyStr = resp.body?.string().orEmpty()
-                        when {
-                            resp.isSuccessful -> bodyStr
-                            resp.code == 404 -> null
-                            else -> throw IllegalStateException(
-                                extractSupabaseErrorDetail(resp.code, bodyStr, "Erro mensagem"),
-                            )
-                        }
-                    }
+                    val rpcBody = callChatRpcWithSecretFallback(
+                        rpcName = "send_message",
+                        basePayload = rpcPayload,
+                        deviceSecret = effSecret,
+                        fallbackLabel = "Erro mensagem",
+                    )
                     if (rpcBody != null) {
                         val root = JSONObject(rpcBody)
                         if (!root.optBoolean("ok", false)) {
@@ -4159,32 +4156,28 @@ class SupabaseCloudClient(
         newStatus: String,
         deviceId: String = "",
         pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<Unit> = withContext(Dispatchers.IO) {
         if (!isConfigured || conversationId.isBlank() || senderId.isBlank()) {
             return@withContext Result.success(Unit)
         }
         runCatching {
-            if (deviceId.isNotBlank() && pinHash.isNotBlank()) {
+            val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+            if (deviceId.isNotBlank() && (pinHash.isNotBlank() || effSecret.isNotBlank())) {
                 val rpcPayload = JSONObject().apply {
                     put("p_device_id", deviceId.trim())
-                    put("p_pin_hash", pinHash.trim().lowercase())
+                    if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
                     put("p_conversation_id", conversationId.trim())
                     put("p_sender_id", senderId.trim())
                     put("p_up_to_created_at", upToCreatedAt)
                     put("p_new_status", newStatus)
                 }
-                val rpcReq = Request.Builder()
-                    .url("$baseUrl/rest/v1/rpc/update_messages_delivery_status")
-                    .withSupabaseHeaders()
-                    .post(rpcPayload.toString().toRequestBody(jsonMediaType))
-                    .build()
-                val rpcBody = client.newCall(rpcReq).execute().use { resp ->
-                    when {
-                        resp.isSuccessful -> resp.body?.string().orEmpty()
-                        resp.code == 404 -> null
-                        else -> throw IllegalStateException("Erro estado entrega (${resp.code})")
-                    }
-                }
+                val rpcBody = callChatRpcWithSecretFallback(
+                    rpcName = "update_messages_delivery_status",
+                    basePayload = rpcPayload,
+                    deviceSecret = effSecret,
+                    fallbackLabel = "Erro estado entrega",
+                )
                 if (rpcBody != null) {
                     val root = JSONObject(rpcBody)
                     if (!root.optBoolean("ok", false)) {
@@ -4220,28 +4213,24 @@ class SupabaseCloudClient(
         messageId: String,
         deviceId: String = "",
         pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || messageId.isBlank()) return@withContext Result.success(Unit)
             runCatching {
-                if (deviceId.isNotBlank() && pinHash.isNotBlank()) {
+                val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+                if (deviceId.isNotBlank() && (pinHash.isNotBlank() || effSecret.isNotBlank())) {
                     val rpcPayload = JSONObject().apply {
                         put("p_device_id", deviceId.trim())
-                        put("p_pin_hash", pinHash.trim().lowercase())
+                        if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
                         put("p_message_id", messageId.trim())
                     }
-                    val rpcReq = Request.Builder()
-                        .url("$baseUrl/rest/v1/rpc/delete_message")
-                        .withSupabaseHeaders()
-                        .post(rpcPayload.toString().toRequestBody(jsonMediaType))
-                        .build()
-                    val rpcBody = client.newCall(rpcReq).execute().use { resp ->
-                        when {
-                            resp.isSuccessful -> resp.body?.string().orEmpty()
-                            resp.code == 404 -> null
-                            else -> throw IllegalStateException("Erro ao apagar mensagem (${resp.code})")
-                        }
-                    }
+                    val rpcBody = callChatRpcWithSecretFallback(
+                        rpcName = "delete_message",
+                        basePayload = rpcPayload,
+                        deviceSecret = effSecret,
+                        fallbackLabel = "Erro ao apagar mensagem",
+                    )
                     if (rpcBody != null) {
                         val root = JSONObject(rpcBody)
                         if (!root.optBoolean("ok", false)) {
@@ -4268,28 +4257,24 @@ class SupabaseCloudClient(
         conversationId: String,
         deviceId: String = "",
         pinHash: String = "",
+        deviceSecret: String = "",
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || conversationId.isBlank()) return@withContext Result.success(Unit)
             runCatching {
-                if (deviceId.isNotBlank() && pinHash.isNotBlank()) {
+                val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+                if (deviceId.isNotBlank() && (pinHash.isNotBlank() || effSecret.isNotBlank())) {
                     val rpcPayload = JSONObject().apply {
                         put("p_device_id", deviceId.trim())
-                        put("p_pin_hash", pinHash.trim().lowercase())
+                        if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
                         put("p_conversation_id", conversationId.trim())
                     }
-                    val rpcReq = Request.Builder()
-                        .url("$baseUrl/rest/v1/rpc/delete_conversation")
-                        .withSupabaseHeaders()
-                        .post(rpcPayload.toString().toRequestBody(jsonMediaType))
-                        .build()
-                    val rpcBody = client.newCall(rpcReq).execute().use { resp ->
-                        when {
-                            resp.isSuccessful -> resp.body?.string().orEmpty()
-                            resp.code == 404 -> null
-                            else -> throw IllegalStateException("Erro ao apagar conversa (${resp.code})")
-                        }
-                    }
+                    val rpcBody = callChatRpcWithSecretFallback(
+                        rpcName = "delete_conversation",
+                        basePayload = rpcPayload,
+                        deviceSecret = effSecret,
+                        fallbackLabel = "Erro ao apagar conversa",
+                    )
                     if (rpcBody != null) {
                         val root = JSONObject(rpcBody)
                         if (!root.optBoolean("ok", false)) {

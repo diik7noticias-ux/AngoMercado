@@ -1986,9 +1986,7 @@ class SocialAndChatRepository(
                 pinHash = myPinHash,
             )
             convUploadRes.exceptionOrNull()?.let { convErr ->
-                if (!isNetworkConnectivityError(convErr)) {
-                    throw convErr
-                }
+                android.util.Log.w("KonexaoChat", "Falha ao sincronizar conversa ${updatedConv.id}: ${convErr.message}")
             }
             var firstServerError: Throwable? = null
             var notifiedOfflineOnce = false
@@ -2108,16 +2106,29 @@ class SocialAndChatRepository(
 
         val myPinHash = profile?.pinHash.orEmpty()
         if (myDeviceId.isNotBlank()) {
-            runCatching {
-                val pendingSending = chatDao.getPendingSendingMessages()
-                for (msg in pendingSending) {
+            val pendingSending = runCatching { chatDao.getPendingSendingMessages() }.getOrDefault(emptyList())
+            val syncedConvIds = HashSet<String>()
+            for (msg in pendingSending) {
+                if (syncedConvIds.add(msg.conversationId)) {
                     val conv = chatDao.getConversationById(msg.conversationId)
                     if (conv != null) {
-                        cloud.upsertConversationCloud(conv, lastSenderId = myDeviceId, deviceId = myDeviceId, pinHash = myPinHash)
+                        cloud.upsertConversationCloud(
+                            conv = conv,
+                            lastSenderId = myDeviceId,
+                            deviceId = myDeviceId,
+                            pinHash = myPinHash,
+                        ).onFailure { err ->
+                            android.util.Log.w("KonexaoChat", "Retry conversa ${conv.id} falhou: ${err.message}")
+                        }
                     }
-                    val res = cloud.upsertTextMessageCloud(msg, pinHash = myPinHash)
-                    if (res.isSuccess) {
-                        chatDao.updateMessageDeliveryStatus(msg.id, MessageDeliveryStatus.SENT)
+                }
+                val res = cloud.upsertTextMessageCloud(msg, pinHash = myPinHash)
+                if (res.isSuccess) {
+                    chatDao.updateMessageDeliveryStatus(msg.id, MessageDeliveryStatus.SENT)
+                } else {
+                    val err = res.exceptionOrNull()
+                    if (err != null && !isNetworkConnectivityError(err)) {
+                        android.util.Log.w("KonexaoChat", "Retry mensagem ${msg.id} falhou no servidor: ${err.message}")
                     }
                 }
             }
