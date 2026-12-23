@@ -142,7 +142,7 @@ class AppContainer private constructor(application: Application) {
     val biometricTxRequired: StateFlow<Boolean> = _biometricTxRequired.asStateFlow()
 
     // Shared geographic filters across Vitrine, Comunidade, Mundo and KonexaoTopChrome
-    val selectedProvince = MutableStateFlow("Luanda")
+    val selectedProvince = MutableStateFlow("Todas")
     val selectedMunicipality = MutableStateFlow("Todos")
     val communityMunicipality = MutableStateFlow("Todos")
     val detectedDeviceProvince = MutableStateFlow<String?>(null)

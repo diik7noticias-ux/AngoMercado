@@ -39,9 +39,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CircleNotifications
-import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Analytics
@@ -52,7 +52,6 @@ import androidx.compose.material.icons.outlined.CircleNotifications
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material.icons.outlined.FilterAltOff
-import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Language
@@ -424,11 +423,7 @@ fun KonexaoTopBar(
                         },
                     ) {
                         Icon(
-                            imageVector = if (unreadChatsCount > 0) {
-                                Icons.Filled.Forum
-                            } else {
-                                Icons.Outlined.Forum
-                            },
+                            imageVector = Icons.AutoMirrored.Outlined.Send,
                             contentDescription = tr("Conversas"),
                             tint = if (unreadChatsCount > 0) {
                                 MaterialTheme.colorScheme.primary
