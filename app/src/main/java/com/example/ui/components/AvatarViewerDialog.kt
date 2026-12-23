@@ -42,6 +42,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.i18n.tr
+import com.example.i18n.trFormat
 import java.io.File
 
 @Composable
@@ -78,7 +80,7 @@ fun AvatarViewerAndPickerDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = displayName.ifBlank { "Foto de Perfil" },
+                        text = displayName.ifBlank { tr("Foto de Perfil") },
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -88,7 +90,7 @@ fun AvatarViewerAndPickerDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
-                            contentDescription = "Fechar",
+                            contentDescription = tr("Fechar"),
                         )
                     }
                 }
@@ -105,7 +107,7 @@ fun AvatarViewerAndPickerDialog(
                     if (avatarFile != null && avatarFile.exists()) {
                         AsyncImage(
                             model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
-                            contentDescription = "Foto de perfil de $displayName",
+                            contentDescription = trFormat("Foto de perfil de %s", displayName),
                             contentScale = ContentScale.Crop,
                             alignment = Alignment.TopCenter,
                             modifier = Modifier.fillMaxSize(),
@@ -143,7 +145,7 @@ fun AvatarViewerAndPickerDialog(
                         ) {
                             Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Câmara")
+                            Text(tr("Câmara"))
                         }
                         Button(
                             onClick = {
@@ -157,7 +159,7 @@ fun AvatarViewerAndPickerDialog(
                         ) {
                             Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Galeria")
+                            Text(tr("Galeria"))
                         }
                     }
                 }

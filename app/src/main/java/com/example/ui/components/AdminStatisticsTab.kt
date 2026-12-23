@@ -51,17 +51,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AdminMacroStats
 import com.example.data.AdminStatsPeriod
+import com.example.i18n.AppI18n
+import com.example.i18n.AppLanguage
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trDynamic
+import com.example.i18n.trFormat
 import java.text.NumberFormat
-import java.util.Locale
 
-private fun formatMacroCount(value: Long): String {
-    val nf = NumberFormat.getIntegerInstance(Locale("pt", "PT"))
+private fun formatMacroCount(value: Long, lang: String): String {
+    val nf = NumberFormat.getIntegerInstance(AppLanguage.localeFor(lang))
     return nf.format(value.coerceAtLeast(0L))
 }
 
-private fun formatUsersLabel(count: Int): String {
-    val formatted = formatMacroCount(count.toLong())
-    return if (count == 1) "$formatted user" else "$formatted users"
+private fun formatUsersLabel(count: Int, lang: String): String {
+    val formatted = formatMacroCount(count.toLong(), lang)
+    return if (count == 1) AppI18n.format("%s utilizador", formatted, lang = lang)
+    else AppI18n.format("%s utilizadores", formatted, lang = lang)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -75,6 +81,7 @@ fun AdminStatisticsTab(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val currentLanguage = LocalAppLanguage.current
     val maxProvinceCount = remember(stats) {
         stats?.usersByProvince?.maxOfOrNull { it.userCount }?.coerceAtLeast(1) ?: 1
     }
@@ -106,7 +113,7 @@ fun AdminStatisticsTab(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Outlined.Analytics,
-                            contentDescription = "Estatísticas Macro",
+                            contentDescription = tr("Estatísticas Macro"),
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(22.dp),
                         )
@@ -114,11 +121,11 @@ fun AdminStatisticsTab(
                 }
                 Column {
                     Text(
-                        text = "Estatísticas Macro da Konexão",
+                        text = tr("Estatísticas Macro da Konexão"),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     )
                     Text(
-                        text = "Visão geral de utilizadores, publicações e alcance",
+                        text = tr("Visão geral de utilizadores, publicações e alcance"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -140,7 +147,7 @@ fun AdminStatisticsTab(
                 } else {
                     Icon(
                         imageVector = Icons.Outlined.Refresh,
-                        contentDescription = "Atualizar estatísticas",
+                        contentDescription = tr("Atualizar estatísticas"),
                     )
                 }
             }
@@ -162,7 +169,7 @@ fun AdminStatisticsTab(
                 FilterChip(
                     selected = selectedPeriod == period,
                     onClick = { onSelectPeriod(period) },
-                    label = { Text(period.label) },
+                    label = { Text(tr(period.label)) },
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag(tag),
@@ -177,7 +184,7 @@ fun AdminStatisticsTab(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = errorMessage,
+                    text = trDynamic(errorMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(12.dp),
@@ -189,11 +196,12 @@ fun AdminStatisticsTab(
         val usersCount = stats?.totalRegisteredUsers ?: 0
         val pubsCount = stats?.totalPublications ?: 0
         val viewsCount = stats?.totalViews ?: 0L
+        val localizedPeriodLabel = tr(selectedPeriod.label)
 
         MacroStatBigCard(
-            title = "Total de Utilizadores Registados",
-            value = formatMacroCount(usersCount.toLong()),
-            subtitle = "Contas registadas em ${selectedPeriod.label.lowercase()}",
+            title = tr("Total de Utilizadores Registados"),
+            value = formatMacroCount(usersCount.toLong(), currentLanguage),
+            subtitle = trFormat("Contas registadas em %s", localizedPeriodLabel.lowercase(AppLanguage.localeFor(currentLanguage))),
             icon = Icons.Outlined.Group,
             accentColor = MaterialTheme.colorScheme.primary,
             modifier = Modifier
@@ -206,13 +214,17 @@ fun AdminStatisticsTab(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val pubSubtitle = if (stats != null) {
-                "${formatMacroCount(stats.totalProducts.toLong())} mercado · ${formatMacroCount(stats.totalSocialPosts.toLong())} feed"
+                trFormat(
+                    "%s mercado · %s feed",
+                    formatMacroCount(stats.totalProducts.toLong(), currentLanguage),
+                    formatMacroCount(stats.totalSocialPosts.toLong(), currentLanguage),
+                )
             } else {
-                selectedPeriod.label
+                localizedPeriodLabel
             }
             MacroStatCompactCard(
-                title = "Total de Publicações",
-                value = formatMacroCount(pubsCount.toLong()),
+                title = tr("Total de Publicações"),
+                value = formatMacroCount(pubsCount.toLong(), currentLanguage),
                 subtitle = pubSubtitle,
                 icon = Icons.Outlined.Campaign,
                 accentColor = Color(0xFF16A34A),
@@ -221,9 +233,9 @@ fun AdminStatisticsTab(
                     .testTag("admin_macro_publications_card"),
             )
             MacroStatCompactCard(
-                title = "Total de Views",
-                value = formatMacroCount(viewsCount),
-                subtitle = "Visualizações (${selectedPeriod.label})",
+                title = tr("Total de Views"),
+                value = formatMacroCount(viewsCount, currentLanguage),
+                subtitle = trFormat("Visualizações (%s)", localizedPeriodLabel),
                 icon = Icons.Outlined.Visibility,
                 accentColor = Color(0xFFD98218),
                 modifier = Modifier
@@ -256,11 +268,11 @@ fun AdminStatisticsTab(
                     )
                     Column {
                         Text(
-                            text = "Utilizadores por Província e Município",
+                            text = tr("Utilizadores por Província e Município"),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         )
                         Text(
-                            text = "Distribuição geográfica em ${selectedPeriod.label}",
+                            text = trFormat("Distribuição geográfica em %s", localizedPeriodLabel),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -280,7 +292,7 @@ fun AdminStatisticsTab(
                     }
                 } else if (stats == null || stats.usersByProvince.isEmpty()) {
                     Text(
-                        text = "Nenhum utilizador registado encontrado para o período \"${selectedPeriod.label}\".",
+                        text = trFormat("Nenhum utilizador registado encontrado para o período \"%s\".", localizedPeriodLabel),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -297,7 +309,7 @@ fun AdminStatisticsTab(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "${provItem.province}: ${formatUsersLabel(provItem.userCount)}",
+                                    text = "${provItem.province}: ${formatUsersLabel(provItem.userCount, currentLanguage)}",
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -333,7 +345,7 @@ fun AdminStatisticsTab(
                                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                                         ) {
                                             Text(
-                                                text = "${munItem.municipality}: ${formatUsersLabel(munItem.userCount)}",
+                                                text = "${munItem.municipality}: ${formatUsersLabel(munItem.userCount, currentLanguage)}",
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),

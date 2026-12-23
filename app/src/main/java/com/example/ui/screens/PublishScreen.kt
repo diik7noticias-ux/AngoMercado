@@ -98,7 +98,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -108,7 +107,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.example.R
 import com.example.data.EmotionalCategory
 import com.example.data.FeedType
 import com.example.data.ProductCategories
@@ -116,6 +114,10 @@ import com.example.data.ProductMediaType
 import com.example.data.ProductPostMode
 import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
+import com.example.i18n.AppI18n
+import com.example.i18n.tr
+import com.example.i18n.trCategory
+import com.example.i18n.trFormat
 import com.example.ui.PublishFormState
 import com.example.ui.components.SellerRegistrationGate
 import com.example.ui.theme.iosTabular
@@ -191,7 +193,7 @@ fun PublishScreen(
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Publicar na Konexão") },
+                    title = { Text(tr("Publicar na Konexão")) },
                     navigationIcon = {
                         IconButton(
                             onClick = onBack,
@@ -199,7 +201,7 @@ fun PublishScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = "Voltar",
+                                contentDescription = tr("Voltar"),
                             )
                         }
                     },
@@ -257,7 +259,7 @@ fun PublishScreen(
         val temp = currentCameraTempPair
         if (success && temp != null) {
             onAddCapturedPhoto(temp.second)
-            Toast.makeText(context, "Foto adicionada à publicação!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, AppI18n.get("Foto adicionada à publicação!"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -270,7 +272,7 @@ fun PublishScreen(
             onSetCapturedVideo(temp.second)
             Toast.makeText(
                 context,
-                "Vídeo gravado! Se ultrapassar 30s, será cortado automaticamente.",
+                AppI18n.get("Vídeo gravado! Se ultrapassar 30s, será cortado automaticamente."),
                 Toast.LENGTH_SHORT,
             ).show()
         }
@@ -333,7 +335,7 @@ fun PublishScreen(
             if (dropped > 0) {
                 Toast.makeText(
                     context,
-                    "Limite total de 5 ficheiros atingido. $dropped ficheiro(s) extra ignorado(s).",
+                    AppI18n.format("Limite total de 5 ficheiros atingido. %d ficheiro(s) extra ignorado(s).", dropped),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -367,7 +369,7 @@ fun PublishScreen(
         if (form.selectedUris.size + form.filebinAttachments.size >= 5) {
             Toast.makeText(
                 context,
-                "Limite máximo de 5 ficheiros por publicação atingido.",
+                AppI18n.get("Limite máximo de 5 ficheiros por publicação atingido."),
                 Toast.LENGTH_SHORT,
             ).show()
             return@rememberLauncherForActivityResult
@@ -376,7 +378,7 @@ fun PublishScreen(
         if (FilebinUploadHelper.isDangerousFile(displayName, mimeType)) {
             Toast.makeText(
                 context,
-                "Por segurança, ficheiros .exe, .apk e .bat são bloqueados.",
+                AppI18n.get("Por segurança, ficheiros .exe, .apk e .bat são bloqueados."),
                 Toast.LENGTH_LONG,
             ).show()
             return@rememberLauncherForActivityResult
@@ -384,14 +386,14 @@ fun PublishScreen(
 
         val picked = ChatFileHelper.copyUriToTempFile(context, uri, displayName, mimeType)
         if (picked == null) {
-            Toast.makeText(context, "Não foi possível ler o ficheiro selecionado.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, AppI18n.get("Não foi possível ler o ficheiro selecionado."), Toast.LENGTH_SHORT).show()
             return@rememberLauncherForActivityResult
         }
         if (FilebinUploadHelper.containsDangerousZipContent(picked.file, picked.displayName)) {
             runCatching { picked.file.delete() }
             Toast.makeText(
                 context,
-                "O arquivo .zip contém ficheiros executáveis bloqueados (.exe, .apk, .bat).",
+                AppI18n.get("O arquivo .zip contém ficheiros executáveis bloqueados (.exe, .apk, .bat)."),
                 Toast.LENGTH_LONG,
             ).show()
             return@rememberLauncherForActivityResult
@@ -401,7 +403,7 @@ fun PublishScreen(
         val fileSize = picked.file.length()
         isUploadingFilebin = true
         filebinUploadProgress = 0f
-        filebinUploadLabel = "A carregar para o servidor Konexão..."
+        filebinUploadLabel = AppI18n.get("A carregar para o servidor Konexão...")
 
         val localCoverFile = if (kind == "VIDEO") {
             ChatFileHelper.extractVideoThumbnailToMediaDir(context, picked.file)
@@ -438,7 +440,7 @@ fun PublishScreen(
                                     thumbnailUrl = coverUrl,
                                 ),
                             )
-                            Toast.makeText(context, "${picked.displayName} carregado com sucesso!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, AppI18n.format("%s carregado com sucesso!", picked.displayName), Toast.LENGTH_SHORT).show()
                         },
                         onError = {
                             isUploadingFilebin = false
@@ -454,7 +456,7 @@ fun PublishScreen(
                                     thumbnailUrl = localCoverFile.name,
                                 ),
                             )
-                            Toast.makeText(context, "${picked.displayName} carregado com sucesso!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, AppI18n.format("%s carregado com sucesso!", picked.displayName), Toast.LENGTH_SHORT).show()
                         },
                     )
                 } else {
@@ -470,7 +472,7 @@ fun PublishScreen(
                             url = finalUrl,
                         ),
                     )
-                    Toast.makeText(context, "${picked.displayName} carregado com sucesso!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, AppI18n.format("%s carregado com sucesso!", picked.displayName), Toast.LENGTH_SHORT).show()
                 }
             },
             onError = { errMsg ->
@@ -489,7 +491,7 @@ fun PublishScreen(
         if (remainingFileSlots <= 0) {
             Toast.makeText(
                 context,
-                "Limite máximo de 4 ficheiros por publicação atingido.",
+                AppI18n.get("Limite máximo de 4 ficheiros por publicação atingido."),
                 Toast.LENGTH_SHORT,
             ).show()
             return
@@ -520,7 +522,7 @@ fun PublishScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = if (isPersonAccount) "Publicar na Konexão" else stringResource(R.string.publish_title),
+                        text = if (isPersonAccount) tr("Publicar na Konexão") else tr("Publicar Anúncio"),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     )
                 },
@@ -531,7 +533,7 @@ fun PublishScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Voltar",
+                            contentDescription = tr("Voltar"),
                         )
                     }
                 },
@@ -567,7 +569,7 @@ fun PublishScreen(
                         icon = { Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         modifier = Modifier.testTag("publish_dest_mercado"),
                     ) {
-                        Text("Produto / Serviço", maxLines = 1)
+                        Text(tr("Produto / Serviço"), maxLines = 1)
                     }
                     SegmentedButton(
                         selected = form.publishDestination != "MERCADO",
@@ -576,7 +578,7 @@ fun PublishScreen(
                         icon = { Icon(Icons.Outlined.Groups, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         modifier = Modifier.testTag("publish_dest_comunidade"),
                     ) {
-                        Text("Publicação / Novidade", maxLines = 1)
+                        Text(tr("Publicação / Novidade"), maxLines = 1)
                     }
                 }
             }
@@ -594,21 +596,21 @@ fun PublishScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         Text(
-                            text = if (isPersonAccount) "Partilhar com a tua rede" else "Nova Publicação Comercial",
+                            text = if (isPersonAccount) tr("Partilhar com a tua rede") else tr("Nova Publicação Comercial"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
 
                         if (!isPersonAccount) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "Estilo da publicação (opcional)",
+                                    text = tr("Estilo da publicação (opcional)"),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 )
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     listOf(
-                                        EmotionalCategory.HUMOR to "😂 Humor",
-                                        EmotionalCategory.DEBATE to "💬 Debate",
-                                        EmotionalCategory.ALERTA to "📢 Alerta",
+                                        EmotionalCategory.HUMOR to tr("😂 Humor"),
+                                        EmotionalCategory.DEBATE to tr("💬 Debate"),
+                                        EmotionalCategory.ALERTA to tr("📢 Alerta"),
                                     ).forEach { (catKey, catLabel) ->
                                         FilterChip(
                                             selected = form.socialCategory == catKey,
@@ -627,18 +629,18 @@ fun PublishScreen(
                             label = {
                                 Text(
                                     when {
-                                        form.filebinAttachments.isNotEmpty() -> "Texto livre (opcional com anexo)"
-                                        isPersonAccount -> "O que queres partilhar? *"
-                                        else -> "Escreve a tua publicação livremente *"
+                                        form.filebinAttachments.isNotEmpty() -> tr("Texto livre (opcional com anexo)")
+                                        isPersonAccount -> tr("O que queres partilhar? *")
+                                        else -> tr("Escreve a tua publicação livremente *")
                                     },
                                 )
                             },
                             placeholder = {
                                 Text(
                                     if (isPersonAccount) {
-                                        "Escreve um pensamento, novidade ou momento do teu dia..."
+                                        tr("Escreve um pensamento, novidade ou momento do teu dia...")
                                     } else {
-                                        "Partilha novidades da loja, opiniões ou informações livremente..."
+                                        tr("Partilha novidades da loja, opiniões ou informações livremente...")
                                     },
                                 )
                             },
@@ -658,11 +660,11 @@ fun PublishScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "Mídia e Ficheiros (máx. 5)",
+                                    text = tr("Mídia e Ficheiros (máx. 5)"),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 )
                                 Text(
-                                    text = "$totalFilesCount / 5 ficheiros",
+                                    text = trFormat("%d / 5 ficheiros", totalFilesCount),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (remainingFileSlots == 0) {
                                         MaterialTheme.colorScheme.primary
@@ -688,7 +690,7 @@ fun PublishScreen(
                                                     .data(uri)
                                                     .crossfade(true)
                                                     .build(),
-                                                contentDescription = "Foto ${index + 1}",
+                                                contentDescription = trFormat("Foto %d", index + 1),
                                                 contentScale = ContentScale.Crop,
                                                 alignment = Alignment.TopCenter,
                                                 modifier = Modifier.fillMaxSize(),
@@ -706,7 +708,7 @@ fun PublishScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Outlined.Close,
-                                                    contentDescription = "Remover foto ${index + 1}",
+                                                    contentDescription = trFormat("Remover foto %d", index + 1),
                                                     tint = MaterialTheme.colorScheme.surface,
                                                     modifier = Modifier.size(14.dp),
                                                 )
@@ -722,7 +724,7 @@ fun PublishScreen(
                                 OutlinedButton(
                                     onClick = {
                                         if (remainingFileSlots <= 0) {
-                                            Toast.makeText(context, "Limite máximo de 4 ficheiros atingido.", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, AppI18n.get("Limite máximo de 4 ficheiros atingido."), Toast.LENGTH_SHORT).show()
                                         } else {
                                             launchCameraForPhoto()
                                         }
@@ -734,12 +736,12 @@ fun PublishScreen(
                                 ) {
                                     Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Tirar Foto")
+                                    Text(tr("Tirar Foto"))
                                 }
                                 OutlinedButton(
                                     onClick = {
                                         if (remainingFileSlots <= 0) {
-                                            Toast.makeText(context, "Limite máximo de 4 ficheiros atingido.", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, AppI18n.get("Limite máximo de 4 ficheiros atingido."), Toast.LENGTH_SHORT).show()
                                         } else if (remainingFileSlots == 1) {
                                             singlePhotoPicker.launch(
                                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
@@ -757,7 +759,7 @@ fun PublishScreen(
                                 ) {
                                     Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Da Galeria")
+                                    Text(tr("Da Galeria"))
                                 }
                             }
                         }
@@ -788,7 +790,7 @@ fun PublishScreen(
 
                         if (form.errorMessage != null) {
                             Text(
-                                text = form.errorMessage,
+                                text = tr(form.errorMessage),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
@@ -816,9 +818,9 @@ fun PublishScreen(
                                     color = MaterialTheme.colorScheme.onPrimary,
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Text("A publicar...")
+                                Text(tr("A publicar..."))
                             } else {
-                                Text("Publicar na Konexão")
+                                Text(tr("Publicar na Konexão"))
                             }
                         }
                     }
@@ -833,7 +835,7 @@ fun PublishScreen(
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                     modifier = Modifier.testTag("publish_mode_sell"),
                 ) {
-                    Text("Publicar Anúncio")
+                    Text(tr("Publicar Anúncio"))
                 }
                 SegmentedButton(
                     selected = isWantedMode,
@@ -841,7 +843,7 @@ fun PublishScreen(
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                     modifier = Modifier.testTag("publish_mode_wanted"),
                 ) {
-                    Text("O que Procuras")
+                    Text(tr("O que Procuras"))
                 }
             }
 
@@ -865,14 +867,14 @@ fun PublishScreen(
                         value = form.title,
                         onValueChange = { onTitleChanged(it.take(InputSanitizer.MAX_PRODUCT_TITLE)) },
                         label = {
-                            Text(if (isWantedMode) "O que está à procura? *" else "Tema / Nome do produto *")
+                            Text(if (isWantedMode) tr("O que está à procura? *") else tr("Tema / Nome do produto *"))
                         },
                         placeholder = {
                             Text(
                                 if (isWantedMode) {
-                                    "Ex: Procuro iPhone 13 usado"
+                                    tr("Ex: Procuro iPhone 13 usado")
                                 } else {
-                                    "Ex: Ténis Nike, Gerador 5kVA"
+                                    tr("Ex: Ténis Nike, Gerador 5kVA")
                                 },
                             )
                         },
@@ -881,7 +883,7 @@ fun PublishScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("Máximo 30 caracteres")
+                                Text(tr("Máximo 30 caracteres"))
                                 Text("${form.title.length}/${InputSanitizer.MAX_PRODUCT_TITLE}")
                             }
                         },
@@ -900,21 +902,21 @@ fun PublishScreen(
                                 Text(
                                     when {
                                         form.filebinAttachments.isNotEmpty() -> if (isWantedMode) {
-                                            "Detalhes livres (opcional com anexo)"
+                                            tr("Detalhes livres (opcional com anexo)")
                                         } else {
-                                            "Descrição livre (opcional com anexo)"
+                                            tr("Descrição livre (opcional com anexo)")
                                         }
-                                        isWantedMode -> "Detalhes do que procura *"
-                                        else -> "Descrição livre do produto *"
+                                        isWantedMode -> tr("Detalhes do que procura *")
+                                        else -> tr("Descrição livre do produto *")
                                     },
                                 )
                             },
                             placeholder = {
                                 Text(
                                     if (isWantedMode) {
-                                        "Ex: Cor preferida, estado aceitável, zona de entrega ou urgência..."
+                                        tr("Ex: Cor preferida, estado aceitável, zona de entrega ou urgência...")
                                     } else {
-                                        "Ex: Estado de conservação, especificações técnicas, cor, tamanho, entrega..."
+                                        tr("Ex: Estado de conservação, especificações técnicas, cor, tamanho, entrega...")
                                     },
                                 )
                             },
@@ -930,12 +932,12 @@ fun PublishScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = "Descreva bem para facilitar a pesquisa e negociação.",
+                                text = tr("Descreva bem para facilitar a pesquisa e negociação."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                text = "${form.description.length} caracteres",
+                                text = trFormat("%d caracteres", form.description.length),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -944,7 +946,7 @@ fun PublishScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Categoria",
+                            text = tr("Categoria"),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onBackground,
                         )
@@ -956,7 +958,7 @@ fun PublishScreen(
                                 FilterChip(
                                     selected = form.category == category,
                                     onClick = { onCategoryChanged(category) },
-                                    label = { Text(category) },
+                                    label = { Text(trCategory(category)) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -986,7 +988,7 @@ fun PublishScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = if (isWantedMode) "Orçamento & Contacto" else "Preço & Negociação",
+                        text = if (isWantedMode) tr("Orçamento & Contacto") else tr("Preço & Negociação"),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -995,9 +997,9 @@ fun PublishScreen(
                         value = form.priceInput,
                         onValueChange = onPriceChanged,
                         label = {
-                            Text(if (isWantedMode) "Orçamento em Kwanzas (opcional)" else "Preço em Kwanzas (Kz) *")
+                            Text(if (isWantedMode) tr("Orçamento em Kwanzas (opcional)") else tr("Preço em Kwanzas (Kz) *"))
                         },
-                        placeholder = { Text("Ex: 35000") },
+                        placeholder = { Text(tr("Ex: 35000")) },
                         suffix = { Text("Kz") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1017,13 +1019,13 @@ fun PublishScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Preço negociável (aberto a contrapropostas)",
+                                text = tr("Preço negociável (aberto a contrapropostas)"),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Mostra a etiqueta 'Negociável' na vitrine para atrair mais compradores",
+                                text = tr("Mostra a etiqueta 'Negociável' na vitrine para atrair mais compradores"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1039,15 +1041,15 @@ fun PublishScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "WhatsApp principal (registado): ${sellerProfile.contact.ifBlank { "Não definido" }}",
+                            text = trFormat("WhatsApp principal (registado): %s", sellerProfile.contact.ifBlank { tr("Não definido") }),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary,
                         )
                         OutlinedTextField(
                             value = form.alternativeContact,
                             onValueChange = onAlternativeContactChanged,
-                            label = { Text("Contacto alternativo para chamadas (opcional)") },
-                            placeholder = { Text("Ex: 923 000 000 (número sem WhatsApp)") },
+                            label = { Text(tr("Contacto alternativo para chamadas (opcional)")) },
+                            placeholder = { Text(tr("Ex: 923 000 000 (número sem WhatsApp)")) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Outlined.Phone,
@@ -1055,7 +1057,7 @@ fun PublishScreen(
                                 )
                             },
                             supportingText = {
-                                Text("Ao tocar em 'Ligar', os compradores ligam para este número. O WhatsApp usa sempre o contacto registado.")
+                                Text(tr("Ao tocar em 'Ligar', os compradores ligam para este número. O WhatsApp usa sempre o contacto registado."))
                             },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -1089,7 +1091,7 @@ fun PublishScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (isWantedMode) "Fotos de Referência (opcional)" else "Mídia do Produto *",
+                            text = if (isWantedMode) tr("Fotos de Referência (opcional)") else tr("Mídia do Produto *"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -1102,7 +1104,7 @@ fun PublishScreen(
                             },
                         ) {
                             Text(
-                                text = "$totalFilesCount / 4 ficheiros",
+                                text = trFormat("%d / 4 ficheiros", totalFilesCount),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (totalFilesCount > 0) {
                                     MaterialTheme.colorScheme.onTertiaryContainer
@@ -1121,28 +1123,28 @@ fun PublishScreen(
                         FilterChip(
                             selected = form.mediaType == ProductMediaType.PHOTOS,
                             onClick = { onMediaTypeChanged(ProductMediaType.PHOTOS) },
-                            label = { Text("Fotos") },
+                            label = { Text(tr("Fotos")) },
                             leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             modifier = Modifier.weight(1f),
                         )
                         FilterChip(
                             selected = form.mediaType == ProductMediaType.VIDEO,
                             onClick = { onMediaTypeChanged(ProductMediaType.VIDEO) },
-                            label = { Text("Vídeo") },
+                            label = { Text(tr("Vídeo")) },
                             leadingIcon = { Icon(Icons.Outlined.VideoLibrary, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             modifier = Modifier.weight(1f),
                         )
                         FilterChip(
                             selected = form.mediaType == ProductMediaType.AUDIO || form.mediaType == ProductMediaType.MUSIC,
                             onClick = { onMediaTypeChanged(ProductMediaType.AUDIO) },
-                            label = { Text("Áudio/Música") },
+                            label = { Text(tr("Áudio/Música")) },
                             leadingIcon = { Icon(Icons.Outlined.Videocam, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             modifier = Modifier.weight(1f),
                         )
                         FilterChip(
                             selected = form.mediaType == ProductMediaType.DOCUMENT || form.mediaType == ProductMediaType.FILE,
                             onClick = { onMediaTypeChanged(ProductMediaType.DOCUMENT) },
-                            label = { Text("Documento") },
+                            label = { Text(tr("Documento")) },
                             leadingIcon = { Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             modifier = Modifier.weight(1f),
                         )
@@ -1166,7 +1168,7 @@ fun PublishScreen(
                                                 .data(uri)
                                                 .crossfade(true)
                                                 .build(),
-                                            contentDescription = "Foto ${index + 1}",
+                                            contentDescription = trFormat("Foto %d", index + 1),
                                             contentScale = ContentScale.Crop,
                                             alignment = Alignment.TopCenter,
                                             modifier = Modifier.fillMaxSize(),
@@ -1201,7 +1203,7 @@ fun PublishScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.Close,
-                                                contentDescription = "Remover foto ${index + 1}",
+                                                contentDescription = trFormat("Remover foto %d", index + 1),
                                                 tint = MaterialTheme.colorScheme.surface,
                                                 modifier = Modifier.size(16.dp),
                                             )
@@ -1218,7 +1220,7 @@ fun PublishScreen(
                             OutlinedButton(
                                 onClick = {
                                     if (remainingFileSlots <= 0) {
-                                        Toast.makeText(context, "Limite máximo de 4 ficheiros atingido.", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, AppI18n.get("Limite máximo de 4 ficheiros atingido."), Toast.LENGTH_SHORT).show()
                                     } else {
                                         launchCameraForPhoto()
                                     }
@@ -1235,13 +1237,13 @@ fun PublishScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Tirar Foto")
+                                Text(tr("Tirar Foto"))
                             }
 
                             OutlinedButton(
                                 onClick = {
                                     if (remainingFileSlots <= 0) {
-                                        Toast.makeText(context, "Limite máximo de 4 ficheiros atingido.", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, AppI18n.get("Limite máximo de 4 ficheiros atingido."), Toast.LENGTH_SHORT).show()
                                     } else if (remainingFileSlots == 1) {
                                         singlePhotoPicker.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
@@ -1264,7 +1266,7 @@ fun PublishScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Da Galeria")
+                                Text(tr("Da Galeria"))
                             }
                         }
                     } else if (
@@ -1272,7 +1274,7 @@ fun PublishScreen(
                         form.mediaType == ProductMediaType.MUSIC
                     ) {
                         Text(
-                            text = "Anexe um ficheiro de áudio ou música para partilhar na sua publicação.",
+                            text = tr("Anexe um ficheiro de áudio ou música para partilhar na sua publicação."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1286,14 +1288,14 @@ fun PublishScreen(
                         ) {
                             Icon(Icons.Outlined.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Selecionar Áudio / Música")
+                            Text(tr("Selecionar Áudio / Música"))
                         }
                     } else if (
                         form.mediaType == ProductMediaType.DOCUMENT ||
                         form.mediaType == ProductMediaType.FILE
                     ) {
                         Text(
-                            text = "Anexe um documento PDF, Word, ZIP ou catálogo seguro.",
+                            text = tr("Anexe um documento PDF, Word, ZIP ou catálogo seguro."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1319,7 +1321,7 @@ fun PublishScreen(
                         ) {
                             Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Selecionar Documento")
+                            Text(tr("Selecionar Documento"))
                         }
                     } else if (!isVerifiedSeller) {
                         // Video exclusive for verified accounts
@@ -1343,13 +1345,13 @@ fun PublishScreen(
                                         modifier = Modifier.size(20.dp),
                                     )
                                     Text(
-                                        text = "Vídeos são exclusivos para contas verificadas ✓",
+                                        text = tr("Vídeos são exclusivos para contas verificadas ✓"),
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     )
                                 }
                                 Text(
-                                    text = "Verifique a sua conta com o Bilhete de Identidade para publicar vídeos de até 30 segundos (com corte automático).",
+                                    text = tr("Verifique a sua conta com o Bilhete de Identidade para publicar vídeos de até 30 segundos (com corte automático)."),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.9f),
                                 )
@@ -1360,14 +1362,14 @@ fun PublishScreen(
                                         .minimumInteractiveComponentSize()
                                         .testTag("publish_verify_for_video_button"),
                                 ) {
-                                    Text("Verificar Conta")
+                                    Text(tr("Verificar Conta"))
                                 }
                             }
                         }
                     } else {
                         // Verified account Video Mode (max 30s auto-trim)
                         Text(
-                            text = "Duração máxima: 30 segundos. Vídeos mais longos são cortados automaticamente pela plataforma.",
+                            text = tr("Duração máxima: 30 segundos. Vídeos mais longos são cortados automaticamente pela plataforma."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1395,12 +1397,12 @@ fun PublishScreen(
                                         )
                                         Column {
                                             Text(
-                                                text = "1 vídeo selecionado",
+                                                text = tr("1 vídeo selecionado"),
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                                             )
                                             Text(
-                                                text = "Será limitado a 30s ao publicar",
+                                                text = tr("Será limitado a 30s ao publicar"),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
                                             )
@@ -1414,7 +1416,7 @@ fun PublishScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Close,
-                                            contentDescription = "Remover vídeo",
+                                            contentDescription = tr("Remover vídeo"),
                                             tint = MaterialTheme.colorScheme.onTertiaryContainer,
                                         )
                                     }
@@ -1440,7 +1442,7 @@ fun PublishScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Gravar Vídeo")
+                                Text(tr("Gravar Vídeo"))
                             }
 
                             OutlinedButton(
@@ -1461,7 +1463,7 @@ fun PublishScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Da Galeria")
+                                Text(tr("Da Galeria"))
                             }
                         }
                     }
@@ -1544,12 +1546,12 @@ fun PublishScreen(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Patrocinar este produto",
+                                    text = tr("Patrocinar este produto"),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "Destaque no topo da vitrine com selo '🔥 Patrocinado' (desde ${FormatUtils.formatDt(minSponsorCost)}/dia)",
+                                    text = trFormat("Destaque no topo da vitrine com selo '🔥 Patrocinado' (desde %s/dia)", FormatUtils.formatDt(minSponsorCost)),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1572,7 +1574,7 @@ fun PublishScreen(
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                             Text(
-                                text = "Por quantos dias quer patrocinar?",
+                                text = tr("Por quantos dias quer patrocinar?"),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
@@ -1590,7 +1592,11 @@ fun PublishScreen(
                                         onClick = { onSponsorDaysChanged(days) },
                                         label = {
                                             Text(
-                                                text = "$days dia${if (days > 1) "s" else ""} • ${FormatUtils.formatDt(cost)}",
+                                                text = if (days > 1) {
+                                                    trFormat("%d dias • %s", days, FormatUtils.formatDt(cost))
+                                                } else {
+                                                    trFormat("%d dia • %s", days, FormatUtils.formatDt(cost))
+                                                },
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                             )
                                         },
@@ -1609,7 +1615,7 @@ fun PublishScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = "Localização prioritária do patrocínio:",
+                                    text = tr("Localização prioritária do patrocínio:"),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
@@ -1623,7 +1629,7 @@ fun PublishScreen(
                                         onClick = { onUseDefaultSponsorLocationChanged(true) },
                                         label = {
                                             Text(
-                                                text = "Padrão ($defaultLocName)",
+                                                text = trFormat("Padrão (%s)", defaultLocName),
                                                 fontWeight = if (form.useDefaultSponsorLocation) FontWeight.Bold else FontWeight.Normal,
                                             )
                                         },
@@ -1638,7 +1644,7 @@ fun PublishScreen(
                                         onClick = { onUseDefaultSponsorLocationChanged(false) },
                                         label = {
                                             Text(
-                                                text = "Outra Província",
+                                                text = tr("Outra Província"),
                                                 fontWeight = if (!form.useDefaultSponsorLocation) FontWeight.Bold else FontWeight.Normal,
                                             )
                                         },
@@ -1670,7 +1676,7 @@ fun PublishScreen(
                                                 value = form.sponsorTargetProvince,
                                                 onValueChange = {},
                                                 readOnly = true,
-                                                label = { Text("Província") },
+                                                label = { Text(tr("Província")) },
                                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = provExpanded) },
                                                 modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, true).fillMaxWidth(),
                                             )
@@ -1699,7 +1705,7 @@ fun PublishScreen(
                                                 value = form.sponsorTargetMunicipality,
                                                 onValueChange = {},
                                                 readOnly = true,
-                                                label = { Text("Município") },
+                                                label = { Text(tr("Município")) },
                                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = munExpanded) },
                                                 modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, true).fillMaxWidth(),
                                             )
@@ -1741,7 +1747,7 @@ fun PublishScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
                                         Text(
-                                            text = "Saldo na carteira:",
+                                            text = tr("Saldo na carteira:"),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -1755,7 +1761,7 @@ fun PublishScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
                                         Text(
-                                            text = "Desconto automático (${form.sponsorDays}d):",
+                                            text = trFormat("Desconto automático (%dd):", form.sponsorDays),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -1771,7 +1777,7 @@ fun PublishScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                         ) {
                                             Text(
-                                                text = "Saldo após publicar:",
+                                                text = tr("Saldo após publicar:"),
                                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                                 color = MaterialTheme.colorScheme.primary,
                                             )
@@ -1785,9 +1791,9 @@ fun PublishScreen(
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
                                             text = when {
-                                                isPersonAccount -> "Saldo insuficiente para ${form.sponsorDays} dias. Receba DT no seu Nº de Conta ou ganhe +100 DT convidando amigos."
-                                                !isVerifiedSeller -> "Saldo insuficiente para ${form.sponsorDays} dias. Verifique o BI da sua loja para receber +300 DT e carregar."
-                                                else -> "Saldo insuficiente para ${form.sponsorDays} dias. Escolha menos dias ou carregue a carteira."
+                                                isPersonAccount -> trFormat("Saldo insuficiente para %d dias. Receba DT no seu Nº de Conta ou ganhe +100 DT convidando amigos.", form.sponsorDays)
+                                                !isVerifiedSeller -> trFormat("Saldo insuficiente para %d dias. Verifique o BI da sua loja para receber +300 DT e carregar.", form.sponsorDays)
+                                                else -> trFormat("Saldo insuficiente para %d dias. Escolha menos dias ou carregue a carteira.", form.sponsorDays)
                                             },
                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                             color = MaterialTheme.colorScheme.onErrorContainer,
@@ -1804,9 +1810,9 @@ fun PublishScreen(
                                         ) {
                                             Text(
                                                 when {
-                                                    isPersonAccount -> "Abrir Carteira"
-                                                    !isVerifiedSeller -> "Verificar BI (+300 DT)"
-                                                    else -> "Carregar a Carteira"
+                                                    isPersonAccount -> tr("Abrir Carteira")
+                                                    !isVerifiedSeller -> tr("Verificar BI (+300 DT)")
+                                                    else -> tr("Carregar a Carteira")
                                                 },
                                             )
                                         }
@@ -1825,7 +1831,7 @@ fun PublishScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = form.errorMessage,
+                        text = tr(form.errorMessage),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(12.dp),
@@ -1851,18 +1857,18 @@ fun PublishScreen(
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("A publicar...")
+                    Text(tr("A publicar..."))
                 } else if (!sponsorBalanceOk) {
                     Text(
-                        text = "Saldo insuficiente para patrocínio",
+                        text = tr("Saldo insuficiente para patrocínio"),
                         style = MaterialTheme.typography.labelLarge,
                     )
                 } else {
                     Text(
                         text = when {
-                            form.isFeatured -> "Publicar e Patrocinar (-${FormatUtils.formatDt(selectedSponsorCost)})"
-                            isWantedMode -> "Publicar em O que Procuras"
-                            else -> "Publicar na Konexão"
+                            form.isFeatured -> trFormat("Publicar e Patrocinar (-%s)", FormatUtils.formatDt(selectedSponsorCost))
+                            isWantedMode -> tr("Publicar em O que Procuras")
+                            else -> tr("Publicar na Konexão")
                         },
                         style = MaterialTheme.typography.labelLarge,
                     )
@@ -1885,16 +1891,16 @@ fun PublishScreen(
                     tint = MaterialTheme.colorScheme.primary,
                 )
             },
-            title = { Text("Saldo Insuficiente na Carteira") },
+            title = { Text(tr("Saldo Insuficiente na Carteira")) },
             text = {
                 Text(
                     when {
                         isPersonAccount ->
-                            "Saldo atual: ${FormatUtils.formatDt(walletBalance)} (mínimo de ${FormatUtils.formatDt(minSponsorCost)}). Contas Pessoa podem receber DT no Nº de Conta ou ganhar +100 DT convidando amigos."
+                            trFormat("Saldo atual: %s (mínimo de %s). Contas Pessoa podem receber DT no Nº de Conta ou ganhar +100 DT convidando amigos.", FormatUtils.formatDt(walletBalance), FormatUtils.formatDt(minSponsorCost))
                         !isVerifiedSeller ->
-                            "Saldo atual: ${FormatUtils.formatDt(walletBalance)} (mínimo de ${FormatUtils.formatDt(minSponsorCost)}). Verifique o BI da sua loja para receber +300 DT de bónus e desbloquear carregamentos."
+                            trFormat("Saldo atual: %s (mínimo de %s). Verifique o BI da sua loja para receber +300 DT de bónus e desbloquear carregamentos.", FormatUtils.formatDt(walletBalance), FormatUtils.formatDt(minSponsorCost))
                         else ->
-                            "Não tem saldo suficiente para patrocinar este produto (mínimo de ${FormatUtils.formatDt(minSponsorCost)} para 1 dia; saldo atual: ${FormatUtils.formatDt(walletBalance)})."
+                            trFormat("Não tem saldo suficiente para patrocinar este produto (mínimo de %s para 1 dia; saldo atual: %s).", FormatUtils.formatDt(minSponsorCost), FormatUtils.formatDt(walletBalance))
                     },
                 )
             },
@@ -1912,16 +1918,16 @@ fun PublishScreen(
                 ) {
                     Text(
                         when {
-                            isPersonAccount -> "Abrir Carteira"
-                            !isVerifiedSeller -> "Verificar BI"
-                            else -> "Carregar"
+                            isPersonAccount -> tr("Abrir Carteira")
+                            !isVerifiedSeller -> tr("Verificar BI")
+                            else -> tr("Carregar")
                         },
                     )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showInsufficientSponsorBalanceDialog = false }) {
-                    Text("Agora Não")
+                    Text(tr("Agora Não"))
                 }
             },
         )
@@ -1937,10 +1943,10 @@ fun PublishScreen(
                     tint = MaterialTheme.colorScheme.primary,
                 )
             },
-            title = { Text("Permissão de Câmara Necessária") },
+            title = { Text(tr("Permissão de Câmara Necessária")) },
             text = {
                 Text(
-                    "A Konexão precisa da permissão de câmara para fotografar ou gravar produtos diretamente para o seu catálogo.",
+                    tr("A Konexão precisa da permissão de câmara para fotografar ou gravar produtos diretamente para o seu catálogo."),
                 )
             },
             confirmButton = {
@@ -1950,12 +1956,12 @@ fun PublishScreen(
                         cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                     },
                 ) {
-                    Text("Conceder Permissão")
+                    Text(tr("Conceder Permissão"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCameraPermissionRationale = false }) {
-                    Text("Agora Não")
+                    Text(tr("Agora Não"))
                 }
             },
         )
@@ -1982,9 +1988,13 @@ private fun PublishFilebinAttachmentsSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = if (remainingSlots > 0) {
-                "Anexar Vídeo, Áudio ou Documentos ($remainingSlots vaga${if (remainingSlots == 1) "" else "s"} restante${if (remainingSlots == 1) "" else "s"})"
+                if (remainingSlots == 1) {
+                    trFormat("Anexar Vídeo, Áudio ou Documentos (%d vaga restante)", remainingSlots)
+                } else {
+                    trFormat("Anexar Vídeo, Áudio ou Documentos (%d vagas restantes)", remainingSlots)
+                }
             } else {
-                "Limite de 5 ficheiros atingido (remova um para anexar outro)"
+                tr("Limite de 5 ficheiros atingido (remova um para anexar outro)")
             },
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             color = if (remainingSlots > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
@@ -2009,7 +2019,7 @@ private fun PublishFilebinAttachmentsSection(
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Vídeo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("Vídeo"), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             OutlinedButton(
@@ -2027,7 +2037,7 @@ private fun PublishFilebinAttachmentsSection(
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Áudio", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("Áudio"), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             OutlinedButton(
@@ -2045,7 +2055,7 @@ private fun PublishFilebinAttachmentsSection(
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Docs", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("Docs"), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
@@ -2170,7 +2180,7 @@ private fun PublishFilebinAttachmentsSection(
                         } else {
                             Icon(
                                 imageVector = Icons.Outlined.Download,
-                                contentDescription = "Descarregar ou abrir ficheiro",
+                                contentDescription = tr("Descarregar ou abrir ficheiro"),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp),
                             )
@@ -2184,7 +2194,7 @@ private fun PublishFilebinAttachmentsSection(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
-                            contentDescription = "Remover anexo",
+                            contentDescription = tr("Remover anexo"),
                             modifier = Modifier.size(18.dp),
                         )
                     }

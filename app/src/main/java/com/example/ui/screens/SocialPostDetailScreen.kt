@@ -56,6 +56,8 @@ import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedCommentEntity
 import com.example.data.SocialFeedPostEntity
+import com.example.i18n.tr
+import com.example.i18n.trFormat
 import com.example.ui.GuestCommenterMemory
 import com.example.ui.components.AuthorProfileBottomSheet
 import com.example.ui.components.AuthorProfileSheetData
@@ -135,7 +137,7 @@ fun SocialPostDetailScreen(
                     Text(
                         text = post?.title?.ifBlank {
                             "Konexão"
-                        } ?: "Publicação",
+                        } ?: tr("Publicação"),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -147,7 +149,7 @@ fun SocialPostDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Voltar",
+                            contentDescription = tr("Voltar"),
                         )
                     }
                 },
@@ -173,7 +175,7 @@ fun SocialPostDetailScreen(
                     ) {
                         CircularProgressIndicator()
                         Text(
-                            text = "A carregar publicação...",
+                            text = tr("A carregar publicação..."),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -194,7 +196,7 @@ fun SocialPostDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
-                            text = "Publicação não encontrada ou já expirou.",
+                            text = tr("Publicação não encontrada ou já expirou."),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -204,7 +206,7 @@ fun SocialPostDetailScreen(
                                 .minimumInteractiveComponentSize()
                                 .testTag("social_detail_missing_back"),
                         ) {
-                            Text("Voltar")
+                            Text(tr("Voltar"))
                         }
                     }
                 }
@@ -282,7 +284,7 @@ fun SocialPostDetailScreen(
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Comentar (${comments.size})")
+                                    Text(trFormat("Comentar (%d)", comments.size))
                                 }
                                 if (!isOwner && !post.isSeed) {
                                     val peerKey = post.authorName.trim().lowercase()
@@ -316,12 +318,14 @@ fun SocialPostDetailScreen(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = when {
-                                                canChatNow -> "Conversar"
-                                                connStatus == ConnectionStatus.PENDING_OUTGOING -> "Pedido enviado"
-                                                connStatus == ConnectionStatus.PENDING_INCOMING -> "Aceitar conexão"
-                                                else -> "Conectar p/ conversar"
-                                            },
+                                            text = tr(
+                                                when {
+                                                    canChatNow -> "Conversar"
+                                                    connStatus == ConnectionStatus.PENDING_OUTGOING -> "Pedido enviado"
+                                                    connStatus == ConnectionStatus.PENDING_INCOMING -> "Aceitar conexão"
+                                                    else -> "Conectar p/ conversar"
+                                                },
+                                            ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -334,7 +338,7 @@ fun SocialPostDetailScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 HorizontalDivider()
                                 Text(
-                                    text = "Comentários (${comments.size})",
+                                    text = trFormat("Comentários (%d)", comments.size),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 )
                             }
@@ -348,7 +352,7 @@ fun SocialPostDetailScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text(
-                                        text = "Seja o primeiro a comentar nesta publicação.",
+                                        text = tr("Seja o primeiro a comentar nesta publicação."),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(14.dp),
@@ -365,7 +369,7 @@ fun SocialPostDetailScreen(
                                         authorLocation = parent.authorLocation,
                                         text = parent.text,
                                         createdAt = parent.createdAt,
-                                        roleBadge = if (parent.isSeedReply) "Agente" else null,
+                                        roleBadge = if (parent.isSeedReply) tr("Agente") else null,
                                         isHighlightedAuthor = parent.isSeedReply,
                                         replyToLabel = null,
                                         onReplyClick = { showCommentsSheet = true },
@@ -389,9 +393,9 @@ fun SocialPostDetailScreen(
                                                 authorLocation = reply.authorLocation,
                                                 text = reply.text,
                                                 createdAt = reply.createdAt,
-                                                roleBadge = if (reply.isSeedReply) "Agente" else null,
+                                                roleBadge = if (reply.isSeedReply) tr("Agente") else null,
                                                 isHighlightedAuthor = reply.isSeedReply,
-                                                replyToLabel = "Resposta a ${parent.authorName}",
+                                                replyToLabel = trFormat("Resposta a %s", parent.authorName),
                                                 onReplyClick = { showCommentsSheet = true },
                                                 modifier = Modifier.weight(1f),
                                             )

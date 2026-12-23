@@ -47,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
 import com.example.util.ChatAttachment
 import com.example.util.ChatAttachmentCodec
 
@@ -99,7 +101,7 @@ fun RecordingBar(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = "Cancelar gravação",
+                    contentDescription = tr("Cancelar gravação"),
                 )
             }
 
@@ -129,7 +131,7 @@ fun RecordingBar(
                         modifier = Modifier.testTag("recording_timer_text"),
                     )
                     Text(
-                        text = if (isPaused) "Gravação em pausa" else "A gravar áudio AAC...",
+                        text = if (isPaused) tr("Gravação em pausa") else tr("A gravar áudio AAC..."),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -144,7 +146,7 @@ fun RecordingBar(
             ) {
                 Icon(
                     imageVector = if (isPaused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
-                    contentDescription = if (isPaused) "Retomar gravação" else "Pausar gravação",
+                    contentDescription = if (isPaused) tr("Retomar gravação") else tr("Pausar gravação"),
                 )
             }
 
@@ -156,7 +158,7 @@ fun RecordingBar(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Check,
-                    contentDescription = "Confirmar e enviar áudio",
+                    contentDescription = tr("Confirmar e enviar áudio"),
                 )
             }
         }
@@ -179,6 +181,7 @@ fun ChatAudioMessageBubble(
     onTogglePlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val currentLanguage = LocalAppLanguage.current
     val totalMs = when {
         isActiveMessage && durationMs > 0 -> durationMs
         audio.durationSec > 0 -> audio.durationSec * 1000
@@ -222,9 +225,9 @@ fun ChatAudioMessageBubble(
                         Icons.Outlined.PlayArrow
                     },
                     contentDescription = if (isActiveMessage && isPlaying) {
-                        "Pausar áudio"
+                        tr("Pausar áudio")
                     } else {
-                        "Reproduzir áudio"
+                        tr("Reproduzir áudio")
                     },
                 )
             }
@@ -248,13 +251,16 @@ fun ChatAudioMessageBubble(
             ) {
                 val displayElapsed = if (isActiveMessage) currentPositionMs / 1000 else 0
                 val displayTotal = (totalMs / 1000).coerceAtLeast(audio.durationSec)
+                val sizeLabel = androidx.compose.runtime.remember(audio.sizeBytes, currentLanguage) {
+                    ChatAttachmentCodec.formatFileSize(audio.sizeBytes)
+                }
                 Text(
                     text = "${ChatAttachmentCodec.formatDuration(displayElapsed)} / ${ChatAttachmentCodec.formatDuration(displayTotal)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = contentTint,
                 )
                 Text(
-                    text = "AAC • ${ChatAttachmentCodec.formatFileSize(audio.sizeBytes)}",
+                    text = "AAC • $sizeLabel",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = contentTint.copy(alpha = 0.8f),
                 )
@@ -275,6 +281,7 @@ fun ChatFileMessageBubble(
     onDownloadAndOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val currentLanguage = LocalAppLanguage.current
     val contentTint = if (isMine) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
@@ -326,10 +333,13 @@ fun ChatFileMessageBubble(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val sizeLabel = androidx.compose.runtime.remember(fileItem.sizeBytes, currentLanguage) {
+                    ChatAttachmentCodec.formatFileSize(fileItem.sizeBytes)
+                }
                 Text(
                     text = buildString {
                         if (ext.isNotBlank()) append("$ext • ")
-                        append(ChatAttachmentCodec.formatFileSize(fileItem.sizeBytes))
+                        append(sizeLabel)
                     },
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = contentTint.copy(alpha = 0.78f),
@@ -351,7 +361,7 @@ fun ChatFileMessageBubble(
                 } else {
                     Icon(
                         imageVector = Icons.Outlined.Download,
-                        contentDescription = "Descarregar e abrir ficheiro",
+                        contentDescription = tr("Descarregar e abrir ficheiro"),
                     )
                 }
             }

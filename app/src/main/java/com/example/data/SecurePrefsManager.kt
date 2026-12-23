@@ -204,6 +204,13 @@ class SecurePrefsManager(context: Context) {
         putBoolean(KEY_BIOMETRIC_TX_REQUIRED, required)
     }
 
+    fun getAppLanguage(): String =
+        com.example.i18n.AppLanguage.normalize(getString(KEY_APP_LANGUAGE, com.example.i18n.AppLanguage.PT))
+
+    fun setAppLanguage(languageCode: String) {
+        putString(KEY_APP_LANGUAGE, com.example.i18n.AppLanguage.normalize(languageCode))
+    }
+
     companion object {
         private const val TAG = "SecurePrefsManager"
         private const val SECURE_PREFS_NAME = "angomercado_secure_prefs"
@@ -222,6 +229,7 @@ class SecurePrefsManager(context: Context) {
 
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_APP_COLOR_THEME = "app_color_theme"
+        const val KEY_APP_LANGUAGE = "app_language"
         const val KEY_WELLBEING_DAILY_LIMIT = "wellbeing_daily_limit"
         const val KEY_WELLBEING_PAUSE_MINUTES = "wellbeing_pause_minutes"
         const val KEY_RECENT_SEARCHES_JSON = "recent_searches_json"

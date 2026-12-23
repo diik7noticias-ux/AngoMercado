@@ -28,6 +28,8 @@ import com.example.data.SellerTier
 import com.example.data.SuperAdminDeviceStats
 import com.example.data.AppThemePalette
 import com.example.data.ThemeModePreference
+import com.example.i18n.AppI18n
+import com.example.i18n.AppLanguage
 import com.example.util.InputSanitizer
 import com.example.util.LocalNotificationHelper
 import com.example.util.NetworkUtils
@@ -157,6 +159,11 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         securePrefs.getString(SecurePrefsManager.KEY_APP_COLOR_THEME, AppThemePalette.SOLAR),
     )
     val appColorThemeState: StateFlow<String> = _appColorThemeState.asStateFlow()
+
+    private val _appLanguageState = MutableStateFlow(
+        AppI18n.setLanguage(securePrefs.getAppLanguage()),
+    )
+    val appLanguageState: StateFlow<String> = _appLanguageState.asStateFlow()
 
     private val _wellbeingDailyLimit = MutableStateFlow(
         securePrefs.getInt(SecurePrefsManager.KEY_WELLBEING_DAILY_LIMIT, 60),
@@ -720,14 +727,25 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         securePrefs.putString(SecurePrefsManager.KEY_APP_COLOR_THEME, normalized)
     }
 
+    fun setAppLanguage(languageCode: String) {
+        val normalized = AppI18n.setLanguage(languageCode)
+        _appLanguageState.value = normalized
+        securePrefs.setAppLanguage(normalized)
+        viewModelScope.launch {
+            container.emitFeedbackSuspend(
+                AppI18n.format("Idioma alterado para %s", AppLanguage.nativeLabel(normalized)),
+            )
+        }
+    }
+
     fun setBiometricTxRequired(required: Boolean) {
         container.setBiometricTxRequired(required)
         viewModelScope.launch {
             container.emitFeedbackSuspend(
                 if (required) {
-                    "Biometria ativada para saldo e transferências P2P."
+                    AppI18n.get("Biometria ativada para saldo e transferências P2P.")
                 } else {
-                    "Biometria desativada para transações."
+                    AppI18n.get("Biometria desativada para transações.")
                 },
             )
         }
@@ -741,7 +759,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         securePrefs.putInt(SecurePrefsManager.KEY_WELLBEING_DAILY_LIMIT, safeLimit)
         securePrefs.putInt(SecurePrefsManager.KEY_WELLBEING_PAUSE_MINUTES, safePause)
         viewModelScope.launch {
-            container.emitFeedbackSuspend("Definições de bem-estar guardadas ($safeLimit min/dia).")
+            container.emitFeedbackSuspend(AppI18n.format("Definições de bem-estar guardadas (%d min/dia).", safeLimit))
         }
     }
 

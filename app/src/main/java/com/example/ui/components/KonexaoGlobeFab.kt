@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.Icon
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import com.example.i18n.tr
 import com.example.ui.AppRoutes
 import kotlin.math.PI
 import kotlin.math.cos
@@ -102,6 +104,7 @@ fun KonexaoGlobeSpeedDial(
     onOpenPublish: () -> Unit = {},
     onOpenMenu: () -> Unit,
     onOpenThemes: () -> Unit = {},
+    onOpenLanguage: () -> Unit = {},
     onOpenLogin: () -> Unit,
     onOpenAdmin: () -> Unit = {},
     onLogout: () -> Unit,
@@ -126,8 +129,19 @@ fun KonexaoGlobeSpeedDial(
     val arcActions = if (!isLoggedIn) {
         listOf(
             GlobeArcAction(
+                id = "language",
+                label = tr("Idioma"),
+                icon = Icons.Outlined.Language,
+                selected = false,
+                testTag = "globe_menu_language",
+                onClick = {
+                    onExpandedChange(false)
+                    onOpenLanguage()
+                },
+            ),
+            GlobeArcAction(
                 id = "themes",
-                label = "Temas",
+                label = tr("Temas"),
                 icon = Icons.Outlined.Palette,
                 selected = false,
                 testTag = "globe_menu_themes",
@@ -138,7 +152,7 @@ fun KonexaoGlobeSpeedDial(
             ),
             GlobeArcAction(
                 id = "login",
-                label = "Entrar",
+                label = tr("Entrar"),
                 icon = Icons.AutoMirrored.Outlined.Login,
                 selected = false,
                 isPrimaryAction = true,
@@ -153,7 +167,7 @@ fun KonexaoGlobeSpeedDial(
         listOf(
             GlobeArcAction(
                 id = "menu",
-                label = "Menu",
+                label = tr("Menu"),
                 icon = Icons.Outlined.Menu,
                 selected = currentRoute == AppRoutes.ROUTE_MENU,
                 testTag = "globe_menu_general",
@@ -164,7 +178,7 @@ fun KonexaoGlobeSpeedDial(
             ),
             GlobeArcAction(
                 id = "themes",
-                label = "Temas",
+                label = tr("Temas"),
                 icon = Icons.Outlined.Palette,
                 selected = false,
                 testTag = "globe_menu_themes",
@@ -175,7 +189,7 @@ fun KonexaoGlobeSpeedDial(
             ),
             GlobeArcAction(
                 id = "wallet",
-                label = "Carteira",
+                label = tr("Carteira"),
                 icon = Icons.Outlined.AccountBalanceWallet,
                 selected = currentRoute == AppRoutes.ROUTE_PLAN,
                 testTag = "globe_menu_wallet",
@@ -186,7 +200,7 @@ fun KonexaoGlobeSpeedDial(
             ),
             GlobeArcAction(
                 id = "my_posts",
-                label = "Publicações",
+                label = tr("Publicações"),
                 icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
                 selected = currentRoute == AppRoutes.ROUTE_MY_POSTS,
                 testTag = "globe_menu_my_posts",
@@ -197,7 +211,7 @@ fun KonexaoGlobeSpeedDial(
             ),
             GlobeArcAction(
                 id = "logout",
-                label = "Sair",
+                label = tr("Sair"),
                 icon = Icons.AutoMirrored.Outlined.Logout,
                 selected = false,
                 isDestructiveAction = true,
@@ -247,7 +261,7 @@ fun KonexaoGlobeSpeedDial(
             )
         }
 
-        val radiusPx = with(density) { if (isLoggedIn) 206.dp.toPx() else 142.dp.toPx() }
+        val radiusPx = with(density) { if (isLoggedIn) 206.dp.toPx() else 172.dp.toPx() }
 
         val bottomPadding = if (currentRoute == AppRoutes.ROUTE_HOME) {
             lerp(16.dp, 6.dp, homeBottomBarVisibleFraction.coerceIn(0f, 1f))
@@ -305,15 +319,15 @@ fun KonexaoGlobeSpeedDial(
                                     }
                                 },
                                 onClickLabel = if (currentRoute == AppRoutes.ROUTE_HOME) {
-                                    "Atualizar página inicial"
+                                    tr("Atualizar página inicial")
                                 } else {
-                                    "Voltar para o início"
+                                    tr("Voltar para o início")
                                 },
                                 onLongClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onExpandedChange(!isExpanded)
                                 },
-                                onLongClickLabel = "Abrir menu rápido em arco",
+                                onLongClickLabel = tr("Abrir menu rápido em arco"),
                             )
                             .testTag("globe_fab_button"),
                     ) {
@@ -329,9 +343,9 @@ fun KonexaoGlobeSpeedDial(
                                 Icon(
                                     imageVector = if (expanded) Icons.Default.Close else Icons.Default.Public,
                                     contentDescription = if (expanded) {
-                                        "Fechar menu Konexão"
+                                        tr("Fechar menu Konexão")
                                     } else {
-                                        "Globo Konexão: toque para Início/Atualizar, segure para menu"
+                                        tr("Globo Konexão: toque para Início/Atualizar, segure para menu")
                                     },
                                     modifier = Modifier.size(28.dp),
                                 )

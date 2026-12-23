@@ -103,6 +103,9 @@ import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedCommentEntity
 import com.example.data.SocialFeedPostEntity
 import com.example.data.SponsorScope
+import com.example.i18n.AppI18n
+import com.example.i18n.tr
+import com.example.i18n.trFormat
 import com.example.ui.GuestCommenterMemory
 import com.example.ui.components.AuthorProfileBottomSheet
 import com.example.ui.components.AuthorProfileSheetData
@@ -998,15 +1001,15 @@ fun HomeScreen(
                             }
                         }
                         Text(
-                            text = "Sem publicações para estes filtros",
+                            text = tr("Sem publicações para estes filtros"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             textAlign = TextAlign.Center,
                         )
                         Text(
                             text = if (searchQuery.isNotBlank()) {
-                                "Não encontrámos resultados para \"$searchQuery\". Experimente limpar os filtros ou publicar agora."
+                                trFormat("Não encontrámos resultados para \"%s\". Experimente limpar os filtros ou publicar agora.", searchQuery)
                             } else {
-                                "Experimente mudar a província ou categoria, ou seja o primeiro a partilhar na Konexão!"
+                                tr("Experimente mudar a província ou categoria, ou seja o primeiro a partilhar na Konexão!")
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1018,7 +1021,7 @@ fun HomeScreen(
                                     onClick = resetHomeFiltersAndSearch,
                                     modifier = Modifier.minimumInteractiveComponentSize(),
                                 ) {
-                                    Text("Limpar filtros")
+                                    Text(tr("Limpar filtros"))
                                 }
                             }
                             Button(
@@ -1027,7 +1030,7 @@ fun HomeScreen(
                             ) {
                                 Icon(Icons.Outlined.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Publicar")
+                                Text(tr("Publicar"))
                             }
                         }
                     }
@@ -1421,7 +1424,7 @@ private fun HomeContactOwnerDialog(
         },
         title = {
             Text(
-                text = "Contactar Anunciante",
+                text = tr("Contactar Anunciante"),
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
             )
         },
@@ -1431,11 +1434,11 @@ private fun HomeContactOwnerDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = product.sellerName.ifBlank { "Anunciante Konexão" },
+                    text = product.sellerName.ifBlank { tr("Anunciante Konexão") },
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 )
                 Text(
-                    text = "Local: ${product.originMunicipality}, ${product.originProvince} (Angola)",
+                    text = trFormat("Local: %s, %s (Angola)", product.originMunicipality, product.originProvince),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1448,7 +1451,7 @@ private fun HomeContactOwnerDialog(
                 }
                 if (product.alternativeContact.isNotBlank()) {
                     Text(
-                        text = "Chamadas: ${product.alternativeContact}",
+                        text = trFormat("Chamadas: %s", product.alternativeContact),
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -1465,21 +1468,22 @@ private fun HomeContactOwnerDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         if (isLoggedIn) {
-                            "Conversar na Konexão"
+                            tr("Conversar na Konexão")
                         } else {
-                            "Conversar na Konexão (requer conta)"
+                            tr("Conversar na Konexão (requer conta)")
                         },
                     )
                 }
                 if (waInternational.isNotBlank()) {
                     OutlinedButton(
                         onClick = {
-                            val waUrl = "https://wa.me/$waInternational?text=${Uri.encode("Olá! Vi \"${product.title}\" na Konexão e gostaria de mais informações.")}"
+                            val waMsg = AppI18n.format("Olá! Vi \"%s\" na Konexão e gostaria de mais informações.", product.title)
+                            val waUrl = "https://wa.me/$waInternational?text=${Uri.encode(waMsg)}"
                             val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse(waUrl))
                             runCatching {
                                 context.startActivity(waIntent)
                             }.onFailure {
-                                Toast.makeText(context, "WhatsApp não instalado no aparelho.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, AppI18n.get("WhatsApp não instalado no aparelho."), Toast.LENGTH_SHORT).show()
                             }
                             onDismiss()
                         },
@@ -1488,7 +1492,7 @@ private fun HomeContactOwnerDialog(
                             .minimumInteractiveComponentSize()
                             .testTag("contact_dialog_whatsapp_button"),
                     ) {
-                        Text("Abrir WhatsApp")
+                        Text(tr("Abrir WhatsApp"))
                     }
                 }
                 if (callDigits.isNotBlank()) {
@@ -1505,14 +1509,14 @@ private fun HomeContactOwnerDialog(
                     ) {
                         Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Ligar Agora")
+                        Text(tr("Ligar Agora"))
                     }
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Fechar")
+                Text(tr("Fechar"))
             }
         },
     )
@@ -1595,7 +1599,7 @@ private fun KonexaoStatusBar(
                                     }.onFailure {
                                         Toast.makeText(
                                             context,
-                                            "Não foi possível abrir o link de atualização.",
+                                            AppI18n.get("Não foi possível abrir o link de atualização."),
                                             Toast.LENGTH_SHORT,
                                         ).show()
                                     }
@@ -1603,7 +1607,7 @@ private fun KonexaoStatusBar(
                                 .testTag("status_bar_update_button"),
                         ) {
                             Text(
-                                text = if (isForceUpdate) "🚀 Atualizar Nova Versão" else "🚀 Nova Versão",
+                                text = if (isForceUpdate) tr("🚀 Atualizar Nova Versão") else tr("🚀 Nova Versão"),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = Color.White,
                                 maxLines = 1,
@@ -1613,7 +1617,7 @@ private fun KonexaoStatusBar(
                         }
                     } else {
                         Text(
-                            text = "Versão atualizada",
+                            text = tr("Versão atualizada"),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                             color = okGreen,
                             maxLines = 1,
@@ -1642,12 +1646,12 @@ private fun KonexaoStatusBar(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Add,
-                            contentDescription = "Publicar",
+                            contentDescription = tr("Publicar"),
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
-                            text = "Publicar",
+                            text = tr("Publicar"),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onPrimary,
                             maxLines = 1,

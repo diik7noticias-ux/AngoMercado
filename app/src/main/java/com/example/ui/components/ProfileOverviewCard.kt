@@ -90,11 +90,16 @@ import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.data.SellerProfileExtrasStore
 import com.example.data.SellerTier
+import com.example.i18n.AppI18n
+import com.example.i18n.AppLanguage
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trBadge
+import com.example.i18n.trFormat
 import com.example.util.InputSanitizer
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 private val MARITAL_STATUS_OPTIONS = listOf("Solteiro", "Casado", "Namorando", "Procurando")
@@ -139,6 +144,7 @@ fun ProfileOverviewCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val currentLanguage = LocalAppLanguage.current
 
     var extrasRevision by remember { mutableIntStateOf(0) }
     val profileExtras = remember(sellerProfile?.deviceId, sellerProfile?.contact, sellerProfile?.maritalStatus, extrasRevision) {
@@ -191,9 +197,13 @@ fun ProfileOverviewCard(
                 target == "AVATAR" -> {
                     onUpdateBasicAvatar?.invoke(pair.second) { res ->
                         res.onSuccess {
-                            Toast.makeText(context, "Foto de perfil atualizada!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, AppI18n.get("Foto de perfil atualizada!"), Toast.LENGTH_SHORT).show()
                         }.onFailure { err ->
-                            Toast.makeText(context, err.message ?: "Erro ao atualizar foto.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao atualizar foto."),
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         }
                     }
                 }
@@ -216,7 +226,7 @@ fun ProfileOverviewCard(
             takePictureLauncher.launch(pair.second)
         } else {
             pendingCaptureTarget = null
-            Toast.makeText(context, "Permissão de câmara necessária.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, AppI18n.get("Permissão de câmara necessária."), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -239,9 +249,13 @@ fun ProfileOverviewCard(
         if (uri != null) {
             onUpdateBasicAvatar?.invoke(uri) { res ->
                 res.onSuccess {
-                    Toast.makeText(context, "Foto de perfil atualizada!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, AppI18n.get("Foto de perfil atualizada!"), Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    Toast.makeText(context, err.message ?: "Erro ao atualizar foto.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao atualizar foto."),
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
             }
         }
@@ -286,7 +300,7 @@ fun ProfileOverviewCard(
                     if (avatarFile != null) {
                         AsyncImage(
                             model = ImageRequest.Builder(context).data(avatarFile).build(),
-                            contentDescription = "Foto de perfil",
+                            contentDescription = tr("Foto de perfil"),
                             contentScale = ContentScale.Crop,
                             alignment = Alignment.TopCenter,
                             modifier = Modifier.fillMaxSize(),
@@ -313,7 +327,7 @@ fun ProfileOverviewCard(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Outlined.CameraAlt,
-                                contentDescription = "Alterar foto",
+                                contentDescription = tr("Alterar foto"),
                                 tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(15.dp),
                             )
@@ -327,7 +341,7 @@ fun ProfileOverviewCard(
                 horizontalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    text = sellerProfile?.name ?: "Conta não registada",
+                    text = sellerProfile?.name ?: tr("Conta não registada"),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     textAlign = TextAlign.Center,
                 )
@@ -335,7 +349,7 @@ fun ProfileOverviewCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
                         imageVector = Icons.Filled.Verified,
-                        contentDescription = "Conta Verificada",
+                        contentDescription = tr("Conta Verificada"),
                         tint = Color(0xFF1E88E5),
                         modifier = Modifier.size(20.dp),
                     )
@@ -356,7 +370,7 @@ fun ProfileOverviewCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = currentBio.ifBlank { "Sem biografia definida." },
+                        text = currentBio.ifBlank { tr("Sem biografia definida.") },
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (currentBio.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,
@@ -372,7 +386,7 @@ fun ProfileOverviewCard(
                         ) {
                             Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (currentBio.isBlank()) "Adicionar biografia" else "Editar biografia")
+                            Text(if (currentBio.isBlank()) tr("Adicionar biografia") else tr("Editar biografia"))
                         }
                     }
                 }
@@ -399,7 +413,7 @@ fun ProfileOverviewCard(
                 Icon(Icons.Outlined.Phone, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = sellerProfile?.contact?.ifBlank { "Sem contacto" } ?: "Sem contacto",
+                    text = sellerProfile?.contact?.ifBlank { tr("Sem contacto") } ?: tr("Sem contacto"),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 )
             }
@@ -429,9 +443,9 @@ fun ProfileOverviewCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (currentMarital.isNotBlank()) {
-                            "Estado civil: $currentMarital"
+                            trFormat("Estado civil: %s", tr(currentMarital))
                         } else {
-                            "Estado civil: Não preenchido (Definir)"
+                            tr("Estado civil: Não preenchido (Definir)")
                         },
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = if (currentMarital.isNotBlank()) FontWeight.Medium else FontWeight.SemiBold,
@@ -451,16 +465,17 @@ fun ProfileOverviewCard(
                 !sellerProfile.isDocumentValid()
             when (biStatus) {
                 BiVerificationStatus.VERIFIED -> {
-                    val formattedExpiry = remember(sellerProfile?.documentExpiresAt) {
+                    val naLabel = tr("N/D")
+                    val formattedExpiry = remember(sellerProfile?.documentExpiresAt, currentLanguage, naLabel) {
                         val ts = sellerProfile?.documentExpiresAt ?: 0L
                         if (ts > 0L) {
-                            SimpleDateFormat("dd/MM/yyyy", Locale("pt", "AO")).format(Date(ts))
+                            SimpleDateFormat("dd/MM/yyyy", AppLanguage.localeFor(currentLanguage)).format(Date(ts))
                         } else {
-                            "N/D"
+                            naLabel
                         }
                     }
                     val remainingDays = sellerProfile?.documentRemainingDays() ?: 0
-                    val roleBadge = sellerProfile?.publicRoleBadge() ?: "Verificado"
+                    val roleBadge = trBadge(sellerProfile?.publicRoleBadge() ?: "Verificado")
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -483,7 +498,11 @@ fun ProfileOverviewCard(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Text(
-                                    text = if (isDocumentExpired) "Validade expirada ($roleBadge)" else "Conta $roleBadge ✓",
+                                    text = if (isDocumentExpired) {
+                                        trFormat("Validade expirada (%s)", roleBadge)
+                                    } else {
+                                        trFormat("Conta %s ✓", roleBadge)
+                                    },
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = if (isDocumentExpired) Color(0xFFB71C1C) else Color(0xFF0D47A1),
                                 )
@@ -502,9 +521,9 @@ fun ProfileOverviewCard(
                             ) {
                                 Text(
                                     text = if (isDocumentExpired) {
-                                        "Documento expirou em $formattedExpiry"
+                                        trFormat("Documento expirou em %s", formattedExpiry)
                                     } else {
-                                        "Validade do documento: $formattedExpiry ($remainingDays dias)"
+                                        trFormat("Validade do documento: %s (%d dias)", formattedExpiry, remainingDays)
                                     },
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = if (isDocumentExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
@@ -517,9 +536,9 @@ fun ProfileOverviewCard(
                                     )
                                 Text(
                                     text = if (hasStoredDocs) {
-                                        "Documentos guardados com segurança para auditoria."
+                                        tr("Documentos guardados com segurança para auditoria.")
                                     } else {
-                                        "Ficheiros dos documentos apagados a seu pedido."
+                                        tr("Ficheiros dos documentos apagados a seu pedido.")
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -538,7 +557,7 @@ fun ProfileOverviewCard(
                             ) {
                                 Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(if (showBiForm) "Fechar renovação" else "Renovar Documentos (Câmara)")
+                                Text(if (showBiForm) tr("Fechar renovação") else tr("Renovar Documentos (Câmara)"))
                             }
                         } else if (sellerProfile?.resolvedUserType() != SellerTier.COMPANY) {
                             TextButton(
@@ -555,8 +574,8 @@ fun ProfileOverviewCard(
                                     .testTag("profile_overview_upgrade_tier_button"),
                             ) {
                                 Text(
-                                    if (showBiForm) "Fechar formulário"
-                                    else "Alterar categoria para Loja ou Empresa",
+                                    if (showBiForm) tr("Fechar formulário")
+                                    else tr("Alterar categoria para Loja ou Empresa"),
                                 )
                             }
                         }
@@ -574,7 +593,7 @@ fun ProfileOverviewCard(
                         ) {
                             Icon(Icons.Outlined.Schedule, contentDescription = null, tint = Color(0xFFE65100), modifier = Modifier.size(18.dp))
                             Text(
-                                text = "Verificação em análise",
+                                text = tr("Verificação em análise"),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = Color(0xFFE65100),
                             )
@@ -593,8 +612,8 @@ fun ProfileOverviewCard(
                             Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                if (showBiForm) "Fechar verificação"
-                                else "Verificar Conta (+300 DT Bónus)",
+                                if (showBiForm) tr("Fechar verificação")
+                                else tr("Verificar Conta (+300 DT Bónus)"),
                             )
                         }
                     }
@@ -621,7 +640,7 @@ fun ProfileOverviewCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isDeletingDocs) "A apagar documentos..." else "Apagar os meus documentos",
+                            text = if (isDeletingDocs) tr("A apagar documentos...") else tr("Apagar os meus documentos"),
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
@@ -640,7 +659,7 @@ fun ProfileOverviewCard(
                 ) {
                     Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Editar Perfil")
+                    Text(tr("Editar Perfil"))
                 }
             }
 
@@ -667,7 +686,7 @@ fun ProfileOverviewCard(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                     Text(
-                        text = "Escolha a designação da conta",
+                        text = tr("Escolha a designação da conta"),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     )
                     FlowRow(
@@ -683,7 +702,7 @@ fun ProfileOverviewCard(
                                 }
                             },
                             enabled = !isSubmittingVerification,
-                            label = { Text("Verificado") },
+                            label = { Text(tr("Verificado")) },
                             leadingIcon = { Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("verify_type_personal"),
                         )
@@ -696,7 +715,7 @@ fun ProfileOverviewCard(
                                 }
                             },
                             enabled = !isSubmittingVerification,
-                            label = { Text("Loja") },
+                            label = { Text(tr("Loja")) },
                             leadingIcon = { Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("verify_type_store"),
                         )
@@ -709,7 +728,7 @@ fun ProfileOverviewCard(
                                 }
                             },
                             enabled = !isSubmittingVerification,
-                            label = { Text("Empresa") },
+                            label = { Text(tr("Empresa")) },
                             leadingIcon = { Icon(Icons.Outlined.Business, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("verify_type_company"),
                         )
@@ -718,11 +737,14 @@ fun ProfileOverviewCard(
                     Text(
                         text = when (selectedVerificationType) {
                             DocumentVerificationType.STORE_NIF ->
-                                "Loja: capture BI do proprietário (frente e verso), selfie ao vivo e comprovativo do NIF diretamente com a câmara."
+                                tr("Loja: capture BI do proprietário (frente e verso), selfie ao vivo e comprovativo do NIF diretamente com a câmara.")
                             DocumentVerificationType.COMPANY_DOCS ->
-                                "Empresa: informe o NIF e capture no mínimo 4 tipos de documentos oficiais diretamente com a câmara ($companyCapturedCount/4 mínimo)."
+                                trFormat(
+                                    "Empresa: informe o NIF e capture no mínimo 4 tipos de documentos oficiais diretamente com a câmara (%d/4 mínimo).",
+                                    companyCapturedCount,
+                                )
                             else ->
-                                "Verificado (pessoal): capture BI (frente e verso) e selfie ao vivo diretamente com a câmara."
+                                tr("Verificado (pessoal): capture BI (frente e verso) e selfie ao vivo diretamente com a câmara.")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -733,7 +755,7 @@ fun ProfileOverviewCard(
                             value = biNumberInput,
                             onValueChange = { biNumberInput = it.uppercase() },
                             enabled = !isSubmittingVerification,
-                            label = { Text(if (isStore) "Nº do BI do Proprietário" else "Número do Bilhete de Identidade") },
+                            label = { Text(if (isStore) tr("Nº do BI do Proprietário") else tr("Número do Bilhete de Identidade")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("verify_bi_number_input"),
                         )
@@ -744,7 +766,7 @@ fun ProfileOverviewCard(
                             value = nifInput,
                             onValueChange = { nifInput = it.filter { ch -> ch.isDigit() } },
                             enabled = !isSubmittingVerification,
-                            label = { Text(if (isCompany) "NIF da Empresa" else "NIF da Loja / Proprietário") },
+                            label = { Text(if (isCompany) tr("NIF da Empresa") else tr("NIF da Loja / Proprietário")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("verify_nif_input"),
                         )
@@ -756,14 +778,14 @@ fun ProfileOverviewCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             DocumentCameraCaptureButton(
-                                label = "BI Frente",
+                                label = tr("BI Frente"),
                                 captured = capturedDocUris.containsKey("bi_front"),
                                 enabled = !isSubmittingVerification,
                                 onClick = { launchCameraFor("DOC:bi_front") },
                                 modifier = Modifier.weight(1f).testTag("verify_cam_bi_front"),
                             )
                             DocumentCameraCaptureButton(
-                                label = "BI Verso",
+                                label = tr("BI Verso"),
                                 captured = capturedDocUris.containsKey("bi_back"),
                                 enabled = !isSubmittingVerification,
                                 onClick = { launchCameraFor("DOC:bi_back") },
@@ -775,7 +797,7 @@ fun ProfileOverviewCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             DocumentCameraCaptureButton(
-                                label = "Selfie Câmara",
+                                label = tr("Selfie Câmara"),
                                 captured = capturedDocUris.containsKey("selfie"),
                                 enabled = !isSubmittingVerification,
                                 onClick = { launchCameraFor("DOC:selfie") },
@@ -783,7 +805,7 @@ fun ProfileOverviewCard(
                             )
                             if (isStore) {
                                 DocumentCameraCaptureButton(
-                                    label = "Comp. NIF",
+                                    label = tr("Comp. NIF"),
                                     captured = capturedDocUris.containsKey("nif_doc"),
                                     enabled = !isSubmittingVerification,
                                     onClick = { launchCameraFor("DOC:nif_doc") },
@@ -799,7 +821,7 @@ fun ProfileOverviewCard(
                             ) {
                                 pair.forEach { spec ->
                                     DocumentCameraCaptureButton(
-                                        label = spec.label,
+                                        label = tr(spec.label),
                                         captured = capturedDocUris.containsKey(spec.roleKey),
                                         enabled = !isSubmittingVerification,
                                         onClick = { launchCameraFor("DOC:${spec.roleKey}") },
@@ -814,7 +836,7 @@ fun ProfileOverviewCard(
                     }
 
                     Text(
-                        text = "Por segurança, todos os documentos são capturados apenas via câmara. A IA faz a pré-análise e um Administrador confirma a aprovação final (os ficheiros permanecem guardados para auditoria).",
+                        text = tr("Por segurança, todos os documentos são capturados apenas via câmara. A IA faz a pré-análise e um Administrador confirma a aprovação final (os ficheiros permanecem guardados para auditoria)."),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -829,31 +851,31 @@ fun ProfileOverviewCard(
                             when (selectedVerificationType) {
                                 DocumentVerificationType.BI_PERSONAL -> {
                                     if (cleanBi.length < 6) {
-                                        Toast.makeText(context, "Informe um número de BI válido.", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, AppI18n.get("Informe um número de BI válido."), Toast.LENGTH_SHORT).show()
                                         return@Button
                                     }
                                     if (!docsSnapshot.containsKey("bi_front") || !docsSnapshot.containsKey("bi_back") || !docsSnapshot.containsKey("selfie")) {
-                                        Toast.makeText(context, "Capture BI Frente, BI Verso e Selfie com a câmara.", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, AppI18n.get("Capture BI Frente, BI Verso e Selfie com a câmara."), Toast.LENGTH_SHORT).show()
                                         return@Button
                                     }
                                 }
                                 DocumentVerificationType.STORE_NIF -> {
                                     if (cleanBi.length < 6 || cleanNif.length < 8) {
-                                        Toast.makeText(context, "Informe o nº do BI e um NIF válido (mín. 8 dígitos).", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, AppI18n.get("Informe o nº do BI e um NIF válido (mín. 8 dígitos)."), Toast.LENGTH_SHORT).show()
                                         return@Button
                                     }
                                     if (!docsSnapshot.containsKey("bi_front") || !docsSnapshot.containsKey("bi_back") || !docsSnapshot.containsKey("selfie") || !docsSnapshot.containsKey("nif_doc")) {
-                                        Toast.makeText(context, "Para Loja, capture BI (frente e verso), Selfie e NIF com a câmara.", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, AppI18n.get("Para Loja, capture BI (frente e verso), Selfie e NIF com a câmara."), Toast.LENGTH_SHORT).show()
                                         return@Button
                                     }
                                 }
                                 DocumentVerificationType.COMPANY_DOCS -> {
                                     if (cleanNif.length < 8) {
-                                        Toast.makeText(context, "Informe um NIF empresarial válido (mín. 8 dígitos).", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, AppI18n.get("Informe um NIF empresarial válido (mín. 8 dígitos)."), Toast.LENGTH_SHORT).show()
                                         return@Button
                                     }
                                     if (docsSnapshot.size < 4) {
-                                        Toast.makeText(context, "Para Empresa, capture pelo menos 4 tipos de documentos.", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, AppI18n.get("Para Empresa, capture pelo menos 4 tipos de documentos."), Toast.LENGTH_SHORT).show()
                                         return@Button
                                     }
                                 }
@@ -877,11 +899,15 @@ fun ProfileOverviewCard(
                                     showBiForm = false
                                     Toast.makeText(
                                         context,
-                                        "Documentos enviados! A pré-análise foi feita e aguarda confirmação do Administrador.",
+                                        AppI18n.get("Documentos enviados! A pré-análise foi feita e aguarda confirmação do Administrador."),
                                         Toast.LENGTH_LONG,
                                     ).show()
                                 }.onFailure { err ->
-                                    Toast.makeText(context, err.message ?: "Erro ao enviar documentos.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(
+                                        context,
+                                        err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao enviar documentos."),
+                                        Toast.LENGTH_LONG,
+                                    ).show()
                                 }
                             }
                         },
@@ -897,11 +923,11 @@ fun ProfileOverviewCard(
                                 color = MaterialTheme.colorScheme.onPrimary,
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("A validar documentos...")
+                            Text(tr("A validar documentos..."))
                         } else {
                             Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Enviar para Verificação")
+                            Text(tr("Enviar para Verificação"))
                         }
                     }
                 }
@@ -927,7 +953,7 @@ fun ProfileOverviewCard(
     if (showEditBasicDialog && sellerProfile != null) {
         AlertDialog(
             onDismissRequest = { if (!isSavingBasic) showEditBasicDialog = false },
-            title = { Text("Editar Perfil Básico") },
+            title = { Text(tr("Editar Perfil Básico")) },
             text = {
                 Column(
                     modifier = Modifier
@@ -953,7 +979,7 @@ fun ProfileOverviewCard(
                             if (avatarFile != null) {
                                 AsyncImage(
                                     model = ImageRequest.Builder(context).data(avatarFile).build(),
-                                    contentDescription = "Foto de perfil",
+                                    contentDescription = tr("Foto de perfil"),
                                     contentScale = ContentScale.Crop,
                                     alignment = Alignment.TopCenter,
                                     modifier = Modifier.fillMaxSize(),
@@ -970,7 +996,7 @@ fun ProfileOverviewCard(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Foto de Perfil",
+                                text = tr("Foto de Perfil"),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             )
                             TextButton(
@@ -980,7 +1006,7 @@ fun ProfileOverviewCard(
                             ) {
                                 Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Alterar foto")
+                                Text(tr("Alterar foto"))
                             }
                         }
                     }
@@ -990,8 +1016,8 @@ fun ProfileOverviewCard(
                         value = bioDraft,
                         onValueChange = { if (it.length <= InputSanitizer.MAX_BIO) bioDraft = it },
                         enabled = !isSavingBasic,
-                        label = { Text("Biografia") },
-                        placeholder = { Text("Conte um pouco sobre si ou sobre a sua atividade") },
+                        label = { Text(tr("Biografia")) },
+                        placeholder = { Text(tr("Conte um pouco sobre si ou sobre a sua atividade")) },
                         minLines = 3,
                         maxLines = 5,
                         modifier = Modifier
@@ -1002,7 +1028,7 @@ fun ProfileOverviewCard(
                     // Estado Civil
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Estado Civil",
+                            text = tr("Estado Civil"),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         )
                         FlowRow(
@@ -1018,7 +1044,7 @@ fun ProfileOverviewCard(
                                             maritalDraft = if (selected) "" else option
                                         }
                                     },
-                                    label = { Text(option) },
+                                    label = { Text(tr(option)) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1047,7 +1073,7 @@ fun ProfileOverviewCard(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = "Número e localização não podem ser editados aqui. Para alterar todos os dados (regra 30 dias), abra o cadeado no topo ou Menu > Perfil (Edição livre).",
+                                text = tr("Número e localização não podem ser editados aqui. Para alterar todos os dados (regra 30 dias), abra o cadeado no topo ou Menu > Perfil (Edição livre)."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1073,7 +1099,7 @@ fun ProfileOverviewCard(
                             extrasRevision++
                             isSavingBasic = false
                             showEditBasicDialog = false
-                            Toast.makeText(context, "Perfil atualizado!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, AppI18n.get("Perfil atualizado!"), Toast.LENGTH_SHORT).show()
                         }
 
                         if (bioChanged && onUpdateSellerBio != null) {
@@ -1087,7 +1113,11 @@ fun ProfileOverviewCard(
                                     }
                                 }.onFailure { err ->
                                     isSavingBasic = false
-                                    Toast.makeText(context, err.message ?: "Erro ao guardar perfil.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao guardar perfil."),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
                                 }
                             }
                         } else if (maritalChanged && onUpdateSellerMaritalStatus != null) {
@@ -1101,7 +1131,7 @@ fun ProfileOverviewCard(
                     },
                     modifier = Modifier.testTag("basic_edit_save_button"),
                 ) {
-                    Text(if (isSavingBasic) "A guardar..." else "Guardar")
+                    Text(if (isSavingBasic) tr("A guardar...") else tr("Guardar"))
                 }
             },
             dismissButton = {
@@ -1109,7 +1139,7 @@ fun ProfileOverviewCard(
                     enabled = !isSavingBasic,
                     onClick = { showEditBasicDialog = false },
                 ) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )
@@ -1121,14 +1151,14 @@ fun ProfileOverviewCard(
                 showCameraRationale = false
                 pendingCaptureTarget = null
             },
-            title = { Text("Acesso à Câmara") },
-            text = { Text("Precisamos da câmara para tirar fotos.") },
+            title = { Text(tr("Acesso à Câmara")) },
+            text = { Text(tr("Precisamos da câmara para tirar fotos.")) },
             confirmButton = {
                 Button(onClick = {
                     showCameraRationale = false
                     cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                 }) {
-                    Text("Permitir")
+                    Text(tr("Permitir"))
                 }
             },
             dismissButton = {
@@ -1136,7 +1166,7 @@ fun ProfileOverviewCard(
                     showCameraRationale = false
                     pendingCaptureTarget = null
                 }) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )
@@ -1145,10 +1175,10 @@ fun ProfileOverviewCard(
     if (showDeleteDocsConfirmDialog) {
         AlertDialog(
             onDismissRequest = { if (!isDeletingDocs) showDeleteDocsConfirmDialog = false },
-            title = { Text("Apagar os meus documentos") },
+            title = { Text(tr("Apagar os meus documentos")) },
             text = {
                 Text(
-                    "Esta ação apaga permanentemente as fotos dos seus documentos no servidor e neste dispositivo. O seu estado de verificação e a data de validade serão mantidos.",
+                    tr("Esta ação apaga permanentemente as fotos dos seus documentos no servidor e neste dispositivo. O seu estado de verificação e a data de validade serão mantidos."),
                 )
             },
             confirmButton = {
@@ -1161,14 +1191,18 @@ fun ProfileOverviewCard(
                             isDeletingDocs = false
                             showDeleteDocsConfirmDialog = false
                             res.onSuccess {
-                                Toast.makeText(context, "Os seus documentos foram apagados com segurança.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, AppI18n.get("Os seus documentos foram apagados com segurança."), Toast.LENGTH_SHORT).show()
                             }.onFailure { err ->
-                                Toast.makeText(context, err.message ?: "Erro ao apagar documentos.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(
+                                    context,
+                                    err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao apagar documentos."),
+                                    Toast.LENGTH_LONG,
+                                ).show()
                             }
                         }
                     },
                 ) {
-                    Text(if (isDeletingDocs) "A apagar..." else "Apagar")
+                    Text(if (isDeletingDocs) tr("A apagar...") else tr("Apagar"))
                 }
             },
             dismissButton = {
@@ -1176,7 +1210,7 @@ fun ProfileOverviewCard(
                     enabled = !isDeletingDocs,
                     onClick = { showDeleteDocsConfirmDialog = false },
                 ) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )
@@ -1198,7 +1232,7 @@ private fun DocumentCameraCaptureButton(
     ) {
         Icon(
             imageVector = if (captured) Icons.Filled.CheckCircle else Icons.Outlined.CameraAlt,
-            contentDescription = if (captured) "$label capturado" else "Capturar $label com câmara",
+            contentDescription = if (captured) trFormat("%s capturado", label) else trFormat("Capturar %s com câmara", label),
             tint = if (captured) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(16.dp),
         )

@@ -50,6 +50,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.PostRegionViewStat
 import com.example.data.ProductRepository
+import com.example.i18n.AppI18n
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trFormat
 
 private data class ProvinceReachSummary(
     val province: String,
@@ -74,6 +78,7 @@ fun PostStatisticsBottomSheet(
     regionStats: Map<String, Int> = emptyMap(),
     onDismiss: () -> Unit,
 ) {
+    val currentLanguage = LocalAppLanguage.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val expandedProvinces = remember { mutableStateMapOf<String, Boolean>() }
     var remoteRegionRows by remember(postId) { mutableStateOf<List<PostRegionViewStat>>(emptyList()) }
@@ -90,13 +95,13 @@ fun PostStatisticsBottomSheet(
         isLoadingGeo = false
     }
 
-    val provinceSummaries = remember(remoteRegionRows, regionStats, viewsCount) {
+    val provinceSummaries = remember(remoteRegionRows, regionStats, viewsCount, currentLanguage) {
         if (remoteRegionRows.isNotEmpty()) {
             remoteRegionRows
                 .groupBy { it.province.trim().ifBlank { "Angola" } }
                 .map { (province, rows) ->
                     val munTotals = rows
-                        .groupBy { it.municipality.trim().ifBlank { "Sede ($province)" } }
+                        .groupBy { it.municipality.trim().ifBlank { AppI18n.format("Sede (%s)", province, lang = currentLanguage) } }
                         .map { (mun, munRows) -> mun to munRows.sumOf { it.viewCount } }
                         .sortedByDescending { it.second }
                     ProvinceReachSummary(
@@ -115,7 +120,7 @@ fun PostStatisticsBottomSheet(
                     ProvinceReachSummary(
                         province = province,
                         totalViews = count,
-                        municipalities = listOf("Sede ($province)" to count),
+                        municipalities = listOf(AppI18n.format("Sede (%s)", province, lang = currentLanguage) to count),
                     )
                 }
         }
@@ -150,7 +155,7 @@ fun PostStatisticsBottomSheet(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Estatísticas da Publicação",
+                        text = tr("Estatísticas da Publicação"),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     )
                     Text(
@@ -165,7 +170,7 @@ fun PostStatisticsBottomSheet(
 
             // 1. Visão Geral (Métricas Principais)
             Text(
-                text = "Visão Geral",
+                text = tr("Visão Geral"),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
             )
             Row(
@@ -184,7 +189,7 @@ fun PostStatisticsBottomSheet(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Visibility,
-                            contentDescription = "Visualizações",
+                            contentDescription = tr("Visualizações"),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp),
                         )
@@ -193,7 +198,7 @@ fun PostStatisticsBottomSheet(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
                         Text(
-                            text = "Visualizações",
+                            text = tr("Visualizações"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
@@ -211,7 +216,7 @@ fun PostStatisticsBottomSheet(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.ChatBubbleOutline,
-                            contentDescription = "Comentários",
+                            contentDescription = tr("Comentários"),
                             tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(20.dp),
                         )
@@ -220,7 +225,7 @@ fun PostStatisticsBottomSheet(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
                         Text(
-                            text = "Comentários",
+                            text = tr("Comentários"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
@@ -238,7 +243,7 @@ fun PostStatisticsBottomSheet(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.FavoriteBorder,
-                            contentDescription = "Reações",
+                            contentDescription = tr("Reações"),
                             tint = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.size(20.dp),
                         )
@@ -247,7 +252,7 @@ fun PostStatisticsBottomSheet(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
                         Text(
-                            text = "Reações",
+                            text = tr("Reações"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
                         )
@@ -264,7 +269,7 @@ fun PostStatisticsBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Alcance Geográfico",
+                    text = tr("Alcance Geográfico"),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 )
                 if (isLoadingGeo) {
@@ -283,14 +288,14 @@ fun PostStatisticsBottomSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "A carregar alcance por província...",
+                        text = tr("A carregar alcance por província..."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             } else if (provinceSummaries.isEmpty()) {
                 Text(
-                    text = "Ainda sem visualizações registadas por província e município para esta publicação.",
+                    text = tr("Ainda sem visualizações registadas por província e município para esta publicação."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -345,7 +350,7 @@ fun PostStatisticsBottomSheet(
                                             color = MaterialTheme.colorScheme.primaryContainer,
                                         ) {
                                             Text(
-                                                text = "${summary.totalViews} views",
+                                                text = trFormat("%d visualizações", summary.totalViews),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -357,7 +362,7 @@ fun PostStatisticsBottomSheet(
                                             } else {
                                                 Icons.Outlined.KeyboardArrowDown
                                             },
-                                            contentDescription = if (isExpanded) "Recolher municípios" else "Expandir municípios",
+                                            contentDescription = if (isExpanded) tr("Recolher municípios") else tr("Expandir municípios"),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp),
                                         )
@@ -386,7 +391,7 @@ fun PostStatisticsBottomSheet(
                                                     modifier = Modifier.weight(1f),
                                                 )
                                                 Text(
-                                                    text = "$munViews visualizações",
+                                                    text = trFormat("%d visualizações", munViews),
                                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                                     color = MaterialTheme.colorScheme.onSurface,
                                                 )

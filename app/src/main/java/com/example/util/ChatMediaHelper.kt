@@ -109,7 +109,7 @@ object ChatAttachmentCodec {
 
     fun friendlyPreviewText(rawText: String): String {
         return when (val att = decode(rawText)) {
-            is ChatAttachment.Audio -> "🎤 Áudio (${formatDuration(att.durationSec)})"
+            is ChatAttachment.Audio -> "🎤 ${com.example.i18n.AppI18n.get("Áudio")} (${formatDuration(att.durationSec)})"
             is ChatAttachment.FileItem -> "📎 ${att.fileName}"
             null -> rawText
         }
@@ -123,7 +123,7 @@ object ChatAttachmentCodec {
     }
 
     fun formatFileSize(bytes: Long): String {
-        if (bytes <= 0L) return "Ficheiro"
+        if (bytes <= 0L) return com.example.i18n.AppI18n.get("Ficheiro")
         val kb = bytes / 1024.0
         val mb = kb / 1024.0
         return when {

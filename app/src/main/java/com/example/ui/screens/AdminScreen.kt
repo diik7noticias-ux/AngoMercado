@@ -109,6 +109,12 @@ import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
 import com.example.data.SellerTier
 import com.example.data.SuperAdminDeviceStats
+import com.example.i18n.AppI18n
+import com.example.i18n.AppLanguage
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trDynamic
+import com.example.i18n.trFormat
 import com.example.ui.components.AdminDevicesAnalyticsTab
 import com.example.ui.components.AdminReceiptsDashboard
 import com.example.ui.components.AdminStatisticsTab
@@ -117,7 +123,6 @@ import com.example.ui.components.SeedAgentsAdminTab
 import com.example.util.FormatUtils
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -188,6 +193,7 @@ fun AdminScreen(
     onSetForceUpdate: (Boolean, String, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, _, cb -> cb(Result.success(AppSettingsInfo())) },
     modifier: Modifier = Modifier,
 ) {
+    val currentLanguage = LocalAppLanguage.current
     BackHandler {
         onLogoutAdmin()
         onBack()
@@ -199,9 +205,10 @@ fun AdminScreen(
                 title = {
                     Text(
                         if (isAuthenticated) {
-                            currentAdmin?.roleLabel() ?: "Painel Administrativo"
+                            currentAdmin?.let { AppI18n.roleLabelDisplay(it.role, currentLanguage) }
+                                ?: tr("Painel Administrativo")
                         } else {
-                            "Acesso de Administração"
+                            tr("Acesso de Administração")
                         },
                     )
                 },
@@ -215,7 +222,7 @@ fun AdminScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Voltar",
+                            contentDescription = tr("Voltar"),
                         )
                     }
                 },
@@ -227,7 +234,7 @@ fun AdminScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.Logout,
-                                contentDescription = "Sair do Admin",
+                                contentDescription = tr("Sair do Admin"),
                             )
                         }
                     }
@@ -350,15 +357,15 @@ private fun AdminLoginPane(
         }
 
         Text(
-            text = if (hasAdminAccount) "Login de Administração" else "Ativar Administrador Principal",
+            text = if (hasAdminAccount) tr("Login de Administração") else tr("Ativar Administrador Principal"),
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
         )
 
         Text(
             text = if (hasAdminAccount) {
-                "Entre com o seu e-mail e senha autorizados pela administração da Konexão."
+                tr("Entre com o seu e-mail e senha autorizados pela administração da Konexão.")
             } else {
-                "Primeiro acesso: defina o e-mail e a senha do Administrador Principal para proteger este painel e gerir cargos."
+                tr("Primeiro acesso: defina o e-mail e a senha do Administrador Principal para proteger este painel e gerir cargos.")
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -370,7 +377,7 @@ private fun AdminLoginPane(
                 email = it
                 errorMsg = null
             },
-            label = { Text("E-mail de Administrador") },
+            label = { Text(tr("E-mail de Administrador")) },
             placeholder = { Text("ex: seuemail@dominio.com") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
@@ -385,7 +392,7 @@ private fun AdminLoginPane(
                 password = it
                 errorMsg = null
             },
-            label = { Text("Senha") },
+            label = { Text(tr("Senha")) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
@@ -393,7 +400,7 @@ private fun AdminLoginPane(
                 IconButton(onClick = { showPassword = !showPassword }) {
                     Icon(
                         imageVector = if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                        contentDescription = if (showPassword) "Ocultar senha" else "Mostrar senha",
+                        contentDescription = if (showPassword) tr("Ocultar senha") else tr("Mostrar senha"),
                     )
                 }
             },
@@ -404,7 +411,7 @@ private fun AdminLoginPane(
 
         if (errorMsg != null) {
             Text(
-                text = errorMsg ?: "",
+                text = trDynamic(errorMsg ?: ""),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.fillMaxWidth(),
@@ -416,13 +423,13 @@ private fun AdminLoginPane(
                 if (!hasAdminAccount) {
                     onSetupAdmin(email, password) { res ->
                         res.onFailure { err ->
-                            errorMsg = err.message ?: "Dados inválidos."
+                            errorMsg = err.message ?: AppI18n.get("Dados inválidos.")
                         }
                     }
                 } else {
                     onLoginAdmin(email, password) { ok ->
                         if (!ok) {
-                            errorMsg = "E-mail ou senha incorretos."
+                            errorMsg = AppI18n.get("E-mail ou senha incorretos.")
                         }
                     }
                 }
@@ -434,7 +441,7 @@ private fun AdminLoginPane(
         ) {
             Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text(if (hasAdminAccount) "Entrar no Painel" else "Guardar e Entrar")
+            Text(if (hasAdminAccount) tr("Entrar no Painel") else tr("Guardar e Entrar"))
         }
     }
 }
@@ -506,6 +513,7 @@ private fun AdminDashboardPane(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val currentLanguage = LocalAppLanguage.current
     val canReviewPayments = currentAdmin?.canReviewPayments ?: true
     val canReviewBi = currentAdmin?.canReviewBi ?: true
     val canModerateProducts = currentAdmin?.canModerateProducts ?: true
@@ -564,13 +572,13 @@ private fun AdminDashboardPane(
         ) {
             visibleTabs.forEachIndexed { idx, tab ->
                 val label = when (tab) {
-                    AdminTabKey.SUMMARY -> "Resumo"
-                    AdminTabKey.STATISTICS -> "Estatísticas"
-                    AdminTabKey.DEVICES -> "Dispositivos"
-                    AdminTabKey.PAYMENTS -> if (pendingReceiptsCount > 0) "Recibos ($pendingReceiptsCount)" else "Recibos"
-                    AdminTabKey.BI_PRODUCTS -> if (pendingBiCount > 0) "BI ($pendingBiCount) & Itens" else "BI & Itens"
-                    AdminTabKey.TEAM -> "Equipa (${adminMembers.size})"
-                    AdminTabKey.AI_AGENTS -> "Agentes IA"
+                    AdminTabKey.SUMMARY -> tr("Resumo")
+                    AdminTabKey.STATISTICS -> tr("Estatísticas")
+                    AdminTabKey.DEVICES -> tr("Dispositivos")
+                    AdminTabKey.PAYMENTS -> if (pendingReceiptsCount > 0) trFormat("Recibos (%d)", pendingReceiptsCount) else tr("Recibos")
+                    AdminTabKey.BI_PRODUCTS -> if (pendingBiCount > 0) trFormat("BI (%d) & Itens", pendingBiCount) else tr("BI & Itens")
+                    AdminTabKey.TEAM -> trFormat("Equipa (%d)", adminMembers.size)
+                    AdminTabKey.AI_AGENTS -> tr("Agentes IA")
                 }
                 Tab(
                     selected = selectedTabIdx == idx,
@@ -620,12 +628,16 @@ private fun AdminDashboardPane(
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text(
-                                    text = "Sessão ativa: ${currentAdmin.email} (${currentAdmin.roleLabel()})",
+                                    text = trFormat(
+                                        "Sessão ativa: %s (%s)",
+                                        currentAdmin.email,
+                                        AppI18n.roleLabelDisplay(currentAdmin.role, currentLanguage),
+                                    ),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                                 Text(
-                                    text = "Acesso: ${currentAdmin.permissionsSummary()}",
+                                    text = trFormat("Acesso: %s", currentAdmin.permissionsSummary()),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                                 )
@@ -638,15 +650,15 @@ private fun AdminDashboardPane(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         AdminMetricCard(
-                            title = "Pendentes",
+                            title = tr("Pendentes"),
                             value = "$pendingReceiptsCount",
-                            subtitle = "Comprovativos",
+                            subtitle = tr("Comprovativos"),
                             modifier = Modifier.weight(1f),
                         )
                         AdminMetricCard(
-                            title = "BIs em Análise",
+                            title = tr("BIs em Análise"),
                             value = "$pendingBiCount",
-                            subtitle = "Identidades",
+                            subtitle = tr("Identidades"),
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -656,15 +668,15 @@ private fun AdminDashboardPane(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         AdminMetricCard(
-                            title = "Produtos",
+                            title = tr("Produtos"),
                             value = "${products.size}",
-                            subtitle = "Na vitrine",
+                            subtitle = tr("Na vitrine"),
                             modifier = Modifier.weight(1f),
                         )
                         AdminMetricCard(
-                            title = "Armazenamento",
+                            title = tr("Armazenamento"),
                             value = FormatUtils.formatBytes(totalStorageBytes),
-                            subtitle = "Mídia local",
+                            subtitle = tr("Mídia local"),
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -698,9 +710,9 @@ private fun AdminDashboardPane(
                         ) {
                             Text(
                                 text = if (isCloudConfigured) {
-                                    "☁️ Supabase Nuvem Conectado • Vitrine, Comprovativos, Carteira DT, Equipa, BI e Notificações (SQL/REST)."
+                                    tr("☁️ Supabase Nuvem Conectado • Vitrine, Comprovativos, Carteira DT, Equipa, BI e Notificações (SQL/REST).")
                                 } else {
-                                    "📱 Modo Local • Configure SUPABASE_URL e SUPABASE_ANON_KEY no painel Secrets do AI Studio."
+                                    tr("📱 Modo Local • Configure SUPABASE_URL e SUPABASE_ANON_KEY no painel Secrets do AI Studio.")
                                 },
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = if (isCloudConfigured) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSecondaryContainer,
@@ -714,11 +726,11 @@ private fun AdminDashboardPane(
                             ) {
                                 Icon(Icons.Outlined.CloudDone, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Verificar Resposta do Supabase")
+                                Text(tr("Verificar Resposta do Supabase"))
                             }
                             if (!cloudCheckStatus.isNullOrBlank()) {
                                 Text(
-                                    text = cloudCheckStatus,
+                                    text = trDynamic(cloudCheckStatus),
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
@@ -744,19 +756,22 @@ private fun AdminDashboardPane(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.SystemUpdate,
-                                    contentDescription = "Atualização Obrigatória",
+                                    contentDescription = tr("Atualização Obrigatória"),
                                     tint = if (appSettings.forceUpdate) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary,
                                 )
                                 Text(
-                                    text = "Atualização Obrigatória do App",
+                                    text = tr("Atualização Obrigatória do App"),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 )
                             }
                             Text(
                                 text = if (appSettings.forceUpdate) {
-                                    "Estado atual: ATIVA • Todos os utilizadores recebem o aviso obrigatório em tempo real (${appSettings.downloadUrl})."
+                                    trFormat(
+                                        "Estado atual: ATIVA • Todos os utilizadores recebem o aviso obrigatório em tempo real (%s).",
+                                        appSettings.downloadUrl,
+                                    )
                                 } else {
-                                    "Estado atual: Desativada • Ao ativar, o app grava force_update = true em app_settings com link https://bit.ly/KonexaoOficial."
+                                    tr("Estado atual: Desativada • Ao ativar, o app grava force_update = true em app_settings com link https://bit.ly/KonexaoOficial.")
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (appSettings.forceUpdate) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -767,13 +782,14 @@ private fun AdminDashboardPane(
                                         res.onSuccess {
                                             Toast.makeText(
                                                 context,
-                                                "Atualização obrigatória ativada no Supabase!",
+                                                AppI18n.get("Atualização obrigatória ativada no Supabase!"),
                                                 Toast.LENGTH_SHORT,
                                             ).show()
                                         }.onFailure { err ->
                                             Toast.makeText(
                                                 context,
-                                                err.message ?: "Erro ao atualizar app_settings.",
+                                                err.message?.let { AppI18n.translateDynamic(it) }
+                                                    ?: AppI18n.get("Erro ao atualizar app_settings."),
                                                 Toast.LENGTH_LONG,
                                             ).show()
                                         }
@@ -800,7 +816,7 @@ private fun AdminDashboardPane(
                                     Icon(Icons.Outlined.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                 }
-                                Text("Forçar Atualização")
+                                Text(tr("Forçar Atualização"))
                             }
                             if (appSettings.forceUpdate) {
                                 OutlinedButton(
@@ -809,13 +825,14 @@ private fun AdminDashboardPane(
                                             res.onSuccess {
                                                 Toast.makeText(
                                                     context,
-                                                    "Atualização obrigatória desativada.",
+                                                    AppI18n.get("Atualização obrigatória desativada."),
                                                     Toast.LENGTH_SHORT,
                                                 ).show()
                                             }.onFailure { err ->
                                                 Toast.makeText(
                                                     context,
-                                                    err.message ?: "Erro ao desativar bloqueio.",
+                                                    err.message?.let { AppI18n.translateDynamic(it) }
+                                                        ?: AppI18n.get("Erro ao desativar bloqueio."),
                                                     Toast.LENGTH_LONG,
                                                 ).show()
                                             }
@@ -827,7 +844,7 @@ private fun AdminDashboardPane(
                                         .minimumInteractiveComponentSize()
                                         .testTag("admin_disable_force_update_button"),
                                 ) {
-                                    Text("Desativar Atualização Obrigatória")
+                                    Text(tr("Desativar Atualização Obrigatória"))
                                 }
                             }
                         }
@@ -846,39 +863,39 @@ private fun AdminDashboardPane(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text(
-                                    text = "Coordenadas Bancárias de Recebimento",
+                                    text = tr("Coordenadas Bancárias de Recebimento"),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 )
                                 Text(
-                                    text = "Estes dados aparecem no carregamento da carteira e adesão ao Plano Vendedor (50 / 150 / 450 DT).",
+                                    text = tr("Estes dados aparecem no carregamento da carteira e adesão ao Plano Vendedor (50 / 150 / 450 DT)."),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 OutlinedTextField(
                                     value = express,
                                     onValueChange = { express = it },
-                                    label = { Text("Multicaixa Express / Unitel Money / Afrimoney") },
+                                    label = { Text(tr("Multicaixa Express / Unitel Money / Afrimoney")) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 OutlinedTextField(
                                     value = iban,
                                     onValueChange = { iban = it },
-                                    label = { Text("IBAN para Transferência") },
+                                    label = { Text(tr("IBAN para Transferência")) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 OutlinedTextField(
                                     value = beneficiary,
                                     onValueChange = { beneficiary = it },
-                                    label = { Text("Nome do Titular da Conta") },
+                                    label = { Text(tr("Nome do Titular da Conta")) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 Button(
                                     onClick = {
                                         onUpdatePaymentInfo(iban, express, beneficiary) {
-                                            Toast.makeText(context, "Coordenadas atualizadas!", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, AppI18n.get("Coordenadas atualizadas!"), Toast.LENGTH_SHORT).show()
                                         }
                                     },
                                     modifier = Modifier
@@ -888,7 +905,7 @@ private fun AdminDashboardPane(
                                 ) {
                                     Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Guardar Dados de Recebimento")
+                                    Text(tr("Guardar Dados de Recebimento"))
                                 }
                             }
                         }
@@ -933,7 +950,7 @@ private fun AdminDashboardPane(
                         FilterChip(
                             selected = selectedReceiptFilter == ReceiptStatus.PENDING,
                             onClick = { selectedReceiptFilter = ReceiptStatus.PENDING },
-                            label = { Text("Pendentes ($pendingReceiptsCount)") },
+                            label = { Text(trFormat("Pendentes (%d)", pendingReceiptsCount)) },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("admin_filter_pending"),
@@ -941,7 +958,7 @@ private fun AdminDashboardPane(
                         FilterChip(
                             selected = selectedReceiptFilter == ReceiptStatus.APPROVED,
                             onClick = { selectedReceiptFilter = ReceiptStatus.APPROVED },
-                            label = { Text("Confirmados ($approvedReceiptsCount)") },
+                            label = { Text(trFormat("Confirmados (%d)", approvedReceiptsCount)) },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("admin_filter_approved"),
@@ -949,7 +966,7 @@ private fun AdminDashboardPane(
                         FilterChip(
                             selected = selectedReceiptFilter == ReceiptStatus.REJECTED,
                             onClick = { selectedReceiptFilter = ReceiptStatus.REJECTED },
-                            label = { Text("Rejeitados ($rejectedReceiptsCount)") },
+                            label = { Text(trFormat("Rejeitados (%d)", rejectedReceiptsCount)) },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("admin_filter_rejected"),
@@ -974,9 +991,9 @@ private fun AdminDashboardPane(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 val emptyLabel = when (selectedReceiptFilter) {
-                                    ReceiptStatus.APPROVED -> "Nenhum comprovativo confirmado ainda."
-                                    ReceiptStatus.REJECTED -> "Nenhum comprovativo rejeitado."
-                                    else -> "Nenhum comprovativo pendente."
+                                    ReceiptStatus.APPROVED -> tr("Nenhum comprovativo confirmado ainda.")
+                                    ReceiptStatus.REJECTED -> tr("Nenhum comprovativo rejeitado.")
+                                    else -> tr("Nenhum comprovativo pendente.")
                                 }
                                 Text(
                                     text = emptyLabel,
@@ -1017,15 +1034,15 @@ private fun AdminDashboardPane(
                                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                                 )
                                                 Text(
-                                                    text = "Tel: ${receipt.sellerPhone} • ${receipt.deviceId}",
+                                                    text = trFormat("Tel: %s • %s", receipt.sellerPhone, receipt.deviceId),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
                                             }
                                             val (badgeLabel, badgeColor) = when (receipt.status) {
-                                                ReceiptStatus.APPROVED -> "Confirmado" to Color(0xFF2E7D32)
-                                                ReceiptStatus.REJECTED -> "Rejeitado" to MaterialTheme.colorScheme.error
-                                                else -> "Pendente" to Color(0xFFD98218)
+                                                ReceiptStatus.APPROVED -> tr("Confirmado") to Color(0xFF2E7D32)
+                                                ReceiptStatus.REJECTED -> tr("Rejeitado") to MaterialTheme.colorScheme.error
+                                                else -> tr("Pendente") to Color(0xFFD98218)
                                             }
                                             Surface(
                                                 shape = RoundedCornerShape(999.dp),
@@ -1042,13 +1059,13 @@ private fun AdminDashboardPane(
 
                                         val receiptTitle = when (receipt.planType) {
                                             SellerPlanType.WALLET_TOPUP -> if (receipt.amountKz > 0L) {
-                                                "Carregamento de Carteira — ${FormatUtils.formatDt(receipt.amountKz)}"
+                                                trFormat("Carregamento de Carteira — %s", FormatUtils.formatDt(receipt.amountKz))
                                             } else {
-                                                "Carregamento de Carteira — Valor a confirmar"
+                                                tr("Carregamento de Carteira — Valor a confirmar")
                                             }
-                                            SellerPlanType.MONTHLY -> "Plano Mensal (30 dias) — ${FormatUtils.formatDt(receipt.amountKz)}"
-                                            SellerPlanType.DAILY -> "Plano Diário (24 horas) — ${FormatUtils.formatDt(receipt.amountKz)}"
-                                            else -> "Plano Semanal (7 dias) — ${FormatUtils.formatDt(receipt.amountKz)}"
+                                            SellerPlanType.MONTHLY -> trFormat("Plano Mensal (30 dias) — %s", FormatUtils.formatDt(receipt.amountKz))
+                                            SellerPlanType.DAILY -> trFormat("Plano Diário (24 horas) — %s", FormatUtils.formatDt(receipt.amountKz))
+                                            else -> trFormat("Plano Semanal (7 dias) — %s", FormatUtils.formatDt(receipt.amountKz))
                                         }
                                         Text(
                                             text = receiptTitle,
@@ -1060,7 +1077,7 @@ private fun AdminDashboardPane(
                                         if (imageFile != null) {
                                             AsyncImage(
                                                 model = ImageRequest.Builder(context).data(imageFile).build(),
-                                                contentDescription = "Comprovativo ${receipt.transactionRef}",
+                                                contentDescription = trFormat("Comprovativo %s", receipt.transactionRef),
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -1078,7 +1095,7 @@ private fun AdminDashboardPane(
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Text(
-                                                    text = "Pré-visualização do comprovativo indisponível localmente",
+                                                    text = tr("Pré-visualização do comprovativo indisponível localmente"),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
@@ -1087,10 +1104,10 @@ private fun AdminDashboardPane(
 
                                         // 2. Dossiê Automático da IA LOGO POR BAIXO da imagem
                                         val (riskLabel, riskColor) = when (receipt.aiRiskLevel) {
-                                            ReceiptAiRisk.LOW -> "IA: Risco Baixo" to Color(0xFF2E7D32)
-                                            ReceiptAiRisk.MEDIUM -> "IA: Atenção" to Color(0xFFD98218)
-                                            ReceiptAiRisk.HIGH -> "IA: Alto Risco" to MaterialTheme.colorScheme.error
-                                            else -> "IA Pendente" to MaterialTheme.colorScheme.onSurfaceVariant
+                                            ReceiptAiRisk.LOW -> tr("IA: Risco Baixo") to Color(0xFF2E7D32)
+                                            ReceiptAiRisk.MEDIUM -> tr("IA: Atenção") to Color(0xFFD98218)
+                                            ReceiptAiRisk.HIGH -> tr("IA: Alto Risco") to MaterialTheme.colorScheme.error
+                                            else -> tr("IA Pendente") to MaterialTheme.colorScheme.onSurfaceVariant
                                         }
                                         Surface(
                                             shape = MaterialTheme.shapes.medium,
@@ -1104,7 +1121,7 @@ private fun AdminDashboardPane(
                                                 verticalArrangement = Arrangement.spacedBy(5.dp),
                                             ) {
                                                 Text(
-                                                    text = "Dossiê Automático da IA",
+                                                    text = tr("Dossiê Automático da IA"),
                                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                                     color = MaterialTheme.colorScheme.onSurface,
                                                 )
@@ -1125,25 +1142,28 @@ private fun AdminDashboardPane(
                                                         )
                                                     }
                                                     Text(
-                                                        text = if (receipt.destinationMatches) "✓ Destino confere" else "⚠ Conferir destino",
+                                                        text = if (receipt.destinationMatches) tr("✓ Destino confere") else tr("⚠ Conferir destino"),
                                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                                         color = if (receipt.destinationMatches) Color(0xFF2E7D32) else Color(0xFFD98218),
                                                     )
                                                 }
                                                 Text(
-                                                    text = "Titular Pagador: ${receipt.payerName.ifBlank { "Não lido" }}",
+                                                    text = trFormat("Titular Pagador: %s", receipt.payerName.ifBlank { tr("Não lido") }),
                                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                                 )
                                                 Text(
-                                                    text = "Valor Lido: ${if (receipt.amountKz > 0L) FormatUtils.formatDt(receipt.amountKz) else "A confirmar manualmente"}",
+                                                    text = trFormat(
+                                                        "Valor Lido: %s",
+                                                        if (receipt.amountKz > 0L) FormatUtils.formatDt(receipt.amountKz) else tr("A confirmar manualmente"),
+                                                    ),
                                                     style = MaterialTheme.typography.bodySmall,
                                                 )
                                                 Text(
-                                                    text = "Data/Hora: ${receipt.txDateTime.ifBlank { FormatUtils.formatDate(receipt.createdAt) }}",
+                                                    text = trFormat("Data/Hora: %s", receipt.txDateTime.ifBlank { FormatUtils.formatDate(receipt.createdAt) }),
                                                     style = MaterialTheme.typography.bodySmall,
                                                 )
                                                 Text(
-                                                    text = "Canal/Banco: ${receipt.bankChannel.ifBlank { "Não identificado" }} • Op.: ${receipt.transactionRef}",
+                                                    text = trFormat("Canal/Banco: %s • Op.: %s", receipt.bankChannel.ifBlank { tr("Não identificado") }, receipt.transactionRef),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
@@ -1156,7 +1176,7 @@ private fun AdminDashboardPane(
                                                 }
                                                 if (receipt.status == ReceiptStatus.REJECTED && receipt.rejectionReason.isNotBlank()) {
                                                     Text(
-                                                        text = "Motivo da rejeição: ${receipt.rejectionReason}",
+                                                        text = trFormat("Motivo da rejeição: %s", receipt.rejectionReason),
                                                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                                         color = MaterialTheme.colorScheme.error,
                                                     )
@@ -1182,7 +1202,7 @@ private fun AdminDashboardPane(
                                                 ) {
                                                     Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(modifier = Modifier.width(6.dp))
-                                                    Text("Rejeitar")
+                                                    Text(tr("Rejeitar"))
                                                 }
                                                 Button(
                                                     onClick = {
@@ -1191,9 +1211,9 @@ private fun AdminDashboardPane(
                                                         } else {
                                                             onApproveReceipt(receipt, null)
                                                             val msg = if (receipt.planType == SellerPlanType.WALLET_TOPUP) {
-                                                                "Saldo de ${FormatUtils.formatDt(receipt.amountKz)} creditado na carteira!"
+                                                                AppI18n.format("Saldo de %s creditado na carteira!", FormatUtils.formatDt(receipt.amountKz))
                                                             } else {
-                                                                "Plano ativado e vendedor notificado!"
+                                                                AppI18n.get("Plano ativado e vendedor notificado!")
                                                             }
                                                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                                         }
@@ -1207,9 +1227,9 @@ private fun AdminDashboardPane(
                                                     Spacer(modifier = Modifier.width(6.dp))
                                                     Text(
                                                         when {
-                                                            needsManualAmount -> "Confirmar DT"
-                                                            receipt.planType == SellerPlanType.WALLET_TOPUP -> "Aprovar (${FormatUtils.formatDt(receipt.amountKz)})"
-                                                            else -> "Aprovar"
+                                                            needsManualAmount -> tr("Confirmar DT")
+                                                            receipt.planType == SellerPlanType.WALLET_TOPUP -> trFormat("Aprovar (%s)", FormatUtils.formatDt(receipt.amountKz))
+                                                            else -> tr("Aprovar")
                                                         },
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
@@ -1240,7 +1260,7 @@ private fun AdminDashboardPane(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "Verificações Pendentes (${pendingVerifications.size})",
+                                    text = trFormat("Verificações Pendentes (%d)", pendingVerifications.size),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 )
                                 IconButton(
@@ -1251,7 +1271,7 @@ private fun AdminDashboardPane(
                                     if (isLoadingPendingVerifications) {
                                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                     } else {
-                                        Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar pendentes")
+                                        Icon(Icons.Outlined.Refresh, contentDescription = tr("Atualizar pendentes"))
                                     }
                                 }
                             }
@@ -1265,7 +1285,7 @@ private fun AdminDashboardPane(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text(
-                                        text = pendingVerificationsError,
+                                        text = trDynamic(pendingVerificationsError),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onErrorContainer,
                                         modifier = Modifier.padding(12.dp),
@@ -1287,7 +1307,7 @@ private fun AdminDashboardPane(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                        Text("A carregar documentos pendentes de todos os dispositivos...", style = MaterialTheme.typography.bodyMedium)
+                                        Text(tr("A carregar documentos pendentes de todos os dispositivos..."), style = MaterialTheme.typography.bodyMedium)
                                     }
                                 }
                             }
@@ -1299,7 +1319,7 @@ private fun AdminDashboardPane(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text(
-                                        text = "Nenhum pedido de verificação pendente no momento.",
+                                        text = tr("Nenhum pedido de verificação pendente no momento."),
                                         style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.padding(14.dp),
                                     )
@@ -1309,21 +1329,21 @@ private fun AdminDashboardPane(
                             items(pendingVerifications, key = { it.deviceId }) { item ->
                                 val isBusy = busyBiDeviceId == item.deviceId
                                 val targetLabel = when (item.targetVerificationTier.uppercase()) {
-                                    SellerTier.COMPANY -> "Empresa"
-                                    SellerTier.STORE -> "Loja"
-                                    else -> "Verificado"
+                                    SellerTier.COMPANY -> tr("Empresa")
+                                    SellerTier.STORE -> tr("Loja")
+                                    else -> tr("Verificado")
                                 }
-                                val submittedDate = remember(item.submittedAt) {
+                                val submittedDate = remember(item.submittedAt, currentLanguage) {
                                     if (item.submittedAt > 0L) {
-                                        SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "AO")).format(Date(item.submittedAt))
+                                        SimpleDateFormat("dd/MM/yyyy HH:mm", AppLanguage.localeFor(currentLanguage)).format(Date(item.submittedAt))
                                     } else {
-                                        "Recente"
+                                        AppI18n.get("Recente", currentLanguage)
                                     }
                                 }
                                 val (recLabel, recColor) = when (item.aiRecommendation.uppercase()) {
-                                    "APPROVE" -> "IA Recomenda: Aprovar" to Color(0xFF16A34A)
-                                    "REJECT" -> "IA Recomenda: Rejeitar" to Color(0xFFDC2626)
-                                    else -> "IA: Revisão Manual" to Color(0xFFD97706)
+                                    "APPROVE" -> tr("IA Recomenda: Aprovar") to Color(0xFF16A34A)
+                                    "REJECT" -> tr("IA Recomenda: Rejeitar") to Color(0xFFDC2626)
+                                    else -> tr("IA: Revisão Manual") to Color(0xFFD97706)
                                 }
                                 val confidencePct = (item.aiConfidence * 100).toInt().coerceIn(0, 100)
 
@@ -1366,7 +1386,7 @@ private fun AdminDashboardPane(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
                                                 Text(
-                                                    text = "Enviado em $submittedDate • Toque numa foto para ampliar",
+                                                    text = trFormat("Enviado em %s • Toque numa foto para ampliar", submittedDate),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
@@ -1394,7 +1414,7 @@ private fun AdminDashboardPane(
                                                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
                                             ) {
                                                 Text(
-                                                    text = "Destino: $targetLabel",
+                                                    text = trFormat("Destino: %s", targetLabel),
                                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -1420,9 +1440,9 @@ private fun AdminDashboardPane(
 
                                         // Documentos assinados (BI Frente | BI Verso | Selfie + documentos extras)
                                         val primaryThumbs = listOf(
-                                            "BI Frente" to item.signedBiFront,
-                                            "BI Verso" to item.signedBiBack,
-                                            "Selfie" to item.signedSelfie,
+                                            tr("BI Frente") to item.signedBiFront,
+                                            tr("BI Verso") to item.signedBiBack,
+                                            tr("Selfie") to item.signedSelfie,
                                         )
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -1454,7 +1474,7 @@ private fun AdminDashboardPane(
                                                                 .background(MaterialTheme.colorScheme.surfaceVariant),
                                                             contentAlignment = Alignment.Center,
                                                         ) {
-                                                            Text("Sem foto", style = MaterialTheme.typography.labelSmall)
+                                                            Text(tr("Sem foto"), style = MaterialTheme.typography.labelSmall)
                                                         }
                                                     }
                                                     Text(
@@ -1471,7 +1491,7 @@ private fun AdminDashboardPane(
                                         if (extraDocs.isNotEmpty()) {
                                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 Text(
-                                                    text = "Documentos adicionais (${extraDocs.size})",
+                                                    text = trFormat("Documentos adicionais (%d)", extraDocs.size),
                                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
@@ -1521,7 +1541,7 @@ private fun AdminDashboardPane(
                                                     .minimumInteractiveComponentSize()
                                                     .testTag("admin_reject_bi_button_${item.deviceId}"),
                                             ) {
-                                                Text("Rejeitar")
+                                                Text(tr("Rejeitar"))
                                             }
                                             Button(
                                                 enabled = !isBusy,
@@ -1532,13 +1552,13 @@ private fun AdminDashboardPane(
                                                         res.onSuccess {
                                                             Toast.makeText(
                                                                 context,
-                                                                "Conta ${item.name} aprovada como $targetLabel! Ficheiros mantidos para auditoria.",
+                                                                AppI18n.format("Conta %s aprovada como %s! Ficheiros mantidos para auditoria.", item.name, targetLabel),
                                                                 Toast.LENGTH_SHORT,
                                                             ).show()
                                                         }.onFailure { err ->
                                                             Toast.makeText(
                                                                 context,
-                                                                err.message ?: "Erro ao aprovar verificação.",
+                                                                err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao aprovar verificação."),
                                                                 Toast.LENGTH_LONG,
                                                             ).show()
                                                         }
@@ -1556,7 +1576,7 @@ private fun AdminDashboardPane(
                                                         color = MaterialTheme.colorScheme.onPrimary,
                                                     )
                                                 } else {
-                                                    Text("Aprovar ✓")
+                                                    Text(tr("Aprovar ✓"))
                                                 }
                                             }
                                         }
@@ -1570,7 +1590,7 @@ private fun AdminDashboardPane(
                         item {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Moderação de Produtos (${products.size})",
+                                text = trFormat("Moderação de Produtos (%d)", products.size),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             )
                         }
@@ -1602,12 +1622,12 @@ private fun AdminDashboardPane(
                                     IconButton(
                                         onClick = {
                                             onDeleteProduct(prod)
-                                            Toast.makeText(context, "Produto removido pelo admin.", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, AppI18n.get("Produto removido pelo admin."), Toast.LENGTH_SHORT).show()
                                         },
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.DeleteOutline,
-                                            contentDescription = "Remover anúncio",
+                                            contentDescription = tr("Remover anúncio"),
                                             tint = MaterialTheme.colorScheme.error,
                                         )
                                     }
@@ -1651,21 +1671,21 @@ private fun AdminDashboardPane(
             onDismissRequest = { previewImageFilename = null },
             confirmButton = {
                 TextButton(onClick = { previewImageFilename = null }) {
-                    Text("Fechar")
+                    Text(tr("Fechar"))
                 }
             },
             text = {
                 if (imageData != null) {
                     AsyncImage(
                         model = ImageRequest.Builder(context).data(imageData).crossfade(true).build(),
-                        contentDescription = "Documento ampliado",
+                        contentDescription = tr("Documento ampliado"),
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(380.dp),
                     )
                 } else {
-                    Text("Imagem indisponível.", style = MaterialTheme.typography.bodySmall)
+                    Text(tr("Imagem indisponível."), style = MaterialTheme.typography.bodySmall)
                 }
             },
         )
@@ -1673,15 +1693,16 @@ private fun AdminDashboardPane(
 
     // Reject Receipt Dialog
     receiptToReject?.let { receipt ->
-        var reason by remember { mutableStateOf("Valor não confirmado na conta bancária") }
+        val defaultRejectReason = tr("Valor não confirmado na conta bancária")
+        var reason by remember(receipt.id) { mutableStateOf(defaultRejectReason) }
         AlertDialog(
             onDismissRequest = { receiptToReject = null },
-            title = { Text("Rejeitar Comprovativo") },
+            title = { Text(tr("Rejeitar Comprovativo")) },
             text = {
                 OutlinedTextField(
                     value = reason,
                     onValueChange = { reason = it },
-                    label = { Text("Motivo para o vendedor") },
+                    label = { Text(tr("Motivo para o vendedor")) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -1693,12 +1714,12 @@ private fun AdminDashboardPane(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 ) {
-                    Text("Rejeitar")
+                    Text(tr("Rejeitar"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { receiptToReject = null }) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )
@@ -1709,18 +1730,22 @@ private fun AdminDashboardPane(
         var amountInput by remember(receipt.id) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { receiptToConfirmAmount = null },
-            title = { Text("Confirmar Valor em DT") },
+            title = { Text(tr("Confirmar Valor em DT")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Introduza o valor exato em DT lido na imagem do comprovativo de ${receipt.sellerName} (mínimo ${ProductRepository.MIN_TOPUP_DT} DT):",
+                        text = trFormat(
+                            "Introduza o valor exato em DT lido na imagem do comprovativo de %s (mínimo %d DT):",
+                            receipt.sellerName,
+                            ProductRepository.MIN_TOPUP_DT,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedTextField(
                         value = amountInput,
                         onValueChange = { raw -> amountInput = raw.filter { it.isDigit() }.take(8) },
-                        label = { Text("Valor em DT (1 DT = 1 Kz)") },
-                        placeholder = { Text("Ex: 1000") },
+                        label = { Text(tr("Valor em DT (1 DT = 1 Kz)")) },
+                        placeholder = { Text(tr("Ex: 1000")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
@@ -1734,7 +1759,7 @@ private fun AdminDashboardPane(
                         if (parsed < ProductRepository.MIN_TOPUP_DT) {
                             Toast.makeText(
                                 context,
-                                "O valor mínimo de carregamento é ${ProductRepository.MIN_TOPUP_DT} DT.",
+                                AppI18n.format("O valor mínimo de carregamento é %d DT.", ProductRepository.MIN_TOPUP_DT),
                                 Toast.LENGTH_SHORT,
                             ).show()
                             return@Button
@@ -1743,17 +1768,17 @@ private fun AdminDashboardPane(
                         receiptToConfirmAmount = null
                         Toast.makeText(
                             context,
-                            "Saldo de ${FormatUtils.formatDt(parsed)} creditado!",
+                            AppI18n.format("Saldo de %s creditado!", FormatUtils.formatDt(parsed)),
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
                 ) {
-                    Text("Creditar DT")
+                    Text(tr("Creditar DT"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { receiptToConfirmAmount = null }) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )
@@ -1761,20 +1786,21 @@ private fun AdminDashboardPane(
 
     // Reject BI Dialog (por item remoto de qualquer dispositivo)
     biItemToReject?.let { targetItem ->
+        val fallbackBiReason = tr("Foto do BI desfocada ou selfie não coincide")
         var reason by remember(targetItem.deviceId) {
             mutableStateOf(
                 targetItem.aiReason.takeIf { targetItem.aiRecommendation == "REJECT" && it.isNotBlank() }
-                    ?: "Foto do BI desfocada ou selfie não coincide",
+                    ?: fallbackBiReason,
             )
         }
         AlertDialog(
             onDismissRequest = { biItemToReject = null },
-            title = { Text("Recusar Verificação (${targetItem.name})") },
+            title = { Text(trFormat("Recusar Verificação (%s)", targetItem.name)) },
             text = {
                 OutlinedTextField(
                     value = reason,
                     onValueChange = { reason = it },
-                    label = { Text("Motivo para o utilizador") },
+                    label = { Text(tr("Motivo para o utilizador")) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -1787,20 +1813,24 @@ private fun AdminDashboardPane(
                         onRejectBi(targetId, reason) { res ->
                             busyBiDeviceId = null
                             res.onSuccess {
-                                Toast.makeText(context, "Verificação recusada.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, AppI18n.get("Verificação recusada."), Toast.LENGTH_SHORT).show()
                             }.onFailure { err ->
-                                Toast.makeText(context, err.message ?: "Erro ao recusar verificação.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(
+                                    context,
+                                    err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao recusar verificação."),
+                                    Toast.LENGTH_LONG,
+                                ).show()
                             }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 ) {
-                    Text("Rejeitar")
+                    Text(tr("Rejeitar"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { biItemToReject = null }) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )
@@ -1878,7 +1908,7 @@ private fun SuperAdminInstalledDevicesCard(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Outlined.PhoneAndroid,
-                                contentDescription = "Dispositivos Instalados",
+                                contentDescription = tr("Dispositivos Instalados"),
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(20.dp),
                             )
@@ -1886,11 +1916,11 @@ private fun SuperAdminInstalledDevicesCard(
                     }
                     Column {
                         Text(
-                            text = "Dispositivos Instalados (Super Admin)",
+                            text = tr("Dispositivos Instalados (Super Admin)"),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         )
                         Text(
-                            text = "Inclui aparelhos que instalaram com ou sem registo de conta.",
+                            text = tr("Inclui aparelhos que instalaram com ou sem registo de conta."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1911,7 +1941,7 @@ private fun SuperAdminInstalledDevicesCard(
                     } else {
                         Icon(
                             imageVector = Icons.Outlined.Refresh,
-                            contentDescription = "Atualizar contagem de dispositivos",
+                            contentDescription = tr("Atualizar contagem de dispositivos"),
                         )
                     }
                 }
@@ -1919,7 +1949,7 @@ private fun SuperAdminInstalledDevicesCard(
 
             if (!isCloudConfigured) {
                 Text(
-                    text = "Modo local ativo. Ligue o Supabase para contabilizar todos os dispositivos instalados.",
+                    text = tr("Modo local ativo. Ligue o Supabase para contabilizar todos os dispositivos instalados."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1930,7 +1960,7 @@ private fun SuperAdminInstalledDevicesCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = errorMessage,
+                        text = trDynamic(errorMessage),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.padding(10.dp),
@@ -1938,7 +1968,7 @@ private fun SuperAdminInstalledDevicesCard(
                 }
             } else if (stats == null) {
                 Text(
-                    text = if (isLoading) "A consultar dispositivos no servidor..." else "Toque em atualizar para ver os dispositivos instalados.",
+                    text = if (isLoading) tr("A consultar dispositivos no servidor...") else tr("Toque em atualizar para ver os dispositivos instalados."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1948,23 +1978,23 @@ private fun SuperAdminInstalledDevicesCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     DeviceKpiBox(
-                        label = "Dispositivos",
+                        label = tr("Dispositivos"),
                         value = "${stats.totalDevices}",
-                        subtitle = "${stats.totalInstallations} instal.",
+                        subtitle = trFormat("%d instal.", stats.totalInstallations),
                         accent = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),
                     )
                     DeviceKpiBox(
-                        label = "Registados",
+                        label = tr("Registados"),
                         value = "${stats.registeredDevices}",
-                        subtitle = "Com conta",
+                        subtitle = tr("Com conta"),
                         accent = Color(0xFF16A34A),
                         modifier = Modifier.weight(1f),
                     )
                     DeviceKpiBox(
-                        label = "Sem Registo",
+                        label = tr("Sem Registo"),
                         value = "${stats.unregisteredDevices}",
-                        subtitle = "Visitantes",
+                        subtitle = tr("Visitantes"),
                         accent = Color(0xFFD98218),
                         modifier = Modifier.weight(1f),
                     )
@@ -1977,23 +2007,23 @@ private fun SuperAdminInstalledDevicesCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     DeviceKpiBox(
-                        label = "Ativos 24h",
+                        label = tr("Ativos 24h"),
                         value = "${stats.activeLast24h}",
-                        subtitle = "Último dia",
+                        subtitle = tr("Último dia"),
                         accent = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.weight(1f),
                     )
                     DeviceKpiBox(
-                        label = "Ativos 7d",
+                        label = tr("Ativos 7d"),
                         value = "${stats.activeLast7d}",
-                        subtitle = "Última semana",
+                        subtitle = tr("Última semana"),
                         accent = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.weight(1f),
                     )
                     DeviceKpiBox(
-                        label = "Novos 24h",
+                        label = tr("Novos 24h"),
                         value = "${stats.newToday}",
-                        subtitle = "Novas instal.",
+                        subtitle = tr("Novas instal."),
                         accent = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.weight(1f),
                     )
@@ -2002,7 +2032,7 @@ private fun SuperAdminInstalledDevicesCard(
                 if (stats.byProvince.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Dispositivos por Província",
+                            text = tr("Dispositivos por Província"),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -2029,7 +2059,7 @@ private fun SuperAdminInstalledDevicesCard(
                 if (stats.byVersion.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Versões Instaladas",
+                            text = tr("Versões Instaladas"),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

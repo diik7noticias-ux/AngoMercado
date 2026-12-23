@@ -171,6 +171,13 @@ import com.example.data.ReactionEmojis
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedPostEntity
 import com.example.data.SponsorScope
+import com.example.i18n.AppI18n
+import com.example.i18n.AppLanguage
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trBadge
+import com.example.i18n.trDynamic
+import com.example.i18n.trFormat
 import com.example.ui.theme.LocalKonexaoThemeGradient
 import com.example.ui.theme.iosTabular
 import com.example.util.FormatUtils
@@ -495,7 +502,7 @@ private fun MainMediaSlot(
                 repository = repository,
                 thumbnailPath = thumbnailPath,
                 mimeType = "video/mp4",
-                displayFileName = contentDescription.ifBlank { "Vídeo Konexão" },
+                displayFileName = contentDescription.ifBlank { tr("Vídeo Konexão") },
                 fillContainerHeight = true,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -639,7 +646,7 @@ private fun KonexaoUnifiedMediaMosaic(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = att.fileName.ifBlank { "Ficheiro" },
+                            text = att.fileName.ifBlank { tr("Ficheiro") },
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -648,7 +655,7 @@ private fun KonexaoUnifiedMediaMosaic(
                         IconButton(onClick = { previewAttachment = null }) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
-                                contentDescription = "Fechar pré-visualização",
+                                contentDescription = tr("Fechar pré-visualização"),
                             )
                         }
                     }
@@ -690,13 +697,13 @@ private fun KonexaoUnifiedMediaMosaic(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Mais ficheiros (${overflowItems.size})",
+                            text = trFormat("Mais ficheiros (%d)", overflowItems.size),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         )
                         IconButton(onClick = { showOverflowDialog = false }) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
-                                contentDescription = "Fechar lista de ficheiros",
+                                contentDescription = tr("Fechar lista de ficheiros"),
                             )
                         }
                     }
@@ -729,7 +736,7 @@ private fun KonexaoUnifiedMediaMosaic(
                                         repository = repository,
                                         thumbnailPath = item.thumbnailPath,
                                         mimeType = "video/mp4",
-                                        displayFileName = contentDescription.ifBlank { "Vídeo Konexão" },
+                                        displayFileName = contentDescription.ifBlank { tr("Vídeo Konexão") },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
@@ -932,7 +939,7 @@ private fun LateralMosaicTile(
                 thumbPath = item.thumbnailPath,
                 repository = repository,
                 isVideo = true,
-                label = "Vídeo",
+                label = tr("Vídeo"),
                 remoteFallbackPathPrefix = remoteFallbackPathPrefix,
                 onClick = onClick,
                 modifier = modifier,
@@ -945,7 +952,7 @@ private fun LateralMosaicTile(
                         thumbPath = item.attachment.thumbnailUrl,
                         repository = repository,
                         isVideo = true,
-                        label = "Vídeo",
+                        label = tr("Vídeo"),
                         remoteFallbackPathPrefix = remoteFallbackPathPrefix,
                         onClick = onClick,
                         modifier = modifier,
@@ -965,7 +972,7 @@ private fun LateralMosaicTile(
                 SmartMediaType.AUDIO -> {
                     LateralIconBox(
                         icon = Icons.Outlined.AudioFile,
-                        label = "Áudio",
+                        label = tr("Áudio"),
                         onClick = onClick,
                         modifier = modifier,
                     )
@@ -973,7 +980,7 @@ private fun LateralMosaicTile(
                 else -> {
                     LateralIconBox(
                         icon = Icons.Outlined.Description,
-                        label = "Doc",
+                        label = tr("Doc"),
                         onClick = onClick,
                         modifier = modifier,
                     )
@@ -1112,6 +1119,7 @@ fun ProductSocialCard(
     onSponsorProduct: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val currentLanguage = LocalAppLanguage.current
     val clipboardManager = LocalClipboardManager.current
     val filenames = product.mediaFilenames()
     val parsedDescription = remember(product.description) {
@@ -1148,8 +1156,8 @@ fun ProductSocialCard(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Tens a certeza que queres eliminar?") },
-            text = { Text("Esta ação remove o anúncio \"${product.title}\" e os ficheiros associados.") },
+            title = { Text(tr("Tens a certeza que queres eliminar?")) },
+            text = { Text(trFormat("Esta ação remove o anúncio \"%s\" e os ficheiros associados.", product.title)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1158,12 +1166,12 @@ fun ProductSocialCard(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 ) {
-                    Text("Eliminar")
+                    Text(tr("Eliminar"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )
@@ -1262,7 +1270,7 @@ fun ProductSocialCard(
                         if (avatarFile != null) {
                             AsyncImage(
                                 model = ImageRequest.Builder(context).data(avatarFile).crossfade(false).build(),
-                                contentDescription = "Perfil de ${product.sellerName}",
+                                contentDescription = trFormat("Perfil de %s", product.sellerName),
                                 contentScale = ContentScale.Crop,
                                 alignment = Alignment.TopCenter,
                                 modifier = Modifier.fillMaxSize(),
@@ -1309,7 +1317,7 @@ fun ProductSocialCard(
                                 .clickable(onClick = onAuthorClick),
                         ) {
                             Text(
-                                text = product.sellerName.ifBlank { "Vendedor Konexão" },
+                                text = product.sellerName.ifBlank { tr("Vendedor Konexão") },
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -1318,7 +1326,7 @@ fun ProductSocialCard(
                             if (product.sellerVerified) {
                                 Icon(
                                     imageVector = Icons.Filled.Verified,
-                                    contentDescription = "Vendedor Verificado",
+                                    contentDescription = tr("Vendedor Verificado"),
                                     tint = Color(0xFF1E88E5),
                                     modifier = Modifier.size(15.dp),
                                 )
@@ -1326,7 +1334,7 @@ fun ProductSocialCard(
                         }
 
                         val isStore = product.isStoreAuthor()
-                        val tierLabel = if (isStore) "Loja Oficial" else "Membro"
+                        val tierLabel = if (isStore) tr("Loja Oficial") else tr("Membro")
                         val tierBg = if (isStore) {
                             Color(0xFFD97706).copy(alpha = 0.16f)
                         } else {
@@ -1356,9 +1364,9 @@ fun ProductSocialCard(
 
                     // Linha inferior: Localização à esquerda | ⚡ Flash no meio (se patrocinado) | Conexões à direita
                     val connLabel = if (product.authorConnectionsCount == 1) {
-                        "1 conexão"
+                        tr("1 conexão")
                     } else {
-                        "${product.authorConnectionsCount} conexões"
+                        trFormat("%d conexões", product.authorConnectionsCount)
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1399,7 +1407,7 @@ fun ProductSocialCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Bolt,
-                                    contentDescription = "Patrocinado",
+                                    contentDescription = tr("Patrocinado"),
                                     tint = sponsorAmber,
                                     modifier = Modifier
                                         .padding(horizontal = 5.dp, vertical = 2.dp)
@@ -1416,13 +1424,13 @@ fun ProductSocialCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Group,
-                                contentDescription = "Conexões do anunciante",
+                                contentDescription = tr("Conexões do anunciante"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(11.dp),
                             )
                             Text(
                                 text = when {
-                                    isOwner && isExpired -> "Expirado • $connLabel"
+                                    isOwner && isExpired -> "${tr("Expirado")} • $connLabel"
                                     isOwner -> "⏳ ${remainingHours}h • $connLabel"
                                     else -> connLabel
                                 },
@@ -1450,11 +1458,11 @@ fun ProductSocialCard(
 
             // 2. Mosaico de Fotos / Vídeo / Cartão SmartMedia no lugar da imagem principal
             val dayMinuteBucket = System.currentTimeMillis() / 60_000L
-            val formattedTime = remember(product.createdAt, dayMinuteBucket) {
-                FormatUtils.formatPublicationDateTime(product.createdAt)
+            val formattedTime = remember(product.createdAt, dayMinuteBucket, currentLanguage) {
+                FormatUtils.formatPublicationDateTime(product.createdAt, language = currentLanguage)
             }
-            val formattedPrice = remember(product.priceKwanza, product.priceOnRequest) {
-                FormatUtils.formatPrice(product.priceKwanza, product.priceOnRequest)
+            val formattedPrice = remember(product.priceKwanza, product.priceOnRequest, currentLanguage) {
+                FormatUtils.formatPrice(product.priceKwanza, product.priceOnRequest, language = currentLanguage)
             }
             val mainMediaOverlay: @Composable BoxScope.() -> Unit = {
                 // Hora da publicação na margem superior da imagem principal
@@ -1472,7 +1480,7 @@ fun ProductSocialCard(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Schedule,
-                            contentDescription = "Hora da publicação",
+                            contentDescription = tr("Hora da publicação"),
                             tint = Color.White,
                             modifier = Modifier.size(11.dp),
                         )
@@ -1522,7 +1530,7 @@ fun ProductSocialCard(
                                 color = Color(0xFF1F4E3D).copy(alpha = 0.92f),
                             ) {
                                 Text(
-                                    text = "Negociável",
+                                    text = tr("Negociável"),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 10.sp,
@@ -1537,7 +1545,7 @@ fun ProductSocialCard(
                                 color = Color(0xFF1F212B).copy(alpha = 0.88f),
                             ) {
                                 Text(
-                                    text = "Não negociável",
+                                    text = tr("Não negociável"),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 10.sp,
@@ -1589,7 +1597,7 @@ fun ProductSocialCard(
                                 color = Color(0xFF1F4E3D),
                             ) {
                                 Text(
-                                    text = "Negociável",
+                                    text = tr("Negociável"),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = Color(0xFFD1FAE5),
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -1601,7 +1609,7 @@ fun ProductSocialCard(
                                 color = MaterialTheme.colorScheme.surfaceVariant,
                             ) {
                                 Text(
-                                    text = "Não negociável",
+                                    text = tr("Não negociável"),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -1627,7 +1635,7 @@ fun ProductSocialCard(
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
                         Text(
-                            text = "Procura",
+                            text = tr("Procura"),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -1657,7 +1665,7 @@ fun ProductSocialCard(
                     ) {
                         Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Renovar anúncio por mais 48 horas")
+                        Text(tr("Renovar anúncio por mais 48 horas"))
                     }
                 }
             }
@@ -1669,9 +1677,9 @@ fun ProductSocialCard(
 
             // 4. Rodapé do Mercado: [👁] à esquerda | [Comentar/Comentários] [Contactar] no centro | [Reagir/Reações + total] à direita
             val commentButtonLabel = if (product.commentsCount > 0) {
-                "Comentários (${product.commentsCount})"
+                trFormat("Comentários (%d)", product.commentsCount)
             } else {
-                "Comentar"
+                tr("Comentar")
             }
             Row(
                 modifier = Modifier
@@ -1689,7 +1697,7 @@ fun ProductSocialCard(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Visibility,
-                        contentDescription = "Alcances desta publicação",
+                        contentDescription = tr("Alcances desta publicação"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(14.dp),
                     )
@@ -1751,7 +1759,7 @@ fun ProductSocialCard(
                         Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(12.dp))
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = "Contactar",
+                            text = tr("Contactar"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp,
@@ -1791,7 +1799,7 @@ fun ProductSocialCard(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.MoreVert,
-                            contentDescription = "Mais opções",
+                            contentDescription = tr("Mais opções"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(19.dp),
                         )
@@ -1811,7 +1819,7 @@ fun ProductSocialCard(
                         if (showManagementMenu && isOwner) {
                             if (onEditProduct != null) {
                                 DropdownMenuItem(
-                                    text = { Text("✏️ Editar") },
+                                    text = { Text("✏️ ${tr("Editar")}") },
                                     leadingIcon = {
                                         Icon(imageVector = Icons.Outlined.Edit, contentDescription = null)
                                     },
@@ -1824,7 +1832,7 @@ fun ProductSocialCard(
                             }
                             if (onDeleteProduct != null) {
                                 DropdownMenuItem(
-                                    text = { Text("🗑️ Eliminar", color = MaterialTheme.colorScheme.error) },
+                                    text = { Text("🗑️ ${tr("Eliminar")}", color = MaterialTheme.colorScheme.error) },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Outlined.DeleteOutline,
@@ -1841,7 +1849,7 @@ fun ProductSocialCard(
                             }
                             if (onSponsorProduct != null) {
                                 DropdownMenuItem(
-                                    text = { Text("⚡ Patrocinar") },
+                                    text = { Text("⚡ ${tr("Patrocinar")}") },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Filled.Bolt,
@@ -1857,7 +1865,7 @@ fun ProductSocialCard(
                                 )
                             }
                             DropdownMenuItem(
-                                text = { Text("🔗 Partilhar") },
+                                text = { Text("🔗 ${tr("Partilhar")}") },
                                 leadingIcon = {
                                     Icon(imageVector = Icons.Outlined.Share, contentDescription = null)
                                 },
@@ -1865,13 +1873,13 @@ fun ProductSocialCard(
                                     showMoreMenu = false
                                     val shareUrl = ShareHelper.buildPostShareUrl(currentInviteCode, product.id, isProduct = true)
                                     clipboardManager.setText(AnnotatedString(shareUrl))
-                                    Toast.makeText(context, "Link copiado! A partilhar...", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, AppI18n.get("Link copiado! A partilhar...", currentLanguage), Toast.LENGTH_SHORT).show()
                                     ShareHelper.sharePostLink(context, product.title, shareUrl)
                                 },
                                 modifier = Modifier.testTag("share_product_${product.id}"),
                             )
                             DropdownMenuItem(
-                                text = { Text("📊 Estatísticas") },
+                                text = { Text("📊 ${tr("Estatísticas")}") },
                                 leadingIcon = {
                                     Icon(imageVector = Icons.Outlined.BarChart, contentDescription = null)
                                 },
@@ -1884,7 +1892,7 @@ fun ProductSocialCard(
                         } else {
                             DropdownMenuItem(
                                 text = {
-                                    Text(if (isSaved) "Remover dos guardados" else "Guardar")
+                                    Text(if (isSaved) tr("Remover dos guardados") else tr("Guardar"))
                                 },
                                 leadingIcon = {
                                     Icon(
@@ -1900,7 +1908,7 @@ fun ProductSocialCard(
                                 modifier = Modifier.testTag("save_product_${product.id}"),
                             )
                             DropdownMenuItem(
-                                text = { Text("🔗 Partilhar") },
+                                text = { Text("🔗 ${tr("Partilhar")}") },
                                 leadingIcon = {
                                     Icon(imageVector = Icons.Outlined.Share, contentDescription = null)
                                 },
@@ -1908,7 +1916,7 @@ fun ProductSocialCard(
                                     showMoreMenu = false
                                     val shareUrl = ShareHelper.buildPostShareUrl(currentInviteCode, product.id, isProduct = true)
                                     clipboardManager.setText(AnnotatedString(shareUrl))
-                                    Toast.makeText(context, "Link copiado! A partilhar...", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, AppI18n.get("Link copiado! A partilhar...", currentLanguage), Toast.LENGTH_SHORT).show()
                                     ShareHelper.sharePostLink(context, product.title, shareUrl)
                                 },
                                 modifier = Modifier.testTag("share_product_${product.id}"),
@@ -1916,7 +1924,7 @@ fun ProductSocialCard(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "Denunciar",
+                                        text = tr("Denunciar"),
                                         color = MaterialTheme.colorScheme.error,
                                     )
                                 },
@@ -1969,6 +1977,7 @@ fun UnifiedSocialCard(
     onSponsorPost: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val currentLanguage = LocalAppLanguage.current
     val clipboardManager = LocalClipboardManager.current
     val filenames = post.mediaFilenames()
     val parsedDescription = remember(post.description) {
@@ -2003,8 +2012,8 @@ fun UnifiedSocialCard(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Tens a certeza que queres eliminar?") },
-            text = { Text("Esta ação remove esta publicação e os ficheiros associados.") },
+            title = { Text(tr("Tens a certeza que queres eliminar?")) },
+            text = { Text(tr("Esta ação remove esta publicação e os ficheiros associados.")) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -2013,12 +2022,12 @@ fun UnifiedSocialCard(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 ) {
-                    Text("Eliminar")
+                    Text(tr("Eliminar"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )
@@ -2127,7 +2136,7 @@ fun UnifiedSocialCard(
                         if (avatarFile != null) {
                             AsyncImage(
                                 model = ImageRequest.Builder(context).data(avatarFile).crossfade(false).build(),
-                                contentDescription = "Perfil de ${post.authorName}",
+                                contentDescription = trFormat("Perfil de %s", post.authorName),
                                 contentScale = ContentScale.Crop,
                                 alignment = Alignment.TopCenter,
                                 modifier = Modifier.fillMaxSize(),
@@ -2165,11 +2174,11 @@ fun UnifiedSocialCard(
                     val isVerifiedOrCompany = isCompany || isStore || isVerified
 
                     val tierLabel = when {
-                        post.authorBadge.isNotBlank() -> post.authorBadge
-                        isCompany -> "Empresa"
-                        isStore -> "Loja Oficial"
-                        isVerified -> "Verificado"
-                        else -> "Básico"
+                        post.authorBadge.isNotBlank() -> trBadge(post.authorBadge)
+                        isCompany -> tr("Empresa")
+                        isStore -> tr("Loja Oficial")
+                        isVerified -> tr("Verificado")
+                        else -> tr("Básico")
                     }
 
                     // Linha superior: Nome + Verificado à esquerda | A enviar + Tipo de conta à direita
@@ -2196,7 +2205,7 @@ fun UnifiedSocialCard(
                             if (isVerifiedOrCompany) {
                                 Icon(
                                     imageVector = Icons.Filled.Verified,
-                                    contentDescription = "Verificado",
+                                    contentDescription = tr("Verificado"),
                                     tint = when {
                                         isCompany -> Color(0xFFD97706)
                                         isStore -> Color(0xFF059669)
@@ -2223,12 +2232,12 @@ fun UnifiedSocialCard(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Schedule,
-                                            contentDescription = "A enviar...",
+                                            contentDescription = tr("A enviar..."),
                                             tint = Color(0xFFD97706),
                                             modifier = Modifier.size(11.dp),
                                         )
                                         Text(
-                                            text = "A enviar...",
+                                            text = tr("A enviar..."),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 10.sp,
@@ -2243,7 +2252,7 @@ fun UnifiedSocialCard(
                                     color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
                                 ) {
                                     Text(
-                                        text = "Falhou",
+                                        text = tr("Falhou"),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 10.sp,
@@ -2321,7 +2330,7 @@ fun UnifiedSocialCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Bolt,
-                                    contentDescription = "Patrocinado",
+                                    contentDescription = tr("Patrocinado"),
                                     tint = sponsorAmber,
                                     modifier = Modifier
                                         .padding(horizontal = 5.dp, vertical = 2.dp)
@@ -2338,12 +2347,12 @@ fun UnifiedSocialCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Group,
-                                contentDescription = "Conexões do autor",
+                                contentDescription = tr("Conexões do autor"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(11.dp),
                             )
                             Text(
-                                text = if (post.authorConnectionsCount == 1) "1 conexão" else "${post.authorConnectionsCount} conexões",
+                                text = if (post.authorConnectionsCount == 1) tr("1 conexão") else trFormat("%d conexões", post.authorConnectionsCount),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -2367,8 +2376,8 @@ fun UnifiedSocialCard(
             }
 
             val postDayMinuteBucket = System.currentTimeMillis() / 60_000L
-            val postFormattedTime = remember(post.createdAt, postDayMinuteBucket) {
-                FormatUtils.formatPublicationDateTime(post.createdAt)
+            val postFormattedTime = remember(post.createdAt, postDayMinuteBucket, currentLanguage) {
+                FormatUtils.formatPublicationDateTime(post.createdAt, language = currentLanguage)
             }
             val postMainOverlay: @Composable BoxScope.() -> Unit = {
                 Surface(
@@ -2385,7 +2394,7 @@ fun UnifiedSocialCard(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Schedule,
-                            contentDescription = "Hora da publicação",
+                            contentDescription = tr("Hora da publicação"),
                             tint = Color.White,
                             modifier = Modifier.size(11.dp),
                         )
@@ -2469,9 +2478,9 @@ fun UnifiedSocialCard(
 
             // 4. Rodapé Comunidade/Mundo: [👁] à esquerda | [Comentar/Comentários] | [Reagir/Reações + total] à direita
             val commentButtonLabel = if (post.commentsCount > 0) {
-                "Comentários (${post.commentsCount})"
+                trFormat("Comentários (%d)", post.commentsCount)
             } else {
-                "Comentar"
+                tr("Comentar")
             }
             Row(
                 modifier = Modifier
@@ -2488,7 +2497,7 @@ fun UnifiedSocialCard(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Visibility,
-                        contentDescription = "Alcances desta publicação",
+                        contentDescription = tr("Alcances desta publicação"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(14.dp),
                     )
@@ -2555,7 +2564,7 @@ fun UnifiedSocialCard(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.MoreVert,
-                            contentDescription = "Mais opções",
+                            contentDescription = tr("Mais opções"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(19.dp),
                         )
@@ -2575,7 +2584,7 @@ fun UnifiedSocialCard(
                         if (showManagementMenu && isOwner) {
                             if (onEditPost != null) {
                                 DropdownMenuItem(
-                                    text = { Text("✏️ Editar") },
+                                    text = { Text("✏️ ${tr("Editar")}") },
                                     leadingIcon = {
                                         Icon(imageVector = Icons.Outlined.Edit, contentDescription = null)
                                     },
@@ -2588,7 +2597,7 @@ fun UnifiedSocialCard(
                             }
                             if (onDeletePost != null) {
                                 DropdownMenuItem(
-                                    text = { Text("🗑️ Eliminar", color = MaterialTheme.colorScheme.error) },
+                                    text = { Text("🗑️ ${tr("Eliminar")}", color = MaterialTheme.colorScheme.error) },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Outlined.DeleteOutline,
@@ -2605,7 +2614,7 @@ fun UnifiedSocialCard(
                             }
                             if (!post.isSeed && onSponsorPost != null) {
                                 DropdownMenuItem(
-                                    text = { Text("⚡ Patrocinar") },
+                                    text = { Text("⚡ ${tr("Patrocinar")}") },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Filled.Bolt,
@@ -2621,7 +2630,7 @@ fun UnifiedSocialCard(
                                 )
                             }
                             DropdownMenuItem(
-                                text = { Text("🔗 Partilhar") },
+                                text = { Text("🔗 ${tr("Partilhar")}") },
                                 leadingIcon = {
                                     Icon(imageVector = Icons.Outlined.Share, contentDescription = null)
                                 },
@@ -2629,7 +2638,7 @@ fun UnifiedSocialCard(
                                     showMoreMenu = false
                                     val shareUrl = ShareHelper.buildPostShareUrl(currentInviteCode, post.id)
                                     clipboardManager.setText(AnnotatedString(shareUrl))
-                                    Toast.makeText(context, "Link copiado! A partilhar...", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, AppI18n.get("Link copiado! A partilhar...", currentLanguage), Toast.LENGTH_SHORT).show()
                                     val parsedTitle = PublishAttachmentCodec.extract(post.description)
                                     val displayTitle = PublishAttachmentCodec.cleanTitleIfAutoAttachment(post.title, parsedTitle)
                                         .ifBlank { post.authorName }
@@ -2638,7 +2647,7 @@ fun UnifiedSocialCard(
                                 modifier = Modifier.testTag("social_share_${post.id}"),
                             )
                             DropdownMenuItem(
-                                text = { Text("📊 Estatísticas") },
+                                text = { Text("📊 ${tr("Estatísticas")}") },
                                 leadingIcon = {
                                     Icon(imageVector = Icons.Outlined.BarChart, contentDescription = null)
                                 },
@@ -2651,7 +2660,7 @@ fun UnifiedSocialCard(
                         } else {
                             DropdownMenuItem(
                                 text = {
-                                    Text(if (isSaved) "Remover dos guardados" else "Guardar")
+                                    Text(if (isSaved) tr("Remover dos guardados") else tr("Guardar"))
                                 },
                                 leadingIcon = {
                                     Icon(
@@ -2667,7 +2676,7 @@ fun UnifiedSocialCard(
                                 modifier = Modifier.testTag("social_save_${post.id}"),
                             )
                             DropdownMenuItem(
-                                text = { Text("🔗 Partilhar") },
+                                text = { Text("🔗 ${tr("Partilhar")}") },
                                 leadingIcon = {
                                     Icon(imageVector = Icons.Outlined.Share, contentDescription = null)
                                 },
@@ -2675,7 +2684,7 @@ fun UnifiedSocialCard(
                                     showMoreMenu = false
                                     val shareUrl = ShareHelper.buildPostShareUrl(currentInviteCode, post.id)
                                     clipboardManager.setText(AnnotatedString(shareUrl))
-                                    Toast.makeText(context, "Link copiado! A partilhar...", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, AppI18n.get("Link copiado! A partilhar...", currentLanguage), Toast.LENGTH_SHORT).show()
                                     val parsedTitle = PublishAttachmentCodec.extract(post.description)
                                     val displayTitle = PublishAttachmentCodec.cleanTitleIfAutoAttachment(post.title, parsedTitle)
                                         .ifBlank { post.authorName }
@@ -2686,7 +2695,7 @@ fun UnifiedSocialCard(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "Denunciar",
+                                        text = tr("Denunciar"),
                                         color = MaterialTheme.colorScheme.error,
                                     )
                                 },
@@ -2723,7 +2732,7 @@ private fun KonexaoCardReactionTrigger(
     var showEmojiPicker by remember { mutableStateOf(false) }
     var lastDismissMs by remember { mutableStateOf(0L) }
     val hasReacted = userReactionEmoji.isNotBlank()
-    val buttonLabel = if (hasReacted) "Reações" else "Reagir"
+    val buttonLabel = if (hasReacted) tr("Reações") else tr("Reagir")
     val density = LocalDensity.current
     val popupYOffset = with(density) { (-56).dp.roundToPx() }
 
@@ -3005,7 +3014,7 @@ fun AuthorProfileBottomSheet(
                     if (avatarFile != null) {
                         AsyncImage(
                             model = ImageRequest.Builder(context).data(avatarFile).crossfade(false).build(),
-                            contentDescription = "Foto de perfil de ${author.name}",
+                            contentDescription = trFormat("Foto de perfil de %s", author.name),
                             contentScale = ContentScale.Crop,
                             alignment = Alignment.TopCenter,
                             modifier = Modifier.fillMaxSize(),
@@ -3047,7 +3056,7 @@ fun AuthorProfileBottomSheet(
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
                         imageVector = Icons.Filled.Verified,
-                        contentDescription = "Conta Verificada",
+                        contentDescription = tr("Conta Verificada"),
                         tint = verifiedBlue,
                         modifier = Modifier.size(20.dp),
                     )
@@ -3063,7 +3072,7 @@ fun AuthorProfileBottomSheet(
                     .testTag("author_sheet_bio"),
             ) {
                 Text(
-                    text = effectiveBio.ifBlank { "Sem biografia definida." },
+                    text = effectiveBio.ifBlank { tr("Sem biografia definida.") },
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (effectiveBio.isBlank()) {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -3110,7 +3119,7 @@ fun AuthorProfileBottomSheet(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = effectiveContact.ifBlank { "Sem contacto" },
+                    text = effectiveContact.ifBlank { tr("Sem contacto") },
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 )
             }
@@ -3130,7 +3139,7 @@ fun AuthorProfileBottomSheet(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Estado civil: ${effectiveMaritalStatus.ifBlank { "Não informado" }}",
+                        text = "${tr("Estado civil:")} ${if (effectiveMaritalStatus.isBlank()) tr("Não informado") else tr(effectiveMaritalStatus)}",
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     )
                 }
@@ -3157,9 +3166,9 @@ fun AuthorProfileBottomSheet(
                             )
                             Text(
                                 text = if (isCommercialAuthor && effectiveNif.isNotBlank()) {
-                                    "Conta Verificada ✓ • NIF $effectiveNif"
+                                    trFormat("Conta Verificada ✓ • NIF %s", effectiveNif)
                                 } else {
-                                    "Conta Verificada ✓"
+                                    tr("Conta Verificada ✓")
                                 },
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = Color(0xFF0D47A1),
@@ -3186,7 +3195,7 @@ fun AuthorProfileBottomSheet(
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = "Verificação em análise",
+                                text = tr("Verificação em análise"),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = Color(0xFFE65100),
                             )
@@ -3213,9 +3222,9 @@ fun AuthorProfileBottomSheet(
                             )
                             Text(
                                 text = if (isCommercialAuthor && effectiveNif.isNotBlank()) {
-                                    "Conta não verificada • NIF $effectiveNif"
+                                    trFormat("Conta não verificada • NIF %s", effectiveNif)
                                 } else {
-                                    "Conta não verificada"
+                                    tr("Conta não verificada")
                                 },
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3245,7 +3254,7 @@ fun AuthorProfileBottomSheet(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold).iosTabular(),
                         )
                         Text(
-                            text = "Publicações",
+                            text = tr("Publicações"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -3266,7 +3275,7 @@ fun AuthorProfileBottomSheet(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold).iosTabular(),
                         )
                         Text(
-                            text = "Conexões",
+                            text = tr("Conexões"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -3287,7 +3296,7 @@ fun AuthorProfileBottomSheet(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold).iosTabular(),
                         )
                         Text(
-                            text = "Alcances",
+                            text = tr("Alcances"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -3308,7 +3317,7 @@ fun AuthorProfileBottomSheet(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold).iosTabular(),
                         )
                         Text(
-                            text = "Reações",
+                            text = tr("Reações"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -3326,7 +3335,7 @@ fun AuthorProfileBottomSheet(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = "Este é o teu perfil público visto por outros utilizadores.",
+                            text = tr("Este é o teu perfil público visto por outros utilizadores."),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             textAlign = TextAlign.Center,
@@ -3352,7 +3361,7 @@ fun AuthorProfileBottomSheet(
                                 modifier = Modifier.size(15.dp),
                             )
                             Text(
-                                text = "Conectado em Konexões",
+                                text = tr("Conectado em Konexões"),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = connectedGreen,
                             )
@@ -3373,7 +3382,7 @@ fun AuthorProfileBottomSheet(
                             Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (isCommercialAuthor) "Enviar mensagem à Empresa" else "Enviar mensagem",
+                                text = if (isCommercialAuthor) tr("Enviar mensagem à Empresa") else tr("Enviar mensagem"),
                                 fontWeight = FontWeight.Bold,
                             )
                         }
@@ -3399,7 +3408,7 @@ fun AuthorProfileBottomSheet(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Desconectar")
+                        Text(tr("Desconectar"))
                     }
                 }
 
@@ -3417,7 +3426,7 @@ fun AuthorProfileBottomSheet(
                         ) {
                             Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Enviar mensagem à Empresa", fontWeight = FontWeight.Bold)
+                            Text(tr("Enviar mensagem à Empresa"), fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -3435,7 +3444,7 @@ fun AuthorProfileBottomSheet(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Solicitação de conexão enviada", fontWeight = FontWeight.Bold)
+                        Text(tr("Solicitação de conexão enviada"), fontWeight = FontWeight.Bold)
                     }
 
                     if (author.onCancelRequest != null) {
@@ -3446,7 +3455,7 @@ fun AuthorProfileBottomSheet(
                             },
                             modifier = Modifier.testTag("author_sheet_cancel_request_button"),
                         ) {
-                            Text("Cancelar pedido")
+                            Text(tr("Cancelar pedido"))
                         }
                     }
                 }
@@ -3465,7 +3474,7 @@ fun AuthorProfileBottomSheet(
                         ) {
                             Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Enviar mensagem à Empresa", fontWeight = FontWeight.Bold)
+                            Text(tr("Enviar mensagem à Empresa"), fontWeight = FontWeight.Bold)
                         }
                     }
                     Surface(
@@ -3474,7 +3483,7 @@ fun AuthorProfileBottomSheet(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = "${author.name} enviou-te uma solicitação de conexão.",
+                            text = trFormat("%s enviou-te uma solicitação de conexão.", author.name),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -3492,7 +3501,7 @@ fun AuthorProfileBottomSheet(
                     ) {
                         Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Aceitar Conexão", fontWeight = FontWeight.Bold)
+                        Text(tr("Aceitar Conexão"), fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -3510,7 +3519,7 @@ fun AuthorProfileBottomSheet(
                         ) {
                             Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Enviar mensagem à Empresa", fontWeight = FontWeight.Bold)
+                            Text(tr("Enviar mensagem à Empresa"), fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -3534,7 +3543,7 @@ fun AuthorProfileBottomSheet(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Conectar", fontWeight = FontWeight.Bold)
+                            Text(tr("Conectar"), fontWeight = FontWeight.Bold)
                         }
                     } else {
                         Button(
@@ -3557,7 +3566,7 @@ fun AuthorProfileBottomSheet(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Conectar",
+                                text = tr("Conectar"),
                                 fontWeight = FontWeight.Bold,
                             )
                         }
@@ -3607,7 +3616,7 @@ fun FullScreenImageViewer(
                     if (modelData != null) {
                         AsyncImage(
                             model = ImageRequest.Builder(context).data(modelData).crossfade(false).build(),
-                            contentDescription = "Imagem em tela cheia",
+                            contentDescription = tr("Imagem em tela cheia"),
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -3638,13 +3647,13 @@ fun FullScreenImageViewer(
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .background(Color.Black.copy(alpha = 0.6f), CircleShape)
                         .testTag("fullscreen_image_close"),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "Fechar",
+                        contentDescription = tr("Fechar"),
                         tint = Color.White,
                     )
                 }
@@ -3721,21 +3730,24 @@ private fun PublicationOptionsDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val currentLanguage = LocalAppLanguage.current
     val clipboardManager = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val detectedLangCode = remember(title, text) { detectPublicationLanguage("$title $text") }
-    val detectedLangLabel = remember(detectedLangCode) {
+    val detectedLangPtName = remember(detectedLangCode) {
         when (detectedLangCode) {
             "fr" -> "Francês"
             "en" -> "Inglês"
             else -> "Português"
         }
     }
+    val detectedLangLabel = tr(detectedLangPtName)
     val targetOptions = remember(detectedLangCode) { targetTranslationLanguages(detectedLangCode) }
     var translatedTitle by remember { mutableStateOf<String?>(null) }
     var translatedText by remember { mutableStateOf<String?>(null) }
-    var translatedLangLabel by remember { mutableStateOf<String?>(null) }
+    var translatedLangPtName by remember { mutableStateOf<String?>(null) }
+    var translatedLangCode by remember { mutableStateOf<String?>(null) }
     var showLanguagePicker by remember { mutableStateOf(false) }
     var isTranslating by remember { mutableStateOf(false) }
     var translationError by remember { mutableStateOf<String?>(null) }
@@ -3747,7 +3759,7 @@ private fun PublicationOptionsDialog(
     fun requestTranslation(option: TranslationLanguageOption) {
         val repo = repository
         if (repo == null) {
-            translationError = "Serviço de tradução indisponível neste ecrã."
+            translationError = AppI18n.get("Serviço de tradução indisponível neste ecrã.", currentLanguage)
             return
         }
         isTranslating = true
@@ -3763,7 +3775,8 @@ private fun PublicationOptionsDialog(
             res.onSuccess { (tTitle, tBody) ->
                 translatedTitle = tTitle.takeIf { it.isNotBlank() }
                 translatedText = tBody.ifBlank { text }
-                translatedLangLabel = option.label
+                translatedLangPtName = option.label
+                translatedLangCode = option.code
                 translationError = null
             }.onFailure { err ->
                 val rawMsg = err.message.orEmpty()
@@ -3772,9 +3785,9 @@ private fun PublicationOptionsDialog(
                         rawMsg.contains("Unable to resolve host", ignoreCase = true) ||
                         rawMsg.contains("timeout", ignoreCase = true) ||
                         rawMsg.contains("supabase.co", ignoreCase = true) ->
-                        "Sem ligação ao servidor de tradução. Verifique a sua internet e tente novamente."
-                    rawMsg.isNotBlank() -> rawMsg
-                    else -> "Não foi possível traduzir agora."
+                        AppI18n.get("Sem ligação ao servidor de tradução. Verifique a sua internet e tente novamente.", currentLanguage)
+                    rawMsg.isNotBlank() -> AppI18n.translateDynamic(rawMsg, currentLanguage)
+                    else -> AppI18n.get("Não foi possível traduzir agora.", currentLanguage)
                 }
             }
         }
@@ -3786,7 +3799,21 @@ private fun PublicationOptionsDialog(
         return listOf(spokenTitle, spokenBody)
             .filter { it.isNotBlank() }
             .joinToString(". ")
-            .replace("📌 Fonte:", "Fonte:")
+            .replace("📌 Fonte:", "${AppI18n.get("Fonte", currentLanguage)}:")
+    }
+
+    fun applyTtsLanguage(engine: TextToSpeech, langCode: String) {
+        val locales = when (langCode) {
+            "fr" -> listOf(Locale.FRENCH, Locale.FRANCE, AppLanguage.localeFor(currentLanguage), Locale.getDefault())
+            "en" -> listOf(Locale.ENGLISH, Locale.US, Locale.UK, AppLanguage.localeFor(currentLanguage), Locale.getDefault())
+            else -> listOf(Locale("pt", "AO"), Locale("pt", "PT"), Locale("pt", "BR"), Locale.getDefault())
+        }
+        for (loc in locales) {
+            val res = engine.setLanguage(loc)
+            if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                break
+            }
+        }
     }
 
     val ttsInstance = remember(context) {
@@ -3795,18 +3822,7 @@ private fun PublicationOptionsDialog(
             mainHandler.post {
                 if (status == TextToSpeech.SUCCESS) {
                     val engineObj = engineRef ?: return@post
-                    val locales = listOf(
-                        Locale("pt", "AO"),
-                        Locale("pt", "PT"),
-                        Locale("pt", "BR"),
-                        Locale.getDefault(),
-                    )
-                    for (loc in locales) {
-                        val res = engineObj.setLanguage(loc)
-                        if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
-                            break
-                        }
-                    }
+                    applyTtsLanguage(engineObj, translatedLangCode ?: detectedLangCode)
                     engineObj.setOnUtteranceProgressListener(
                         object : UtteranceProgressListener() {
                             override fun onStart(utteranceId: String?) {
@@ -3866,22 +3882,23 @@ private fun PublicationOptionsDialog(
 
     fun speakPublication() {
         if (ttsInitFailed) {
-            Toast.makeText(context, "Leitor de áudio não disponível neste aparelho.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, AppI18n.get("Leitor de áudio não disponível neste aparelho.", currentLanguage), Toast.LENGTH_SHORT).show()
             return
         }
         if (!ttsReady) {
             pendingSpeak = true
-            Toast.makeText(context, "A iniciar leitor de áudio...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, AppI18n.get("A iniciar leitor de áudio...", currentLanguage), Toast.LENGTH_SHORT).show()
             return
         }
         val fullSpeech = currentSpeechText()
         if (fullSpeech.isBlank()) return
 
+        applyTtsLanguage(ttsInstance, translatedLangCode ?: detectedLangCode)
         val utteranceId = "konexao_tts_${SystemClock.uptimeMillis()}"
         val res = ttsInstance.speak(fullSpeech, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
         if (res == TextToSpeech.ERROR) {
             isSpeaking = false
-            Toast.makeText(context, "Não foi possível reproduzir o áudio neste aparelho.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, AppI18n.get("Não foi possível reproduzir o áudio neste aparelho.", currentLanguage), Toast.LENGTH_SHORT).show()
         } else {
             isSpeaking = true
         }
@@ -3892,7 +3909,7 @@ private fun PublicationOptionsDialog(
             stopAudio()
             onDismiss()
         },
-        title = { Text("Opções da Publicação") },
+        title = { Text(tr("Opções da Publicação")) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -3915,10 +3932,10 @@ private fun PublicationOptionsDialog(
                 }
                 if (translatedText != null) {
                     Text(
-                        text = if (!translatedLangLabel.isNullOrBlank()) {
-                            "Traduzido de $detectedLangLabel para $translatedLangLabel"
+                        text = if (!translatedLangPtName.isNullOrBlank()) {
+                            trFormat("Traduzido de %s para %s", detectedLangLabel, tr(translatedLangPtName!!))
                         } else {
-                            "Traduzido automaticamente via Konexão IA"
+                            tr("Traduzido automaticamente via Konexão IA")
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
@@ -3935,7 +3952,7 @@ private fun PublicationOptionsDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "Idioma detetado: $detectedLangLabel. Traduzir para:",
+                                text = trFormat("Idioma detetado: %s. Traduzir para:", detectedLangLabel),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -3954,7 +3971,7 @@ private fun PublicationOptionsDialog(
                                             .testTag("post_options_translate_${opt.code}"),
                                     ) {
                                         Text(
-                                            text = opt.label,
+                                            text = tr(opt.label),
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                             maxLines = 1,
                                         )
@@ -3989,7 +4006,7 @@ private fun PublicationOptionsDialog(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (isSpeaking) "Parar áudio" else "Ouvir áudio")
+                        Text(if (isSpeaking) tr("Parar áudio") else tr("Ouvir áudio"))
                     }
                     TextButton(
                         enabled = !isTranslating,
@@ -3997,7 +4014,8 @@ private fun PublicationOptionsDialog(
                             if (translatedText != null) {
                                 translatedTitle = null
                                 translatedText = null
-                                translatedLangLabel = null
+                                translatedLangPtName = null
+                                translatedLangCode = null
                                 showLanguagePicker = false
                                 translationError = null
                             } else {
@@ -4013,9 +4031,9 @@ private fun PublicationOptionsDialog(
                                 strokeWidth = 2.dp,
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("A traduzir...")
+                            Text(tr("A traduzir..."))
                         } else {
-                            Text(if (translatedText == null) "Traduzir" else "Original")
+                            Text(if (translatedText == null) tr("Traduzir") else tr("Original"))
                         }
                     }
                     TextButton(
@@ -4024,13 +4042,13 @@ private fun PublicationOptionsDialog(
                                 .filter { it.isNotBlank() }
                                 .joinToString("\n\n")
                             clipboardManager.setText(AnnotatedString(toCopy))
-                            Toast.makeText(context, "Texto copiado para a área de transferência!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, AppI18n.get("Texto copiado para a área de transferência!", currentLanguage), Toast.LENGTH_SHORT).show()
                             stopAudio()
                             onDismiss()
                         },
                         modifier = Modifier.testTag("post_options_copy"),
                     ) {
-                        Text("Copiar")
+                        Text(tr("Copiar"))
                     }
                     TextButton(
                         onClick = {
@@ -4039,7 +4057,7 @@ private fun PublicationOptionsDialog(
                         },
                         modifier = Modifier.testTag("post_options_close"),
                     ) {
-                        Text("Fechar")
+                        Text(tr("Fechar"))
                     }
                 }
             }
@@ -4061,8 +4079,9 @@ fun LinkifiedText(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val currentLanguage = LocalAppLanguage.current
     val uriHandler = LocalUriHandler.current
-    val annotated = remember(text, linkColor) {
+    val annotated = remember(text, linkColor, currentLanguage) {
         buildAnnotatedString {
             append(text)
             CLICKABLE_URL_REGEX.findAll(text).forEach { match ->
@@ -4085,7 +4104,7 @@ fun LinkifiedText(
                             linkInteractionListener = LinkInteractionListener { link ->
                                 val target = (link as? LinkAnnotation.Url)?.url ?: cleanUrl
                                 runCatching { uriHandler.openUri(target) }.onFailure {
-                                    Toast.makeText(context, "Não foi possível abrir o link.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, AppI18n.get("Não foi possível abrir o link.", currentLanguage), Toast.LENGTH_SHORT).show()
                                 }
                             },
                         ),
@@ -4202,7 +4221,7 @@ fun ExpandableTextWithCopyTranslate(
                     )
                     if (cleanText.length > 70 || cleanText.lines().size > 2) {
                         Text(
-                            text = if (isExpanded) "Ver menos ▲" else "Ver mais ▼",
+                            text = if (isExpanded) tr("Ver menos ▲") else tr("Ver mais ▼"),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = linkColor,
                             modifier = Modifier
@@ -4261,7 +4280,7 @@ fun KonexaoEditProductDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Editar Publicação") },
+        title = { Text(tr("Editar Publicação")) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -4270,7 +4289,7 @@ fun KonexaoEditProductDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Título") },
+                    label = { Text(tr("Título")) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth().testTag("edit_product_title_input"),
@@ -4279,7 +4298,7 @@ fun KonexaoEditProductDialog(
                     OutlinedTextField(
                         value = priceText,
                         onValueChange = { input -> priceText = input.filter { it.isDigit() }.take(12) },
-                        label = { Text("Preço (Kz)") },
+                        label = { Text(tr("Preço (Kz)")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth().testTag("edit_product_price_input"),
@@ -4290,19 +4309,19 @@ fun KonexaoEditProductDialog(
                     modifier = Modifier.fillMaxWidth().clickable { priceOnRequest = !priceOnRequest },
                 ) {
                     Checkbox(checked = priceOnRequest, onCheckedChange = { priceOnRequest = it })
-                    Text("Preço sob consulta")
+                    Text(tr("Preço sob consulta"))
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().clickable { isNegotiable = !isNegotiable },
                 ) {
                     Checkbox(checked = isNegotiable, onCheckedChange = { isNegotiable = it })
-                    Text("Negociável")
+                    Text(tr("Negociável"))
                 }
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Descrição") },
+                    label = { Text(tr("Descrição")) },
                     minLines = 3,
                     maxLines = 6,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -4319,12 +4338,12 @@ fun KonexaoEditProductDialog(
                 enabled = title.trim().isNotBlank(),
                 modifier = Modifier.testTag("edit_product_save_button"),
             ) {
-                Text("Guardar")
+                Text(tr("Guardar"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(tr("Cancelar"))
             }
         },
     )
@@ -4352,7 +4371,7 @@ fun KonexaoEditSocialPostDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Editar Publicação") },
+        title = { Text(tr("Editar Publicação")) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -4361,7 +4380,7 @@ fun KonexaoEditSocialPostDialog(
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Texto livre da publicação") },
+                    label = { Text(tr("Texto livre da publicação")) },
                     minLines = 4,
                     maxLines = 8,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -4375,12 +4394,12 @@ fun KonexaoEditSocialPostDialog(
                 enabled = description.trim().isNotBlank() || parsed.attachments.isNotEmpty(),
                 modifier = Modifier.testTag("edit_social_save_button"),
             ) {
-                Text("Guardar")
+                Text(tr("Guardar"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(tr("Cancelar"))
             }
         },
     )
@@ -4404,6 +4423,7 @@ fun KonexaoBoostSponsorDialog(
     ) -> Unit,
 ) {
     val context = LocalContext.current
+    val currentLanguage = LocalAppLanguage.current
     var selectedScope by remember(target.id) { mutableStateOf(SponsorScope.LOCAL) }
     var selectedDays by remember(target.id) { mutableIntStateOf(1) }
     var isBoosting by remember(target.id) { mutableStateOf(false) }
@@ -4420,21 +4440,21 @@ fun KonexaoBoostSponsorDialog(
                 tint = MaterialTheme.colorScheme.secondary,
             )
         },
-        title = { Text("Patrocinar Publicação") },
+        title = { Text(tr("Patrocinar Publicação")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = target.title.ifBlank { "Publicação Konexão" },
+                    text = target.title.ifBlank { tr("Publicação Konexão") },
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text("Alcance:", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                Text(tr("Alcance:"), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = selectedScope == SponsorScope.LOCAL,
                         onClick = { selectedScope = SponsorScope.LOCAL },
-                        label = { Text("Local (desde 50 DT)") },
+                        label = { Text(tr("Local (desde 50 DT)")) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         ),
@@ -4442,20 +4462,28 @@ fun KonexaoBoostSponsorDialog(
                     FilterChip(
                         selected = selectedScope == SponsorScope.NATIONAL,
                         onClick = { selectedScope = SponsorScope.NATIONAL },
-                        label = { Text("Todo Angola (desde 100 DT)") },
+                        label = { Text(tr("Todo Angola (desde 100 DT)")) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         ),
                     )
                 }
-                Text("Duração:", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                Text(tr("Duração:"), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(1, 3, 7).forEach { days ->
                         val dCost = ProductRepository.boostCostForScopeAndDays(selectedScope, days)
                         FilterChip(
                             selected = selectedDays == days,
                             onClick = { selectedDays = days },
-                            label = { Text("${days}d • ${FormatUtils.formatDt(dCost)}") },
+                            label = {
+                                Text(
+                                    if (days == 1) {
+                                        trFormat("%d dia • %s", days, FormatUtils.formatDt(dCost))
+                                    } else {
+                                        trFormat("%d dias • %s", days, FormatUtils.formatDt(dCost))
+                                    },
+                                )
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                             ),
@@ -4464,16 +4492,16 @@ fun KonexaoBoostSponsorDialog(
                 }
                 HorizontalDivider()
                 Text(
-                    text = "Saldo atual: ${FormatUtils.formatDt(walletBalanceKz)} • Custo: ${FormatUtils.formatDt(cost)}",
+                    text = trFormat("Saldo atual: %s • Custo: %s", FormatUtils.formatDt(walletBalanceKz), FormatUtils.formatDt(cost)),
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                     color = if (hasEnough) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                 )
                 if (!hasEnough) {
                     Text(
                         text = when {
-                            !isStoreAccount -> "Saldo insuficiente. Receba DT no seu Nº de Conta ou convide amigos (+100 DT)."
-                            !isVerifiedAccount -> "Saldo insuficiente. Verifique o BI da sua loja para receber +300 DT e carregar."
-                            else -> "Saldo insuficiente. Carregue a sua carteira para patrocinar."
+                            !isStoreAccount -> tr("Saldo insuficiente. Receba DT no seu Nº de Conta ou convide amigos (+100 DT).")
+                            !isVerifiedAccount -> tr("Saldo insuficiente. Verifique o BI da sua loja para receber +300 DT e carregar.")
+                            else -> tr("Saldo insuficiente. Carregue a sua carteira para patrocinar.")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
@@ -4490,15 +4518,17 @@ fun KonexaoBoostSponsorDialog(
                             isBoosting = false
                             res.onSuccess {
                                 onDismiss()
-                                Toast.makeText(context, "Publicação patrocinada!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, AppI18n.get("Publicação patrocinada!", currentLanguage), Toast.LENGTH_SHORT).show()
                             }.onFailure { err ->
-                                Toast.makeText(context, err.message ?: "Erro ao patrocinar.", Toast.LENGTH_LONG).show()
+                                val msg = err.message?.let { AppI18n.translateDynamic(it, currentLanguage) }
+                                    ?: AppI18n.get("Erro ao patrocinar.", currentLanguage)
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                             }
                         }
                     },
                     enabled = !isBoosting,
                 ) {
-                    Text(if (isBoosting) "A aplicar..." else "Confirmar (-${FormatUtils.formatDt(cost)})")
+                    Text(if (isBoosting) tr("A aplicar...") else trFormat("Confirmar (-%s)", FormatUtils.formatDt(cost)))
                 }
             } else {
                 Button(
@@ -4509,9 +4539,9 @@ fun KonexaoBoostSponsorDialog(
                 ) {
                     Text(
                         when {
-                            !isStoreAccount -> "Abrir Carteira"
-                            !isVerifiedAccount -> "Verificar BI / Carteira"
-                            else -> "Carregar a Carteira"
+                            !isStoreAccount -> tr("Abrir Carteira")
+                            !isVerifiedAccount -> tr("Verificar BI / Carteira")
+                            else -> tr("Carregar a Carteira")
                         },
                     )
                 }
@@ -4519,7 +4549,7 @@ fun KonexaoBoostSponsorDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isBoosting) {
-                Text("Cancelar")
+                Text(tr("Cancelar"))
             }
         },
     )

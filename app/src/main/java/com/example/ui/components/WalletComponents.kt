@@ -110,6 +110,11 @@ import com.example.data.SocialFeedPostEntity
 import com.example.data.SponsorScope
 import com.example.data.WalletTransactionEntity
 import com.example.data.WalletTxType
+import com.example.i18n.AppI18n
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trDynamic
+import com.example.i18n.trFormat
 import com.example.ui.theme.LocalKonexaoThemeGradient
 import com.example.ui.theme.iosMono
 import com.example.ui.theme.iosTabular
@@ -142,13 +147,13 @@ fun WalletPendingAnalysisBanner(
             CircularProgressIndicator(strokeWidth = 2.5.dp, color = amber, modifier = Modifier.size(22.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = if (pendingCount == 1) "Comprovativo em análise" else "$pendingCount comprovativos em análise",
+                    text = if (pendingCount == 1) tr("Comprovativo em análise") else trFormat("%d comprovativos em análise", pendingCount),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = amber,
                 )
-                val refDetail = latestReceipt?.transactionRef?.takeIf { it.isNotBlank() }?.let { "Op. $it • " } ?: ""
+                val refDetail = latestReceipt?.transactionRef?.takeIf { it.isNotBlank() }?.let { trFormat("Op. %s • ", it) } ?: ""
                 Text(
-                    text = "${refDetail}O saldo em DT será atualizado automaticamente após confirmação.",
+                    text = refDetail + tr("O saldo em DT será atualizado automaticamente após confirmação."),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -215,17 +220,24 @@ fun WalletTopUpSection(
                     ) {
                         Icon(Icons.Outlined.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            text = if (!isStore) "Carregamento exclusivo para Lojas" else "Verificação de BI necessária",
+                            text = if (!isStore) tr("Carregamento exclusivo para Lojas") else tr("Verificação de BI necessária"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
                     }
                     Text(
                         text = if (!isStore) {
-                            "Contas Pessoa (Membro) não carregam via comprovativo bancário. Pode receber DT no seu Nº de Conta (${profile.accountNumber.ifBlank { profile.deviceId }}) ou ganhar +${ProductRepository.REFERRAL_BONUS_DT} DT convidando amigos."
+                            trFormat(
+                                "Contas Pessoa (Membro) não carregam via comprovativo bancário. Pode receber DT no seu Nº de Conta (%s) ou ganhar +%d DT convidando amigos.",
+                                profile.accountNumber.ifBlank { profile.deviceId },
+                                ProductRepository.REFERRAL_BONUS_DT,
+                            )
                         } else if (profile.biStatus == BiVerificationStatus.PENDING) {
-                            "O seu BI está em análise. Assim que for aprovado, o carregamento por comprovativo e transferências P2P ficarão disponíveis automaticamente."
+                            tr("O seu BI está em análise. Assim que for aprovado, o carregamento por comprovativo e transferências P2P ficarão disponíveis automaticamente.")
                         } else {
-                            "Apenas Lojas/Empresas com BI verificado podem carregar a carteira por comprovativo bancário. Verifique o seu BI para desbloquear e ganhar +${ProductRepository.VERIFIED_WELCOME_BONUS_DT} DT."
+                            trFormat(
+                                "Apenas Lojas/Empresas com BI verificado podem carregar a carteira por comprovativo bancário. Verifique o seu BI para desbloquear e ganhar +%d DT.",
+                                ProductRepository.VERIFIED_WELCOME_BONUS_DT,
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -240,7 +252,7 @@ fun WalletTopUpSection(
                         ) {
                             Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Verificar BI (+300 DT Bónus)")
+                            Text(tr("Verificar BI (+300 DT Bónus)"))
                         }
                     }
                 }
@@ -262,10 +274,10 @@ fun WalletTopUpSection(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "1. Dados para transferência (1 Kz = 1 DT • mín. ${ProductRepository.MIN_TOPUP_DT} DT)",
+                    text = trFormat("1. Dados para transferência (1 Kz = 1 DT • mín. %d DT)", ProductRepository.MIN_TOPUP_DT),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 )
-                Text("Titular: $beneficiaryVal", style = MaterialTheme.typography.bodySmall)
+                Text(trFormat("Titular: %s", beneficiaryVal), style = MaterialTheme.typography.bodySmall)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -273,23 +285,23 @@ fun WalletTopUpSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Express: $expressVal",
+                        text = trFormat("Express: %s", expressVal),
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedButton(
                         onClick = {
                             clipboardManager.setText(AnnotatedString(expressVal))
-                            Toast.makeText(context, "Número Express copiado!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, AppI18n.get("Número Express copiado!"), Toast.LENGTH_SHORT).show()
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("topup_copy_express_button"),
                     ) {
-                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Copiar Express", modifier = Modifier.size(15.dp))
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = tr("Copiar Express"), modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Copiar", style = MaterialTheme.typography.labelMedium)
+                        Text(tr("Copiar"), style = MaterialTheme.typography.labelMedium)
                     }
                 }
 
@@ -299,23 +311,23 @@ fun WalletTopUpSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "IBAN: $ibanVal",
+                        text = trFormat("IBAN: %s", ibanVal),
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedButton(
                         onClick = {
                             clipboardManager.setText(AnnotatedString(ibanVal))
-                            Toast.makeText(context, "IBAN copiado!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, AppI18n.get("IBAN copiado!"), Toast.LENGTH_SHORT).show()
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("topup_copy_iban_button"),
                     ) {
-                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Copiar IBAN", modifier = Modifier.size(15.dp))
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = tr("Copiar IBAN"), modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Copiar", style = MaterialTheme.typography.labelMedium)
+                        Text(tr("Copiar"), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -343,7 +355,7 @@ fun WalletTopUpSection(
                 if (receiptUri != null) {
                     AsyncImage(
                         model = ImageRequest.Builder(context).data(receiptUri).crossfade(true).build(),
-                        contentDescription = "Pré-visualização do comprovativo selecionado",
+                        contentDescription = tr("Pré-visualização do comprovativo selecionado"),
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .height(190.dp)
@@ -356,7 +368,7 @@ fun WalletTopUpSection(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Comprovativo selecionado ✓",
+                            text = tr("Comprovativo selecionado ✓"),
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                             color = Color(0xFF2E7D32),
                         )
@@ -364,10 +376,10 @@ fun WalletTopUpSection(
                             TextButton(onClick = {
                                 pickReceiptLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             }) {
-                                Text("Alterar")
+                                Text(tr("Alterar"))
                             }
                             TextButton(onClick = { receiptUri = null }) {
-                                Text("Remover")
+                                Text(tr("Remover"))
                             }
                         }
                     }
@@ -379,7 +391,7 @@ fun WalletTopUpSection(
                         modifier = Modifier.size(28.dp),
                     )
                     Text(
-                        text = "2. Toque aqui para escolher a imagem do comprovativo",
+                        text = tr("2. Toque aqui para escolher a imagem do comprovativo"),
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     )
                 }
@@ -390,7 +402,7 @@ fun WalletTopUpSection(
             onClick = {
                 val uri = receiptUri ?: return@Button
                 if (onSubmitWalletTopUp == null) {
-                    Toast.makeText(context, "Função de carregamento indisponível.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, AppI18n.get("Função de carregamento indisponível."), Toast.LENGTH_SHORT).show()
                     return@Button
                 }
                 isSubmitting = true
@@ -398,9 +410,13 @@ fun WalletTopUpSection(
                     isSubmitting = false
                     res.onSuccess {
                         receiptUri = null
-                        Toast.makeText(context, "Comprovativo enviado para análise!", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, AppI18n.get("Comprovativo enviado para análise!"), Toast.LENGTH_LONG).show()
                     }.onFailure { err ->
-                        Toast.makeText(context, err.message ?: "Erro ao enviar comprovativo.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            context,
+                            err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao enviar comprovativo."),
+                            Toast.LENGTH_LONG,
+                        ).show()
                     }
                 }
             },
@@ -410,7 +426,7 @@ fun WalletTopUpSection(
                 .minimumInteractiveComponentSize()
                 .testTag("topup_submit_button"),
         ) {
-            Text(if (isSubmitting) "A enviar..." else "Enviar Comprovativo")
+            Text(if (isSubmitting) tr("A enviar...") else tr("Enviar Comprovativo"))
         }
     }
 }
@@ -434,6 +450,7 @@ fun UnifiedWalletBody(
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val currentLanguage = LocalAppLanguage.current
 
     val isVerified = profile?.isVerifiedSeller() == true
     val isStore = profile?.isStoreAccount() == true
@@ -469,8 +486,8 @@ fun UnifiedWalletBody(
     }
 
     fun autenticarBiometria(
-        title: String = "Autenticação Biométrica",
-        subtitle: String = "Confirme a sua identidade para continuar",
+        title: String = AppI18n.get("Autenticação Biométrica"),
+        subtitle: String = AppI18n.get("Confirme a sua identidade para continuar"),
         onSuccess: () -> Unit,
     ) {
         BiometricAuthHelper.autenticarBiometria(
@@ -479,7 +496,7 @@ fun UnifiedWalletBody(
             subtitle = subtitle,
             onSuccess = onSuccess,
             onError = { errMsg ->
-                Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+                Toast.makeText(context, AppI18n.translateDynamic(errMsg), Toast.LENGTH_LONG).show()
             },
         )
     }
@@ -529,15 +546,15 @@ fun UnifiedWalletBody(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Saldo disponível",
+                        text = tr("Saldo disponível"),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                         color = Color.White.copy(alpha = 0.88f),
                     )
                     val (statusLabel, statusBg, statusTint) = when {
-                        canTopUpAndTransfer -> Triple("Verificada ✓", Color.White.copy(alpha = 0.22f), Color.White)
-                        !isStore -> Triple("Membro", Color.White.copy(alpha = 0.22f), Color.White)
-                        biStatus == BiVerificationStatus.PENDING -> Triple("BI em análise", Color(0xFFFFF3CD), Color(0xFF7A4D00))
-                        else -> Triple("Por verificar", Color.White.copy(alpha = 0.20f), Color.White)
+                        canTopUpAndTransfer -> Triple(tr("Verificada ✓"), Color.White.copy(alpha = 0.22f), Color.White)
+                        !isStore -> Triple(tr("Membro"), Color.White.copy(alpha = 0.22f), Color.White)
+                        biStatus == BiVerificationStatus.PENDING -> Triple(tr("BI em análise"), Color(0xFFFFF3CD), Color(0xFF7A4D00))
+                        else -> Triple(tr("Por verificar"), Color.White.copy(alpha = 0.20f), Color.White)
                     }
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -561,7 +578,7 @@ fun UnifiedWalletBody(
                             modifier = Modifier.testTag("wallet_balance_value"),
                         )
                         Text(
-                            text = "Equivalência: 1 DT = 1 Kz",
+                            text = tr("Equivalência: 1 DT = 1 Kz"),
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.80f),
                         )
@@ -580,8 +597,8 @@ fun UnifiedWalletBody(
                         Surface(
                             onClick = {
                                 autenticarBiometria(
-                                    title = "Ver Saldo da Carteira",
-                                    subtitle = "Autentique-se para revelar o saldo em DT",
+                                    title = AppI18n.get("Ver Saldo da Carteira"),
+                                    subtitle = AppI18n.get("Autentique-se para revelar o saldo em DT"),
                                 ) {
                                     isBalanceUnlocked = true
                                 }
@@ -598,13 +615,13 @@ fun UnifiedWalletBody(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Fingerprint,
-                                    contentDescription = "Desbloquear saldo com biometria",
+                                    contentDescription = tr("Desbloquear saldo com biometria"),
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Mostrar",
+                                    text = tr("Mostrar"),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = Color.White,
                                 )
@@ -625,7 +642,7 @@ fun UnifiedWalletBody(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Nº da Conta",
+                                text = tr("Nº da Conta"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -638,16 +655,16 @@ fun UnifiedWalletBody(
                         OutlinedButton(
                             onClick = {
                                 clipboardManager.setText(AnnotatedString(displayAccount))
-                                Toast.makeText(context, "Nº de conta copiado: $displayAccount", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, AppI18n.format("Nº de conta copiado: %s", displayAccount), Toast.LENGTH_SHORT).show()
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("wallet_copy_account_button"),
                         ) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copiar Nº de Conta", modifier = Modifier.size(15.dp))
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = tr("Copiar Nº de Conta"), modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Copiar", style = MaterialTheme.typography.labelMedium)
+                            Text(tr("Copiar"), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -663,7 +680,7 @@ fun UnifiedWalletBody(
                 if (canTopUpAndTransfer) {
                     WalletQuickActionTile(
                         icon = Icons.Outlined.AddCard,
-                        label = "Carregar",
+                        label = tr("Carregar"),
                         isActive = activeWalletPanel == "TOPUP" && onOpenTopUp == null,
                         testTag = "wallet_open_topup_button",
                         onClick = {
@@ -680,7 +697,7 @@ fun UnifiedWalletBody(
                 ) {
                     WalletQuickActionTile(
                         icon = Icons.Outlined.Badge,
-                        label = "Verificar",
+                        label = tr("Verificar"),
                         isActive = false,
                         testTag = "wallet_verify_for_bonus_button",
                         onClick = {
@@ -692,7 +709,7 @@ fun UnifiedWalletBody(
 
                 WalletQuickActionTile(
                     icon = Icons.AutoMirrored.Outlined.Send,
-                    label = "Transferir",
+                    label = tr("Transferir"),
                     isActive = activeWalletPanel == "TRANSFER",
                     testTag = "wallet_quick_transfer_button",
                     onClick = {
@@ -701,14 +718,14 @@ fun UnifiedWalletBody(
                         } else if (biStatus == BiVerificationStatus.PENDING) {
                             Toast.makeText(
                                 context,
-                                "Os seus documentos estão em análise. A transferência ficará ativa após a aprovação.",
+                                AppI18n.get("Os seus documentos estão em análise. A transferência ficará ativa após a aprovação."),
                                 Toast.LENGTH_LONG,
                             ).show()
                         } else {
                             onRequestInlineBiForm?.invoke() ?: onOpenVerifyAccount?.invoke()
                             Toast.makeText(
                                 context,
-                                "Verifique a sua conta (BI e Selfie com a câmara) para ativar as transferências de DT.",
+                                AppI18n.get("Verifique a sua conta (BI e Selfie com a câmara) para ativar as transferências de DT."),
                                 Toast.LENGTH_LONG,
                             ).show()
                         }
@@ -718,7 +735,7 @@ fun UnifiedWalletBody(
 
                 WalletQuickActionTile(
                     icon = Icons.Outlined.CardGiftcard,
-                    label = "Convidar",
+                    label = tr("Convidar"),
                     isActive = activeWalletPanel == "INVITE",
                     testTag = "wallet_quick_invite_button",
                     onClick = {
@@ -732,9 +749,16 @@ fun UnifiedWalletBody(
         // Mensagem contextual discreta para contas que não podem carregar/transferir ainda
         if (profile != null && !canTopUpAndTransfer) {
             val infoText = when {
-                canTransfer && !isStore -> "Conta verificada: já pode transferir e receber DT no Nº $displayAccount, e ganhar +${ProductRepository.REFERRAL_BONUS_DT} DT por convite. Carregamentos por comprovativo são exclusivos de Loja e Empresa verificadas."
-                biStatus == BiVerificationStatus.PENDING -> "A verificação dos documentos está em análise. Transferências e benefícios serão ativados após aprovação."
-                else -> "Verifique a sua conta com a câmara para desbloquear transferências de DT e +${ProductRepository.VERIFIED_WELCOME_BONUS_DT} DT de bónus."
+                canTransfer && !isStore -> trFormat(
+                    "Conta verificada: já pode transferir e receber DT no Nº %s, e ganhar +%d DT por convite. Carregamentos por comprovativo são exclusivos de Loja e Empresa verificadas.",
+                    displayAccount,
+                    ProductRepository.REFERRAL_BONUS_DT,
+                )
+                biStatus == BiVerificationStatus.PENDING -> tr("A verificação dos documentos está em análise. Transferências e benefícios serão ativados após aprovação.")
+                else -> trFormat(
+                    "Verifique a sua conta com a câmara para desbloquear transferências de DT e +%d DT de bónus.",
+                    ProductRepository.VERIFIED_WELCOME_BONUS_DT,
+                )
             }
             val infoColor = if (isStore && biStatus == BiVerificationStatus.PENDING) {
                 Color(0xFFE65100)
@@ -812,12 +836,12 @@ fun UnifiedWalletBody(
                         ) {
                             Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Text(
-                                text = "Transferir DT",
+                                text = tr("Transferir DT"),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             )
                         }
                         Text(
-                            text = "Envie DT para qualquer conta usando o Nº de Conta pessoal.",
+                            text = tr("Envie DT para qualquer conta usando o Nº de Conta pessoal."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -832,7 +856,7 @@ fun UnifiedWalletBody(
                                     .testTag("device_not_secure_warning"),
                             ) {
                                 Text(
-                                    text = "⚠️ Dispositivo com Root detetado. As transferências de DT estão desativadas por motivos de segurança.",
+                                    text = tr("⚠️ Dispositivo com Root detetado. As transferências de DT estão desativadas por motivos de segurança."),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     modifier = Modifier.padding(12.dp),
@@ -852,8 +876,8 @@ fun UnifiedWalletBody(
                                     checkedRecipient = null
                                     recipientLookupMessage = null
                                 },
-                                label = { Text("Nº Conta Destino") },
-                                placeholder = { Text("Ex: AM-123456") },
+                                label = { Text(tr("Nº Conta Destino")) },
+                                placeholder = { Text(tr("Ex: AM-123456")) },
                                 singleLine = true,
                                 enabled = isDeviceSecure,
                                 modifier = Modifier
@@ -864,7 +888,7 @@ fun UnifiedWalletBody(
                                 onClick = {
                                     val acct = recipientAccountInput.trim()
                                     if (acct.length < 4 || onFindRecipientByAccount == null) {
-                                        Toast.makeText(context, "Informe o Nº de conta completo.", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, AppI18n.get("Informe o Nº de conta completo."), Toast.LENGTH_SHORT).show()
                                         return@OutlinedButton
                                     }
                                     isLookingUpRecipient = true
@@ -873,13 +897,18 @@ fun UnifiedWalletBody(
                                         res.onSuccess { found ->
                                             checkedRecipient = found
                                             recipientLookupMessage = if (found != null) {
-                                                "Destinatário: ${found.name} (${if (found.isVerifiedSeller()) "Verificado ✓" else "Membro"})"
+                                                AppI18n.format(
+                                                    "Destinatário: %s (%s)",
+                                                    found.name,
+                                                    if (found.isVerifiedSeller()) AppI18n.get("Verificado ✓") else AppI18n.get("Membro"),
+                                                )
                                             } else {
-                                                "Nenhuma conta encontrada com o nº $acct."
+                                                AppI18n.format("Nenhuma conta encontrada com o nº %s.", acct)
                                             }
                                         }.onFailure { err ->
                                             checkedRecipient = null
-                                            recipientLookupMessage = err.message ?: "Erro ao verificar conta."
+                                            recipientLookupMessage = err.message?.let { AppI18n.translateDynamic(it) }
+                                                ?: AppI18n.get("Erro ao verificar conta.")
                                         }
                                     }
                                 },
@@ -888,7 +917,7 @@ fun UnifiedWalletBody(
                                     .minimumInteractiveComponentSize()
                                     .testTag("wallet_verify_recipient_button"),
                             ) {
-                                Text(if (isLookingUpRecipient) "..." else "Verificar")
+                                Text(if (isLookingUpRecipient) "..." else tr("Verificar"))
                             }
                         }
 
@@ -903,8 +932,8 @@ fun UnifiedWalletBody(
                         OutlinedTextField(
                             value = transferAmountInput,
                             onValueChange = { raw -> transferAmountInput = raw.filter { it.isDigit() }.take(8) },
-                            label = { Text("Valor em DT (mín. ${ProductRepository.MIN_TRANSFER_DT} DT)") },
-                            placeholder = { Text("Ex: 100") },
+                            label = { Text(trFormat("Valor em DT (mín. %d DT)", ProductRepository.MIN_TRANSFER_DT)) },
+                            placeholder = { Text(tr("Ex: 100")) },
                             singleLine = true,
                             enabled = isDeviceSecure,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -916,7 +945,7 @@ fun UnifiedWalletBody(
                         OutlinedTextField(
                             value = transferNoteInput,
                             onValueChange = { transferNoteInput = it.take(80) },
-                            label = { Text("Motivo / Nota (opcional)") },
+                            label = { Text(tr("Motivo / Nota (opcional)")) },
                             singleLine = true,
                             enabled = isDeviceSecure,
                             modifier = Modifier
@@ -929,7 +958,7 @@ fun UnifiedWalletBody(
                                 if (!isDeviceSecure) {
                                     Toast.makeText(
                                         context,
-                                        "Transferências desativadas em dispositivos com Root.",
+                                        AppI18n.get("Transferências desativadas em dispositivos com Root."),
                                         Toast.LENGTH_LONG,
                                     ).show()
                                     return@Button
@@ -937,11 +966,15 @@ fun UnifiedWalletBody(
                                 val amt = transferAmountInput.toLongOrNull() ?: 0L
                                 val acct = recipientAccountInput.trim().uppercase()
                                 if (acct.length < 4 || onTransferDt == null) {
-                                    Toast.makeText(context, "Informe o Nº de conta de destino.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, AppI18n.get("Informe o Nº de conta de destino."), Toast.LENGTH_SHORT).show()
                                     return@Button
                                 }
                                 if (amt < ProductRepository.MIN_TRANSFER_DT) {
-                                    Toast.makeText(context, "O valor mínimo é ${ProductRepository.MIN_TRANSFER_DT} DT.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        AppI18n.format("O valor mínimo é %d DT.", ProductRepository.MIN_TRANSFER_DT),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
                                     return@Button
                                 }
                                 val executeTransfer = {
@@ -957,18 +990,22 @@ fun UnifiedWalletBody(
                                             activeWalletPanel = null
                                             Toast.makeText(
                                                 context,
-                                                "Enviou ${FormatUtils.formatDt(amt)} para ${result.recipientName.ifBlank { acct }}!",
+                                                AppI18n.format("Enviou %s para %s!", FormatUtils.formatDt(amt), result.recipientName.ifBlank { acct }),
                                                 Toast.LENGTH_LONG,
                                             ).show()
                                         }.onFailure { err ->
-                                            Toast.makeText(context, err.message ?: "Erro ao transferir DT.", Toast.LENGTH_LONG).show()
+                                            Toast.makeText(
+                                                context,
+                                                err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao transferir DT."),
+                                                Toast.LENGTH_LONG,
+                                            ).show()
                                         }
                                     }
                                 }
                                 if (biometricTxRequired) {
                                     autenticarBiometria(
-                                        title = "Confirmar Transferência P2P",
-                                        subtitle = "Autorize o envio de ${FormatUtils.formatDt(amt)} para $acct",
+                                        title = AppI18n.get("Confirmar Transferência P2P"),
+                                        subtitle = AppI18n.format("Autorize o envio de %s para %s", FormatUtils.formatDt(amt), acct),
                                     ) {
                                         isBalanceUnlocked = true
                                         executeTransfer()
@@ -985,7 +1022,7 @@ fun UnifiedWalletBody(
                         ) {
                             Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(if (isTransferring) "A transferir..." else "Confirmar Transferência")
+                            Text(if (isTransferring) tr("A transferir...") else tr("Confirmar Transferência"))
                         }
                     }
                 }
@@ -1016,12 +1053,15 @@ fun UnifiedWalletBody(
                         ) {
                             Icon(Icons.Outlined.CardGiftcard, contentDescription = null, tint = Color(0xFF2E7D32))
                             Text(
-                                text = "Convidar Amigos (+${ProductRepository.REFERRAL_BONUS_DT} DT)",
+                                text = trFormat("Convidar Amigos (+%d DT)", ProductRepository.REFERRAL_BONUS_DT),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             )
                         }
                         Text(
-                            text = "Partilhe o seu código. Quando um amigo criar conta com ele, ganha +${ProductRepository.REFERRAL_BONUS_DT} DT!",
+                            text = trFormat(
+                                "Partilhe o seu código. Quando um amigo criar conta com ele, ganha +%d DT!",
+                                ProductRepository.REFERRAL_BONUS_DT,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1035,12 +1075,16 @@ fun UnifiedWalletBody(
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(
-                                    text = "Código: $displayAccount",
+                                    text = trFormat("Código: %s", displayAccount),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = Color(0xFF1B5E20),
                                 )
                                 Text(
-                                    text = "${referralStats.totalInvites} convidado(s) • Ganho: +${FormatUtils.formatDt(referralStats.totalBonusDt)}",
+                                    text = trFormat(
+                                        "%d convidado(s) • Ganho: +%s",
+                                        referralStats.totalInvites,
+                                        FormatUtils.formatDt(referralStats.totalBonusDt),
+                                    ),
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                     color = Color(0xFF2E7D32),
                                 )
@@ -1053,7 +1097,7 @@ fun UnifiedWalletBody(
                             OutlinedButton(
                                 onClick = {
                                     clipboardManager.setText(AnnotatedString(displayAccount))
-                                    Toast.makeText(context, "Código copiado: $displayAccount", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, AppI18n.format("Código copiado: %s", displayAccount), Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier
                                     .weight(1f)
@@ -1062,7 +1106,7 @@ fun UnifiedWalletBody(
                             ) {
                                 Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Copiar")
+                                Text(tr("Copiar"))
                             }
                             Button(
                                 onClick = {
@@ -1075,7 +1119,7 @@ fun UnifiedWalletBody(
                             ) {
                                 Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Partilhar")
+                                Text(tr("Partilhar"))
                             }
                         }
                     }
@@ -1107,7 +1151,7 @@ fun UnifiedWalletBody(
                     ) {
                         Icon(Icons.Outlined.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            text = "Movimentos",
+                            text = tr("Movimentos"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
                     }
@@ -1116,7 +1160,7 @@ fun UnifiedWalletBody(
                             onClick = { showAllTransactions = !showAllTransactions },
                             modifier = Modifier.testTag("wallet_toggle_transactions_button"),
                         ) {
-                            Text(if (showAllTransactions) "Menos" else "Ver todos (${walletTransactions.size})")
+                            Text(if (showAllTransactions) tr("Menos") else trFormat("Ver todos (%d)", walletTransactions.size))
                             Icon(
                                 imageVector = if (showAllTransactions) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
                                 contentDescription = null,
@@ -1128,7 +1172,7 @@ fun UnifiedWalletBody(
 
                 if (walletTransactions.isEmpty()) {
                     Text(
-                        text = "Sem movimentos registados ainda.",
+                        text = tr("Sem movimentos registados ainda."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1166,7 +1210,7 @@ fun UnifiedWalletBody(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = tx.description,
+                                    text = trDynamic(tx.description),
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -1176,13 +1220,13 @@ fun UnifiedWalletBody(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = FormatUtils.formatDate(tx.createdAt),
+                                        text = FormatUtils.formatDate(tx.createdAt, currentLanguage),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     if (tx.syncStatus != "SYNCED") {
                                         Text(
-                                            text = if (tx.syncStatus == "FAILED") "• Falhou" else "• Pendente",
+                                            text = if (tx.syncStatus == "FAILED") tr("• Falhou") else tr("• Pendente"),
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = if (tx.syncStatus == "FAILED") MaterialTheme.colorScheme.error else Color(0xFFD98218),
                                         )
@@ -1221,7 +1265,11 @@ fun UnifiedWalletBody(
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    text = "Publicar é gratuito e ilimitado. Use DT para impulsionar publicações desde ${ProductRepository.SPONSOR_PRICE_12H_DT} DT (Local) ou ${ProductRepository.SPONSOR_PRICE_1D_DT} DT (Nacional).",
+                    text = trFormat(
+                        "Publicar é gratuito e ilimitado. Use DT para impulsionar publicações desde %d DT (Local) ou %d DT (Nacional).",
+                        ProductRepository.SPONSOR_PRICE_12H_DT,
+                        ProductRepository.SPONSOR_PRICE_1D_DT,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1312,6 +1360,7 @@ fun UnifiedMyAdsSection(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val currentLanguage = LocalAppLanguage.current
     val now = System.currentTimeMillis()
     val socialPosts = remember(comunidadePosts, mundoPosts) {
         (comunidadePosts + mundoPosts).distinctBy { it.id }.sortedByDescending { it.createdAt }
@@ -1341,7 +1390,7 @@ fun UnifiedMyAdsSection(
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                     modifier = Modifier.testTag("my_ads_tab_mercado"),
                 ) {
-                    Text("Mercado (${myProducts.size})")
+                    Text(trFormat("Mercado (%d)", myProducts.size))
                 }
                 SegmentedButton(
                     selected = selectedTab == "SOCIAL",
@@ -1349,14 +1398,14 @@ fun UnifiedMyAdsSection(
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                     modifier = Modifier.testTag("my_ads_tab_social"),
                 ) {
-                    Text("Comunidade & Mundo (${socialPosts.size})")
+                    Text(trFormat("Comunidade & Mundo (%d)", socialPosts.size))
                 }
             }
         }
 
         if (selectedTab == "MERCADO") {
             if (myProducts.isEmpty()) {
-                EmptyMyAdsCard("Ainda não tem anúncios publicados no Mercado.")
+                EmptyMyAdsCard(tr("Ainda não tem anúncios publicados no Mercado."))
             } else {
                 myProducts.forEach { prod ->
                     val expired = prod.isExpired(now)
@@ -1403,7 +1452,7 @@ fun UnifiedMyAdsSection(
                                         color = MaterialTheme.colorScheme.secondaryContainer,
                                     ) {
                                         Text(
-                                            text = "🔥 Patrocinado",
+                                            text = tr("🔥 Patrocinado"),
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1416,7 +1465,7 @@ fun UnifiedMyAdsSection(
                                         color = MaterialTheme.colorScheme.errorContainer,
                                     ) {
                                         Text(
-                                            text = "Expirado • ${PublicationCountdownEngine.formatDuration(graceLeftMs)}",
+                                            text = trFormat("Expirado • %s", PublicationCountdownEngine.formatDuration(graceLeftMs)),
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onErrorContainer,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1449,7 +1498,7 @@ fun UnifiedMyAdsSection(
                                     ) {
                                         Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Impulsionar")
+                                        Text(tr("Impulsionar"))
                                     }
                                 }
                                 OutlinedButton(
@@ -1457,7 +1506,7 @@ fun UnifiedMyAdsSection(
                                         onRenewProduct(prod)
                                         Toast.makeText(
                                             context,
-                                            if (expired) "Anúncio republicado por mais 48h!" else "Anúncio renovado!",
+                                            if (expired) AppI18n.get("Anúncio republicado por mais 48h!") else AppI18n.get("Anúncio renovado!"),
                                             Toast.LENGTH_SHORT,
                                         ).show()
                                     },
@@ -1468,7 +1517,7 @@ fun UnifiedMyAdsSection(
                                 ) {
                                     Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(if (expired) "Republicar" else "Renovar")
+                                    Text(if (expired) tr("Republicar") else tr("Renovar"))
                                 }
                             }
                         }
@@ -1477,12 +1526,12 @@ fun UnifiedMyAdsSection(
             }
         } else {
             if (socialPosts.isEmpty()) {
-                EmptyMyAdsCard("Ainda não tem publicações na Comunidade ou no Mundo.")
+                EmptyMyAdsCard(tr("Ainda não tem publicações na Comunidade ou no Mundo."))
             } else {
                 socialPosts.forEach { post ->
                     val expired = post.isExpired(now)
                     val sponsored = post.isSponsorActive(now)
-                    val friendlyDesc = PublishAttachmentCodec.friendlyPreviewText(post.description)
+                    val friendlyDesc = trDynamic(PublishAttachmentCodec.friendlyPreviewText(post.description))
                     val displayTitle = post.title.ifBlank { friendlyDesc.take(45) }
                     Card(
                         shape = MaterialTheme.shapes.large,
@@ -1513,7 +1562,7 @@ fun UnifiedMyAdsSection(
                                         color = MaterialTheme.colorScheme.secondaryContainer,
                                     ) {
                                         Text(
-                                            text = "🔥 Impulsionado",
+                                            text = tr("🔥 Impulsionado"),
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1526,7 +1575,7 @@ fun UnifiedMyAdsSection(
                                         color = MaterialTheme.colorScheme.errorContainer,
                                     ) {
                                         Text(
-                                            text = "Expirado • ${PublicationCountdownEngine.formatDuration(graceLeftMs)}",
+                                            text = trFormat("Expirado • %s", PublicationCountdownEngine.formatDuration(graceLeftMs)),
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onErrorContainer,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1547,7 +1596,7 @@ fun UnifiedMyAdsSection(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "${if (post.feedType == FeedType.MUNDO) "Mundo" else "Comunidade"} • ${FormatUtils.formatRelativeTime(post.createdAt)}",
+                                    text = "${if (post.feedType == FeedType.MUNDO) tr("Mundo") else tr("Comunidade")} • ${FormatUtils.formatRelativeTime(post.createdAt, currentLanguage)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f),
@@ -1556,7 +1605,7 @@ fun UnifiedMyAdsSection(
                                     OutlinedButton(
                                         onClick = {
                                             onRenewSocialPost(post)
-                                            Toast.makeText(context, "Publicação republicada por mais 48h!", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, AppI18n.get("Publicação republicada por mais 48h!"), Toast.LENGTH_SHORT).show()
                                         },
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
@@ -1564,7 +1613,7 @@ fun UnifiedMyAdsSection(
                                     ) {
                                         Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Republicar")
+                                        Text(tr("Republicar"))
                                     }
                                 } else if (!sponsored) {
                                     Button(
@@ -1581,7 +1630,7 @@ fun UnifiedMyAdsSection(
                                     ) {
                                         Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Impulsionar")
+                                        Text(tr("Impulsionar"))
                                     }
                                 }
                             }
@@ -1609,7 +1658,7 @@ fun UnifiedMyAdsSection(
                     tint = MaterialTheme.colorScheme.secondary,
                 )
             },
-            title = { Text("Impulsionar Publicação") },
+            title = { Text(tr("Impulsionar Publicação")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -1618,12 +1667,12 @@ fun UnifiedMyAdsSection(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text("Alcance:", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                    Text(tr("Alcance:"), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = selectedScope == SponsorScope.LOCAL,
                             onClick = { selectedScope = SponsorScope.LOCAL },
-                            label = { Text("Local (desde 50 DT)") },
+                            label = { Text(tr("Local (desde 50 DT)")) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             ),
@@ -1631,20 +1680,20 @@ fun UnifiedMyAdsSection(
                         FilterChip(
                             selected = selectedScope == SponsorScope.NATIONAL,
                             onClick = { selectedScope = SponsorScope.NATIONAL },
-                            label = { Text("Todo Angola (desde 100 DT)") },
+                            label = { Text(tr("Todo Angola (desde 100 DT)")) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             ),
                         )
                     }
-                    Text("Duração:", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                    Text(tr("Duração:"), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(1, 3, 7).forEach { days ->
                             val dCost = ProductRepository.boostCostForScopeAndDays(selectedScope, days)
                             FilterChip(
                                 selected = selectedDays == days,
                                 onClick = { selectedDays = days },
-                                label = { Text("${days}d • ${FormatUtils.formatDt(dCost)}") },
+                                label = { Text(trFormat("%dd • %s", days, FormatUtils.formatDt(dCost))) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 ),
@@ -1653,16 +1702,16 @@ fun UnifiedMyAdsSection(
                     }
                     HorizontalDivider()
                     Text(
-                        text = "Saldo atual: ${FormatUtils.formatDt(walletBalanceKz)} • Custo: ${FormatUtils.formatDt(cost)}",
+                        text = trFormat("Saldo atual: %s • Custo: %s", FormatUtils.formatDt(walletBalanceKz), FormatUtils.formatDt(cost)),
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                         color = if (hasEnough) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                     )
                     if (!hasEnough) {
                         Text(
                             text = when {
-                                !isStoreAccount -> "Saldo insuficiente. Receba DT no seu Nº de Conta ou convide amigos (+100 DT)."
-                                !isVerifiedAccount -> "Saldo insuficiente. Verifique o BI da sua loja para receber +300 DT e carregar."
-                                else -> "Saldo insuficiente. Carregue a sua carteira para impulsionar."
+                                !isStoreAccount -> tr("Saldo insuficiente. Receba DT no seu Nº de Conta ou convide amigos (+100 DT).")
+                                !isVerifiedAccount -> tr("Saldo insuficiente. Verifique o BI da sua loja para receber +300 DT e carregar.")
+                                else -> tr("Saldo insuficiente. Carregue a sua carteira para impulsionar.")
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
@@ -1679,15 +1728,19 @@ fun UnifiedMyAdsSection(
                                 isBoosting = false
                                 res.onSuccess {
                                     boostTarget = null
-                                    Toast.makeText(context, "Publicação impulsionada!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, AppI18n.get("Publicação impulsionada!"), Toast.LENGTH_SHORT).show()
                                 }.onFailure { err ->
-                                    Toast.makeText(context, err.message ?: "Erro ao impulsionar.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(
+                                        context,
+                                        err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao impulsionar."),
+                                        Toast.LENGTH_LONG,
+                                    ).show()
                                 }
                             }
                         },
                         enabled = !isBoosting,
                     ) {
-                        Text(if (isBoosting) "A aplicar..." else "Confirmar (-${FormatUtils.formatDt(cost)})")
+                        Text(if (isBoosting) tr("A aplicar...") else trFormat("Confirmar (-%s)", FormatUtils.formatDt(cost)))
                     }
                 } else {
                     Button(
@@ -1698,9 +1751,9 @@ fun UnifiedMyAdsSection(
                     ) {
                         Text(
                             when {
-                                !isStoreAccount -> "Abrir Carteira"
-                                !isVerifiedAccount -> "Verificar BI / Carteira"
-                                else -> "Carregar a Carteira"
+                                !isStoreAccount -> tr("Abrir Carteira")
+                                !isVerifiedAccount -> tr("Verificar BI / Carteira")
+                                else -> tr("Carregar a Carteira")
                             },
                         )
                     }
@@ -1711,7 +1764,7 @@ fun UnifiedMyAdsSection(
                     onClick = { if (!isBoosting) boostTarget = null },
                     enabled = !isBoosting,
                 ) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )

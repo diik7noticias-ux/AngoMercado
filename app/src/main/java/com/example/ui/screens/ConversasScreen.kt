@@ -110,6 +110,11 @@ import com.example.data.ConnectionStatus
 import com.example.data.MessageDeliveryStatus
 import com.example.data.SellerProfileEntity
 import com.example.data.UserConnectionEntity
+import com.example.i18n.AppI18n
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trBadge
+import com.example.i18n.trFormat
 import com.example.ui.components.ChatAudioMessageBubble
 import com.example.ui.components.ChatFileMessageBubble
 import com.example.ui.components.RecordingBar
@@ -371,10 +376,10 @@ fun ConversasScreen(
     var showNewChatDialog by remember { mutableStateOf(false) }
     var conversationPendingDelete by remember { mutableStateOf<ChatConversationEntity?>(null) }
     val filterOptions = listOf(
-        "ALL" to "Todas",
-        "UNREAD" to "Não lidas",
-        "FAVORITES" to "Favoritas",
-        "COMMERCIAL" to "Comerciais",
+        "ALL" to tr("Todas"),
+        "UNREAD" to tr("Não lidas"),
+        "FAVORITES" to tr("Favoritas"),
+        "COMMERCIAL" to tr("Comerciais"),
     )
 
     val uniqueConversations = remember(conversations, sellerProfile, connections) {
@@ -457,7 +462,7 @@ fun ConversasScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Conversas",
+                        text = tr("Conversas"),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     )
                 },
@@ -468,7 +473,7 @@ fun ConversasScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Voltar",
+                            contentDescription = tr("Voltar"),
                         )
                     }
                 },
@@ -486,7 +491,7 @@ fun ConversasScreen(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.AddComment,
-                    contentDescription = "Nova conversa",
+                    contentDescription = tr("Nova conversa"),
                 )
             }
         },
@@ -580,12 +585,12 @@ fun ConversasScreen(
                         }
                     }
                     Text(
-                        text = "Nenhuma conversa ainda",
+                        text = tr("Nenhuma conversa ainda"),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         textAlign = TextAlign.Center,
                     )
                     Text(
-                        text = "Toque em \"Conversar\" num anúncio de Negócios, num perfil comercial ou inicie com uma das suas Conexões.",
+                        text = tr("Toque em \"Conversar\" num anúncio de Negócios, num perfil comercial ou inicie com uma das suas Conexões."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -599,7 +604,7 @@ fun ConversasScreen(
                     ) {
                         Icon(Icons.Outlined.AddComment, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Nova conversa")
+                        Text(tr("Nova conversa"))
                     }
                 }
             }
@@ -634,18 +639,19 @@ fun ConversasScreen(
     }
 
     conversationPendingDelete?.let { convToDelete ->
-        val peerName = remember(convToDelete, sellerProfile, connections) {
+        val rawPeerName = remember(convToDelete, sellerProfile, connections) {
             resolveSafePeerDisplay(
                 conversation = convToDelete,
                 sellerProfile = sellerProfile,
                 connections = connections,
             ).name
         }
+        val peerName = if (rawPeerName == "Contacto Konexão") tr("Contacto Konexão") else rawPeerName
         AlertDialog(
             onDismissRequest = { conversationPendingDelete = null },
-            title = { Text("Eliminar conversa?") },
+            title = { Text(tr("Eliminar conversa?")) },
             text = {
-                Text("Tem a certeza que deseja eliminar a conversa com \"$peerName\" e todas as mensagens associadas?")
+                Text(trFormat("Tem a certeza que deseja eliminar a conversa com \"%s\" e todas as mensagens associadas?", peerName))
             },
             confirmButton = {
                 Button(
@@ -657,12 +663,12 @@ fun ConversasScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.testTag("confirm_delete_conversation_button"),
                 ) {
-                    Text("Eliminar")
+                    Text(tr("Eliminar"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { conversationPendingDelete = null }) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )
@@ -704,7 +710,7 @@ private fun NewConversationConnectionsDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Nova conversa",
+                text = tr("Nova conversa"),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             )
         },
@@ -713,7 +719,7 @@ private fun NewConversationConnectionsDialog(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Pesquisar conexão...") },
+                    placeholder = { Text(tr("Pesquisar conexão...")) },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier
@@ -723,9 +729,9 @@ private fun NewConversationConnectionsDialog(
                 if (humanConnections.isEmpty()) {
                     Text(
                         text = if (query.isBlank()) {
-                            "Ainda não tem Conexões aceites. Conecte-se com utilizadores na Comunidade ou fale diretamente com contas Comerciais."
+                            tr("Ainda não tem Conexões aceites. Conecte-se com utilizadores na Comunidade ou fale diretamente com contas Comerciais.")
                         } else {
-                            "Nenhuma conexão encontrada para \"$query\"."
+                            trFormat("Nenhuma conexão encontrada para \"%s\".", query)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -792,7 +798,7 @@ private fun NewConversationConnectionsDialog(
                                         },
                                     ) {
                                         Text(
-                                            text = if (isCommercial) "Comercial" else "Pessoa",
+                                            text = if (isCommercial) tr("Comercial") else tr("Pessoa"),
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                             color = if (isCommercial) {
                                                 MaterialTheme.colorScheme.onTertiaryContainer
@@ -811,7 +817,7 @@ private fun NewConversationConnectionsDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Fechar")
+                Text(tr("Fechar"))
             }
         },
     )
@@ -855,7 +861,7 @@ private fun ChatPeerAvatar(
                     .data(imageModel)
                     .crossfade(true)
                     .build(),
-                contentDescription = "Foto de perfil de $peerName",
+                contentDescription = trFormat("Foto de perfil de %s", peerName),
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
                 modifier = Modifier.fillMaxSize(),
@@ -885,14 +891,16 @@ private fun ConversationCard(
     onToggleFavorite: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val currentLanguage = LocalAppLanguage.current
     val isCommercial = conversation.isCommercialPeer() ||
         ChatIdentityHelper.isCommercialAccount(safePeer.accountType, safePeer.badge)
-    val roleBadge = ChatIdentityHelper.resolveBadgeLabel(
+    val rawRoleBadge = ChatIdentityHelper.resolveBadgeLabel(
         rawBadge = safePeer.badge,
         accountType = safePeer.accountType,
     ).ifBlank {
         if (isCommercial) "Comercial" else ""
     }
+    val roleBadge = trBadge(rawRoleBadge)
     val topicTitle = conversation.contextTitle
         .takeIf { it.isNotBlank() && !it.equals("Konexão Direta", ignoreCase = true) }
         .orEmpty()
@@ -956,15 +964,18 @@ private fun ConversationCard(
                 }
                 if (topicTitle.isNotBlank()) {
                     Text(
-                        text = "Sobre: $topicTitle",
+                        text = trFormat("Sobre: %s", topicTitle),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                val previewText = remember(conversation.lastMessageText, currentLanguage) {
+                    ChatAttachmentCodec.friendlyPreviewText(conversation.lastMessageText)
+                }
                 Text(
-                    text = ChatAttachmentCodec.friendlyPreviewText(conversation.lastMessageText),
+                    text = previewText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -977,8 +988,11 @@ private fun ConversationCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (conversation.lastMessageAt > 0L) {
+                    val relTime = remember(conversation.lastMessageAt, currentLanguage) {
+                        FormatUtils.formatRelativeTime(conversation.lastMessageAt)
+                    }
                     Text(
-                        text = FormatUtils.formatRelativeTime(conversation.lastMessageAt),
+                        text = relTime,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = if (conversation.unreadCount > 0) {
                             MaterialTheme.colorScheme.primary
@@ -1003,7 +1017,7 @@ private fun ConversationCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Opções da conversa",
+                            contentDescription = tr("Opções da conversa"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -1012,7 +1026,7 @@ private fun ConversationCard(
                         onDismissRequest = { menuExpanded = false },
                     ) {
                         DropdownMenuItem(
-                            text = { Text(if (conversation.isFavorite) "Remover dos favoritos" else "Favoritar") },
+                            text = { Text(if (conversation.isFavorite) tr("Remover dos favoritos") else tr("Favoritar")) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = if (conversation.isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
@@ -1026,7 +1040,7 @@ private fun ConversationCard(
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text("Eliminar") },
+                            text = { Text(tr("Eliminar")) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Outlined.DeleteOutline,
@@ -1062,6 +1076,7 @@ private fun TextChatThreadPane(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val currentLanguage = LocalAppLanguage.current
     val coroutineScope = rememberCoroutineScope()
     var draftText by remember { mutableStateOf("") }
     var replyTarget by remember { mutableStateOf<ChatMessageEntity?>(null) }
@@ -1190,7 +1205,7 @@ private fun TextChatThreadPane(
                     }
                     setOnErrorListener { _, _, _ ->
                         stopAudioPlayback()
-                        Toast.makeText(context, "Não foi possível reproduzir o áudio.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, AppI18n.get("Não foi possível reproduzir o áudio."), Toast.LENGTH_SHORT).show()
                         true
                     }
                     prepareAsync()
@@ -1198,7 +1213,11 @@ private fun TextChatThreadPane(
                 mediaPlayerRef.value = mp
             } catch (e: Exception) {
                 stopAudioPlayback()
-                Toast.makeText(context, "Erro ao carregar áudio: ${e.message ?: "falha"}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    AppI18n.format("Erro ao carregar áudio: %s", e.message ?: AppI18n.get("falha")),
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
 
@@ -1226,7 +1245,7 @@ private fun TextChatThreadPane(
                     }
                     setOnErrorListener { _, _, _ ->
                         stopAudioPlayback()
-                        Toast.makeText(context, "Não foi possível reproduzir o áudio.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, AppI18n.get("Não foi possível reproduzir o áudio."), Toast.LENGTH_SHORT).show()
                         true
                     }
                     prepareAsync()
@@ -1234,7 +1253,11 @@ private fun TextChatThreadPane(
                 mediaPlayerRef.value = mp
             } catch (e: Exception) {
                 stopAudioPlayback()
-                Toast.makeText(context, "Erro ao carregar áudio: ${e.message ?: "falha"}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    AppI18n.format("Erro ao carregar áudio: %s", e.message ?: AppI18n.get("falha")),
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
             return
         }
@@ -1264,7 +1287,7 @@ private fun TextChatThreadPane(
                 startPreparedPlayerFromLocalPath(localFile.absolutePath)
             }.onFailure {
                 stopAudioPlayback()
-                Toast.makeText(context, "Não foi possível reproduzir o áudio.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, AppI18n.get("Não foi possível reproduzir o áudio."), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1277,7 +1300,7 @@ private fun TextChatThreadPane(
             isRecordingPaused = false
             isRecording = true
         } else {
-            Toast.makeText(context, "Não foi possível iniciar a gravação de áudio.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, AppI18n.get("Não foi possível iniciar a gravação de áudio."), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1287,7 +1310,7 @@ private fun TextChatThreadPane(
         if (granted) {
             beginAudioRecording()
         } else {
-            Toast.makeText(context, "Permissão de microfone necessária para gravar áudio.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, AppI18n.get("Permissão de microfone necessária para gravar áudio."), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1299,7 +1322,7 @@ private fun TextChatThreadPane(
         if (FilebinUploadHelper.isDangerousFile(displayName, mimeType)) {
             Toast.makeText(
                 context,
-                "Por segurança, ficheiros .exe, .apk e .bat são bloqueados.",
+                AppI18n.get("Por segurança, ficheiros .exe, .apk e .bat são bloqueados."),
                 Toast.LENGTH_LONG,
             ).show()
             return@rememberLauncherForActivityResult
@@ -1307,14 +1330,14 @@ private fun TextChatThreadPane(
 
         val picked = ChatFileHelper.copyUriToTempFile(context, uri, displayName, mimeType)
         if (picked == null) {
-            Toast.makeText(context, "Não foi possível ler o ficheiro selecionado.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, AppI18n.get("Não foi possível ler o ficheiro selecionado."), Toast.LENGTH_SHORT).show()
             return@rememberLauncherForActivityResult
         }
         if (FilebinUploadHelper.containsDangerousZipContent(picked.file, picked.displayName)) {
             runCatching { picked.file.delete() }
             Toast.makeText(
                 context,
-                "O arquivo .zip contém ficheiros executáveis bloqueados (.exe, .apk, .bat).",
+                AppI18n.get("O arquivo .zip contém ficheiros executáveis bloqueados (.exe, .apk, .bat)."),
                 Toast.LENGTH_LONG,
             ).show()
             return@rememberLauncherForActivityResult
@@ -1333,7 +1356,7 @@ private fun TextChatThreadPane(
         )
         isUploading = true
         uploadProgress = 0f
-        uploadingLabel = "A carregar para o servidor Konexão..."
+        uploadingLabel = AppI18n.get("A carregar para o servidor Konexão...")
 
         FilebinUploadHelper.uploadToFilebin(
             file = picked.file,
@@ -1373,7 +1396,7 @@ private fun TextChatThreadPane(
         topBar = {
             TopAppBar(
                 title = {
-                    val peerRoleLabel = ChatIdentityHelper.resolveBadgeLabel(
+                    val rawPeerRoleLabel = ChatIdentityHelper.resolveBadgeLabel(
                         rawBadge = safePeer.badge,
                         accountType = safePeer.accountType,
                     ).ifBlank {
@@ -1385,6 +1408,7 @@ private fun TextChatThreadPane(
                             "Conta Pessoal"
                         }
                     }
+                    val peerRoleLabel = trBadge(rawPeerRoleLabel)
                     val phonePart = safePeer.phone.trim()
                     val topicPart = conversation.contextTitle
                         .takeIf { it.isNotBlank() && !it.equals("Konexão Direta", ignoreCase = true) }
@@ -1433,7 +1457,7 @@ private fun TextChatThreadPane(
                         onClick = onBack,
                         modifier = Modifier.testTag("chat_thread_back_button"),
                     ) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar às conversas")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = tr("Voltar às conversas"))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -1455,7 +1479,7 @@ private fun TextChatThreadPane(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "Chat Konexão • Texto, Áudio AAC e Ficheiros",
+                    text = tr("Chat Konexão • Texto, Áudio AAC e Ficheiros"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     textAlign = TextAlign.Center,
@@ -1472,7 +1496,10 @@ private fun TextChatThreadPane(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "Envie a primeira mensagem, áudio ou ficheiro sobre \"${conversation.contextTitle.ifBlank { safePeer.name }}\".",
+                        text = trFormat(
+                            "Envie a primeira mensagem, áudio ou ficheiro sobre \"%s\".",
+                            conversation.contextTitle.ifBlank { safePeer.name },
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -1604,11 +1631,14 @@ private fun TextChatThreadPane(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            Text(
-                                                text = buildString {
+                                            val formattedMsgDate = remember(msg.createdAt, msg.isEdited, currentLanguage) {
+                                                buildString {
                                                     append(FormatUtils.formatDate(msg.createdAt))
-                                                    if (msg.isEdited) append(" • editado")
-                                                },
+                                                    if (msg.isEdited) append(" • ${AppI18n.get("editado")}")
+                                                }
+                                            }
+                                            Text(
+                                                text = formattedMsgDate,
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                             )
@@ -1616,22 +1646,22 @@ private fun TextChatThreadPane(
                                                 val (statusIcon, statusDesc, statusTint) = when (msg.deliveryStatus) {
                                                     MessageDeliveryStatus.SENDING -> Triple(
                                                         Icons.Outlined.Schedule,
-                                                        "A enviar",
+                                                        tr("A enviar"),
                                                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                                                     )
                                                     MessageDeliveryStatus.READ -> Triple(
                                                         Icons.Outlined.DoneAll,
-                                                        "Lida",
+                                                        tr("Lida"),
                                                         MaterialTheme.colorScheme.primary,
                                                     )
                                                     MessageDeliveryStatus.DELIVERED -> Triple(
                                                         Icons.Outlined.DoneAll,
-                                                        "Entregue",
+                                                        tr("Entregue"),
                                                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                                                     )
                                                     else -> Triple(
                                                         Icons.Outlined.Check,
-                                                        "Enviada",
+                                                        tr("Enviada"),
                                                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                                                     )
                                                 }
@@ -1661,7 +1691,7 @@ private fun TextChatThreadPane(
                                     ),
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Responder") },
+                                        text = { Text(tr("Responder")) },
                                         leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Reply, contentDescription = null) },
                                         onClick = {
                                             menuOpen = false
@@ -1670,7 +1700,7 @@ private fun TextChatThreadPane(
                                     )
                                     if (isMine && attachment == null) {
                                         DropdownMenuItem(
-                                            text = { Text("Editar") },
+                                            text = { Text(tr("Editar")) },
                                             leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                                             onClick = {
                                                 menuOpen = false
@@ -1680,7 +1710,7 @@ private fun TextChatThreadPane(
                                     }
                                     if (isMine) {
                                         DropdownMenuItem(
-                                            text = { Text("Apagar") },
+                                            text = { Text(tr("Apagar")) },
                                             leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
                                             onClick = {
                                                 menuOpen = false
@@ -1723,126 +1753,134 @@ private fun TextChatThreadPane(
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         )
                         if (pendingAttachment != null) {
-                            IconButton(
-                                onClick = {
-                                    uploadAttemptId += 1
-                                    runCatching { pendingAttachment?.localTempFile?.delete() }
-                                    pendingAttachment = null
-                                    isUploading = false
-                                    uploadProgress = 0f
-                                    uploadingLabel = ""
-                                },
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .testTag("chat_cancel_upload_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = "Cancelar carregamento",
-                                    modifier = Modifier.size(16.dp),
-                                )
+                                IconButton(
+                                    onClick = {
+                                        uploadAttemptId += 1
+                                        runCatching { pendingAttachment?.localTempFile?.delete() }
+                                        pendingAttachment = null
+                                        isUploading = false
+                                        uploadProgress = 0f
+                                        uploadingLabel = ""
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("chat_cancel_upload_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = tr("Cancelar carregamento"),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
+                        LinearProgressIndicator(
+                            progress = { uploadProgress.coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(999.dp)),
+                        )
                     }
-                    LinearProgressIndicator(
-                        progress = { uploadProgress.coerceIn(0f, 1f) },
+                }
+
+                replyTarget?.let { reply ->
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(999.dp)),
-                    )
-                }
-            }
-
-            replyTarget?.let { reply ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "A responder a ${reply.senderName}: ${ChatAttachmentCodec.friendlyPreviewText(reply.text)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(
-                        onClick = { replyTarget = null },
-                        modifier = Modifier.minimumInteractiveComponentSize(),
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Cancelar resposta", modifier = Modifier.size(16.dp))
+                        val replyPreview = remember(reply.text, currentLanguage) {
+                            ChatAttachmentCodec.friendlyPreviewText(reply.text)
+                        }
+                        Text(
+                            text = trFormat("A responder a %s: %s", reply.senderName, replyPreview),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { replyTarget = null },
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                        ) {
+                            Icon(Icons.Outlined.Close, contentDescription = tr("Cancelar resposta"), modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
-            }
 
-            if (isRecording) {
-                RecordingBar(
-                    elapsedSeconds = recordingElapsedSec,
-                    isPaused = isRecordingPaused,
-                    onCancel = {
-                        audioRecorder.cancel()
-                        isRecording = false
-                        isRecordingPaused = false
-                        recordingElapsedSec = 0
-                    },
-                    onTogglePause = {
-                        if (isRecordingPaused) {
-                            if (audioRecorder.resume()) isRecordingPaused = false
-                        } else {
-                            if (audioRecorder.pause()) isRecordingPaused = true
-                        }
-                    },
-                    onConfirm = {
-                        val recordedFile = audioRecorder.stop()
-                        val duration = recordingElapsedSec.coerceAtLeast(1)
-                        isRecording = false
-                        isRecordingPaused = false
-                        recordingElapsedSec = 0
-                        if (recordedFile == null) {
-                            Toast.makeText(context, "Gravação demasiado curta ou inválida.", Toast.LENGTH_SHORT).show()
-                        } else {
-                            val audioSize = recordedFile.length()
-                            isUploading = true
-                            uploadProgress = 0f
-                            uploadingLabel = "A carregar áudio para o servidor Konexão..."
-                            FilebinUploadHelper.uploadToFilebin(
-                                file = recordedFile,
-                                mimeType = "audio/mp4",
-                                onProgress = { progress -> uploadProgress = progress },
-                                onSuccess = { finalUrl ->
-                                    runCatching { recordedFile.delete() }
-                                    isUploading = false
-                                    uploadProgress = 0f
-                                    uploadingLabel = ""
-                                    val encoded = ChatAttachmentCodec.encodeAudio(
-                                        url = finalUrl,
-                                        durationSec = duration,
-                                        sizeBytes = audioSize,
-                                        fileName = recordedFile.name,
-                                    )
-                                    val currentReply = replyTarget
-                                    replyTarget = null
-                                    onSendMessage(encoded, currentReply) { res ->
-                                        res.onFailure { err ->
-                                            Toast.makeText(context, err.message ?: "Erro ao enviar áudio.", Toast.LENGTH_SHORT).show()
+                if (isRecording) {
+                    RecordingBar(
+                        elapsedSeconds = recordingElapsedSec,
+                        isPaused = isRecordingPaused,
+                        onCancel = {
+                            audioRecorder.cancel()
+                            isRecording = false
+                            isRecordingPaused = false
+                            recordingElapsedSec = 0
+                        },
+                        onTogglePause = {
+                            if (isRecordingPaused) {
+                                if (audioRecorder.resume()) isRecordingPaused = false
+                            } else {
+                                if (audioRecorder.pause()) isRecordingPaused = true
+                            }
+                        },
+                        onConfirm = {
+                            val recordedFile = audioRecorder.stop()
+                            val duration = recordingElapsedSec.coerceAtLeast(1)
+                            isRecording = false
+                            isRecordingPaused = false
+                            recordingElapsedSec = 0
+                            if (recordedFile == null) {
+                                Toast.makeText(context, AppI18n.get("Gravação demasiado curta ou inválida."), Toast.LENGTH_SHORT).show()
+                            } else {
+                                val audioSize = recordedFile.length()
+                                isUploading = true
+                                uploadProgress = 0f
+                                uploadingLabel = AppI18n.get("A carregar áudio para o servidor Konexão...")
+                                FilebinUploadHelper.uploadToFilebin(
+                                    file = recordedFile,
+                                    mimeType = "audio/mp4",
+                                    onProgress = { progress -> uploadProgress = progress },
+                                    onSuccess = { finalUrl ->
+                                        runCatching { recordedFile.delete() }
+                                        isUploading = false
+                                        uploadProgress = 0f
+                                        uploadingLabel = ""
+                                        val encoded = ChatAttachmentCodec.encodeAudio(
+                                            url = finalUrl,
+                                            durationSec = duration,
+                                            sizeBytes = audioSize,
+                                            fileName = recordedFile.name,
+                                        )
+                                        val currentReply = replyTarget
+                                        replyTarget = null
+                                        onSendMessage(encoded, currentReply) { res ->
+                                            res.onFailure { err ->
+                                                Toast.makeText(
+                                                    context,
+                                                    err.message?.let { AppI18n.translateDynamic(it) }
+                                                        ?: AppI18n.get("Erro ao enviar áudio."),
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
                                         }
-                                    }
-                                },
-                                onError = { errMsg ->
-                                    runCatching { recordedFile.delete() }
-                                    isUploading = false
-                                    uploadProgress = 0f
-                                    uploadingLabel = ""
-                                    Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
-                                },
-                            )
-                        }
-                    },
-                )
+                                    },
+                                    onError = { errMsg ->
+                                        runCatching { recordedFile.delete() }
+                                        isUploading = false
+                                        uploadProgress = 0f
+                                        uploadingLabel = ""
+                                        Toast.makeText(context, AppI18n.translateDynamic(errMsg), Toast.LENGTH_LONG).show()
+                                    },
+                                )
+                            }
+                        },
+                    )
             } else {
                 val uploadedAttachment = pendingAttachment?.takeIf { !it.uploadedUrl.isNullOrBlank() }
                 if (uploadedAttachment != null) {
@@ -1857,7 +1895,7 @@ private fun TextChatThreadPane(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Check,
-                            contentDescription = "Anexo carregado",
+                            contentDescription = tr("Anexo carregado"),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp),
                         )
@@ -1870,7 +1908,7 @@ private fun TextChatThreadPane(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "Anexo carregado e pronto para envio simultâneo",
+                                text = tr("Anexo carregado e pronto para envio simultâneo"),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
@@ -1889,7 +1927,7 @@ private fun TextChatThreadPane(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
-                                contentDescription = "Remover anexo",
+                                contentDescription = tr("Remover anexo"),
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -1913,7 +1951,7 @@ private fun TextChatThreadPane(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.AttachFile,
-                            contentDescription = "Anexar ficheiro",
+                            contentDescription = tr("Anexar ficheiro"),
                         )
                     }
 
@@ -1922,7 +1960,7 @@ private fun TextChatThreadPane(
                         onValueChange = { draftText = it },
                         placeholder = {
                             Text(
-                                if (isUploading) "A carregar ficheiro..." else "Escreva uma mensagem...",
+                                if (isUploading) tr("A carregar ficheiro...") else tr("Escreva uma mensagem..."),
                             )
                         },
                         enabled = !isUploading,
@@ -1965,7 +2003,8 @@ private fun TextChatThreadPane(
                                     res.onFailure { err ->
                                         Toast.makeText(
                                             context,
-                                            err.message ?: "Erro ao enviar mensagem.",
+                                            err.message?.let { AppI18n.translateDynamic(it) }
+                                                ?: AppI18n.get("Erro ao enviar mensagem."),
                                             Toast.LENGTH_SHORT,
                                         ).show()
                                     }
@@ -1978,7 +2017,7 @@ private fun TextChatThreadPane(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.Send,
-                                contentDescription = "Enviar mensagem",
+                                contentDescription = tr("Enviar mensagem"),
                             )
                         }
                     } else {
@@ -2001,7 +2040,7 @@ private fun TextChatThreadPane(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Mic,
-                                contentDescription = "Gravar áudio AAC",
+                                contentDescription = tr("Gravar áudio AAC"),
                             )
                         }
                     }
@@ -2014,12 +2053,12 @@ private fun TextChatThreadPane(
         var editedText by remember(msgToEdit.id) { mutableStateOf(msgToEdit.text) }
         AlertDialog(
             onDismissRequest = { editingMessage = null },
-            title = { Text("Editar Mensagem") },
+            title = { Text(tr("Editar Mensagem")) },
             text = {
                 OutlinedTextField(
                     value = editedText,
                     onValueChange = { editedText = it },
-                    label = { Text("Texto") },
+                    label = { Text(tr("Texto")) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -2029,35 +2068,40 @@ private fun TextChatThreadPane(
                         onEditMessage(msgToEdit, editedText) { res ->
                             res.onSuccess { editingMessage = null }
                                 .onFailure { err ->
-                                    Toast.makeText(context, err.message ?: "Erro ao editar.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        err.message?.let { AppI18n.translateDynamic(it) }
+                                            ?: AppI18n.get("Erro ao editar."),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
                                 }
                         }
                     },
                 ) {
-                    Text("Guardar")
+                    Text(tr("Guardar"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { editingMessage = null }) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )
     }
 
     messagePendingDelete?.let { msgToDelete ->
-        val preview = remember(msgToDelete.text) {
+        val preview = remember(msgToDelete.text, currentLanguage) {
             ChatAttachmentCodec.friendlyPreviewText(msgToDelete.text).take(80)
         }
         AlertDialog(
             onDismissRequest = { messagePendingDelete = null },
-            title = { Text("Eliminar mensagem?") },
+            title = { Text(tr("Eliminar mensagem?")) },
             text = {
                 Text(
                     if (preview.isNotBlank()) {
-                        "Tem a certeza que deseja eliminar \"$preview\"?"
+                        trFormat("Tem a certeza que deseja eliminar \"%s\"?", preview)
                     } else {
-                        "Tem a certeza que deseja eliminar esta mensagem?"
+                        tr("Tem a certeza que deseja eliminar esta mensagem?")
                     },
                 )
             },
@@ -2071,12 +2115,12 @@ private fun TextChatThreadPane(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.testTag("confirm_delete_message_button"),
                 ) {
-                    Text("Eliminar")
+                    Text(tr("Eliminar"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { messagePendingDelete = null }) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )

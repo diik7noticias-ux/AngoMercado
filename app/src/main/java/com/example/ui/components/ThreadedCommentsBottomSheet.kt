@@ -62,6 +62,11 @@ import com.example.data.AngolaGeography
 import com.example.data.ProductCommentEntity
 import com.example.data.ProductEntity
 import com.example.data.SellerProfileEntity
+import com.example.i18n.AppI18n
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trBadge
+import com.example.i18n.trFormat
 import com.example.ui.GuestCommenterMemory
 import com.example.util.DeviceLocationResolver
 import com.example.util.FormatUtils
@@ -169,7 +174,7 @@ fun ThreadedCommentsBottomSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Comentários (${comments.size})",
+                        text = trFormat("Comentários (%d)", comments.size),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     )
                     Text(
@@ -181,7 +186,7 @@ fun ThreadedCommentsBottomSheet(
                     )
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(imageVector = Icons.Outlined.Close, contentDescription = "Fechar comentários")
+                    Icon(imageVector = Icons.Outlined.Close, contentDescription = tr("Fechar comentários"))
                 }
             }
 
@@ -196,7 +201,7 @@ fun ThreadedCommentsBottomSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "Ainda não há comentários.\nPergunte sobre disponibilidade, entrega ou preço!",
+                        text = tr("Ainda não há comentários.\nPergunte sobre disponibilidade, entrega ou preço!"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -247,7 +252,7 @@ fun ThreadedCommentsBottomSheet(
                                         createdAt = reply.createdAt,
                                         roleBadge = if (reply.isSellerReply) "Vendedor" else null,
                                         isHighlightedAuthor = reply.isSellerReply,
-                                        replyToLabel = "Resposta a ${parent.authorName}",
+                                        replyToLabel = trFormat("Resposta a %s", parent.authorName),
                                         onReplyClick = {
                                             replyingTo = reply
                                             validationError = null
@@ -273,7 +278,7 @@ fun ThreadedCommentsBottomSheet(
                         .testTag("comment_already_posted_banner"),
                 ) {
                     Text(
-                        text = "✓ Já comentou neste anúncio. Toque em \"Responder\" em qualquer comentário para responder.",
+                        text = tr("✓ Já comentou neste anúncio. Toque em \"Responder\" em qualquer comentário para responder."),
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -313,14 +318,14 @@ fun ThreadedCommentsBottomSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "A responder a ${target.authorName}",
+                            text = trFormat("A responder a %s", target.authorName),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.weight(1f),
                         )
                         Icon(
                             imageVector = Icons.Outlined.Close,
-                            contentDescription = "Cancelar resposta",
+                            contentDescription = tr("Cancelar resposta"),
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier
                                 .size(20.dp)
@@ -357,8 +362,8 @@ fun ThreadedCommentsBottomSheet(
                         },
                         placeholder = {
                             Text(
-                                if (replyingTo != null) "Escrever resposta..."
-                                else "Escrever comentário ou dúvida...",
+                                if (replyingTo != null) tr("Escrever resposta...")
+                                else tr("Escrever comentário ou dúvida..."),
                             )
                         },
                         maxLines = 3,
@@ -382,7 +387,8 @@ fun ThreadedCommentsBottomSheet(
                                     replyingTo = null
                                     validationError = null
                                 }.onFailure { err ->
-                                    validationError = err.message ?: "Não foi possível publicar o comentário."
+                                    validationError = err.message?.let { AppI18n.translateDynamic(it) }
+                                        ?: AppI18n.get("Não foi possível publicar o comentário.")
                                 }
                             }
 
@@ -392,7 +398,7 @@ fun ThreadedCommentsBottomSheet(
                                 } else {
                                     val cleanGuest = guestName.trim()
                                     if (cleanGuest.isEmpty()) {
-                                        validationError = "Digite o seu nome ou escolha comentar como anónimo."
+                                        validationError = AppI18n.get("Digite o seu nome ou escolha comentar como anónimo.")
                                         return@IconButton
                                     }
                                     cleanGuest
@@ -427,7 +433,7 @@ fun ThreadedCommentsBottomSheet(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.Send,
-                            contentDescription = "Enviar comentário",
+                            contentDescription = tr("Enviar comentário"),
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(18.dp),
                         )
@@ -451,7 +457,7 @@ fun GuestCommentIdentitySelector(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            text = "Como deseja comentar?",
+            text = tr("Como deseja comentar?"),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -471,7 +477,7 @@ fun GuestCommentIdentitySelector(
                 },
                 label = {
                     Text(
-                        text = "Escrever nome",
+                        text = tr("Escrever nome"),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -497,7 +503,7 @@ fun GuestCommentIdentitySelector(
                 },
                 label = {
                     Text(
-                        text = "Anónimo",
+                        text = tr("Anónimo"),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -517,8 +523,8 @@ fun GuestCommentIdentitySelector(
             OutlinedTextField(
                 value = guestName,
                 onValueChange = onGuestNameChange,
-                label = { Text("O seu nome *") },
-                placeholder = { Text("Ex: João Pedro") },
+                label = { Text(tr("O seu nome *")) },
+                placeholder = { Text(tr("Ex: João Pedro")) },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -545,7 +551,7 @@ fun GuestCommentIdentitySelector(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "Vai publicar este comentário como Anónimo",
+                        text = tr("Vai publicar este comentário como Anónimo"),
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
@@ -568,11 +574,12 @@ fun CommentBubbleCard(
     onReplyClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val currentLanguage = LocalAppLanguage.current
     val isAnonymous = remember(authorName) {
         val clean = authorName.trim()
         clean.equals("Anónimo", ignoreCase = true) || clean.equals("Anonimo", ignoreCase = true)
     }
-    val displayAuthor = if (isAnonymous) "Anónimo" else authorName.ifBlank { "Anónimo" }
+    val displayAuthor = if (isAnonymous) tr("Anónimo") else authorName.ifBlank { tr("Anónimo") }
     val provinceLabel = remember(authorLocation) {
         AngolaGeography.extractProvinceLabel(authorLocation, fallback = "Luanda")
     }
@@ -668,7 +675,7 @@ fun CommentBubbleCard(
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                         ) {
                             Text(
-                                text = roleBadge,
+                                text = trBadge(roleBadge),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -707,8 +714,11 @@ fun CommentBubbleCard(
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        val formattedTime = remember(createdAt, currentLanguage) {
+                            FormatUtils.formatTime(createdAt)
+                        }
                         Text(
-                            text = FormatUtils.formatTime(createdAt),
+                            text = formattedTime,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -750,12 +760,12 @@ fun CommentBubbleCard(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.Reply,
-                    contentDescription = "Responder comentário",
+                    contentDescription = tr("Responder comentário"),
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
-                    text = "Responder",
+                    text = tr("Responder"),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.primary,
                 )

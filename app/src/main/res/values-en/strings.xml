@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Konexão</string>
+    <string name="app_tagline">One point of connection</string>
+    <string name="nav_mercado">Market</string>
+    <string name="nav_vitrine">Showcase</string>
+    <string name="nav_comunidade">Community</string>
+    <string name="nav_mundo">World</string>
+    <string name="nav_conversas">Chats</string>
+    <string name="nav_publish">Publish</string>
+    <string name="nav_menu">Menu</string>
+    <string name="nav_refresh">Refresh</string>
+    <string name="search_placeholder">Search products, requests, categories...</string>
+    <string name="empty_vitrine_title">The market is empty</string>
+    <string name="empty_vitrine_subtitle">Publish your first ad or post what you are looking for across Angola.</string>
+    <string name="empty_vitrine_cta">Publish in Market</string>
+    <string name="publish_title">Publish</string>
+    <string name="publish_subtitle">Advertise in Market, share in Community or inspire in World.</string>
+    <string name="media_mode_photos">Photos (max. 4)</string>
+    <string name="media_mode_video">Video (max. 1)</string>
+    <string name="delete_confirm_title">Delete publication?</string>
+    <string name="delete_confirm_message">The item and its media files saved on the phone will be removed.</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+</resources>

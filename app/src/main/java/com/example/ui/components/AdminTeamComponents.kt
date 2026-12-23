@@ -63,6 +63,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.AdminMemberEntity
 import com.example.data.AdminRoles
+import com.example.i18n.AppI18n
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trDynamic
+import com.example.i18n.trFormat
 
 @Composable
 fun AdminTeamTab(
@@ -84,6 +89,7 @@ fun AdminTeamTab(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val currentLanguage = LocalAppLanguage.current
     var showMemberDialog by remember { mutableStateOf(false) }
     var editingMember by remember { mutableStateOf<AdminMemberEntity?>(null) }
     var memberToDelete by remember { mutableStateOf<AdminMemberEntity?>(null) }
@@ -113,12 +119,12 @@ fun AdminTeamTab(
                             tint = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            text = "Equipa Administrativa & Permissões",
+                            text = tr("Equipa Administrativa & Permissões"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
                     }
                     Text(
-                        text = "Adicione outros e-mails com cargos específicos (ex.: Gestor Financeiro só para comprovativos, Verificador só para BI ou Moderador de anúncios).",
+                        text = tr("Adicione outros e-mails com cargos específicos (ex.: Gestor Financeiro só para comprovativos, Verificador só para BI ou Moderador de anúncios)."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -134,7 +140,7 @@ fun AdminTeamTab(
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Adicionar Novo E-mail / Cargo")
+                        Text(tr("Adicionar Novo E-mail / Cargo"))
                     }
                 }
             }
@@ -193,7 +199,7 @@ fun AdminTeamTab(
                             },
                         ) {
                             Text(
-                                text = if (!member.isActive) "Suspenso" else member.roleLabel(),
+                                text = if (!member.isActive) tr("Suspenso") else AppI18n.roleLabelDisplay(member.role, currentLanguage),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = when {
                                     !member.isActive -> MaterialTheme.colorScheme.error
@@ -205,8 +211,16 @@ fun AdminTeamTab(
                         }
                     }
 
+                    val localizedPerms = buildList {
+                        if (member.canReviewPayments) add(tr("Pagamentos"))
+                        if (member.canReviewBi) add(tr("Verificação BI"))
+                        if (member.canModerateProducts) add(tr("Moderação"))
+                        if (member.canManagePaymentInfo) add(tr("IBAN/Express"))
+                        if (member.canManageAdmins) add(tr("Gerir Equipa"))
+                    }.ifEmpty { listOf(tr("Apenas Leitura")) }.joinToString(" • ")
+
                     Text(
-                        text = "Permissões: ${member.permissionsSummary()}",
+                        text = trFormat("Permissões: %s", localizedPerms),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -225,7 +239,7 @@ fun AdminTeamTab(
                             ) {
                                 Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Editar Cargo")
+                                Text(tr("Editar Cargo"))
                             }
                             IconButton(
                                 onClick = { memberToDelete = member },
@@ -233,7 +247,7 @@ fun AdminTeamTab(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.DeleteOutline,
-                                    contentDescription = "Remover membro",
+                                    contentDescription = tr("Remover membro"),
                                     tint = MaterialTheme.colorScheme.error,
                                 )
                             }
@@ -254,9 +268,9 @@ fun AdminTeamTab(
                 ) { res ->
                     res.onSuccess {
                         showMemberDialog = false
-                        Toast.makeText(context, "Membro e permissões guardados!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, AppI18n.get("Membro e permissões guardados!"), Toast.LENGTH_SHORT).show()
                     }.onFailure { err ->
-                        onErr(err.message ?: "Não foi possível guardar membro.")
+                        onErr(err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Não foi possível guardar membro."))
                     }
                 }
             },
@@ -266,28 +280,28 @@ fun AdminTeamTab(
     memberToDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { memberToDelete = null },
-            title = { Text("Remover Membro da Equipa") },
-            text = { Text("Deseja revogar imediatamente o acesso de ${target.email} ao painel administrativo?") },
+            title = { Text(tr("Remover Membro da Equipa")) },
+            text = { Text(trFormat("Deseja revogar imediatamente o acesso de %s ao painel administrativo?", target.email)) },
             confirmButton = {
                 Button(
                     onClick = {
                         onRemoveMember(target.email) { res ->
                             res.onSuccess {
-                                Toast.makeText(context, "Acesso removido.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, AppI18n.get("Acesso removido."), Toast.LENGTH_SHORT).show()
                             }.onFailure { err ->
-                                Toast.makeText(context, err.message ?: "Erro ao remover.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao remover."), Toast.LENGTH_SHORT).show()
                             }
                         }
                         memberToDelete = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 ) {
-                    Text("Remover")
+                    Text(tr("Remover"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { memberToDelete = null }) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )
@@ -364,7 +378,7 @@ private fun AdminMemberEditorDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (existing == null) "Novo Membro Admin" else "Editar Cargo & Permissões",
+                text = if (existing == null) tr("Novo Membro Admin") else tr("Editar Cargo & Permissões"),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             )
         },
@@ -382,8 +396,8 @@ private fun AdminMemberEditorDialog(
                         errorMsg = null
                     },
                     enabled = existing == null,
-                    label = { Text("E-mail do Membro") },
-                    placeholder = { Text("ex: equipa@konexao.ao") },
+                    label = { Text(tr("E-mail do Membro")) },
+                    placeholder = { Text(tr("ex: equipa@konexao.ao")) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier
@@ -394,7 +408,7 @@ private fun AdminMemberEditorDialog(
                 OutlinedTextField(
                     value = displayName,
                     onValueChange = { displayName = it },
-                    label = { Text("Nome Completo") },
+                    label = { Text(tr("Nome Completo")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -407,8 +421,8 @@ private fun AdminMemberEditorDialog(
                     },
                     label = {
                         Text(
-                            if (existing == null) "Senha de Acesso Inicial (mín. 4 caracteres)"
-                            else "Nova Senha (deixe vazio para manter)",
+                            if (existing == null) tr("Senha de Acesso Inicial (mín. 4 caracteres)")
+                            else tr("Nova Senha (deixe vazio para manter)"),
                         )
                     },
                     singleLine = true,
@@ -418,7 +432,7 @@ private fun AdminMemberEditorDialog(
                         IconButton(onClick = { showPassword = !showPassword }) {
                             Icon(
                                 imageVector = if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                contentDescription = if (showPassword) "Ocultar senha" else "Mostrar senha",
+                                contentDescription = if (showPassword) tr("Ocultar senha") else tr("Mostrar senha"),
                             )
                         }
                     },
@@ -428,7 +442,7 @@ private fun AdminMemberEditorDialog(
                 )
 
                 Text(
-                    text = "Cargo / Função Predefinida",
+                    text = tr("Cargo / Função Predefinida"),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 )
 
@@ -437,11 +451,11 @@ private fun AdminMemberEditorDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     listOf(
-                        AdminRoles.FINANCE to "Gestor Financeiro",
-                        AdminRoles.VERIFIER to "Verificador BI",
-                        AdminRoles.MODERATOR to "Moderador",
-                        AdminRoles.SUPER_ADMIN to "Admin Completo",
-                        AdminRoles.CUSTOM to "Personalizado",
+                        AdminRoles.FINANCE to tr("Gestor Financeiro"),
+                        AdminRoles.VERIFIER to tr("Verificador BI"),
+                        AdminRoles.MODERATOR to tr("Moderador"),
+                        AdminRoles.SUPER_ADMIN to tr("Admin Completo"),
+                        AdminRoles.CUSTOM to tr("Personalizado"),
                     ).forEach { (key, label) ->
                         FilterChip(
                             selected = role == key,
@@ -454,40 +468,40 @@ private fun AdminMemberEditorDialog(
                 HorizontalDivider()
 
                 Text(
-                    text = "Permissões Detalhadas",
+                    text = tr("Permissões Detalhadas"),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 )
 
-                PermissionSwitchRow("Aprovar / Rejeitar Comprovativos", canReviewPayments) {
+                PermissionSwitchRow(tr("Aprovar / Rejeitar Comprovativos"), canReviewPayments) {
                     canReviewPayments = it
                     role = AdminRoles.CUSTOM
                 }
-                PermissionSwitchRow("Verificar / Recusar BI + Selfie", canReviewBi) {
+                PermissionSwitchRow(tr("Verificar / Recusar BI + Selfie"), canReviewBi) {
                     canReviewBi = it
                     role = AdminRoles.CUSTOM
                 }
-                PermissionSwitchRow("Moderar / Remover Produtos", canModerateProducts) {
+                PermissionSwitchRow(tr("Moderar / Remover Produtos"), canModerateProducts) {
                     canModerateProducts = it
                     role = AdminRoles.CUSTOM
                 }
-                PermissionSwitchRow("Alterar IBAN e Multicaixa Express", canManagePaymentInfo) {
+                PermissionSwitchRow(tr("Alterar IBAN e Multicaixa Express"), canManagePaymentInfo) {
                     canManagePaymentInfo = it
                     role = AdminRoles.CUSTOM
                 }
-                PermissionSwitchRow("Gerir Equipa e Cargos", canManageAdmins) {
+                PermissionSwitchRow(tr("Gerir Equipa e Cargos"), canManageAdmins) {
                     canManageAdmins = it
                     role = AdminRoles.CUSTOM
                 }
                 if (existing != null) {
                     HorizontalDivider()
-                    PermissionSwitchRow("Conta Ativa (pode entrar no painel)", isActive) {
+                    PermissionSwitchRow(tr("Conta Ativa (pode entrar no painel)"), isActive) {
                         isActive = it
                     }
                 }
 
                 if (errorMsg != null) {
                     Text(
-                        text = errorMsg ?: "",
+                        text = trDynamic(errorMsg ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -501,13 +515,13 @@ private fun AdminMemberEditorDialog(
                     val cleanPass = password.trim()
                     when {
                         !cleanEmail.contains("@") || cleanEmail.length < 5 -> {
-                            errorMsg = "Digite um e-mail válido."
+                            errorMsg = AppI18n.get("Digite um e-mail válido.")
                         }
                         existing == null && cleanPass.length < 4 -> {
-                            errorMsg = "Defina uma senha inicial (mín. 4 caracteres) para este membro entrar."
+                            errorMsg = AppI18n.get("Defina uma senha inicial (mín. 4 caracteres) para este membro entrar.")
                         }
                         existing != null && cleanPass.isNotEmpty() && cleanPass.length < 4 -> {
-                            errorMsg = "A nova senha deve ter pelo menos 4 caracteres."
+                            errorMsg = AppI18n.get("A nova senha deve ter pelo menos 4 caracteres.")
                         }
                         else -> {
                             onSave(
@@ -529,12 +543,12 @@ private fun AdminMemberEditorDialog(
                 },
                 modifier = Modifier.testTag("member_save_button"),
             ) {
-                Text("Guardar")
+                Text(tr("Guardar"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(tr("Cancelar"))
             }
         },
     )

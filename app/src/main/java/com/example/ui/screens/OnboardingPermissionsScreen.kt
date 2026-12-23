@@ -56,6 +56,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.i18n.AppI18n
+import com.example.i18n.tr
 
 /**
  * Tela de Onboarding e Permissões de Primeiro Arranque (Konexão).
@@ -88,9 +90,9 @@ fun OnboardingPermissionsScreen(
     ) { results ->
         val allGranted = results.values.all { it }
         if (allGranted) {
-            Toast.makeText(context, "Todas as permissões ativadas!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, AppI18n.get("Todas as permissões ativadas!"), Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(context, "Algumas permissões foram recusadas, mas pode continuar.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, AppI18n.get("Algumas permissões foram recusadas, mas pode continuar."), Toast.LENGTH_LONG).show()
         }
         onPermissionsGranted()
     }
@@ -102,7 +104,7 @@ fun OnboardingPermissionsScreen(
             }
             context.startActivity(intent)
         }.onFailure {
-            Toast.makeText(context, "Abra as definições de bateria para permitir segundo plano.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, AppI18n.get("Abra as definições de bateria para permitir segundo plano."), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -130,7 +132,7 @@ fun OnboardingPermissionsScreen(
                 Box(contentAlignment = Alignment.Center) {
                     Image(
                         painter = painterResource(id = R.drawable.konexao_logo_1796584253779),
-                        contentDescription = "Logótipo Konexão",
+                        contentDescription = tr("Logótipo Konexão"),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -138,13 +140,13 @@ fun OnboardingPermissionsScreen(
             }
 
             Text(
-                text = "Bem-vindo ao Konexão",
+                text = tr("Bem-vindo ao Konexão"),
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                 textAlign = TextAlign.Center,
             )
 
             Text(
-                text = "Para garantir a melhor experiência em Mercado, Comunidade, Mundo e P2P em Angola, ative as permissões essenciais da aplicação.",
+                text = tr("Para garantir a melhor experiência em Mercado, Comunidade, Mundo e P2P em Angola, ative as permissões essenciais da aplicação."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -159,11 +161,11 @@ fun OnboardingPermissionsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    PermissionRow(icon = Icons.Outlined.CameraAlt, title = "Câmara", subtitle = "Para fotografar artigos, anúncios e verificar o BI")
-                    PermissionRow(icon = Icons.Outlined.LocationOn, title = "Localização", subtitle = "Para o feed geolocalizado e mercado por província")
-                    PermissionRow(icon = Icons.Outlined.Bluetooth, title = "Bluetooth P2P", subtitle = "Para trocas e mensagens sem internet entre vizinhos")
-                    PermissionRow(icon = Icons.Outlined.Mic, title = "Microfone", subtitle = "Para notas de voz e assistente de áudio")
-                    PermissionRow(icon = Icons.Outlined.Notifications, title = "Notificações", subtitle = "Para alertas de chat, vendas e transações DT")
+                    PermissionRow(icon = Icons.Outlined.CameraAlt, title = tr("Câmara"), subtitle = tr("Para fotografar artigos, anúncios e verificar o BI"))
+                    PermissionRow(icon = Icons.Outlined.LocationOn, title = tr("Localização"), subtitle = tr("Para o feed geolocalizado e mercado por província"))
+                    PermissionRow(icon = Icons.Outlined.Bluetooth, title = tr("Bluetooth P2P"), subtitle = tr("Para trocas e mensagens sem internet entre vizinhos"))
+                    PermissionRow(icon = Icons.Outlined.Mic, title = tr("Microfone"), subtitle = tr("Para notas de voz e assistente de áudio"))
+                    PermissionRow(icon = Icons.Outlined.Notifications, title = tr("Notificações"), subtitle = tr("Para alertas de chat, vendas e transações DT"))
                 }
             }
 
@@ -176,7 +178,7 @@ fun OnboardingPermissionsScreen(
                     .minimumInteractiveComponentSize()
                     .testTag("onboarding_allow_all_button"),
             ) {
-                Text("Ativar Tudo e Começar", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                Text(tr("Ativar Tudo e Começar"), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
             }
 
             Card(
@@ -205,11 +207,11 @@ fun OnboardingPermissionsScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Permitir Funcionar em Segundo Plano",
+                            text = tr("Permitir Funcionar em Segundo Plano"),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         )
                         Text(
-                            text = "Evita que o sistema feche conexões P2P e chats ativos.",
+                            text = tr("Evita que o sistema feche conexões P2P e chats ativos."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -221,7 +223,7 @@ fun OnboardingPermissionsScreen(
                 onClick = onPermissionsGranted,
                 modifier = Modifier.testTag("onboarding_skip_button"),
             ) {
-                Text("Continuar para a Aplicação", color = MaterialTheme.colorScheme.primary)
+                Text(tr("Continuar para a Aplicação"), color = MaterialTheme.colorScheme.primary)
             }
 
             Spacer(modifier = Modifier.height(10.dp))

@@ -51,6 +51,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AppNotificationEntity
+import com.example.i18n.tr
+import com.example.i18n.trFormat
 import com.example.util.FormatUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -76,11 +78,11 @@ fun NotificationsScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Notificações",
+                            text = tr("Notificações"),
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         )
                         Text(
-                            text = if (unread > 0) "$unread por ler • Expiram em 48h" else "Tudo atualizado • Expiram em 48h",
+                            text = if (unread > 0) trFormat("%d por ler • Expiram em 48h", unread) else tr("Tudo atualizado • Expiram em 48h"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -93,7 +95,7 @@ fun NotificationsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Voltar",
+                            contentDescription = tr("Voltar"),
                         )
                     }
                 },
@@ -107,7 +109,7 @@ fun NotificationsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.DeleteSweep,
-                                contentDescription = "Limpar lidas",
+                                contentDescription = tr("Limpar lidas"),
                             )
                         }
                     } else if (notifications.isNotEmpty()) {
@@ -117,7 +119,7 @@ fun NotificationsScreen(
                                 .minimumInteractiveComponentSize()
                                 .testTag("notifications_clear_all"),
                         ) {
-                            Text("Limpar tudo")
+                            Text(tr("Limpar tudo"))
                         }
                     }
                     if (notifications.any { !it.isRead }) {
@@ -133,7 +135,7 @@ fun NotificationsScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Ler tudo")
+                            Text(tr("Ler tudo"))
                         }
                     }
                 },
@@ -172,12 +174,12 @@ fun NotificationsScreen(
                         }
                     }
                     Text(
-                        text = "Sem notificações por agora.",
+                        text = tr("Sem notificações por agora."),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        text = "Comentários, novas conexões e atualizações da carteira aparecerão aqui.",
+                        text = tr("Comentários, novas conexões e atualizações da carteira aparecerão aqui."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -282,7 +284,7 @@ fun NotificationsScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Close,
-                                            contentDescription = "Eliminar notificação",
+                                            contentDescription = tr("Eliminar notificação"),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(16.dp),
                                         )
@@ -295,13 +297,13 @@ fun NotificationsScreen(
                                 )
                                 if (!item.suggestedTitle.isNullOrBlank()) {
                                     Text(
-                                        text = "Toque para publicar \"${item.suggestedTitle}\" ›",
+                                        text = trFormat("Toque para publicar \"%s\" ›", item.suggestedTitle),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                 } else if (item.resolveFeedPostId() != null || item.resolveProductId() != null) {
                                     Text(
-                                        text = if (item.openComments) "Toque para abrir comentários da publicação ›" else "Toque para abrir publicação ›",
+                                        text = if (item.openComments) tr("Toque para abrir comentários da publicação ›") else tr("Toque para abrir publicação ›"),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.primary,
                                     )

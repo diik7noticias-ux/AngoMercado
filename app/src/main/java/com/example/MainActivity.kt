@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -38,6 +39,9 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.ThemeModePreference
+import com.example.i18n.AppI18n
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
 import com.example.ui.AngoMercadoApp
 import com.example.ui.AngoMercadoViewModel
 import com.example.ui.theme.AngoMercadoTheme
@@ -68,15 +72,18 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             if (resolvedViewModel == null) {
-                AngoMercadoTheme {
-                    StartupErrorFallbackScreen(
-                        errorDetails = "Não foi possível preparar os dados locais neste dispositivo.",
-                        onRetry = { recreate() },
-                    )
+                CompositionLocalProvider(LocalAppLanguage provides AppI18n.currentLanguageState) {
+                    AngoMercadoTheme {
+                        StartupErrorFallbackScreen(
+                            errorDetails = AppI18n.get("Não foi possível preparar os dados locais neste dispositivo."),
+                            onRetry = { recreate() },
+                        )
+                    }
                 }
             } else {
                 val themeMode by resolvedViewModel.themeModeState.collectAsStateWithLifecycle()
                 val appColorTheme by resolvedViewModel.appColorThemeState.collectAsStateWithLifecycle()
+                val currentLanguage by resolvedViewModel.appLanguageState.collectAsStateWithLifecycle()
                 val darkTheme = when (themeMode) {
                     ThemeModePreference.LIGHT -> false
                     ThemeModePreference.DARK -> true
@@ -85,11 +92,13 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(Unit) {
                     dispatchNotificationIntent(intent)
                 }
-                AngoMercadoTheme(
-                    darkTheme = darkTheme,
-                    colorTheme = appColorTheme,
-                ) {
-                    AngoMercadoApp(viewModel = resolvedViewModel)
+                CompositionLocalProvider(LocalAppLanguage provides currentLanguage) {
+                    AngoMercadoTheme(
+                        darkTheme = darkTheme,
+                        colorTheme = appColorTheme,
+                    ) {
+                        AngoMercadoApp(viewModel = resolvedViewModel)
+                    }
                 }
             }
         }
@@ -194,19 +203,19 @@ private fun StartupErrorFallbackScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.konexao_logo_1796584253779),
-                    contentDescription = "Logotipo konexão",
+                    contentDescription = tr("Logotipo konexão"),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
             Text(
-                text = "A preparar a konexão",
+                text = tr("A preparar a konexão"),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = "Ocorreu um contratempo ao iniciar o aplicativo neste dispositivo.\n\nDetalhe: $errorDetails",
+                text = tr("Ocorreu um contratempo ao iniciar o aplicativo neste dispositivo.\n\nDetalhe: %s", errorDetails),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -216,7 +225,7 @@ private fun StartupErrorFallbackScreen(
                 onClick = onRetry,
                 modifier = Modifier.minimumInteractiveComponentSize(),
             ) {
-                Text("Tentar Novamente")
+                Text(tr("Tentar Novamente"))
             }
         }
     }

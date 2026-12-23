@@ -66,6 +66,9 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.ProductRepository
+import com.example.i18n.AppI18n
+import com.example.i18n.tr
+import com.example.i18n.trFormat
 import com.example.util.ChatFileHelper
 import com.example.util.FilebinUploadHelper
 import kotlinx.coroutines.Dispatchers
@@ -313,7 +316,7 @@ fun SmartMediaView(
             ) {
                 Icon(Icons.Outlined.Description, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                 Text(
-                    text = "Ficheiro bloqueado por razões de segurança (extensão não permitida).",
+                    text = tr("Ficheiro bloqueado por razões de segurança (extensão não permitida)."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )
@@ -331,7 +334,7 @@ fun SmartMediaView(
 
         isDownloading = true
         downloadProgress = 0.05f
-        Toast.makeText(context, "A descarregar...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, AppI18n.get("A descarregar..."), Toast.LENGTH_SHORT).show()
 
         coroutineScope.launch(Dispatchers.IO) {
             val target = localFile ?: File(mediaDir, "downloaded_${System.currentTimeMillis()}")
@@ -347,13 +350,16 @@ fun SmartMediaView(
                     isDownloading = false
                     isDownloaded = true
                     downloadProgress = 1f
-                    Toast.makeText(context, "Guardado localmente com sucesso!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, AppI18n.get("Guardado localmente com sucesso!"), Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
                     isDownloading = false
                     downloadProgress = 0f
                     Toast.makeText(
                         context,
-                        "Falha ao descarregar: ${err.message ?: "verifique a ligação"}",
+                        AppI18n.format(
+                            "Falha ao descarregar: %s",
+                            err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("verifique a ligação"),
+                        ),
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
@@ -450,12 +456,13 @@ fun SmartMediaView(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(8.dp)
+                                .minimumInteractiveComponentSize()
                                 .size(36.dp)
                                 .background(Color.Black.copy(alpha = 0.6f), CircleShape),
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
-                                contentDescription = "Fechar vídeo",
+                                contentDescription = tr("Fechar vídeo"),
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -464,7 +471,7 @@ fun SmartMediaView(
                         if (fallbackLocalCover != null && fallbackLocalCover.exists()) {
                             AsyncImage(
                                 model = ImageRequest.Builder(context).data(fallbackLocalCover).crossfade(true).build(),
-                                contentDescription = "Capa do vídeo $effectiveName",
+                                contentDescription = trFormat("Capa do vídeo %s", effectiveName),
                                 contentScale = ContentScale.Crop,
                                 alignment = Alignment.Center,
                                 modifier = Modifier.fillMaxSize(),
@@ -521,7 +528,7 @@ fun SmartMediaView(
                                 ) {
                                     Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Baixar Vídeo", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                                    Text(tr("Baixar Vídeo"), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                                 }
                             } else {
                                 Button(
@@ -533,7 +540,7 @@ fun SmartMediaView(
                                 ) {
                                     Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Reproduzir", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                                    Text(tr("Reproduzir"), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                                 }
                             }
                         }
@@ -585,7 +592,7 @@ fun SmartMediaView(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = if (isPlayingAudio) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
-                                    contentDescription = "Áudio",
+                                    contentDescription = tr("Áudio"),
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(32.dp),
                                 )
@@ -600,7 +607,7 @@ fun SmartMediaView(
                                     text = if (isDownloading) {
                                         "${(downloadProgress * 100).toInt()}%"
                                     } else {
-                                        "A reproduzir"
+                                        tr("A reproduzir")
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -638,7 +645,7 @@ fun SmartMediaView(
                             ) {
                                 Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Baixar Áudio", maxLines = 1, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                                Text(tr("Baixar Áudio"), maxLines = 1, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                             }
                         } else {
                             Button(
@@ -655,7 +662,7 @@ fun SmartMediaView(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    if (isPlayingAudio) "Pausar" else "Reproduzir",
+                                    if (isPlayingAudio) tr("Pausar") else tr("Reproduzir"),
                                     maxLines = 1,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 )
@@ -722,7 +729,7 @@ fun SmartMediaView(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.Description,
-                                    contentDescription = "Documento $docExtension",
+                                    contentDescription = trFormat("Documento %s", docExtension),
                                     tint = docAccent,
                                     modifier = Modifier.size(32.dp),
                                 )
@@ -773,7 +780,7 @@ fun SmartMediaView(
                             ) {
                                 Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Baixar Ficheiro", maxLines = 1, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                                Text(tr("Baixar Ficheiro"), maxLines = 1, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                             }
                         } else {
                             Button(
@@ -782,7 +789,7 @@ fun SmartMediaView(
                                     if (target != null && target.exists()) {
                                         val resolvedMime = resolveEffectiveMimeType(effectiveName, mimeType)
                                         ChatFileHelper.openFileWithFileProvider(context, target, resolvedMime) { _, msg ->
-                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, AppI18n.translateDynamic(msg ?: ""), Toast.LENGTH_SHORT).show()
                                         }
                                     } else {
                                         isDownloaded = false
@@ -795,7 +802,7 @@ fun SmartMediaView(
                             ) {
                                 Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Abrir Ficheiro", maxLines = 1, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                                Text(tr("Abrir Ficheiro"), maxLines = 1, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                             }
                         }
                     }
@@ -826,7 +833,7 @@ fun SmartMediaView(
                 if (modelData != null) {
                     AsyncImage(
                         model = ImageRequest.Builder(context).data(modelData).crossfade(true).build(),
-                        contentDescription = "Mídia Konexão",
+                        contentDescription = tr("Mídia Konexão"),
                         contentScale = ContentScale.Crop,
                         alignment = Alignment.TopCenter,
                         modifier = Modifier.fillMaxSize(),

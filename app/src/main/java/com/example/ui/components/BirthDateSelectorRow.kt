@@ -27,6 +27,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.i18n.AppI18n
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trFormat
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.Period
@@ -126,6 +130,7 @@ fun BirthDateSelectorRow(
     testTagPrefix: String = "birth",
     modifier: Modifier = Modifier,
 ) {
+    val currentLanguage = LocalAppLanguage.current
     var dayExpanded by remember { mutableStateOf(false) }
     var monthExpanded by remember { mutableStateOf(false) }
     var yearExpanded by remember { mutableStateOf(false) }
@@ -134,8 +139,8 @@ fun BirthDateSelectorRow(
     val yearOptions = remember(maxYear) { (maxYear downTo 1925).map { it.toString() } }
     val maxDay = remember(monthCode, year) { maxDaysForMonthYear(monthCode, year) }
     val dayOptions = remember(maxDay) { (1..maxDay).map { it.toString().padStart(2, '0') } }
-    val selectedMonthOption = remember(monthCode) {
-        KONEXAO_BIRTH_MONTH_OPTIONS.firstOrNull { it.code == monthCode }
+    val selectedMonthShortLabel = remember(monthCode, currentLanguage) {
+        if (monthCode.isBlank()) "" else AppI18n.monthShortDisplay(monthCode, currentLanguage)
     }
 
     Column(
@@ -158,7 +163,7 @@ fun BirthDateSelectorRow(
                     onValueChange = {},
                     readOnly = true,
                     enabled = enabled,
-                    label = { Text("Dia") },
+                    label = { Text(tr("Dia")) },
                     placeholder = { Text("DD") },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
@@ -194,12 +199,12 @@ fun BirthDateSelectorRow(
                 modifier = Modifier.weight(1.25f),
             ) {
                 OutlinedTextField(
-                    value = selectedMonthOption?.shortLabel.orEmpty(),
+                    value = selectedMonthShortLabel,
                     onValueChange = {},
                     readOnly = true,
                     enabled = enabled,
-                    label = { Text("Mês") },
-                    placeholder = { Text("Mês") },
+                    label = { Text(tr("Mês")) },
+                    placeholder = { Text(tr("Mês")) },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     trailingIcon = {
@@ -216,7 +221,7 @@ fun BirthDateSelectorRow(
                 ) {
                     KONEXAO_BIRTH_MONTH_OPTIONS.forEach { opt ->
                         DropdownMenuItem(
-                            text = { Text(opt.fullLabel) },
+                            text = { Text(AppI18n.monthFullDisplay(opt.code, currentLanguage)) },
                             onClick = {
                                 val nextMaxDay = maxDaysForMonthYear(opt.code, year)
                                 val clampedDay = day.toIntOrNull()?.let { d ->
@@ -242,8 +247,8 @@ fun BirthDateSelectorRow(
                     onValueChange = {},
                     readOnly = true,
                     enabled = enabled,
-                    label = { Text("Ano") },
-                    placeholder = { Text("AAAA") },
+                    label = { Text(tr("Ano")) },
+                    placeholder = { Text(tr("AAAA")) },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     trailingIcon = {
@@ -301,15 +306,15 @@ fun BirthDateSelectorRow(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Status de\nIdade:",
+                            text = tr("Status de\nIdade:"),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = statusColor,
                         )
                         Text(
                             text = if (isAdult) {
-                                "Maior de idade (Adulto) ($age anos)"
+                                trFormat("Maior de idade (Adulto) (%d anos)", age)
                             } else {
-                                "Menor de idade ($age anos)"
+                                trFormat("Menor de idade (%d anos)", age)
                             },
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = statusColor,

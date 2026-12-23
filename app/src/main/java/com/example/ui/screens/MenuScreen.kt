@@ -61,6 +61,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Lock
@@ -166,6 +167,11 @@ import com.example.ui.components.SellerAuthDialog
 import com.example.ui.components.UnifiedMyAdsSection
 import com.example.ui.components.UnifiedWalletBody
 import com.example.ui.components.WalletTopUpSection
+import com.example.i18n.AppI18n
+import com.example.i18n.AppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trBadge
+import com.example.i18n.trFormat
 import com.example.ui.theme.iosTabular
 import com.example.util.FormatUtils
 import com.example.util.InputSanitizer
@@ -261,12 +267,14 @@ fun MenuScreen(
     feedbackReports: List<FeedbackReportEntity> = emptyList(),
     themeMode: String = ThemeModePreference.SYSTEM,
     appColorTheme: String = AppThemePalette.SOLAR,
+    currentLanguage: String = AppLanguage.PT,
     wellbeingDailyLimit: Int = 60,
     wellbeingPauseMinutes: Int = 20,
     biometricTxRequired: Boolean = false,
     onToggleBiometricTx: (Boolean) -> Unit = {},
     onSelectThemeMode: (String) -> Unit = {},
     onOpenThemePicker: () -> Unit = {},
+    onOpenLanguage: () -> Unit = {},
     onSaveWellbeing: (Int, Int) -> Unit = { _, _ -> },
     onAddConnection: (String, String, String) -> Unit = { _, _, _ -> },
     onUpdateConnectionStatus: (UserConnectionEntity, String) -> Unit = { _, _ -> },
@@ -350,9 +358,9 @@ fun MenuScreen(
         if (success && pair != null) {
             onUpdateBasicAvatar?.invoke(pair.second) { res ->
                 res.onSuccess {
-                    Toast.makeText(context, "Foto de perfil atualizada!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, AppI18n.get("Foto de perfil atualizada!"), Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    Toast.makeText(context, err.message ?: "Erro ao atualizar foto.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, err.message ?: AppI18n.get("Erro ao atualizar foto."), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -366,7 +374,7 @@ fun MenuScreen(
             activeCameraPair = pair
             takeAvatarPhotoLauncher.launch(pair.second)
         } else {
-            Toast.makeText(context, "Permissão de câmara necessária.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, AppI18n.get("Permissão de câmara necessária."), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -376,9 +384,9 @@ fun MenuScreen(
         if (uri != null) {
             onUpdateBasicAvatar?.invoke(uri) { res ->
                 res.onSuccess {
-                    Toast.makeText(context, "Foto de perfil atualizada!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, AppI18n.get("Foto de perfil atualizada!"), Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    Toast.makeText(context, err.message ?: "Erro ao atualizar foto.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, err.message ?: AppI18n.get("Erro ao atualizar foto."), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -462,25 +470,27 @@ fun MenuScreen(
         handleBack()
     }
 
-    val topBarTitle = when (currentSection) {
-        MenuSection.HUB -> "Menu Konexão"
-        MenuSection.PROFILE -> "Meu Perfil"
-        MenuSection.PROFILE_FREE_EDIT -> "Perfil • Edição Livre (30d)"
-        MenuSection.WALLET -> "A Carteira"
-        MenuSection.WALLET_TOPUP -> "Carregar a Carteira"
-        MenuSection.MY_ADS -> when (requestedAdsTab) {
-            "COMUNIDADE" -> "Publicações • Comunidade"
-            "MUNDO" -> "Publicações • Mundo"
-            else -> "Publicações • Mercado"
-        }
-        MenuSection.MOST_SEARCHED -> "Mais Procurados"
-        MenuSection.CONNECTIONS -> "Konexões"
-        MenuSection.SAVED_STATS -> "Guardados & Estatísticas"
-        MenuSection.FEEDBACK -> "Sugestões & Denúncias"
-        MenuSection.SETTINGS -> "Configurações"
-        MenuSection.BIOMETRIC_SETTINGS -> "Segurança & Biometria"
-        MenuSection.PRIVACY -> "Política de Privacidade"
-    }
+    val topBarTitle = tr(
+        when (currentSection) {
+            MenuSection.HUB -> "Menu Konexão"
+            MenuSection.PROFILE -> "Meu Perfil"
+            MenuSection.PROFILE_FREE_EDIT -> "Perfil • Edição Livre (30d)"
+            MenuSection.WALLET -> "A Carteira"
+            MenuSection.WALLET_TOPUP -> "Carregar a Carteira"
+            MenuSection.MY_ADS -> when (requestedAdsTab) {
+                "COMUNIDADE" -> "Publicações • Comunidade"
+                "MUNDO" -> "Publicações • Mundo"
+                else -> "Publicações • Mercado"
+            }
+            MenuSection.MOST_SEARCHED -> "Mais Procurados"
+            MenuSection.CONNECTIONS -> "Konexões"
+            MenuSection.SAVED_STATS -> "Guardados & Estatísticas"
+            MenuSection.FEEDBACK -> "Sugestões & Denúncias"
+            MenuSection.SETTINGS -> "Configurações"
+            MenuSection.BIOMETRIC_SETTINGS -> "Segurança & Biometria"
+            MenuSection.PRIVACY -> "Política de Privacidade"
+        },
+    )
 
     Scaffold(
         topBar = {
@@ -493,7 +503,7 @@ fun MenuScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Voltar",
+                            contentDescription = tr("Voltar"),
                         )
                     }
                 },
@@ -505,7 +515,7 @@ fun MenuScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Lock,
-                                contentDescription = "Edição Livre (Regra 30 dias)",
+                                contentDescription = tr("Edição Livre (Regra 30 dias)"),
                             )
                         }
                     } else if (currentSection == MenuSection.PROFILE_FREE_EDIT) {
@@ -515,7 +525,7 @@ fun MenuScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Settings,
-                                contentDescription = "Abrir Configurações",
+                                contentDescription = tr("Abrir Configurações"),
                             )
                         }
                     } else if (sellerProfile != null && currentSection == MenuSection.HUB) {
@@ -533,7 +543,7 @@ fun MenuScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.AccountBalanceWallet,
-                                    contentDescription = "Saldo da Carteira",
+                                    contentDescription = tr("Saldo da Carteira"),
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -572,6 +582,7 @@ fun MenuScreen(
                     MenuSection.HUB -> {
                         MenuHubContent(
                             sellerProfile = sellerProfile,
+                            currentLanguage = currentLanguage,
                             biometricTxRequired = biometricTxRequired,
                             myProductsCount = myProducts.size,
                             myComunidadeCount = myComunidadePosts.size,
@@ -613,11 +624,12 @@ fun MenuScreen(
                                 feedbackInitialKind = FeedbackKind.REPORT
                                 navigateToSectionFromHub(MenuSection.FEEDBACK)
                             },
+                            onOpenLanguage = onOpenLanguage,
                             onOpenSettings = { navigateToSectionFromHub(MenuSection.SETTINGS) },
                             onOpenAdmin = onOpenAdmin,
                             onLogout = {
                                 onLogoutSeller()
-                                Toast.makeText(context, "Sessão terminada.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, AppI18n.get("Sessão terminada."), Toast.LENGTH_SHORT).show()
                             },
                         )
                     }
@@ -657,14 +669,14 @@ fun MenuScreen(
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Edição Livre do Perfil (Regra 30 dias)",
+                                            text = tr("Edição Livre do Perfil (Regra 30 dias)"),
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                         )
                                         Text(
                                             text = if (sellerProfile.canEditSensitiveInfo()) {
-                                                "Alterar nome, número, localização e todos os dados."
+                                                tr("Alterar nome, número, localização e todos os dados.")
                                             } else {
-                                                "Faltam ${sellerProfile.daysUntilNextSensitiveEdit()} dia(s) para alterar número e localização."
+                                                trFormat("Faltam %d dia(s) para alterar número e localização.", sellerProfile.daysUntilNextSensitiveEdit())
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -798,6 +810,7 @@ fun MenuScreen(
                         MenuSettingsSection(
                             themeMode = themeMode,
                             appColorTheme = appColorTheme,
+                            currentLanguage = currentLanguage,
                             wellbeingDailyLimit = wellbeingDailyLimit,
                             wellbeingPauseMinutes = wellbeingPauseMinutes,
                             isLoggedIn = sellerProfile != null,
@@ -806,6 +819,7 @@ fun MenuScreen(
                             onOpenBiometricSettings = { navigateSubSection(MenuSection.BIOMETRIC_SETTINGS) },
                             onSelectThemeMode = onSelectThemeMode,
                             onOpenThemePicker = onOpenThemePicker,
+                            onOpenLanguage = onOpenLanguage,
                             onSaveWellbeing = onSaveWellbeing,
                             onOpenProfileSecurity = onOpenVerifyAccount,
                             onOpenProfileFreeEdit = if (sellerProfile != null) {
@@ -873,6 +887,7 @@ fun MenuScreen(
 @Composable
 private fun MenuHubContent(
     sellerProfile: SellerProfileEntity?,
+    currentLanguage: String = AppLanguage.PT,
     biometricTxRequired: Boolean = false,
     myProductsCount: Int,
     myComunidadeCount: Int = 0,
@@ -892,6 +907,7 @@ private fun MenuHubContent(
     onOpenSavedStats: () -> Unit,
     onOpenSuggestions: () -> Unit,
     onOpenReports: () -> Unit,
+    onOpenLanguage: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenAdmin: () -> Unit,
     onLogout: () -> Unit,
@@ -923,7 +939,7 @@ private fun MenuHubContent(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.konexao_logo_1796584253779),
-                        contentDescription = "Logotipo konexão",
+                        contentDescription = tr("Logotipo konexão"),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -934,7 +950,7 @@ private fun MenuHubContent(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                     )
                     Text(
-                        text = "Mercado, Comunidade & Mundo",
+                        text = tr("Mercado, Comunidade & Mundo"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -979,12 +995,12 @@ private fun MenuHubContent(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Visitante Konexão",
+                            text = tr("Visitante Konexão"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         Text(
-                            text = "Entre para aceder ao Perfil, Carteira DT, Planos e Meus Anúncios.",
+                            text = tr("Entre para aceder ao Perfil, Carteira DT, Planos e Meus Anúncios."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                         )
@@ -997,7 +1013,7 @@ private fun MenuHubContent(
                         .minimumInteractiveComponentSize()
                         .testTag("menu_guest_login_button"),
                 ) {
-                    Text("Entrar / Criar Conta / Recuperar")
+                    Text(tr("Entrar / Criar Conta / Recuperar"))
                 }
             }
         }
@@ -1030,7 +1046,7 @@ private fun MenuHubContent(
                     if (avatarFile != null) {
                         AsyncImage(
                             model = ImageRequest.Builder(context).data(avatarFile).build(),
-                            contentDescription = "Ver ou alterar foto de ${sellerProfile.name}",
+                            contentDescription = trFormat("Ver ou alterar foto de %s", sellerProfile.name),
                             contentScale = ContentScale.Crop,
                             alignment = Alignment.TopCenter,
                             modifier = Modifier.fillMaxSize(),
@@ -1059,16 +1075,16 @@ private fun MenuHubContent(
                         if (sellerProfile.isVerifiedSeller()) {
                             Icon(
                                 imageVector = Icons.Filled.Verified,
-                                contentDescription = "Verificado",
+                                contentDescription = tr("Verificado"),
                                 tint = Color(0xFF1E88E5),
                                 modifier = Modifier.size(16.dp),
                             )
                         }
                     }
-                    val acctStr = sellerProfile.accountNumber.takeIf { it.isNotBlank() }?.let { "Conta: $it • " } ?: ""
+                    val acctStr = sellerProfile.accountNumber.takeIf { it.isNotBlank() }?.let { "${trFormat("Conta: %s", it)} • " } ?: ""
                     val nifStr = sellerProfile.companyNif.takeIf { it.isNotBlank() }?.let { " • NIF: $it" } ?: ""
                     Text(
-                        text = "${sellerProfile.tierLabel()}$nifStr",
+                        text = "${trBadge(sellerProfile.tierLabel())}$nifStr",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -1083,7 +1099,7 @@ private fun MenuHubContent(
     }
 
     Text(
-        text = "Negócio & Carteira",
+        text = tr("Negócio & Carteira"),
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.primary,
     )
@@ -1094,13 +1110,13 @@ private fun MenuHubContent(
     ) {
         MenuHubGridCard(
             icon = Icons.Outlined.Person,
-            title = "Perfil",
+            title = tr("Perfil"),
             subtitle = if (sellerProfile == null) {
-                "Regra 30 dias"
+                tr("Regra 30 dias")
             } else if (sellerProfile.canEditSensitiveInfo()) {
-                "Edição livre agora"
+                tr("Edição livre agora")
             } else {
-                "Faltam ${sellerProfile.daysUntilNextSensitiveEdit()}d"
+                trFormat("Faltam %dd", sellerProfile.daysUntilNextSensitiveEdit())
             },
             accentColor = MaterialTheme.colorScheme.primary,
             onClick = onOpenProfile,
@@ -1109,10 +1125,10 @@ private fun MenuHubContent(
         )
         MenuHubGridCard(
             icon = Icons.Outlined.AccountBalanceWallet,
-            title = "Carteira DT",
+            title = tr("Carteira DT"),
             subtitle = when {
-                sellerProfile == null -> "Planos & Saldo"
-                biometricTxRequired -> "Saldo protegido 🔒"
+                sellerProfile == null -> tr("Planos & Saldo")
+                biometricTxRequired -> tr("Saldo protegido 🔒")
                 else -> FormatUtils.formatDt(sellerProfile.walletBalanceKz)
             },
             accentColor = MaterialTheme.colorScheme.tertiary,
@@ -1127,13 +1143,13 @@ private fun MenuHubContent(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val publicationsSubtitle = when (initialFeedContext) {
-            "COMUNIDADE" -> "Comunidade: $myComunidadeCount pub."
-            "MUNDO" -> "Mundo: $myMundoCount pub."
-            else -> "Mercado: $myProductsCount anúncio(s)"
+            "COMUNIDADE" -> trFormat("Comunidade: %d pub.", myComunidadeCount)
+            "MUNDO" -> trFormat("Mundo: %d pub.", myMundoCount)
+            else -> trFormat("Mercado: %d anúncio(s)", myProductsCount)
         }
         MenuHubGridCard(
             icon = Icons.Outlined.Storefront,
-            title = "Publicações",
+            title = tr("Publicações"),
             subtitle = publicationsSubtitle,
             accentColor = MaterialTheme.colorScheme.secondary,
             onClick = onOpenMyAds,
@@ -1143,8 +1159,8 @@ private fun MenuHubContent(
         if (sellerProfile?.isStoreAccount() == true) {
             MenuHubGridCard(
                 icon = Icons.AutoMirrored.Outlined.TrendingUp,
-                title = "Painel B2B",
-                subtitle = "$topDemandsCount procura(s)",
+                title = tr("Painel B2B"),
+                subtitle = trFormat("%d procura(s)", topDemandsCount),
                 accentColor = MaterialTheme.colorScheme.primary,
                 onClick = onOpenMostSearched,
                 testTag = "menu_option_most_searched",
@@ -1156,7 +1172,7 @@ private fun MenuHubContent(
     }
 
     Text(
-        text = "Rede & Conteúdo",
+        text = tr("Rede & Conteúdo"),
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.primary,
     )
@@ -1167,8 +1183,8 @@ private fun MenuHubContent(
     ) {
         MenuHubGridCard(
             icon = Icons.Outlined.PeopleOutline,
-            title = "Konexões",
-            subtitle = "$connectionsCount contacto(s)",
+            title = tr("Konexões"),
+            subtitle = trFormat("%d contacto(s)", connectionsCount),
             accentColor = MaterialTheme.colorScheme.primary,
             onClick = onOpenConnections,
             testTag = "menu_option_connections",
@@ -1176,8 +1192,8 @@ private fun MenuHubContent(
         )
         MenuHubGridCard(
             icon = Icons.Outlined.BarChart,
-            title = "Guardados",
-            subtitle = "$savedCount item(ns) e métricas",
+            title = tr("Guardados"),
+            subtitle = trFormat("%d item(ns) e métricas", savedCount),
             accentColor = MaterialTheme.colorScheme.secondary,
             onClick = onOpenSavedStats,
             testTag = "menu_option_saved_stats",
@@ -1186,7 +1202,7 @@ private fun MenuHubContent(
     }
 
     Text(
-        text = "Sistema & Apoio",
+        text = tr("Sistema & Apoio"),
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.primary,
     )
@@ -1197,8 +1213,8 @@ private fun MenuHubContent(
     ) {
         MenuHubGridCard(
             icon = Icons.Outlined.Lightbulb,
-            title = "Sugestões",
-            subtitle = "Ideias e melhorias",
+            title = tr("Sugestões"),
+            subtitle = tr("Ideias e melhorias"),
             accentColor = MaterialTheme.colorScheme.secondary,
             onClick = onOpenSuggestions,
             testTag = "menu_option_suggestions",
@@ -1206,8 +1222,8 @@ private fun MenuHubContent(
         )
         MenuHubGridCard(
             icon = Icons.Outlined.Flag,
-            title = "Denúncias",
-            subtitle = "Reportar burlas/spam",
+            title = tr("Denúncias"),
+            subtitle = tr("Reportar burlas/spam"),
             accentColor = MaterialTheme.colorScheme.error,
             onClick = onOpenReports,
             testTag = "menu_option_reports",
@@ -1216,9 +1232,18 @@ private fun MenuHubContent(
     }
 
     MenuHubOptionCard(
+        icon = Icons.Outlined.Language,
+        title = tr("Idioma"),
+        subtitle = trFormat("Idioma atual: %s", AppLanguage.nativeLabel(currentLanguage)),
+        accentColor = MaterialTheme.colorScheme.secondary,
+        onClick = onOpenLanguage,
+        testTag = "menu_option_language",
+    )
+
+    MenuHubOptionCard(
         icon = Icons.Outlined.Settings,
-        title = "Configurações",
-        subtitle = "Tema Claro/Escuro, Bem-estar, PIN e Privacidade",
+        title = tr("Configurações"),
+        subtitle = tr("Tema Claro/Escuro, Bem-estar, PIN e Privacidade"),
         accentColor = MaterialTheme.colorScheme.primary,
         onClick = onOpenSettings,
         testTag = "menu_option_settings",
@@ -1235,7 +1260,7 @@ private fun MenuHubContent(
         ) {
             Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Terminar Sessão nesta Conta")
+            Text(tr("Terminar Sessão nesta Conta"))
         }
     }
 }
@@ -1444,7 +1469,7 @@ private fun MenuProfileSection(
                 if (avatarFile != null) {
                     AsyncImage(
                         model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
-                        contentDescription = "Ver foto de perfil",
+                        contentDescription = tr("Ver foto de perfil"),
                         contentScale = ContentScale.Crop,
                         alignment = Alignment.TopCenter,
                         modifier = Modifier.fillMaxSize(),
@@ -1461,11 +1486,11 @@ private fun MenuProfileSection(
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Foto de Perfil",
+                    text = tr("Foto de Perfil"),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 )
                 Text(
-                    text = if (canEditAvatar) "Toque na foto para ampliar ou alterar a qualquer momento." else "Toque para ampliar a foto de perfil.",
+                    text = if (canEditAvatar) tr("Toque na foto para ampliar ou alterar a qualquer momento.") else tr("Toque para ampliar a foto de perfil."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1474,7 +1499,7 @@ private fun MenuProfileSection(
                     contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
                     modifier = Modifier.testTag("menu_profile_change_photo_button"),
                 ) {
-                    Text(if (canEditAvatar) "Ver ou Trocar Foto ›" else "Ver Foto ›")
+                    Text(if (canEditAvatar) tr("Ver ou Trocar Foto ›") else tr("Ver Foto ›"))
                 }
             }
         }
@@ -1504,7 +1529,7 @@ private fun MenuProfileSection(
                     modifier = Modifier.size(20.dp),
                 )
                 Text(
-                    text = "Verificação de Identidade (BI)",
+                    text = tr("Verificação de Identidade (BI)"),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 )
             }
@@ -1521,7 +1546,7 @@ private fun MenuProfileSection(
                         ) {
                             Icon(Icons.Filled.Verified, contentDescription = null, tint = Color(0xFF1E88E5), modifier = Modifier.size(16.dp))
                             Text(
-                                text = "Conta Verificada ✓",
+                                text = tr("Conta Verificada ✓"),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = Color(0xFF0D47A1),
                             )
@@ -1530,14 +1555,14 @@ private fun MenuProfileSection(
                 }
                 BiVerificationStatus.PENDING -> {
                     Text(
-                        text = "O seu pedido de verificação com BI está em análise.",
+                        text = tr("O seu pedido de verificação com BI está em análise."),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFE65100),
                     )
                 }
                 else -> {
                     Text(
-                        text = "Verifique a sua conta com o Bilhete de Identidade e Selfie para ganhar mais confiança na comunidade.",
+                        text = tr("Verifique a sua conta com o Bilhete de Identidade e Selfie para ganhar mais confiança na comunidade."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1550,7 +1575,7 @@ private fun MenuProfileSection(
                     ) {
                         Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Verificar Conta")
+                        Text(tr("Verificar Conta"))
                     }
                 }
             }
@@ -1574,9 +1599,9 @@ private fun MenuProfileSection(
             )
             Text(
                 text = if (canEdit) {
-                    "Edição liberada! Após guardar as alterações, nome, número e localização ficam bloqueados por 30 dias."
+                    tr("Edição liberada! Após guardar as alterações, nome, número e localização ficam bloqueados por 30 dias.")
                 } else {
-                    "Estes dados só podem ser alterados de 30 em 30 dias. Faltam $daysRemaining dia(s) para a próxima alteração."
+                    trFormat("Estes dados só podem ser alterados de 30 em 30 dias. Faltam %d dia(s) para a próxima alteração.", daysRemaining)
                 },
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 color = if (canEdit) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onErrorContainer,
@@ -1588,7 +1613,7 @@ private fun MenuProfileSection(
         value = name,
         onValueChange = { name = it },
         enabled = canEdit && !isSaving,
-        label = { Text("Nome próprio ou da Loja") },
+        label = { Text(tr("Nome próprio ou da Loja")) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
         modifier = Modifier
@@ -1600,7 +1625,7 @@ private fun MenuProfileSection(
         value = contact,
         onValueChange = { contact = it },
         enabled = canEdit && !isSaving,
-        label = { Text("Número de Contacto") },
+        label = { Text(tr("Número de Contacto")) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
         modifier = Modifier
@@ -1613,7 +1638,7 @@ private fun MenuProfileSection(
             value = bio,
             onValueChange = { if (it.length <= InputSanitizer.MAX_BIO) bio = it },
             enabled = canEdit && !isSaving,
-            label = { Text("Biografia") },
+            label = { Text(tr("Biografia")) },
             minLines = 2,
             maxLines = 4,
             modifier = Modifier
@@ -1637,11 +1662,11 @@ private fun MenuProfileSection(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "Dados Pessoais",
+                text = tr("Dados Pessoais"),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
             )
             Text(
-                text = "Data de Nascimento",
+                text = tr("Data de Nascimento"),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             )
             com.example.ui.components.BirthDateSelectorRow(
@@ -1659,7 +1684,7 @@ private fun MenuProfileSection(
                 },
             )
             Text(
-                text = "Género",
+                text = tr("Género"),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1668,12 +1693,12 @@ private fun MenuProfileSection(
                         selected = gender == option,
                         onClick = { if (canEdit && !isSaving) gender = option },
                         enabled = canEdit && !isSaving,
-                        label = { Text(option) },
+                        label = { Text(AppI18n.genderDisplay(option)) },
                     )
                 }
             }
             Text(
-                text = "Estado Civil",
+                text = tr("Estado Civil"),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             )
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1682,7 +1707,7 @@ private fun MenuProfileSection(
                         selected = maritalStatus == option,
                         onClick = { if (canEdit && !isSaving) maritalStatus = option },
                         enabled = canEdit && !isSaving,
-                        label = { Text(option) },
+                        label = { Text(AppI18n.maritalStatusDisplay(option)) },
                     )
                 }
             }
@@ -1690,7 +1715,7 @@ private fun MenuProfileSection(
     }
 
     Text(
-        text = "Localização de Origem",
+        text = tr("Localização de Origem"),
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
     )
 
@@ -1702,7 +1727,7 @@ private fun MenuProfileSection(
             value = country,
             onValueChange = { country = it },
             enabled = canEdit && !isSaving,
-            label = { Text("País") },
+            label = { Text(tr("País")) },
             singleLine = true,
             modifier = Modifier.weight(1f),
         )
@@ -1710,7 +1735,7 @@ private fun MenuProfileSection(
             value = neighborhood,
             onValueChange = { neighborhood = it },
             enabled = canEdit && !isSaving,
-            label = { Text("Bairro") },
+            label = { Text(tr("Bairro")) },
             singleLine = true,
             modifier = Modifier.weight(1f),
         )
@@ -1730,7 +1755,7 @@ private fun MenuProfileSection(
                 onValueChange = {},
                 readOnly = true,
                 enabled = canEdit && !isSaving,
-                label = { Text("Província") },
+                label = { Text(tr("Província")) },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = originProvExpanded && canEdit) },
                 modifier = Modifier
                     .menuAnchor(MenuAnchorType.PrimaryNotEditable)
@@ -1762,7 +1787,7 @@ private fun MenuProfileSection(
                 value = originMun,
                 onValueChange = { originMun = it },
                 enabled = canEdit && !isSaving,
-                label = { Text("Município") },
+                label = { Text(tr("Município")) },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = originMunExpanded && canEdit) },
                 modifier = Modifier
                     .menuAnchor(MenuAnchorType.PrimaryEditable)
@@ -1786,7 +1811,7 @@ private fun MenuProfileSection(
     }
 
     Text(
-        text = "Localização de Entrega / Destino",
+        text = tr("Localização de Entrega / Destino"),
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
     )
 
@@ -1804,7 +1829,7 @@ private fun MenuProfileSection(
                 onValueChange = {},
                 readOnly = true,
                 enabled = canEdit && !isSaving,
-                label = { Text("Província") },
+                label = { Text(tr("Província")) },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = targetProvExpanded && canEdit) },
                 modifier = Modifier
                     .menuAnchor(MenuAnchorType.PrimaryNotEditable)
@@ -1836,7 +1861,7 @@ private fun MenuProfileSection(
                 value = targetMun,
                 onValueChange = { targetMun = it },
                 enabled = canEdit && !isSaving,
-                label = { Text("Município") },
+                label = { Text(tr("Município")) },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = targetMunExpanded && canEdit) },
                 modifier = Modifier
                     .menuAnchor(MenuAnchorType.PrimaryEditable)
@@ -1868,13 +1893,13 @@ private fun MenuProfileSection(
             .testTag("menu_profile_save_button"),
     ) {
         Text(
-            if (canEdit) "Guardar Alterações (Regra 30 dias)"
-            else "Bloqueado • Aguarde $daysRemaining dia(s)",
+            if (canEdit) tr("Guardar Alterações (Regra 30 dias)")
+            else trFormat("Bloqueado • Aguarde %d dia(s)", daysRemaining),
         )
     }
 
     Text(
-        text = "Dica: A foto de perfil pode ser visualizada e trocada livremente acima (sem esperar os 30 dias).",
+        text = tr("Dica: A foto de perfil pode ser visualizada e trocada livremente acima (sem esperar os 30 dias)."),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -1882,9 +1907,9 @@ private fun MenuProfileSection(
     if (showConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showConfirmDialog = false },
-            title = { Text("Confirmar Alteração?") },
+            title = { Text(tr("Confirmar Alteração?")) },
             text = {
-                Text("Após guardar, o nome, número e localização só poderão ser editados novamente após 30 dias.")
+                Text(tr("Após guardar, o nome, número e localização só poderão ser editados novamente após 30 dias."))
             },
             confirmButton = {
                 Button(
@@ -1922,21 +1947,21 @@ private fun MenuProfileSection(
                                 }
                                 Toast.makeText(
                                     context,
-                                    "Dados atualizados! Próxima edição liberada daqui a 30 dias.",
+                                    AppI18n.get("Dados atualizados! Próxima edição liberada daqui a 30 dias."),
                                     Toast.LENGTH_LONG,
                                 ).show()
                             }.onFailure { err ->
-                                Toast.makeText(context, err.message ?: "Erro ao atualizar perfil.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, err.message ?: AppI18n.get("Erro ao atualizar perfil."), Toast.LENGTH_LONG).show()
                             }
                         }
                     },
                 ) {
-                    Text("Confirmar e Guardar")
+                    Text(tr("Confirmar e Guardar"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmDialog = false }) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )
@@ -1959,7 +1984,7 @@ private fun MenuMostSearchedSection(
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(demand.displayTerm, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                Text("${demand.searchesCount} procuras em ${demand.province}")
+                Text(trFormat("%d procuras em %s", demand.searchesCount, demand.province))
             }
         }
     }

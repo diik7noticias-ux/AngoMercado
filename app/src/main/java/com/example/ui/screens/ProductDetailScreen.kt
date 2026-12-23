@@ -88,20 +88,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.example.R
 import com.example.data.ConnectionStatus
 import com.example.data.ProductCommentEntity
 import com.example.data.ProductEntity
 import com.example.data.ProductMediaType
 import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
+import com.example.i18n.AppI18n
+import com.example.i18n.tr
+import com.example.i18n.trCategory
+import com.example.i18n.trFormat
 import com.example.ui.GuestCommenterMemory
 import com.example.ui.components.AuthorProfileBottomSheet
 import com.example.ui.components.AuthorProfileSheetData
@@ -184,7 +186,7 @@ fun ProductDetailScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = product?.title ?: "Detalhes do Produto",
+                        text = product?.title ?: tr("Detalhes do Produto"),
                         maxLines = 1,
                     )
                 },
@@ -195,7 +197,7 @@ fun ProductDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Voltar",
+                            contentDescription = tr("Voltar"),
                         )
                     }
                 },
@@ -207,7 +209,7 @@ fun ProductDetailScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Share,
-                                contentDescription = "Partilhar produto",
+                                contentDescription = tr("Partilhar produto"),
                             )
                         }
                         if (isOwner) {
@@ -217,7 +219,7 @@ fun ProductDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.DeleteOutline,
-                                    contentDescription = "Apagar produto",
+                                    contentDescription = tr("Apagar produto"),
                                     tint = MaterialTheme.colorScheme.error,
                                 )
                             }
@@ -245,7 +247,7 @@ fun ProductDetailScreen(
                 ) {
                     CircularProgressIndicator()
                     Text(
-                        text = "A carregar publicação...",
+                        text = tr("A carregar publicação..."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -261,7 +263,7 @@ fun ProductDetailScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Produto não encontrado.",
+                    text = tr("Produto não encontrado."),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -331,7 +333,7 @@ fun ProductDetailScreen(
                                     .data(file)
                                     .crossfade(true)
                                     .build(),
-                                contentDescription = "${product.title} - foto ${page + 1}",
+                                contentDescription = trFormat("%s - foto %d", product.title, page + 1),
                                 contentScale = ContentScale.Crop,
                                 alignment = Alignment.TopCenter,
                                 modifier = Modifier.fillMaxSize(),
@@ -391,13 +393,17 @@ fun ProductDetailScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (isExpired) "⚠️ Anúncio Expirado (48h)" else "⏱ Ativo por mais $remainingHours h",
+                                    text = if (isExpired) tr("⚠️ Anúncio Expirado (48h)") else trFormat("⏱ Ativo por mais %d h", remainingHours),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isExpired) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
                                 )
                                 Text(
-                                    text = if (isExpired) "Tem 24h na sua conta para republicar antes de ser eliminado" else "Duração de 48h na vitrine (+24h privados para republicar)",
+                                    text = if (isExpired) {
+                                        tr("Tem 24h na sua conta para republicar antes de ser eliminado")
+                                    } else {
+                                        tr("Duração de 48h na vitrine (+24h privados para republicar)")
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (isExpired) MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
                                 )
@@ -418,7 +424,7 @@ fun ProductDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isExpired) "Republicar" else "+48 Horas",
+                                    text = if (isExpired) tr("Republicar") else tr("+48 Horas"),
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                             }
@@ -440,7 +446,7 @@ fun ProductDetailScreen(
                             color = MaterialTheme.colorScheme.primaryContainer,
                         ) {
                             Text(
-                                text = product.category,
+                                text = trCategory(product.category),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
@@ -452,7 +458,7 @@ fun ProductDetailScreen(
                                 color = MaterialTheme.colorScheme.tertiaryContainer,
                             ) {
                                 Text(
-                                    text = "O QUE PROCURAS",
+                                    text = tr("O QUE PROCURAS"),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
@@ -476,7 +482,7 @@ fun ProductDetailScreen(
                                         modifier = Modifier.size(14.dp),
                                     )
                                     Text(
-                                        text = "PATROCINADO",
+                                        text = tr("PATROCINADO"),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = Color.White,
                                     )
@@ -499,7 +505,7 @@ fun ProductDetailScreen(
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Text(
-                                    text = "${product.viewsCount} alcances",
+                                    text = trFormat("%d alcances", product.viewsCount),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium).iosTabular(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -540,7 +546,7 @@ fun ProductDetailScreen(
                                 color = MaterialTheme.colorScheme.tertiaryContainer,
                             ) {
                                 Text(
-                                    text = "Preço Negociável",
+                                    text = tr("Preço Negociável"),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -573,7 +579,7 @@ fun ProductDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = if (product.userLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                    contentDescription = "Curtir",
+                                    contentDescription = tr("Curtir"),
                                     tint = if (product.userLiked) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(22.dp),
                                 )
@@ -596,7 +602,7 @@ fun ProductDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = if (product.userFired) Icons.Filled.LocalFireDepartment else Icons.Outlined.LocalFireDepartment,
-                                    contentDescription = "Recomendar / Fogo",
+                                    contentDescription = tr("Recomendar / Fogo"),
                                     tint = if (product.userFired) Color(0xFFFF6D00) else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(22.dp),
                                 )
@@ -619,7 +625,7 @@ fun ProductDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.ChatBubbleOutline,
-                                    contentDescription = "Comentários",
+                                    contentDescription = tr("Comentários"),
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(22.dp),
                                 )
@@ -660,7 +666,7 @@ fun ProductDetailScreen(
                                                 .data(avatarFile)
                                                 .crossfade(true)
                                                 .build(),
-                                            contentDescription = "Foto de ${product.sellerName}",
+                                            contentDescription = trFormat("Foto de %s", product.sellerName),
                                             contentScale = ContentScale.Crop,
                                             alignment = Alignment.TopCenter,
                                             modifier = Modifier
@@ -683,9 +689,9 @@ fun ProductDetailScreen(
                                     ) {
                                         Text(
                                             text = if (product.isWantedRequest()) {
-                                                "Procurado por: ${product.sellerName}"
+                                                trFormat("Procurado por: %s", product.sellerName)
                                             } else {
-                                                "Anunciante: ${product.sellerName}"
+                                                trFormat("Anunciante: %s", product.sellerName)
                                             },
                                             style = MaterialTheme.typography.titleSmall,
                                             color = MaterialTheme.colorScheme.onSurface,
@@ -693,7 +699,7 @@ fun ProductDetailScreen(
                                         if (product.sellerVerified) {
                                             Icon(
                                                 imageVector = Icons.Filled.Verified,
-                                                contentDescription = "Vendedor Verificado com BI",
+                                                contentDescription = tr("Vendedor Verificado com BI"),
                                                 tint = Color(0xFF1E88E5),
                                                 modifier = Modifier.size(18.dp),
                                             )
@@ -713,7 +719,7 @@ fun ProductDetailScreen(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    text = "Localização: ${product.originMunicipality}, ${product.originProvince} (Angola)",
+                                    text = trFormat("Localização: %s, %s (Angola)", product.originMunicipality, product.originProvince),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -723,14 +729,14 @@ fun ProductDetailScreen(
                                 (product.targetProvince != product.originProvince || product.targetMunicipality != product.originMunicipality)
                             ) {
                                 Text(
-                                    text = "🚚 Disponível para envio/entrega em: ${product.targetMunicipality}, ${product.targetProvince}",
+                                    text = trFormat("🚚 Disponível para envio/entrega em: %s, %s", product.targetMunicipality, product.targetProvince),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                             }
 
                             Text(
-                                text = "Toque aqui para visitar o perfil do anunciante, conectar ou conversar",
+                                text = tr("Toque aqui para visitar o perfil do anunciante, conectar ou conversar"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -745,7 +751,7 @@ fun ProductDetailScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (parsedDescription.cleanText.isBlank()) {
                                 Text(
-                                    text = "Anexos da Publicação",
+                                    text = tr("Anexos da Publicação"),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
@@ -789,7 +795,7 @@ fun ProductDetailScreen(
                             tint = MaterialTheme.colorScheme.tertiary,
                         )
                         Text(
-                            text = "Ficheiros guardados no telemóvel (${FormatUtils.formatBytes(product.totalMediaBytes)})",
+                            text = trFormat("Ficheiros guardados no telemóvel (%s)", FormatUtils.formatBytes(product.totalMediaBytes)),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.tertiary,
                         )
@@ -810,7 +816,7 @@ fun ProductDetailScreen(
                             val isSponsored = product.isSponsorActive() && isOwner
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = if (isSponsored) "🔥 Anúncio Patrocinado Ativo" else "Partilhar Anúncio",
+                                    text = if (isSponsored) tr("🔥 Anúncio Patrocinado Ativo") else tr("Partilhar Anúncio"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -818,12 +824,12 @@ fun ProductDetailScreen(
                                 Text(
                                     text = if (isSponsored) {
                                         val remH = product.remainingSponsorHours()
-                                        if (remH > 0) "Em destaque na vitrine (faltam ${remH}h)"
-                                        else "Em destaque no topo da vitrine"
+                                        if (remH > 0) trFormat("Em destaque na vitrine (faltam %dh)", remH)
+                                        else tr("Em destaque no topo da vitrine")
                                     } else if (isOwner) {
-                                        "Para colocar no topo da vitrine, patrocine na Carteira (desde 50 DT)."
+                                        tr("Para colocar no topo da vitrine, patrocine na Carteira (desde 50 DT).")
                                     } else {
-                                        "Partilha esta publicação com amigos e contactos."
+                                        tr("Partilha esta publicação com amigos e contactos.")
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
@@ -843,7 +849,7 @@ fun ProductDetailScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(if (isSponsored) "Partilhar Anúncio Patrocinado" else "Partilhar Produto")
+                                Text(if (isSponsored) tr("Partilhar Anúncio Patrocinado") else tr("Partilhar Produto"))
                             }
                         }
                     }
@@ -863,7 +869,7 @@ fun ProductDetailScreen(
 
                         Button(
                             onClick = {
-                                val message = "Olá ${product.sellerName}! Vi o teu anúncio \"${product.title}\" na Konexão."
+                                val message = AppI18n.format("Olá %s! Vi o teu anúncio \"%s\" na Konexão.", product.sellerName, product.title)
                                 val waIntent = Intent(
                                     Intent.ACTION_VIEW,
                                     Uri.parse("https://wa.me/$internationalPhone?text=${Uri.encode(message)}"),
@@ -877,7 +883,7 @@ fun ProductDetailScreen(
                                 .testTag("detail_whatsapp_button"),
                         ) {
                             Text(
-                                text = "Conversar no WhatsApp ($whatsappNumber)",
+                                text = trFormat("Conversar no WhatsApp (%s)", whatsappNumber),
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -904,9 +910,9 @@ fun ProductDetailScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 if (product.alternativeContact.isNotBlank()) {
-                                    "Ligar ($callNumber)"
+                                    trFormat("Ligar (%s)", callNumber)
                                 } else {
-                                    "Fazer Chamada de Voz ($callNumber)"
+                                    trFormat("Fazer Chamada de Voz (%s)", callNumber)
                                 },
                             )
                         }
@@ -926,7 +932,7 @@ fun ProductDetailScreen(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Partilhar com Amigos")
+                        Text(tr("Partilhar com Amigos"))
                     }
 
                     if (isOwner) {
@@ -946,7 +952,7 @@ fun ProductDetailScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Apagar Anúncio")
+                            Text(tr("Apagar Anúncio"))
                         }
                     }
                 }
@@ -1002,7 +1008,7 @@ fun ProductDetailScreen(
         )
         AuthorProfileBottomSheet(
             author = AuthorProfileSheetData(
-                name = product.sellerName.ifBlank { "Vendedor Konexão" },
+                name = product.sellerName.ifBlank { tr("Vendedor Konexão") },
                 location = "${product.originMunicipality}, ${product.originProvince}",
                 badge = if (product.sellerVerified) "Vendedor Verificado" else "Básico",
                 avatarPath = product.sellerAvatarPath,
@@ -1046,8 +1052,8 @@ fun ProductDetailScreen(
     if (showDeleteDialog && product != null) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text(stringResource(R.string.delete_confirm_title)) },
-            text = { Text(stringResource(R.string.delete_confirm_message)) },
+            title = { Text(tr("Eliminar Anúncio?")) },
+            text = { Text(tr("Tem a certeza que pretende eliminar este anúncio permanentemente?")) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1057,7 +1063,7 @@ fun ProductDetailScreen(
                     modifier = Modifier.testTag("confirm_delete_button"),
                 ) {
                     Text(
-                        text = stringResource(R.string.delete),
+                        text = tr("Eliminar"),
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
@@ -1067,7 +1073,7 @@ fun ProductDetailScreen(
                     onClick = { showDeleteDialog = false },
                     modifier = Modifier.testTag("cancel_delete_button"),
                 ) {
-                    Text(stringResource(R.string.cancel))
+                    Text(tr("Cancelar"))
                 }
             },
         )

@@ -92,6 +92,10 @@ import com.example.data.ProductMediaType
 import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedPostEntity
+import com.example.i18n.AppI18n
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trFormat
 import com.example.ui.components.PostStatisticsBottomSheet
 import com.example.util.FormatUtils
 import com.example.util.PublishAttachmentCodec
@@ -156,9 +160,10 @@ fun MyPublicationsScreen(
     modifier: Modifier = Modifier,
 ) {
     var selectedFilter by rememberSaveable { mutableStateOf(MyPublicationStatusFilter.ALL) }
+    val currentLanguage = LocalAppLanguage.current
     val now = remember(allProducts, comunidadePosts, mundoPosts) { System.currentTimeMillis() }
 
-    val allOwnItems = remember(allProducts, comunidadePosts, mundoPosts, sellerProfile, now) {
+    val allOwnItems = remember(allProducts, comunidadePosts, mundoPosts, sellerProfile, now, currentLanguage) {
         val prof = sellerProfile ?: return@remember emptyList()
 
         val ownProducts = allProducts
@@ -196,9 +201,9 @@ fun MyPublicationsScreen(
                 val expired = product.isExpired(now)
                 val sponsored = !expired && product.isSponsorActive(now)
                 val statusText = when {
-                    expired -> "Expirada"
-                    sponsored -> "Patrocinada • ${product.remainingSponsorFormatted(now)}"
-                    else -> "Ativa • ${product.remainingFormatted(now)}"
+                    expired -> AppI18n.get("Expirada")
+                    sponsored -> AppI18n.format("Patrocinada • %s", product.remainingSponsorFormatted(now))
+                    else -> AppI18n.format("Ativa • %s", product.remainingFormatted(now))
                 }
                 val regionFallback = product.regionReachMap().ifEmpty {
                     mapOf(product.originProvince.ifBlank { "Luanda" } to product.viewsCount)
@@ -240,8 +245,8 @@ fun MyPublicationsScreen(
                     .ifBlank {
                         when {
                             post.title.isNotBlank() -> post.title
-                            post.feedType == FeedType.MUNDO -> "Notícia"
-                            else -> "Publicação"
+                            post.feedType == FeedType.MUNDO -> AppI18n.get("Notícia")
+                            else -> AppI18n.get("Publicação")
                         }
                     }
                 val cleanDesc = PublishAttachmentCodec.friendlyPreviewText(post.description)
@@ -267,14 +272,14 @@ fun MyPublicationsScreen(
                 val expired = post.isExpired(now)
                 val sponsored = !expired && post.isSponsorActive(now)
                 val statusText = when {
-                    expired -> "Expirada"
-                    sponsored -> "Patrocinada • ${post.remainingSponsorFormatted(now)}"
-                    else -> "Ativa • ${post.remainingFormatted(now)}"
+                    expired -> AppI18n.get("Expirada")
+                    sponsored -> AppI18n.format("Patrocinada • %s", post.remainingSponsorFormatted(now))
+                    else -> AppI18n.format("Ativa • %s", post.remainingFormatted(now))
                 }
                 val catLabel = when {
-                    post.feedType == FeedType.MUNDO -> "Notícia"
-                    post.emotionalCategory.isNotBlank() -> EmotionalCategory.labelOf(post.emotionalCategory)
-                    else -> "Publicação"
+                    post.feedType == FeedType.MUNDO -> AppI18n.get("Notícia")
+                    post.emotionalCategory.isNotBlank() -> AppI18n.categoryDisplay(EmotionalCategory.labelOf(post.emotionalCategory))
+                    else -> AppI18n.get("Publicação")
                 }
                 val prov = post.authorLocation.substringAfterLast(',').trim().ifBlank { "Angola" }
 
@@ -323,12 +328,16 @@ fun MyPublicationsScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Minhas Publicações",
+                            text = tr("Minhas Publicações"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
                         if (sellerProfile != null) {
                             Text(
-                                text = "${allOwnItems.size} ${if (allOwnItems.size == 1) "publicação" else "publicações"}",
+                                text = if (allOwnItems.size == 1) {
+                                    trFormat("%d publicação", allOwnItems.size)
+                                } else {
+                                    trFormat("%d publicações", allOwnItems.size)
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -344,7 +353,7 @@ fun MyPublicationsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Voltar",
+                            contentDescription = tr("Voltar"),
                         )
                     }
                 },
@@ -377,13 +386,13 @@ fun MyPublicationsScreen(
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "Entre na sua conta",
+                        text = tr("Entre na sua conta"),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         textAlign = TextAlign.Center,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Inicie sessão para editar, eliminar, patrocinar e ver as estatísticas das suas publicações.",
+                        text = tr("Inicie sessão para editar, eliminar, patrocinar e ver as estatísticas das suas publicações."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -395,7 +404,7 @@ fun MyPublicationsScreen(
                             .minimumInteractiveComponentSize()
                             .testTag("my_publications_login_button"),
                     ) {
-                        Text("Entrar / Criar Conta")
+                        Text(tr("Entrar / Criar Conta"))
                     }
                 }
             } else {
@@ -412,7 +421,7 @@ fun MyPublicationsScreen(
                             FilterChip(
                                 selected = selectedFilter == MyPublicationStatusFilter.ALL,
                                 onClick = { selectedFilter = MyPublicationStatusFilter.ALL },
-                                label = { Text("Todas (${allOwnItems.size})") },
+                                label = { Text(trFormat("Todas (%d)", allOwnItems.size)) },
                                 modifier = Modifier.testTag("my_pub_filter_all"),
                             )
                         }
@@ -420,7 +429,7 @@ fun MyPublicationsScreen(
                             FilterChip(
                                 selected = selectedFilter == MyPublicationStatusFilter.ACTIVE,
                                 onClick = { selectedFilter = MyPublicationStatusFilter.ACTIVE },
-                                label = { Text("Ativas ($activeCount)") },
+                                label = { Text(trFormat("Ativas (%d)", activeCount)) },
                                 modifier = Modifier.testTag("my_pub_filter_active"),
                             )
                         }
@@ -428,7 +437,7 @@ fun MyPublicationsScreen(
                             FilterChip(
                                 selected = selectedFilter == MyPublicationStatusFilter.SPONSORED,
                                 onClick = { selectedFilter = MyPublicationStatusFilter.SPONSORED },
-                                label = { Text("Patrocinadas ($sponsoredCount)") },
+                                label = { Text(trFormat("Patrocinadas (%d)", sponsoredCount)) },
                                 modifier = Modifier.testTag("my_pub_filter_sponsored"),
                             )
                         }
@@ -436,7 +445,7 @@ fun MyPublicationsScreen(
                             FilterChip(
                                 selected = selectedFilter == MyPublicationStatusFilter.EXPIRED,
                                 onClick = { selectedFilter = MyPublicationStatusFilter.EXPIRED },
-                                label = { Text("Expiradas ($expiredCount)") },
+                                label = { Text(trFormat("Expiradas (%d)", expiredCount)) },
                                 modifier = Modifier.testTag("my_pub_filter_expired"),
                             )
                         }
@@ -459,9 +468,9 @@ fun MyPublicationsScreen(
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
                                 text = if (allOwnItems.isEmpty()) {
-                                    "Ainda sem publicações"
+                                    tr("Ainda sem publicações")
                                 } else {
-                                    "Sem publicações neste filtro"
+                                    tr("Sem publicações neste filtro")
                                 },
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 textAlign = TextAlign.Center,
@@ -469,9 +478,9 @@ fun MyPublicationsScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = if (allOwnItems.isEmpty()) {
-                                    "As publicações criadas com a sua conta vão aparecer aqui para editar, patrocinar e acompanhar estatísticas."
+                                    tr("As publicações criadas com a sua conta vão aparecer aqui para editar, patrocinar e acompanhar estatísticas.")
                                 } else {
-                                    "Altere o filtro acima para ver as suas restantes publicações."
+                                    tr("Altere o filtro acima para ver as suas restantes publicações.")
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -534,6 +543,7 @@ private fun MyPublicationManageCard(
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val currentLanguage = LocalAppLanguage.current
 
     var showMoreMenu by remember { mutableStateOf(false) }
     var lastMoreMenuDismissMs by remember { mutableLongStateOf(0L) }
@@ -544,7 +554,7 @@ private fun MyPublicationManageCard(
     val activeGreen = Color(0xFF16A34A)
     val warmGoldBorder = Color(0xFFE0B47E)
 
-    val formattedTime = remember(item.createdAt) {
+    val formattedTime = remember(item.createdAt, currentLanguage) {
         FormatUtils.formatPublicationDateTime(item.createdAt)
     }
 
@@ -556,8 +566,8 @@ private fun MyPublicationManageCard(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Tens a certeza que queres eliminar?") },
-            text = { Text("Esta ação remove \"${item.title}\" e os ficheiros associados.") },
+            title = { Text(tr("Tens a certeza que queres eliminar?")) },
+            text = { Text(trFormat("Esta ação remove \"%s\" e os ficheiros associados.", item.title)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -566,12 +576,12 @@ private fun MyPublicationManageCard(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 ) {
-                    Text("Eliminar")
+                    Text(tr("Eliminar"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )
@@ -774,7 +784,7 @@ private fun MyPublicationManageCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Republicar 48h",
+                            text = tr("Republicar 48h"),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         )
                     }
@@ -794,7 +804,7 @@ private fun MyPublicationManageCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Patrocinar",
+                            text = tr("Patrocinar"),
                             color = sponsorAmber,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         )
@@ -811,7 +821,7 @@ private fun MyPublicationManageCard(
                             modifier = Modifier.size(15.dp),
                         )
                         Text(
-                            text = "Em destaque no feed",
+                            text = tr("Em destaque no feed"),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = sponsorAmber,
                         )
@@ -835,7 +845,7 @@ private fun MyPublicationManageCard(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.MoreVert,
-                            contentDescription = "Opções da publicação",
+                            contentDescription = tr("Opções da publicação"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -853,7 +863,7 @@ private fun MyPublicationManageCard(
                         ),
                     ) {
                         DropdownMenuItem(
-                            text = { Text("✏️ Editar") },
+                            text = { Text(tr("✏️ Editar")) },
                             leadingIcon = {
                                 Icon(imageVector = Icons.Outlined.Edit, contentDescription = null)
                             },
@@ -864,7 +874,7 @@ private fun MyPublicationManageCard(
                             modifier = Modifier.testTag("manage_edit_${item.id}"),
                         )
                         DropdownMenuItem(
-                            text = { Text("🗑️ Eliminar", color = MaterialTheme.colorScheme.error) },
+                            text = { Text(tr("🗑️ Eliminar"), color = MaterialTheme.colorScheme.error) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Outlined.DeleteOutline,
@@ -879,7 +889,7 @@ private fun MyPublicationManageCard(
                             modifier = Modifier.testTag("manage_delete_${item.id}"),
                         )
                         DropdownMenuItem(
-                            text = { Text("⚡ Patrocinar") },
+                            text = { Text(tr("⚡ Patrocinar")) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Filled.Bolt,
@@ -894,7 +904,7 @@ private fun MyPublicationManageCard(
                             modifier = Modifier.testTag("manage_sponsor_${item.id}"),
                         )
                         DropdownMenuItem(
-                            text = { Text("🔗 Partilhar") },
+                            text = { Text(tr("🔗 Partilhar")) },
                             leadingIcon = {
                                 Icon(imageVector = Icons.Outlined.Share, contentDescription = null)
                             },
@@ -906,13 +916,13 @@ private fun MyPublicationManageCard(
                                     isProduct = item.product != null,
                                 )
                                 clipboardManager.setText(AnnotatedString(shareUrl))
-                                Toast.makeText(context, "Link copiado! A partilhar...", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, AppI18n.get("Link copiado! A partilhar..."), Toast.LENGTH_SHORT).show()
                                 ShareHelper.sharePostLink(context, item.title, shareUrl)
                             },
                             modifier = Modifier.testTag("manage_share_${item.id}"),
                         )
                         DropdownMenuItem(
-                            text = { Text("📊 Estatísticas") },
+                            text = { Text(tr("📊 Estatísticas")) },
                             leadingIcon = {
                                 Icon(imageVector = Icons.Outlined.BarChart, contentDescription = null)
                             },
@@ -967,7 +977,7 @@ private fun ManageMediaThumbnail(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Outlined.Videocam,
-                            contentDescription = "Vídeo",
+                            contentDescription = tr("Vídeo"),
                             tint = Color.White,
                             modifier = Modifier.size(16.dp),
                         )

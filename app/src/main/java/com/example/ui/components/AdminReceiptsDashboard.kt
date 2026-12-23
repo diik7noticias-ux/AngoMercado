@@ -42,6 +42,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.PaymentReceiptEntity
 import com.example.data.ReceiptStatus
+import com.example.i18n.AppI18n
+import com.example.i18n.AppLanguage
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trFormat
 import com.example.util.FormatUtils
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -71,6 +76,7 @@ object ReceiptAnalyticsHelper {
         receipts: List<PaymentReceiptEntity>,
         referenceNowMs: Long = System.currentTimeMillis(),
         daysWindow: Int = 7,
+        locale: Locale = AppLanguage.localeFor(AppI18n.currentLanguage),
     ): ReceiptDashboardSummary {
         val pendingCount = receipts.count { it.status == ReceiptStatus.PENDING }
         val approvedReceipts = receipts.filter { it.status == ReceiptStatus.APPROVED }
@@ -87,7 +93,7 @@ object ReceiptAnalyticsHelper {
         }
         val todayStart = cal.timeInMillis
         val dayMs = 24L * 60L * 60L * 1000L
-        val fmt = SimpleDateFormat("dd/MM", Locale("pt", "AO"))
+        val fmt = SimpleDateFormat("dd/MM", locale)
 
         val windowCount = daysWindow.coerceAtLeast(1)
         val firstDayStart = todayStart - ((windowCount - 1).toLong() * dayMs)
@@ -130,7 +136,10 @@ fun AdminReceiptsDashboard(
     receipts: List<PaymentReceiptEntity>,
     modifier: Modifier = Modifier,
 ) {
-    val summary = remember(receipts) { ReceiptAnalyticsHelper.summarize(receipts) }
+    val currentLanguage = LocalAppLanguage.current
+    val summary = remember(receipts, currentLanguage) {
+        ReceiptAnalyticsHelper.summarize(receipts, locale = AppLanguage.localeFor(currentLanguage))
+    }
 
     Card(
         shape = MaterialTheme.shapes.large,
@@ -154,7 +163,7 @@ fun AdminReceiptsDashboard(
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Dashboard Financeiro & Carregamentos",
+                    text = tr("Dashboard Financeiro & Carregamentos"),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 )
             }
@@ -172,7 +181,7 @@ fun AdminReceiptsDashboard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Valor Total Entrado (Confirmados)",
+                            text = tr("Valor Total Entrado (Confirmados)"),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = ApprovedColor,
                         )
@@ -187,7 +196,11 @@ fun AdminReceiptsDashboard(
                         color = ApprovedColor.copy(alpha = 0.18f),
                     ) {
                         Text(
-                            text = "${summary.approvedCount} confirmado${if (summary.approvedCount == 1) "" else "s"}",
+                            text = if (summary.approvedCount == 1) {
+                                trFormat("%d confirmado", summary.approvedCount)
+                            } else {
+                                trFormat("%d confirmados", summary.approvedCount)
+                            },
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = ApprovedColor,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -202,19 +215,19 @@ fun AdminReceiptsDashboard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 DashboardStatusPill(
-                    label = "Pendentes",
+                    label = tr("Pendentes"),
                     count = summary.pendingCount,
                     color = PendingColor,
                     modifier = Modifier.weight(1f),
                 )
                 DashboardStatusPill(
-                    label = "Confirmados",
+                    label = tr("Confirmados"),
                     count = summary.approvedCount,
                     color = ApprovedColor,
                     modifier = Modifier.weight(1f),
                 )
                 DashboardStatusPill(
-                    label = "Rejeitados",
+                    label = tr("Rejeitados"),
                     count = summary.rejectedCount,
                     color = RejectedColor,
                     modifier = Modifier.weight(1f),
@@ -224,7 +237,7 @@ fun AdminReceiptsDashboard(
             // Chart 1: Volume of Pendentes, Confirmados & Rejeitados over last 7 days
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Volume de Comprovativos (Últimos 7 dias)",
+                    text = tr("Volume de Comprovativos (Últimos 7 dias)"),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 )
                 ReceiptVolumeBarChart(
@@ -251,9 +264,9 @@ fun AdminReceiptsDashboard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    ChartLegendDot(label = "Pendentes", color = PendingColor)
-                    ChartLegendDot(label = "Confirmados", color = ApprovedColor)
-                    ChartLegendDot(label = "Rejeitados", color = RejectedColor)
+                    ChartLegendDot(label = tr("Pendentes"), color = PendingColor)
+                    ChartLegendDot(label = tr("Confirmados"), color = ApprovedColor)
+                    ChartLegendDot(label = tr("Rejeitados"), color = RejectedColor)
                 }
             }
 
@@ -270,7 +283,7 @@ fun AdminReceiptsDashboard(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "Valor Confirmado por Dia (DT / Kz)",
+                        text = tr("Valor Confirmado por Dia (DT / Kz)"),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     )
                 }

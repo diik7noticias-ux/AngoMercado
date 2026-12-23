@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.ThemeModePreference
+import com.example.i18n.tr
 import com.example.ui.theme.KonexaoThemeCatalog
 import com.example.ui.theme.KonexaoThemeVisualSpec
 import com.example.ui.theme.resolveKonexaoThemeSpec
@@ -116,18 +117,18 @@ fun KonexaoThemePickerDialog(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.FormatColorFill,
-                    contentDescription = "Altere o seu tema",
+                    contentDescription = tr("Altere o seu tema"),
                     tint = previewSpec.accentColor,
                     modifier = Modifier.size(30.dp),
                 )
                 Text(
-                    text = "Altere o seu tema",
+                    text = tr("Altere o seu tema"),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = "Escolha um visual que combine consigo. As alterações são aplicadas instantaneamente.",
+                    text = tr("Escolha um visual que combine consigo. As alterações são aplicadas instantaneamente."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -192,7 +193,7 @@ fun KonexaoThemePickerDialog(
                         }
                     }
                     Text(
-                        text = "${previewSpec.title} • ${previewSpec.subtitle}",
+                        text = "${tr(previewSpec.title)} • ${tr(previewSpec.subtitle)}",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = previewSpec.accentColor,
                     )
@@ -205,7 +206,7 @@ fun KonexaoThemePickerDialog(
                     FilterChip(
                         selected = selectedThemeMode == ThemeModePreference.LIGHT,
                         onClick = { selectedThemeMode = ThemeModePreference.LIGHT },
-                        label = { Text("Claro", fontSize = 12.sp) },
+                        label = { Text(tr("Claro"), fontSize = 12.sp) },
                         leadingIcon = {
                             Icon(Icons.Outlined.LightMode, contentDescription = null, modifier = Modifier.size(14.dp))
                         },
@@ -219,7 +220,7 @@ fun KonexaoThemePickerDialog(
                     FilterChip(
                         selected = selectedThemeMode == ThemeModePreference.DARK,
                         onClick = { selectedThemeMode = ThemeModePreference.DARK },
-                        label = { Text("Escuro", fontSize = 12.sp) },
+                        label = { Text(tr("Escuro"), fontSize = 12.sp) },
                         leadingIcon = {
                             Icon(Icons.Outlined.DarkMode, contentDescription = null, modifier = Modifier.size(14.dp))
                         },
@@ -233,7 +234,7 @@ fun KonexaoThemePickerDialog(
                     FilterChip(
                         selected = selectedThemeMode == ThemeModePreference.SYSTEM,
                         onClick = { selectedThemeMode = ThemeModePreference.SYSTEM },
-                        label = { Text("Auto", fontSize = 12.sp) },
+                        label = { Text(tr("Auto"), fontSize = 12.sp) },
                         leadingIcon = {
                             Icon(Icons.Outlined.BrightnessAuto, contentDescription = null, modifier = Modifier.size(14.dp))
                         },
@@ -258,7 +259,7 @@ fun KonexaoThemePickerDialog(
                             .minimumInteractiveComponentSize()
                             .testTag("theme_picker_cancel"),
                     ) {
-                        Text("Cancelar")
+                        Text(tr("Cancelar"))
                     }
                     Button(
                         onClick = { onApplyTheme(selectedThemeId, selectedThemeMode) },
@@ -272,7 +273,7 @@ fun KonexaoThemePickerDialog(
                             .minimumInteractiveComponentSize()
                             .testTag("theme_picker_apply"),
                     ) {
-                        Text("Aplicar", fontWeight = FontWeight.Bold)
+                        Text(tr("Aplicar"), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -525,7 +526,7 @@ fun KonexaoApplyingThemeOverlay(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.FormatColorFill,
-                            contentDescription = "A aplicar tema",
+                            contentDescription = tr("A aplicar tema"),
                             tint = Color.White,
                             modifier = Modifier
                                 .size(30.dp)
@@ -537,12 +538,12 @@ fun KonexaoApplyingThemeOverlay(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = "Aplicando tema...",
+                            text = tr("Aplicando tema..."),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = spec.title,
+                            text = tr(spec.title),
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                             color = spec.accentColor,
                         )

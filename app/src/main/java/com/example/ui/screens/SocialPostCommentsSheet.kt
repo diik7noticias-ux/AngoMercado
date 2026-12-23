@@ -48,6 +48,9 @@ import androidx.compose.ui.unit.dp
 import com.example.data.SellerProfileEntity
 import com.example.data.SocialFeedCommentEntity
 import com.example.data.SocialFeedPostEntity
+import com.example.i18n.AppI18n
+import com.example.i18n.tr
+import com.example.i18n.trFormat
 import com.example.ui.GuestCommenterMemory
 import com.example.ui.components.CommentBubbleCard
 import com.example.ui.components.GuestCommentIdentitySelector
@@ -140,7 +143,7 @@ internal fun SocialPostCommentsSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Comentários (${comments.size})",
+                        text = trFormat("Comentários (%d)", comments.size),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     )
                     val headerPreview = remember(post.description, post.title) {
@@ -157,7 +160,7 @@ internal fun SocialPostCommentsSheet(
                     }
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(imageVector = Icons.Outlined.Close, contentDescription = "Fechar comentários")
+                    Icon(imageVector = Icons.Outlined.Close, contentDescription = tr("Fechar comentários"))
                 }
             }
             HorizontalDivider()
@@ -170,7 +173,7 @@ internal fun SocialPostCommentsSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "Seja o primeiro a comentar nesta publicação.",
+                        text = tr("Seja o primeiro a comentar nesta publicação."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 12.dp),
@@ -192,7 +195,7 @@ internal fun SocialPostCommentsSheet(
                                 authorLocation = parent.authorLocation,
                                 text = parent.text,
                                 createdAt = parent.createdAt,
-                                roleBadge = if (parent.isSeedReply) "Agente" else null,
+                                roleBadge = if (parent.isSeedReply) tr("Agente") else null,
                                 isHighlightedAuthor = parent.isSeedReply,
                                 replyToLabel = null,
                                 onReplyClick = {
@@ -219,9 +222,9 @@ internal fun SocialPostCommentsSheet(
                                         authorLocation = reply.authorLocation,
                                         text = reply.text,
                                         createdAt = reply.createdAt,
-                                        roleBadge = if (reply.isSeedReply) "Agente" else null,
+                                        roleBadge = if (reply.isSeedReply) tr("Agente") else null,
                                         isHighlightedAuthor = reply.isSeedReply,
-                                        replyToLabel = "Resposta a ${parent.authorName}",
+                                        replyToLabel = trFormat("Resposta a %s", parent.authorName),
                                         onReplyClick = {
                                             replyingTo = reply
                                             validationError = null
@@ -264,14 +267,14 @@ internal fun SocialPostCommentsSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "A responder a ${target.authorName}",
+                            text = trFormat("A responder a %s", target.authorName),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.weight(1f),
                         )
                         Icon(
                             imageVector = Icons.Outlined.Close,
-                            contentDescription = "Cancelar resposta",
+                            contentDescription = tr("Cancelar resposta"),
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier
                                 .size(20.dp)
@@ -303,8 +306,8 @@ internal fun SocialPostCommentsSheet(
                     },
                     placeholder = {
                         Text(
-                            if (replyingTo != null) "Escrever resposta..."
-                            else "Escrever comentário...",
+                            if (replyingTo != null) tr("Escrever resposta...")
+                            else tr("Escrever comentário..."),
                         )
                     },
                     maxLines = 3,
@@ -325,7 +328,7 @@ internal fun SocialPostCommentsSheet(
                         } else {
                             val cleanGuest = guestName.trim()
                             if (cleanGuest.isEmpty()) {
-                                validationError = "Digite o seu nome ou escolha comentar como anónimo."
+                                validationError = AppI18n.get("Digite o seu nome ou escolha comentar como anónimo.")
                                 return@IconButton
                             }
                             cleanGuest
@@ -339,7 +342,7 @@ internal fun SocialPostCommentsSheet(
                                 replyingTo = null
                                 validationError = null
                             }.onFailure { err ->
-                                validationError = err.message ?: "Erro ao comentar."
+                                validationError = err.message ?: AppI18n.get("Erro ao comentar.")
                             }
                         }
                     },
@@ -350,7 +353,7 @@ internal fun SocialPostCommentsSheet(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.Send,
-                        contentDescription = "Enviar comentário",
+                        contentDescription = tr("Enviar comentário"),
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(18.dp),
                     )

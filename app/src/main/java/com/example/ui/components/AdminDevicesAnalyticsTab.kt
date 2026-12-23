@@ -46,17 +46,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.DeviceAnalyticsSummary
+import com.example.i18n.AppI18n
+import com.example.i18n.AppLanguage
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trDynamic
 import java.text.NumberFormat
-import java.util.Locale
 
-private fun formatDeviceCount(value: Int): String {
-    val nf = NumberFormat.getIntegerInstance(Locale("pt", "PT"))
+private fun formatDeviceCount(value: Int, lang: String): String {
+    val nf = NumberFormat.getIntegerInstance(AppLanguage.localeFor(lang))
     return nf.format(value.toLong().coerceAtLeast(0L))
 }
 
-private fun formatDevicesLabel(count: Int): String {
-    val formatted = formatDeviceCount(count)
-    return if (count == 1) "$formatted device" else "$formatted devices"
+private fun formatDevicesLabel(count: Int, lang: String): String {
+    val formatted = formatDeviceCount(count, lang)
+    return if (count == 1) AppI18n.format("%s dispositivo", formatted, lang = lang)
+    else AppI18n.format("%s dispositivos", formatted, lang = lang)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -68,6 +73,7 @@ fun AdminDevicesAnalyticsTab(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val currentLanguage = LocalAppLanguage.current
     val maxProvinceCount = remember(summary) {
         summary?.byProvince?.maxOfOrNull { it.userCount }?.coerceAtLeast(1) ?: 1
     }
@@ -99,7 +105,7 @@ fun AdminDevicesAnalyticsTab(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Outlined.PhoneAndroid,
-                            contentDescription = "Device Analytics",
+                            contentDescription = tr("Device Analytics"),
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(22.dp),
                         )
@@ -107,11 +113,11 @@ fun AdminDevicesAnalyticsTab(
                 }
                 Column {
                     Text(
-                        text = "Device Analytics (Instalações)",
+                        text = tr("Análise de Dispositivos (Instalações)"),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     )
                     Text(
-                        text = "Monitorização de dispositivos e atividade em tempo real",
+                        text = tr("Monitorização de dispositivos e atividade em tempo real"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -133,7 +139,7 @@ fun AdminDevicesAnalyticsTab(
                 } else {
                     Icon(
                         imageVector = Icons.Outlined.Refresh,
-                        contentDescription = "Atualizar dados de dispositivos",
+                        contentDescription = tr("Atualizar dados de dispositivos"),
                     )
                 }
             }
@@ -146,7 +152,7 @@ fun AdminDevicesAnalyticsTab(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = errorMessage,
+                    text = trDynamic(errorMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(12.dp),
@@ -164,9 +170,9 @@ fun AdminDevicesAnalyticsTab(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             DeviceKpiCard(
-                title = "Total de Instalações",
-                value = formatDeviceCount(totalInstalls),
-                subtitle = "Registo geral",
+                title = tr("Total de Instalações"),
+                value = formatDeviceCount(totalInstalls, currentLanguage),
+                subtitle = tr("Registo geral"),
                 icon = Icons.Outlined.PhoneAndroid,
                 accentColor = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
@@ -174,9 +180,9 @@ fun AdminDevicesAnalyticsTab(
                     .testTag("admin_devices_card_total"),
             )
             DeviceKpiCard(
-                title = "Dispositivos Ativos",
-                value = formatDeviceCount(active30d),
-                subtitle = "Últimos 30 dias",
+                title = tr("Dispositivos Ativos"),
+                value = formatDeviceCount(active30d, currentLanguage),
+                subtitle = tr("Últimos 30 dias"),
                 icon = Icons.Outlined.CheckCircle,
                 accentColor = Color(0xFF16A34A),
                 modifier = Modifier
@@ -184,9 +190,9 @@ fun AdminDevicesAnalyticsTab(
                     .testTag("admin_devices_card_active"),
             )
             DeviceKpiCard(
-                title = "Dispositivos Inativos",
-                value = formatDeviceCount(inactive30d),
-                subtitle = "> 30 dias",
+                title = tr("Dispositivos Inativos"),
+                value = formatDeviceCount(inactive30d, currentLanguage),
+                subtitle = tr("> 30 dias"),
                 icon = Icons.Outlined.WarningAmber,
                 accentColor = Color(0xFFD98218),
                 modifier = Modifier
@@ -219,11 +225,11 @@ fun AdminDevicesAnalyticsTab(
                     )
                     Column {
                         Text(
-                            text = "Instalações por Província e Município",
+                            text = tr("Instalações por Província e Município"),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         )
                         Text(
-                            text = "Distribuição geográfica detalhada dos dispositivos",
+                            text = tr("Distribuição geográfica detalhada dos dispositivos"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -243,7 +249,7 @@ fun AdminDevicesAnalyticsTab(
                     }
                 } else if (summary == null || summary.byProvince.isEmpty()) {
                     Text(
-                        text = "Nenhum dado de dispositivo registado na tabela device_analytics.",
+                        text = tr("Nenhum dado de dispositivo registado ainda."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -260,7 +266,7 @@ fun AdminDevicesAnalyticsTab(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "${provItem.province}: ${formatDevicesLabel(provItem.userCount)}",
+                                    text = "${provItem.province}: ${formatDevicesLabel(provItem.userCount, currentLanguage)}",
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -296,7 +302,7 @@ fun AdminDevicesAnalyticsTab(
                                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                                         ) {
                                             Text(
-                                                text = "${munItem.municipality}: ${formatDevicesLabel(munItem.userCount)}",
+                                                text = "${munItem.municipality}: ${formatDevicesLabel(munItem.userCount, currentLanguage)}",
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),

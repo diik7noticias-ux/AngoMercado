@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.Menu
@@ -131,6 +132,11 @@ import com.example.data.ProductRepository
 import com.example.data.SellerProfileEntity
 import com.example.data.SellerTier
 import com.example.data.SocialFeedPostEntity
+import com.example.i18n.AppI18n
+import com.example.i18n.AppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trBadge
+import com.example.i18n.trFormat
 import com.example.ui.theme.iosMono
 import com.example.util.FormatUtils
 import com.example.util.PublishAttachmentCodec
@@ -153,10 +159,12 @@ fun KonexaoTopBar(
     unreadNotificationsCount: Int = 0,
     isOnline: Boolean = true,
     isBluetoothP2pActive: Boolean = false,
+    currentLanguage: String = AppLanguage.PT,
     scrollBehavior: TopAppBarScrollBehavior? = null,
     onAdminEasterEggTriggered: () -> Unit,
     onProfileClick: () -> Unit,
     onLoginClick: () -> Unit,
+    onLanguageClick: () -> Unit = {},
     onConversasClick: () -> Unit = {},
     onNotificationsClick: () -> Unit = {},
     onToggleSearchOpen: () -> Unit,
@@ -213,7 +221,7 @@ fun KonexaoTopBar(
                                 tapCount >= 14 -> {
                                     Toast.makeText(
                                         context,
-                                        "Faltam ${17 - tapCount} toque(s) para o Admin",
+                                        AppI18n.format("Faltam %d toque(s) para o Admin", 17 - tapCount),
                                         Toast.LENGTH_SHORT,
                                     ).show()
                                 }
@@ -229,7 +237,7 @@ fun KonexaoTopBar(
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.konexao_logo_1796584253779),
-                            contentDescription = "Logotipo konexão",
+                            contentDescription = tr("Logotipo konexão"),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -261,14 +269,14 @@ fun KonexaoTopBar(
                             ) {
                                 Icon(
                                     imageVector = if (isOnline) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-                                    contentDescription = if (isOnline) "Com internet" else "Sem internet",
+                                    contentDescription = if (isOnline) tr("Com internet") else tr("Sem internet"),
                                     tint = statusColor,
                                     modifier = Modifier.size(13.dp),
                                 )
                                 if (!isOnline && isBluetoothP2pActive) {
                                     Icon(
                                         imageVector = Icons.Outlined.BluetoothConnected,
-                                        contentDescription = "Bluetooth P2P ativo",
+                                        contentDescription = tr("Bluetooth P2P ativo"),
                                         tint = statusColor,
                                         modifier = Modifier
                                             .size(12.dp)
@@ -306,7 +314,7 @@ fun KonexaoTopBar(
                                 if (avatarFile != null) {
                                     AsyncImage(
                                         model = ImageRequest.Builder(context).data(avatarFile).crossfade(false).build(),
-                                        contentDescription = "Perfil de ${sellerProfile.name}",
+                                        contentDescription = trFormat("Perfil de %s", sellerProfile.name),
                                         contentScale = ContentScale.Crop,
                                         alignment = Alignment.TopCenter,
                                         modifier = Modifier.fillMaxSize(),
@@ -323,31 +331,66 @@ fun KonexaoTopBar(
                             }
                         }
                     } else {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable(onClick = onLoginClick)
-                                .testTag("topbar_login_button"),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable(onClick = onLoginClick)
+                                    .testTag("topbar_login_button"),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Person,
-                                    contentDescription = "Entrar",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = "Entrar",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Person,
+                                        contentDescription = tr("Entrar"),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = tr("Entrar"),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable(onClick = onLanguageClick)
+                                    .testTag("topbar_language_button"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Language,
+                                        contentDescription = tr("Alterar idioma"),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = AppLanguage.shortCode(currentLanguage),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }
@@ -386,7 +429,7 @@ fun KonexaoTopBar(
                             } else {
                                 Icons.Outlined.Forum
                             },
-                            contentDescription = "Conversas",
+                            contentDescription = tr("Conversas"),
                             tint = if (unreadChatsCount > 0) {
                                 MaterialTheme.colorScheme.primary
                             } else {
@@ -424,7 +467,7 @@ fun KonexaoTopBar(
                             } else {
                                 Icons.Outlined.CircleNotifications
                             },
-                            contentDescription = "Notificações",
+                            contentDescription = tr("Notificações"),
                             tint = if (unreadNotificationsCount > 0) {
                                 MaterialTheme.colorScheme.primary
                             } else {
@@ -457,7 +500,7 @@ fun KonexaoTopBar(
                             hasActiveFilter -> Icons.Filled.ManageSearch
                             else -> Icons.Outlined.ManageSearch
                         },
-                        contentDescription = if (isSearchOpen) "Fechar pesquisa" else "Pesquisar",
+                        contentDescription = if (isSearchOpen) tr("Fechar pesquisa") else tr("Pesquisar"),
                         tint = if (isSearchOpen || hasActiveFilter) {
                             MaterialTheme.colorScheme.primary
                         } else {
@@ -565,12 +608,12 @@ private fun SearchPersonBadge(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Bolt,
-                        contentDescription = "Patrocinado",
+                        contentDescription = tr("Patrocinado"),
                         tint = Color(0xFFD97706),
                         modifier = Modifier.size(11.dp),
                     )
                     Text(
-                        text = "Patrocinado",
+                        text = tr("Patrocinado"),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
                         color = Color(0xFFB45309),
                     )
@@ -608,7 +651,7 @@ private fun SearchPersonBadge(
                     )
                 }
                 Text(
-                    text = badgeText,
+                    text = trBadge(badgeText),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
                     color = badgeColor,
                 )
@@ -1117,7 +1160,7 @@ fun KonexaoFullscreenSearchOverlay(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Search,
-                                contentDescription = "Pesquisar",
+                                contentDescription = tr("Pesquisar"),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -1128,9 +1171,9 @@ fun KonexaoFullscreenSearchOverlay(
                                 if (searchQuery.isEmpty()) {
                                     Text(
                                         text = if (overlayProvince == "Todas") {
-                                            "Pesquisar pessoas, lojas ou publicações..."
+                                            tr("Pesquisar pessoas, lojas ou publicações...")
                                         } else {
-                                            "Pesquisar em $overlayProvince..."
+                                            trFormat("Pesquisar em %s...", overlayProvince)
                                         },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1176,7 +1219,7 @@ fun KonexaoFullscreenSearchOverlay(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Close,
-                                        contentDescription = "Limpar pesquisa",
+                                        contentDescription = tr("Limpar pesquisa"),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(17.dp),
                                     )
@@ -1217,7 +1260,7 @@ fun KonexaoFullscreenSearchOverlay(
                                 },
                                 label = {
                                     Text(
-                                        text = "Limpar filtro",
+                                        text = tr("Limpar filtro"),
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     )
                                 },
@@ -1249,7 +1292,7 @@ fun KonexaoFullscreenSearchOverlay(
                             } else null,
                             label = {
                                 Text(
-                                    text = if (province == "Todas") "Todas (Angola)" else province,
+                                    text = if (province == "Todas") tr("Todas (Angola)") else province,
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                             },
@@ -1275,7 +1318,7 @@ fun KonexaoFullscreenSearchOverlay(
                                 onClick = { overlayMunicipality = mun },
                                 label = {
                                     Text(
-                                        text = if (mun == "Todos") "Todos os municípios" else mun,
+                                        text = if (mun == "Todos") tr("Todos os municípios") else mun,
                                         style = MaterialTheme.typography.labelMedium,
                                     )
                                 },
@@ -1293,7 +1336,7 @@ fun KonexaoFullscreenSearchOverlay(
                     if (recentSearches.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Pesquisas recentes",
+                            text = tr("Pesquisas recentes"),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 14.dp),
@@ -1352,13 +1395,13 @@ fun KonexaoFullscreenSearchOverlay(
                                 }
                             }
                             Text(
-                                text = "O que procura na Konexão?",
+                                text = tr("O que procura na Konexão?"),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onBackground,
                                 textAlign = TextAlign.Center,
                             )
                             Text(
-                                text = "Digite o termo e clique em OK ou Enter no teclado para pesquisar.",
+                                text = tr("Digite o termo e clique em OK ou Enter no teclado para pesquisar."),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -1382,7 +1425,7 @@ fun KonexaoFullscreenSearchOverlay(
                                 FilterChip(
                                     selected = selectedCategoryTab == "TODOS",
                                     onClick = { selectedCategoryTab = "TODOS" },
-                                    label = { Text("Tudo ($totalMatches)", style = MaterialTheme.typography.labelMedium) },
+                                    label = { Text(trFormat("Tudo (%d)", totalMatches), style = MaterialTheme.typography.labelMedium) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1395,7 +1438,7 @@ fun KonexaoFullscreenSearchOverlay(
                                     FilterChip(
                                         selected = selectedCategoryTab == "PESSOAS",
                                         onClick = { selectedCategoryTab = "PESSOAS" },
-                                        label = { Text("Pessoas & Lojas (${matchedPeople.size})", style = MaterialTheme.typography.labelMedium) },
+                                        label = { Text(trFormat("Pessoas & Lojas (%d)", matchedPeople.size), style = MaterialTheme.typography.labelMedium) },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1409,7 +1452,7 @@ fun KonexaoFullscreenSearchOverlay(
                                     FilterChip(
                                         selected = selectedCategoryTab == "MERCADO",
                                         onClick = { selectedCategoryTab = "MERCADO" },
-                                        label = { Text("Mercado (${matchedProducts.size})", style = MaterialTheme.typography.labelMedium) },
+                                        label = { Text(trFormat("Mercado (%d)", matchedProducts.size), style = MaterialTheme.typography.labelMedium) },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1423,7 +1466,7 @@ fun KonexaoFullscreenSearchOverlay(
                                     FilterChip(
                                         selected = selectedCategoryTab == "SOCIAL",
                                         onClick = { selectedCategoryTab = "SOCIAL" },
-                                        label = { Text("Social & Notícias (${matchedPosts.size})", style = MaterialTheme.typography.labelMedium) },
+                                        label = { Text(trFormat("Social & Notícias (%d)", matchedPosts.size), style = MaterialTheme.typography.labelMedium) },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1461,7 +1504,7 @@ fun KonexaoFullscreenSearchOverlay(
                                         strokeWidth = 2.dp,
                                     )
                                     Text(
-                                        text = "A procurar utilizadores registados...",
+                                        text = tr("A procurar utilizadores registados..."),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -1472,7 +1515,7 @@ fun KonexaoFullscreenSearchOverlay(
                         if (showPeople) {
                             item {
                                 Text(
-                                    text = "Pessoas & Lojas (${matchedPeople.size})",
+                                    text = trFormat("Pessoas & Lojas (%d)", matchedPeople.size),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -1599,7 +1642,7 @@ fun KonexaoFullscreenSearchOverlay(
                                                     SearchMatchingUtils.matchesRegion(overlayMunicipality, person.location, person.originMunicipality)
                                                 ) {
                                                     Text(
-                                                        text = "• No município",
+                                                        text = "• ${tr("No município")}",
                                                         style = MaterialTheme.typography.bodySmall.copy(
                                                             fontWeight = FontWeight.SemiBold,
                                                             color = MaterialTheme.colorScheme.primary,
@@ -1616,7 +1659,7 @@ fun KonexaoFullscreenSearchOverlay(
                         if (showProducts) {
                             item {
                                 Text(
-                                    text = "Mercado (${matchedProducts.size})",
+                                    text = trFormat("Mercado (%d)", matchedProducts.size),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = Color(0xFFB45309),
                                 )
@@ -1690,7 +1733,7 @@ fun KonexaoFullscreenSearchOverlay(
                                                         ) {
                                                             Icon(Icons.Filled.Bolt, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(10.dp))
                                                             Text(
-                                                                text = "Patrocinado",
+                                                                text = tr("Patrocinado"),
                                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                                                                 color = Color(0xFFB45309),
                                                             )
@@ -1732,14 +1775,14 @@ fun KonexaoFullscreenSearchOverlay(
                                                 if (product.isStoreAuthor()) {
                                                     Surface(shape = RoundedCornerShape(4.dp), color = Color(0xFFFEF3C7)) {
                                                         Text(
-                                                            text = "Loja Oficial",
+                                                            text = trBadge("Loja Oficial"),
                                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                                                             color = Color(0xFFB45309),
                                                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                                         )
                                                     }
                                                 } else if (product.sellerVerified) {
-                                                    Icon(Icons.Filled.Verified, contentDescription = "Verificado", tint = Color(0xFF2563EB), modifier = Modifier.size(12.dp))
+                                                    Icon(Icons.Filled.Verified, contentDescription = tr("Verificado"), tint = Color(0xFF2563EB), modifier = Modifier.size(12.dp))
                                                 }
                                                 Text(
                                                     text = "• ${product.originMunicipality}",
@@ -1752,7 +1795,7 @@ fun KonexaoFullscreenSearchOverlay(
                                                     SearchMatchingUtils.matchesRegion(overlayMunicipality, product.originMunicipality, product.targetMunicipality)
                                                 ) {
                                                     Text(
-                                                        text = "• No seu município",
+                                                        text = "• ${tr("No seu município")}",
                                                         style = MaterialTheme.typography.bodySmall.copy(
                                                             fontWeight = FontWeight.SemiBold,
                                                             color = MaterialTheme.colorScheme.primary,
@@ -1769,7 +1812,7 @@ fun KonexaoFullscreenSearchOverlay(
                         if (showPosts) {
                             item {
                                 Text(
-                                    text = "Social & Notícias (${matchedPosts.size})",
+                                    text = trFormat("Social & Notícias (%d)", matchedPosts.size),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.secondary,
                                 )
@@ -1823,7 +1866,7 @@ fun KonexaoFullscreenSearchOverlay(
                                                     ) {
                                                         Icon(Icons.Filled.Bolt, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(10.dp))
                                                         Text(
-                                                            text = "Patrocinado",
+                                                            text = tr("Patrocinado"),
                                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                                                             color = Color(0xFFB45309),
                                                         )
@@ -1844,9 +1887,9 @@ fun KonexaoFullscreenSearchOverlay(
                                             }
                                         }
                                         val cat = if (post.feedType == FeedType.MUNDO) {
-                                            "Giro Global"
+                                            tr("Giro Global")
                                         } else {
-                                            EmotionalCategory.labelOf(post.emotionalCategory)
+                                            tr(EmotionalCategory.labelOf(post.emotionalCategory))
                                         }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -1866,7 +1909,7 @@ fun KonexaoFullscreenSearchOverlay(
                                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                                 }
                                                 Text(
-                                                    text = "• ${post.authorBadge}",
+                                                    text = "• ${trBadge(post.authorBadge)}",
                                                     style = MaterialTheme.typography.bodySmall.copy(color = badgeColor, fontWeight = FontWeight.SemiBold),
                                                 )
                                             }
@@ -1899,11 +1942,11 @@ fun KonexaoFullscreenSearchOverlay(
                                         modifier = Modifier.size(36.dp),
                                     )
                                     Text(
-                                        text = "Sem resultados para esta pesquisa",
+                                        text = tr("Sem resultados para esta pesquisa"),
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     )
                                     Text(
-                                        text = "Tente outro termo ou ajuste os filtros de Província e Município. Lojas locais serão notificadas se ninguém tiver este item!",
+                                        text = tr("Tente outro termo ou ajuste os filtros de Província e Município. Lojas locais serão notificadas se ninguém tiver este item!"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center,
@@ -1916,7 +1959,7 @@ fun KonexaoFullscreenSearchOverlay(
                                             },
                                             modifier = Modifier.testTag("search_expand_all_angola_button"),
                                         ) {
-                                            Text("Pesquisar em toda Angola")
+                                            Text(tr("Pesquisar em toda Angola"))
                                         }
                                     }
                                     if (hasAnyOverlayFilter) {
@@ -1924,7 +1967,7 @@ fun KonexaoFullscreenSearchOverlay(
                                             onClick = resetOverlaySearchAndFilters,
                                             modifier = Modifier.testTag("search_empty_clear_filters_button"),
                                         ) {
-                                            Text("Limpar filtros")
+                                            Text(tr("Limpar filtros"))
                                         }
                                     }
                                 }
@@ -1988,7 +2031,7 @@ fun KonexaoDrawerContent(
                             if (avatarFile != null) {
                                 AsyncImage(
                                     model = ImageRequest.Builder(context).data(avatarFile).crossfade(true).build(),
-                                    contentDescription = "Avatar",
+                                    contentDescription = tr("Avatar"),
                                     contentScale = ContentScale.Crop,
                                     alignment = Alignment.TopCenter,
                                     modifier = Modifier.fillMaxSize(),
@@ -2005,15 +2048,15 @@ fun KonexaoDrawerContent(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = sellerProfile?.name ?: "Visitante Konexão",
+                                text = sellerProfile?.name ?: tr("Visitante Konexão"),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             val roleLabel = when {
-                                sellerProfile == null -> "Modo Visitante"
-                                isStore -> "Loja Oficial • ${sellerProfile.accountNumber}"
-                                else -> "Membro • ${sellerProfile.accountNumber}"
+                                sellerProfile == null -> tr("Modo Visitante")
+                                isStore -> "${tr("Loja Oficial")} • ${sellerProfile.accountNumber}"
+                                else -> "${tr("Membro")} • ${sellerProfile.accountNumber}"
                             }
                             Text(
                                 text = roleLabel,
@@ -2026,7 +2069,7 @@ fun KonexaoDrawerContent(
                     }
                     if (sellerProfile != null) {
                         Text(
-                            text = "Saldo: ${FormatUtils.formatDt(sellerProfile.walletBalanceKz)} • ${sellerProfile.originProvince}",
+                            text = "${tr("Saldo")}: ${FormatUtils.formatDt(sellerProfile.walletBalanceKz)} • ${sellerProfile.originProvince}",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -2038,7 +2081,7 @@ fun KonexaoDrawerContent(
 
             DrawerNavItem(
                 icon = Icons.Outlined.Menu,
-                label = "Menu Geral de Serviços",
+                label = tr("Menu Geral de Serviços"),
                 testTag = "drawer_hub",
                 onClick = {
                     onCloseDrawer()
@@ -2047,7 +2090,7 @@ fun KonexaoDrawerContent(
             )
             DrawerNavItem(
                 icon = Icons.Outlined.Person,
-                label = "Meu Perfil",
+                label = tr("Meu Perfil"),
                 testTag = "drawer_profile",
                 onClick = {
                     onCloseDrawer()
@@ -2056,7 +2099,7 @@ fun KonexaoDrawerContent(
             )
             DrawerNavItem(
                 icon = Icons.Outlined.Bolt,
-                label = "Publicações",
+                label = tr("Publicações"),
                 testTag = "drawer_my_ads",
                 onClick = {
                     onCloseDrawer()
@@ -2066,7 +2109,7 @@ fun KonexaoDrawerContent(
             if (isStore) {
                 DrawerNavItem(
                     icon = Icons.Outlined.Analytics,
-                    label = "Painel do Vendedor (B2B)",
+                    label = tr("Painel do Vendedor (B2B)"),
                     testTag = "drawer_b2b_panel",
                     onClick = {
                         onCloseDrawer()
@@ -2076,7 +2119,7 @@ fun KonexaoDrawerContent(
             }
             DrawerNavItem(
                 icon = Icons.Outlined.Group,
-                label = "Konexões",
+                label = tr("Konexões"),
                 testTag = "drawer_connections",
                 onClick = {
                     onCloseDrawer()
@@ -2085,7 +2128,7 @@ fun KonexaoDrawerContent(
             )
             DrawerNavItem(
                 icon = Icons.Outlined.BookmarkBorder,
-                label = "Guardados & Estatísticas",
+                label = tr("Guardados & Estatísticas"),
                 testTag = "drawer_saved",
                 onClick = {
                     onCloseDrawer()
@@ -2094,7 +2137,7 @@ fun KonexaoDrawerContent(
             )
             DrawerNavItem(
                 icon = Icons.Outlined.Feedback,
-                label = "Sugestões & Denúncias",
+                label = tr("Sugestões & Denúncias"),
                 testTag = "drawer_feedback",
                 onClick = {
                     onCloseDrawer()
@@ -2103,7 +2146,7 @@ fun KonexaoDrawerContent(
             )
             DrawerNavItem(
                 icon = Icons.Outlined.Security,
-                label = "Segurança, Biometria & Tema",
+                label = tr("Segurança, Biometria & Tema"),
                 testTag = "drawer_settings",
                 onClick = {
                     onCloseDrawer()
@@ -2116,7 +2159,7 @@ fun KonexaoDrawerContent(
             if (sellerProfile != null) {
                 DrawerNavItem(
                     icon = Icons.AutoMirrored.Outlined.Logout,
-                    label = "Sair da Conta",
+                    label = tr("Sair da Conta"),
                     testTag = "drawer_logout",
                     onClick = {
                         onCloseDrawer()
@@ -2126,7 +2169,7 @@ fun KonexaoDrawerContent(
             } else {
                 DrawerNavItem(
                     icon = Icons.AutoMirrored.Outlined.Login,
-                    label = "Entrar / Criar Conta",
+                    label = tr("Entrar / Criar Conta"),
                     testTag = "drawer_login",
                     onClick = {
                         onCloseDrawer()

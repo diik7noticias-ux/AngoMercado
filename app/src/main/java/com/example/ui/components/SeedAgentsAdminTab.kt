@@ -51,6 +51,10 @@ import com.example.data.EmotionalCategory
 import com.example.data.FeedType
 import com.example.data.GeneratedAgentPost
 import com.example.data.SeedAgentConfigEntity
+import com.example.i18n.AppI18n
+import com.example.i18n.tr
+import com.example.i18n.trCategory
+import com.example.i18n.trFormat
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -96,12 +100,12 @@ fun SeedAgentsAdminTab(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Agentes IA de Semente (3x/dia • 24h)",
+                                text = tr("Agentes IA de Semente (3x/dia • 24h)"),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                             Text(
-                                text = "Mistral, Groq, Gemini e OpenRouter via Supabase. Publicações às 08h, 13h e 19h (validade 24h).",
+                                text = tr("Mistral, Groq, Gemini e OpenRouter via Supabase. Publicações às 08h, 13h e 19h (validade 24h)."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                             )
@@ -121,7 +125,7 @@ fun SeedAgentsAdminTab(
                                 .testTag("test_supabase_ai_models_button"),
                         ) {
                             Text(
-                                text = if (isTestingAiModels) "A testar..." else "Testar 4 IAs",
+                                text = if (isTestingAiModels) tr("A testar...") else tr("Testar 4 IAs"),
                                 maxLines = 1,
                             )
                         }
@@ -133,15 +137,15 @@ fun SeedAgentsAdminTab(
                                         isPublishingBatch = false
                                         res.onSuccess { count ->
                                             val msg = if (count > 0) {
-                                                "$count publicações dos agentes geradas via Supabase!"
+                                                AppI18n.format("%d publicações dos agentes geradas via Supabase!", count)
                                             } else {
-                                                "Todos os 7 agentes já têm os turnos atuais publicados!"
+                                                AppI18n.get("Todos os 7 agentes já têm os turnos atuais publicados!")
                                             }
                                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                         }.onFailure { err ->
                                             Toast.makeText(
                                                 context,
-                                                err.message ?: "Erro ao publicar turnos via Supabase.",
+                                                err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao publicar turnos via Supabase."),
                                                 Toast.LENGTH_LONG,
                                             ).show()
                                         }
@@ -155,7 +159,7 @@ fun SeedAgentsAdminTab(
                                 .testTag("publish_due_slots_button"),
                         ) {
                             Text(
-                                text = if (isPublishingBatch) "A publicar..." else "Publicar Turnos",
+                                text = if (isPublishingBatch) tr("A publicar...") else tr("Publicar Turnos"),
                                 maxLines = 1,
                             )
                         }
@@ -217,7 +221,7 @@ fun SeedAgentsAdminTab(
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             )
                             Text(
-                                text = "${agent.badge} • Feed ${agent.feedScope}",
+                                text = "${tr(agent.badge)} • ${trFormat("Feed %s", tr(agent.feedScope))}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -227,7 +231,7 @@ fun SeedAgentsAdminTab(
                             color = MaterialTheme.colorScheme.secondaryContainer,
                         ) {
                             Text(
-                                text = "${agent.postsCount} posts • ${agent.repliesCount} resp.",
+                                text = trFormat("%d posts • %d resp.", agent.postsCount, agent.repliesCount),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -244,17 +248,17 @@ fun SeedAgentsAdminTab(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
 
                     AgentToggleRow(
-                        label = "Agente Ativo",
+                        label = tr("Agente Ativo"),
                         checked = agent.isActive,
                         onCheckedChange = { onUpdateAgent(agent.copy(isActive = it)) },
                     )
                     AgentToggleRow(
-                        label = "Publicação Automática",
+                        label = tr("Publicação Automática"),
                         checked = agent.autoPostEnabled,
                         onCheckedChange = { onUpdateAgent(agent.copy(autoPostEnabled = it)) },
                     )
                     AgentToggleRow(
-                        label = "Resposta Automática",
+                        label = tr("Resposta Automática"),
                         checked = agent.autoReplyEnabled,
                         onCheckedChange = { onUpdateAgent(agent.copy(autoReplyEnabled = it)) },
                     )
@@ -265,7 +269,7 @@ fun SeedAgentsAdminTab(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = "Confiança mínima IA",
+                                text = tr("Confiança mínima IA"),
                                 style = MaterialTheme.typography.labelMedium,
                             )
                             Text(
@@ -293,7 +297,7 @@ fun SeedAgentsAdminTab(
                     ) {
                         Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Gerar Publicação")
+                        Text(tr("Gerar Publicação"))
                     }
                 }
             }
@@ -309,31 +313,31 @@ fun SeedAgentsAdminTab(
 
         AlertDialog(
             onDismissRequest = { if (!isGenerating) agentToGenerate = null },
-            title = { Text("Gerar Post • ${agent.fullName}") },
+            title = { Text(trFormat("Gerar Post • %s", agent.fullName)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = topic,
                         onValueChange = { topic = it },
-                        label = { Text("Tema ou assunto (opcional)") },
-                        placeholder = { Text("Ex: Compras seguras no Kilamba") },
+                        label = { Text(tr("Tema ou assunto (opcional)")) },
+                        placeholder = { Text(tr("Ex: Compras seguras no Kilamba")) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (agent.feedScope != FeedType.MUNDO) {
                         Text(
-                            text = "Categoria:",
+                            text = tr("Categoria:"),
                             style = MaterialTheme.typography.labelMedium,
                         )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(
-                                EmotionalCategory.HUMOR to "Humor",
-                                EmotionalCategory.DEBATE to "Debate",
-                                EmotionalCategory.ALERTA to "Alerta",
-                            ).forEach { (key, label) ->
+                                EmotionalCategory.HUMOR,
+                                EmotionalCategory.DEBATE,
+                                EmotionalCategory.ALERTA,
+                            ).forEach { key ->
                                 FilterChip(
                                     selected = category == key,
                                     onClick = { category = key },
-                                    label = { Text(label) },
+                                    label = { Text(trCategory(key)) },
                                 )
                             }
                         }
@@ -350,21 +354,21 @@ fun SeedAgentsAdminTab(
                             res.onSuccess { generated ->
                                 Toast.makeText(
                                     context,
-                                    "\"${generated.title}\" publicado em ${generated.feedType}!",
+                                    AppI18n.format("\"%s\" publicado em %s!", generated.title, AppI18n.get(generated.feedType)),
                                     Toast.LENGTH_SHORT,
                                 ).show()
                                 agentToGenerate = null
                             }.onFailure { err ->
                                 Toast.makeText(
                                     context,
-                                    err.message ?: "Erro ao gerar publicação.",
+                                    err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao gerar publicação."),
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             }
                         }
                     },
                 ) {
-                    Text(if (isGenerating) "A gerar..." else "Publicar Agora")
+                    Text(if (isGenerating) tr("A gerar...") else tr("Publicar Agora"))
                 }
             },
             dismissButton = {
@@ -372,7 +376,7 @@ fun SeedAgentsAdminTab(
                     enabled = !isGenerating,
                     onClick = { agentToGenerate = null },
                 ) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
             },
         )

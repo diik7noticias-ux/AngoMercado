@@ -70,6 +70,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.i18n.AppI18n
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
+import com.example.i18n.trFormat
 
 private data class OnboardingPermissionItem(
     val title: String,
@@ -86,6 +90,7 @@ fun PermissionsOnboardingScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val currentLanguage = LocalAppLanguage.current
 
     var permissionCheckTick by remember { mutableIntStateOf(0) }
     var isBatteryIgnored by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
@@ -129,35 +134,35 @@ fun PermissionsOnboardingScreen(
         allRuntimePermissions.all { isGranted(context, it) }
     }
 
-    val permissionItems = remember(permissionCheckTick) {
+    val permissionItems = remember(permissionCheckTick, currentLanguage) {
         listOf(
             OnboardingPermissionItem(
-                title = "Câmara",
-                description = "Fotografar produtos, gravar vídeos e verificar conta.",
+                title = AppI18n.get("Câmara"),
+                description = AppI18n.get("Fotografar produtos, gravar vídeos e verificar conta."),
                 icon = Icons.Outlined.CameraAlt,
                 granted = isGranted(context, Manifest.permission.CAMERA),
             ),
             OnboardingPermissionItem(
-                title = "Localização",
-                description = "Mostrar ofertas e publicações da sua província e município.",
+                title = AppI18n.get("Localização"),
+                description = AppI18n.get("Mostrar ofertas e publicações da sua província e município."),
                 icon = Icons.Outlined.LocationOn,
                 granted = isGranted(context, Manifest.permission.ACCESS_COARSE_LOCATION),
             ),
             OnboardingPermissionItem(
                 title = "Bluetooth",
-                description = "Comunicação P2P local quando estiver sem internet.",
+                description = AppI18n.get("Comunicação P2P local quando estiver sem internet."),
                 icon = Icons.Filled.BluetoothConnected,
                 granted = hasAllBluetoothPermissions(context),
             ),
             OnboardingPermissionItem(
-                title = "Microfone",
-                description = "Gravar áudios e mensagens de voz rápidas.",
+                title = AppI18n.get("Microfone"),
+                description = AppI18n.get("Gravar áudios e mensagens de voz rápidas."),
                 icon = Icons.Outlined.Mic,
                 granted = isGranted(context, Manifest.permission.RECORD_AUDIO),
             ),
             OnboardingPermissionItem(
-                title = "Notificações",
-                description = "Receber novas mensagens, comentários e atualizações.",
+                title = AppI18n.get("Notificações"),
+                description = AppI18n.get("Receber novas mensagens, comentários e atualizações."),
                 icon = Icons.Outlined.NotificationsActive,
                 granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     isGranted(context, Manifest.permission.POST_NOTIFICATIONS)
@@ -201,7 +206,7 @@ fun PermissionsOnboardingScreen(
                         .minimumInteractiveComponentSize()
                         .testTag("onboarding_skip_button"),
                 ) {
-                    Text("Depois")
+                    Text(tr("Depois"))
                 }
             }
 
@@ -219,7 +224,7 @@ fun PermissionsOnboardingScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.konexao_logo_1796584253779),
-                        contentDescription = "Logotipo da Konexão",
+                        contentDescription = tr("Logotipo da Konexão"),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -228,7 +233,7 @@ fun PermissionsOnboardingScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "Bem-vindo à Konexão",
+                    text = tr("Bem-vindo à Konexão"),
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                     color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center,
@@ -237,7 +242,7 @@ fun PermissionsOnboardingScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "Ative as permissões abaixo para publicar no feed, conversar por áudio, partilhar com proximidade e receber notificações.",
+                    text = tr("Ative as permissões abaixo para publicar no feed, conversar por áudio, partilhar com proximidade e receber notificações."),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -313,7 +318,7 @@ fun PermissionsOnboardingScreen(
                                 if (item.granted) {
                                     Icon(
                                         imageVector = Icons.Filled.CheckCircle,
-                                        contentDescription = "${item.title} concedida",
+                                        contentDescription = trFormat("%s concedida", item.title),
                                         tint = Color(0xFF16A34A),
                                         modifier = Modifier.size(20.dp),
                                     )
@@ -346,7 +351,7 @@ fun PermissionsOnboardingScreen(
                         .testTag("onboarding_activate_all_button"),
                 ) {
                     Text(
-                        text = "Ativar Tudo e Começar",
+                        text = tr("Ativar Tudo e Começar"),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     )
                 }
@@ -377,9 +382,9 @@ fun PermissionsOnboardingScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (isBatteryIgnored) {
-                            "Segundo Plano Permitido"
+                            tr("Segundo Plano Permitido")
                         } else {
-                            "Permitir Funcionar em Segundo Plano"
+                            tr("Permitir Funcionar em Segundo Plano")
                         },
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     )

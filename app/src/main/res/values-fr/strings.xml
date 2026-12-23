@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Konexão</string>
+    <string name="app_tagline">Un point de connexion</string>
+    <string name="nav_mercado">Marché</string>
+    <string name="nav_vitrine">Vitrine</string>
+    <string name="nav_comunidade">Communauté</string>
+    <string name="nav_mundo">Monde</string>
+    <string name="nav_conversas">Discussions</string>
+    <string name="nav_publish">Publier</string>
+    <string name="nav_menu">Menu</string>
+    <string name="nav_refresh">Actualiser</string>
+    <string name="search_placeholder">Rechercher produits, demandes, catégories...</string>
+    <string name="empty_vitrine_title">Le marché est vide</string>
+    <string name="empty_vitrine_subtitle">Publiez votre première annonce ou indiquez ce que vous recherchez dans toute l\'Angola.</string>
+    <string name="empty_vitrine_cta">Publier sur le Marché</string>
+    <string name="publish_title">Publier</string>
+    <string name="publish_subtitle">Annoncez sur le Marché, partagez dans la Communauté ou inspirez dans le Monde.</string>
+    <string name="media_mode_photos">Photos (max. 4)</string>
+    <string name="media_mode_video">Vidéo (max. 1)</string>
+    <string name="delete_confirm_title">Supprimer la publication ?</string>
+    <string name="delete_confirm_message">L\'élément et ses fichiers multimédias enregistrés sur le téléphone seront supprimés.</string>
+    <string name="cancel">Annuler</string>
+    <string name="delete">Supprimer</string>
+</resources>

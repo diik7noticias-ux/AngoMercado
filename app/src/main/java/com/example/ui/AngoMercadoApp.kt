@@ -83,6 +83,10 @@ import com.example.data.ProductEntity
 import com.example.data.SavedTargetType
 import com.example.data.SocialFeedPostEntity
 import com.example.data.SupabaseCloudClient
+import com.example.i18n.AppI18n
+import com.example.i18n.LanguagePickerDialog
+import com.example.i18n.tr
+import com.example.i18n.trFormat
 import com.example.ui.components.AuthorProfileBottomSheet
 import com.example.ui.components.AuthorProfileSheetData
 import com.example.ui.components.BoostPublicationTarget
@@ -194,11 +198,11 @@ fun AngoMercadoApp(
             val quality = com.example.util.NetworkUtils.checkNetworkQuality(splashContext)
             startupNetworkWarning = when {
                 viewModel.isOfflineMode ->
-                    "Modo Offline: ligação à nuvem não configurada neste dispositivo."
+                    AppI18n.get("Modo Offline: ligação à nuvem não configurada neste dispositivo.")
                 quality == com.example.util.NetworkQuality.OFFLINE ->
-                    "Sem ligação à internet. A carregar em modo offline."
+                    AppI18n.get("Sem ligação à internet. A carregar em modo offline.")
                 quality == com.example.util.NetworkQuality.SLOW ->
-                    "Ligação à internet lenta. O carregamento pode demorar."
+                    AppI18n.get("Ligação à internet lenta. O carregamento pode demorar.")
                 else -> null
             }
         }
@@ -256,6 +260,7 @@ fun AngoMercadoApp(
     val feedbackReports by comunidadeViewModel.feedbackReportsState.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeModeState.collectAsStateWithLifecycle()
     val appColorTheme by viewModel.appColorThemeState.collectAsStateWithLifecycle()
+    val currentLanguage by viewModel.appLanguageState.collectAsStateWithLifecycle()
     val wellbeingDailyLimit by viewModel.wellbeingDailyLimit.collectAsStateWithLifecycle()
     val wellbeingPauseMinutes by viewModel.wellbeingPauseMinutes.collectAsStateWithLifecycle()
     val biometricTxRequired by viewModel.biometricTxRequiredState.collectAsStateWithLifecycle()
@@ -420,10 +425,11 @@ fun AngoMercadoApp(
     ) || isActiveChatThread
     val isOnboardingActive = onboardingCompleted != true
     var showThemePickerDialog by remember { mutableStateOf(false) }
+    var showLanguagePickerDialog by remember { mutableStateOf(false) }
     var applyingThemeId by remember { mutableStateOf<String?>(null) }
     val isModalPopupOpen = showAuthDialog || isSearchBarOpen || pendingReportTarget != null ||
         pendingEditProduct != null || pendingEditSocialPost != null || pendingBoostTarget != null ||
-        showThemePickerDialog || applyingThemeId != null
+        showThemePickerDialog || showLanguagePickerDialog || applyingThemeId != null
     val showGlobeFab = !isAppInitializing &&
         !isOnboardingActive &&
         !isModalPopupOpen &&
@@ -431,7 +437,11 @@ fun AngoMercadoApp(
 
     LaunchedEffect(viewModel) {
         viewModel.reactionFeedback.collect { message ->
-            if (message.contains("Sem internet", ignoreCase = true)) {
+            if (message.contains("Sem internet", ignoreCase = true) ||
+                message.contains("No internet", ignoreCase = true) ||
+                message.contains("Sans internet", ignoreCase = true) ||
+                message.contains("offline", ignoreCase = true)
+            ) {
                 topSnackbarHostState.showSnackbar(message)
             } else {
                 snackbarHostState.showSnackbar(message)
@@ -572,6 +582,7 @@ fun AngoMercadoApp(
                             unreadNotificationsCount = unreadNotificationsCount,
                             isOnline = isOnline,
                             isBluetoothP2pActive = isBluetoothP2pActive,
+                            currentLanguage = currentLanguage,
                             scrollBehavior = null,
                             onAdminEasterEggTriggered = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
                             onProfileClick = {
@@ -579,6 +590,7 @@ fun AngoMercadoApp(
                                 navController.navigate(AppRoutes.ROUTE_MENU)
                             },
                             onLoginClick = { showAuthDialog = true },
+                            onLanguageClick = { showLanguagePickerDialog = true },
                             onConversasClick = { navigateTopLevel(AppRoutes.ROUTE_CONVERSAS) },
                             onNotificationsClick = { navController.navigate(AppRoutes.ROUTE_NOTIFICATIONS) },
                             onToggleSearchOpen = { viewModel.setSearchBarOpen(!isSearchBarOpen) },
@@ -632,9 +644,12 @@ fun AngoMercadoApp(
                                         comunidadeViewModel.refreshFeeds()
                                         mercadoViewModel.refreshVitrine { count ->
                                             scope.launch {
-                                                snackbarHostState.showSnackbar(
-                                                    "Feed atualizado ($count anúncio${if (count == 1) "" else "s"} ativos)",
-                                                )
+                                                val msg = if (count == 1) {
+                                                    AppI18n.format("Feed atualizado (%d anúncio ativo)", count)
+                                                } else {
+                                                    AppI18n.format("Feed atualizado (%d anúncios ativos)", count)
+                                                }
+                                                snackbarHostState.showSnackbar(msg)
                                             }
                                         }
                                     },
@@ -685,7 +700,7 @@ fun AngoMercadoApp(
                                     onDeleteProduct = { prod ->
                                         mercadoViewModel.deleteProduct(prod) {
                                             scope.launch {
-                                                snackbarHostState.showSnackbar("Publicação eliminada.")
+                                                snackbarHostState.showSnackbar(AppI18n.get("Publicação eliminada."))
                                             }
                                         }
                                     },
@@ -740,7 +755,7 @@ fun AngoMercadoApp(
                                     onDeleteSocial = { post ->
                                         comunidadeViewModel.deleteSocialPost(post) {
                                             scope.launch {
-                                                snackbarHostState.showSnackbar("Publicação eliminada.")
+                                                snackbarHostState.showSnackbar(AppI18n.get("Publicação eliminada."))
                                             }
                                         }
                                     },
@@ -825,7 +840,8 @@ fun AngoMercadoApp(
                                             mercadoViewModel.resetAfterSocialPublish()
                                             navigateTopLevel(AppRoutes.ROUTE_HOME)
                                             scope.launch {
-                                                snackbarHostState.showSnackbar("Publicado em ${created.feedType}!")
+                                                val destName = AppI18n.get(created.feedType)
+                                                snackbarHostState.showSnackbar(AppI18n.format("Publicado em %s!", destName))
                                             }
                                         },
                                     )
@@ -835,7 +851,7 @@ fun AngoMercadoApp(
                                         navigateTopLevel(AppRoutes.ROUTE_HOME)
                                         scope.launch {
                                             snackbarHostState.showSnackbar(
-                                                "\"${created.title}\" publicado na Konexão!",
+                                                AppI18n.format("\"%s\" publicado na Konexão!", created.title),
                                             )
                                         }
                                     }
@@ -951,7 +967,7 @@ fun AngoMercadoApp(
                                 onDeleteProduct = { prod ->
                                     mercadoViewModel.deleteProduct(prod) {
                                         scope.launch {
-                                            snackbarHostState.showSnackbar("Publicação eliminada.")
+                                            snackbarHostState.showSnackbar(AppI18n.get("Publicação eliminada."))
                                         }
                                     }
                                 },
@@ -965,14 +981,14 @@ fun AngoMercadoApp(
                                 onRenewProduct = { prod ->
                                     mercadoViewModel.renewProduct(prod)
                                     scope.launch {
-                                        snackbarHostState.showSnackbar("Anúncio republicado por mais 48h!")
+                                        snackbarHostState.showSnackbar(AppI18n.get("Anúncio republicado por mais 48h!"))
                                     }
                                 },
                                 onEditSocial = { post -> pendingEditSocialPost = post },
                                 onDeleteSocial = { post ->
                                     comunidadeViewModel.deleteSocialPost(post) {
                                         scope.launch {
-                                            snackbarHostState.showSnackbar("Publicação eliminada.")
+                                            snackbarHostState.showSnackbar(AppI18n.get("Publicação eliminada."))
                                         }
                                     }
                                 },
@@ -986,7 +1002,7 @@ fun AngoMercadoApp(
                                 onRenewSocial = { post ->
                                     comunidadeViewModel.renewSocialPost(post) {
                                         scope.launch {
-                                            snackbarHostState.showSnackbar("Publicação republicada por mais 48h!")
+                                            snackbarHostState.showSnackbar(AppI18n.get("Publicação republicada por mais 48h!"))
                                         }
                                     }
                                 },
@@ -1073,12 +1089,14 @@ fun AngoMercadoApp(
                                 feedbackReports = feedbackReports,
                                 themeMode = themeMode,
                                 appColorTheme = appColorTheme,
+                                currentLanguage = currentLanguage,
                                 wellbeingDailyLimit = wellbeingDailyLimit,
                                 wellbeingPauseMinutes = wellbeingPauseMinutes,
                                 biometricTxRequired = biometricTxRequired,
                                 onToggleBiometricTx = viewModel::setBiometricTxRequired,
                                 onSelectThemeMode = viewModel::setThemeMode,
                                 onOpenThemePicker = { showThemePickerDialog = true },
+                                onOpenLanguage = { showLanguagePickerDialog = true },
                                 onSaveWellbeing = viewModel::updateWellbeingSettings,
                                 onAddConnection = { name, phone, loc ->
                                     comunidadeViewModel.connectWithPeer(peerName = name, peerPhone = phone, peerLocation = loc)
@@ -1197,7 +1215,7 @@ fun AngoMercadoApp(
                                     mercadoViewModel.deleteProduct(target) {
                                         navController.popBackStack()
                                         scope.launch {
-                                            snackbarHostState.showSnackbar("Produto apagado do telefone.")
+                                            snackbarHostState.showSnackbar(AppI18n.get("Produto apagado do telefone."))
                                         }
                                     }
                                 },
@@ -1291,7 +1309,7 @@ fun AngoMercadoApp(
                                     comunidadeViewModel.deleteSocialPost(targetPost) {
                                         navController.popBackStack()
                                         scope.launch {
-                                            snackbarHostState.showSnackbar("Publicação eliminada.")
+                                            snackbarHostState.showSnackbar(AppI18n.get("Publicação eliminada."))
                                         }
                                     }
                                 },
@@ -1447,7 +1465,12 @@ fun AngoMercadoApp(
                     comunidadeViewModel.refreshFeeds()
                     mercadoViewModel.refreshVitrine { count ->
                         scope.launch {
-                            snackbarHostState.showSnackbar("Página inicial atualizada ($count anúncios ativos)")
+                            val msg = if (count == 1) {
+                                AppI18n.format("Página inicial atualizada (%d anúncio ativo)", count)
+                            } else {
+                                AppI18n.format("Página inicial atualizada (%d anúncios ativos)", count)
+                            }
+                            snackbarHostState.showSnackbar(msg)
                         }
                     }
                 },
@@ -1458,6 +1481,7 @@ fun AngoMercadoApp(
                     navController.navigate(AppRoutes.ROUTE_MENU)
                 },
                 onOpenThemes = { showThemePickerDialog = true },
+                onOpenLanguage = { showLanguagePickerDialog = true },
                 onOpenLogin = { showAuthDialog = true },
                 onOpenAdmin = { navController.navigate(AppRoutes.ROUTE_ADMIN) },
                 onLogout = {
@@ -1466,7 +1490,7 @@ fun AngoMercadoApp(
                             goHomeFast()
                         }
                         scope.launch {
-                            snackbarHostState.showSnackbar("Sessão terminada.")
+                            snackbarHostState.showSnackbar(AppI18n.get("Sessão terminada."))
                         }
                     }
                 },
@@ -1625,14 +1649,14 @@ fun AngoMercadoApp(
                 onDismissRequest = { pendingReportTarget = null },
                 title = {
                     Text(
-                        text = "Denunciar Publicação",
+                        text = tr("Denunciar Publicação"),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     )
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Alvo: \"$targetTitle\" (${targetAuthor.ifBlank { "Utilizador" }})",
+                            text = trFormat("Alvo: \"%s\" (%s)", targetTitle, targetAuthor.ifBlank { tr("Utilizador") }),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1640,13 +1664,13 @@ fun AngoMercadoApp(
                             FilterChip(
                                 selected = selectedReason == reason,
                                 onClick = { selectedReason = reason },
-                                label = { Text(reason) },
+                                label = { Text(tr(reason)) },
                             )
                         }
                         OutlinedTextField(
                             value = reportDetails,
                             onValueChange = { reportDetails = it },
-                            label = { Text("Detalhes (opcional)") },
+                            label = { Text(tr("Detalhes (opcional)")) },
                             minLines = 2,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -1664,17 +1688,17 @@ fun AngoMercadoApp(
                             ) {
                                 pendingReportTarget = null
                                 scope.launch {
-                                    snackbarHostState.showSnackbar("Denúncia enviada à moderação Konexão.")
+                                    snackbarHostState.showSnackbar(AppI18n.get("Denúncia enviada à moderação Konexão."))
                                 }
                             }
                         },
                     ) {
-                        Text("Enviar Denúncia")
+                        Text(tr("Enviar Denúncia"))
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { pendingReportTarget = null }) {
-                        Text("Cancelar")
+                        Text(tr("Cancelar"))
                     }
                 },
             )
@@ -1696,9 +1720,9 @@ fun AngoMercadoApp(
                         pendingEditProduct = null
                         scope.launch {
                             res.onSuccess {
-                                snackbarHostState.showSnackbar("Publicação atualizada!")
+                                snackbarHostState.showSnackbar(AppI18n.get("Publicação atualizada!"))
                             }.onFailure { err ->
-                                snackbarHostState.showSnackbar(err.message ?: "Erro ao atualizar publicação.")
+                                snackbarHostState.showSnackbar(err.message ?: AppI18n.get("Erro ao atualizar publicação."))
                             }
                         }
                     }
@@ -1719,9 +1743,9 @@ fun AngoMercadoApp(
                         pendingEditSocialPost = null
                         scope.launch {
                             res.onSuccess {
-                                snackbarHostState.showSnackbar("Publicação atualizada!")
+                                snackbarHostState.showSnackbar(AppI18n.get("Publicação atualizada!"))
                             }.onFailure { err ->
-                                snackbarHostState.showSnackbar(err.message ?: "Erro ao atualizar publicação.")
+                                snackbarHostState.showSnackbar(err.message ?: AppI18n.get("Erro ao atualizar publicação."))
                             }
                         }
                     }
@@ -1757,6 +1781,17 @@ fun AngoMercadoApp(
                         applyingThemeId = null
                     }
                 },
+            )
+        }
+
+        if (showLanguagePickerDialog) {
+            LanguagePickerDialog(
+                currentLanguage = currentLanguage,
+                onSelectLanguage = { lang ->
+                    viewModel.setAppLanguage(lang)
+                    showLanguagePickerDialog = false
+                },
+                onDismiss = { showLanguagePickerDialog = false },
             )
         }
 
@@ -1827,13 +1862,13 @@ fun AngoMercadoApp(
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.konexao_logo_1796584253779),
-                            contentDescription = "Logotipo konexão",
+                            contentDescription = tr("Logotipo konexão"),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
                     Text(
-                        text = "Conectando Angola num só lugar",
+                        text = tr("Conectando Angola num só lugar"),
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.Medium,
                         ),
@@ -1857,7 +1892,7 @@ fun AngoMercadoApp(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.CloudOff,
-                                    contentDescription = "Offline",
+                                    contentDescription = tr("Offline"),
                                     tint = MaterialTheme.colorScheme.onErrorContainer,
                                 )
                                 Text(
@@ -1885,19 +1920,19 @@ fun AngoMercadoApp(
                 icon = {
                     Icon(
                         imageVector = Icons.Outlined.SystemUpdate,
-                        contentDescription = "Atualização obrigatória",
+                        contentDescription = tr("Atualização obrigatória"),
                         tint = Color(0xFF16A34A),
                     )
                 },
                 title = {
                     Text(
-                        text = "Nova Atualização Obrigatória",
+                        text = tr("Nova Atualização Obrigatória"),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     )
                 },
                 text = {
                     Text(
-                        text = "Existe uma atualização essencial da Konexão disponível. Atualize agora para continuar a utilizar o aplicativo.",
+                        text = tr("Existe uma atualização essencial da Konexão disponível. Atualize agora para continuar a utilizar o aplicativo."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1912,7 +1947,7 @@ fun AngoMercadoApp(
                             }.onFailure {
                                 Toast.makeText(
                                     appContext,
-                                    "Não foi possível abrir o link de atualização.",
+                                    AppI18n.get("Não foi possível abrir o link de atualização."),
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             }
@@ -1925,7 +1960,7 @@ fun AngoMercadoApp(
                             .fillMaxWidth()
                             .testTag("forced_update_dialog_button"),
                     ) {
-                        Text("Atualizar Agora")
+                        Text(tr("Atualizar Agora"))
                     }
                 },
                 modifier = Modifier.testTag("forced_update_dialog"),

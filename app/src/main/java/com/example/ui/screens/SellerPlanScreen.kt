@@ -43,6 +43,7 @@ import com.example.data.ProductRepository
 import com.example.data.ReferralStatsOutcome
 import com.example.data.SellerProfileEntity
 import com.example.data.WalletTransactionEntity
+import com.example.i18n.tr
 import com.example.ui.components.UnifiedWalletBody
 import java.io.File
 
@@ -79,7 +80,7 @@ fun SellerPlanScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Carteira DT",
+                        text = tr("Carteira DT"),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     )
                 },
@@ -91,7 +92,7 @@ fun SellerPlanScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = "Voltar",
+                                contentDescription = tr("Voltar"),
                             )
                         }
                     }
@@ -136,12 +137,12 @@ fun SellerPlanScreen(
                                 modifier = Modifier.size(44.dp),
                             )
                             Text(
-                                text = "A Carteira DT requer conta Konexão",
+                                text = tr("A Carteira DT requer conta Konexão"),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 textAlign = TextAlign.Center,
                             )
                             Text(
-                                text = "Entre ou crie a sua conta para ver saldo em DT, carregar comprovativos, transferir entre contas e acompanhar o extrato.",
+                                text = tr("Entre ou crie a sua conta para ver saldo em DT, carregar comprovativos, transferir entre contas e acompanhar o extrato."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
                                 textAlign = TextAlign.Center,
@@ -154,7 +155,7 @@ fun SellerPlanScreen(
                                         .minimumInteractiveComponentSize()
                                         .testTag("plan_guest_login_button"),
                                 ) {
-                                    Text("Entrar / Criar Conta")
+                                    Text(tr("Entrar / Criar Conta"))
                                 }
                             }
                         }
