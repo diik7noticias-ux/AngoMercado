@@ -872,6 +872,7 @@ fun AngoMercadoApp(
                                 onSetSellerPin = viewModel::setSellerPin,
                                 onLoginSeller = viewModel::loginSeller,
                                 onCompleteAccountRecovery = viewModel::completeAccountRecovery,
+                                onCheckRecoveryCode = viewModel::checkRecoveryCode,
                                 onBack = { navController.popBackStack() },
                             )
                         }
@@ -1035,6 +1036,7 @@ fun AngoMercadoApp(
                                 onVerifySellerRecovery = viewModel::verifySellerRecovery,
                                 onSetSellerPin = viewModel::setSellerPin,
                                 onCompleteAccountRecovery = viewModel::completeAccountRecovery,
+                                onCheckRecoveryCode = viewModel::checkRecoveryCode,
                                 onLoginSeller = { profile -> viewModel.loginSeller(profile) },
                                 onLogoutSeller = { viewModel.logoutSeller() },
                                 onUpdateSensitiveProfile = viewModel::updateSensitiveProfile,
@@ -1606,6 +1608,7 @@ fun AngoMercadoApp(
                 onVerifySellerRecovery = viewModel::verifySellerRecovery,
                 onSetSellerPin = viewModel::setSellerPin,
                 onCompleteAccountRecovery = viewModel::completeAccountRecovery,
+                onCheckRecoveryCode = viewModel::checkRecoveryCode,
                 onLoginSeller = { profile ->
                     showAuthDialog = false
                     viewModel.loginSeller(profile)

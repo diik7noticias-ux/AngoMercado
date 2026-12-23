@@ -790,6 +790,8 @@ class ProductRepository(
     }
 
     suspend fun logoutSeller() {
+        securePrefs?.clearDeviceSecret()
+        cloudClient?.clearUserDeviceSession()
         sellerProfileDao.clearProfile()
         walletTransactionDao.clearAll()
         receiptDao.clearAll()
@@ -850,7 +852,18 @@ class ProductRepository(
                 val outcome = rpcRes.getOrNull()
                 if (outcome != null && outcome.error != "RPC_NOT_FOUND") {
                     if (outcome.ok && outcome.seller != null) {
-                        loginWithExistingSeller(outcome.seller)
+                        val merged = outcome.seller.copy(
+                            accessCode = outcome.seller.accessCode.ifBlank { codeParam },
+                        )
+                        if (outcome.deviceSecret.isNotBlank()) {
+                            securePrefs?.saveDeviceSecret(outcome.deviceSecret)
+                            cloud.setUserDeviceSession(merged.deviceId, outcome.deviceSecret)
+                        } else {
+                            securePrefs?.clearDeviceSecret()
+                            cloud.setUserDeviceSession(merged.deviceId)
+                        }
+                        loginWithExistingSeller(merged)
+                        return Result.success(outcome.copy(seller = merged))
                     }
                     return Result.success(outcome)
                 }
@@ -879,6 +892,11 @@ class ProductRepository(
             if (outcome != null && outcome.error != "RPC_NOT_FOUND") {
                 if (outcome.ok && outcome.seller != null) {
                     val merged = outcome.seller.copy(pinHash = clientPinHash.ifBlank { outcome.seller.pinHash })
+                    val prevDeviceId = sellerProfileDao.getProfileSnapshot()?.deviceId.orEmpty()
+                    if (prevDeviceId.isNotBlank() && prevDeviceId != merged.deviceId) {
+                        securePrefs?.clearDeviceSecret()
+                        cloud.setUserDeviceSession(merged.deviceId)
+                    }
                     loginWithExistingSeller(merged)
                     return Result.success(outcome.copy(seller = merged))
                 }
@@ -923,6 +941,35 @@ class ProductRepository(
         )
     }
 
+    suspend fun checkRecoveryCode(
+        contact: String,
+        accessCode: String,
+    ): Result<SellerRecoverySqlOutcome> {
+        val cleanPhone = InputSanitizer.sanitizePhone(contact)
+        val cleanDigits = cleanPhone.filter { it.isDigit() }
+        val cleanCode = accessCode.trim().uppercase()
+        if (cleanDigits.length < 9 || cleanCode.length < 4) {
+            return Result.success(
+                SellerRecoverySqlOutcome(
+                    ok = false,
+                    error = "Insira um número válido (9 dígitos) e o seu Código Master.",
+                ),
+            )
+        }
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return Result.success(
+            SellerRecoverySqlOutcome(ok = true),
+        )
+        val res = cloud.checkRecoveryCodeSql(cleanPhone, cleanCode)
+        val outcome = res.getOrNull()
+        if (outcome != null) {
+            if (outcome.error == "RPC_NOT_FOUND") {
+                return Result.success(SellerRecoverySqlOutcome(ok = true))
+            }
+            return Result.success(outcome)
+        }
+        return Result.failure(res.exceptionOrNull() ?: IllegalStateException("Sem ligação para validar o código."))
+    }
+
     suspend fun completeAccountRecovery(
         oldContact: String,
         accessCode: String,
@@ -954,7 +1001,17 @@ class ProductRepository(
                 return Result.failure(err)
             }
             if (outcome.ok && outcome.seller != null) {
-                val merged = outcome.seller.copy(pinHash = newPinHash)
+                val merged = outcome.seller.copy(
+                    pinHash = newPinHash,
+                    accessCode = outcome.seller.accessCode.ifBlank { cleanCode.uppercase() },
+                )
+                if (outcome.deviceSecret.isNotBlank()) {
+                    securePrefs?.saveDeviceSecret(outcome.deviceSecret)
+                    cloud.setUserDeviceSession(merged.deviceId, outcome.deviceSecret)
+                } else {
+                    securePrefs?.clearDeviceSecret()
+                    cloud.setUserDeviceSession(merged.deviceId)
+                }
                 sellerProfileDao.saveProfile(merged)
                 loginWithExistingSeller(merged)
                 return Result.success(merged)
@@ -999,6 +1056,7 @@ class ProductRepository(
         if (wasMissingAccount) {
             cloudClient?.takeIf { it.isConfigured }?.upsertSeller(updated)
         }
+        ensureCloudDeviceSecret(updated)
         syncSellerReceiptsAndWalletFromCloud()
     }
 

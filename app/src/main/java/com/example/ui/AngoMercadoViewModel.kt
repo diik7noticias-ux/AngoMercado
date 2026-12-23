@@ -594,6 +594,11 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         return res
     }
 
+    suspend fun checkRecoveryCode(
+        contact: String,
+        accessCode: String,
+    ): Result<SellerRecoverySqlOutcome> = repository.checkRecoveryCode(contact, accessCode)
+
     suspend fun completeAccountRecovery(
         oldContact: String,
         accessCode: String,

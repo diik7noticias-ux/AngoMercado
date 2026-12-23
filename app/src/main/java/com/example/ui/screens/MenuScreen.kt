@@ -218,6 +218,7 @@ fun MenuScreen(
     onSetSellerPin: (String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit,
     onLoginSeller: (SellerProfileEntity) -> Unit,
     onCompleteAccountRecovery: (suspend (String, String, String, String) -> Result<SellerProfileEntity>)? = null,
+    onCheckRecoveryCode: (suspend (String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)? = null,
     onLogoutSeller: () -> Unit,
     onUpdateSensitiveProfile: (
         name: String,
@@ -846,6 +847,7 @@ fun MenuScreen(
                 onLoginSeller(profile)
             },
             onCompleteAccountRecovery = onCompleteAccountRecovery,
+            onCheckRecoveryCode = onCheckRecoveryCode,
         )
     }
 

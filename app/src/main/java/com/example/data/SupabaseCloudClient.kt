@@ -75,6 +75,7 @@ data class SellerRecoverySqlOutcome(
     val requiresLegacyAccount: Boolean = false,
     val needsPinSetup: Boolean = false,
     val locked: Boolean = false,
+    val deviceSecret: String = "",
     val error: String = "",
 )
 
@@ -367,9 +368,13 @@ class SupabaseCloudClient(
     }
 
     fun setUserDeviceSession(deviceId: String, deviceSecret: String = "") {
-        sessionDeviceId = deviceId.trim()
+        val nextDevice = deviceId.trim()
+        val deviceChanged = sessionDeviceId.isNotBlank() && sessionDeviceId != nextDevice
+        sessionDeviceId = nextDevice
         if (deviceSecret.isNotBlank()) {
             sessionDeviceSecret = deviceSecret.trim()
+        } else if (deviceChanged) {
+            sessionDeviceSecret = ""
         }
     }
 
@@ -497,14 +502,35 @@ class SupabaseCloudClient(
             val req = Request.Builder()
                 .url(url)
                 .withSupabaseHeaders()
-                .header("x-upsert", "true")
                 .post(body)
                 .build()
 
-            client.newCall(req).execute().use { resp ->
+            val (firstCode, firstErr) = client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) return@runCatching "$baseUrl/storage/v1/object/public/$bucket/$objectPath"
+                resp.code to resp.body?.string().orEmpty()
+            }
+            val alreadyExists = firstCode == 409 ||
+                firstErr.contains("already exists", ignoreCase = true) ||
+                firstErr.contains("duplicate", ignoreCase = true)
+            if (alreadyExists) {
+                return@runCatching "$baseUrl/storage/v1/object/public/$bucket/$objectPath"
+            }
+            // Fallback com x-upsert apenas se o bucket permitir substituição explícita
+            val upsertReq = Request.Builder()
+                .url(url)
+                .withSupabaseHeaders()
+                .header("x-upsert", "true")
+                .post(file.asRequestBody(mimeType.toMediaType()))
+                .build()
+            client.newCall(upsertReq).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     val err = resp.body?.string().orEmpty()
-                    throw IllegalStateException("Upload Storage (${resp.code}): $err")
+                    val dup = resp.code == 409 ||
+                        err.contains("already exists", ignoreCase = true) ||
+                        err.contains("duplicate", ignoreCase = true)
+                    if (!dup) {
+                        throw IllegalStateException("Upload Storage (${resp.code}): $err")
+                    }
                 }
             }
             "$baseUrl/storage/v1/object/public/$bucket/$objectPath"
@@ -561,14 +587,19 @@ class SupabaseCloudClient(
                 windowSeconds = 60,
             ).getOrThrow()
             val filenames = product.mediaFilenames()
-            val mime = if (product.mediaTypeEnum() == ProductMediaType.VIDEO) "video/mp4" else "image/jpeg"
             filenames.forEach { fname ->
-                val f = mediaStorage.getMediaFile(fname)
-                if (f != null && f.exists()) {
-                    uploadMediaFile("product-media", "products/${product.id}/$fname", f, mime).getOrThrow()
+                val lower = fname.lowercase()
+                val isExternalOrVideo = lower.startsWith("http://") || lower.startsWith("https://") ||
+                    lower.endsWith(".mp4") || lower.endsWith(".mov") ||
+                    lower.endsWith(".mkv") || lower.endsWith(".webm")
+                if (!isExternalOrVideo) {
+                    val f = mediaStorage.getMediaFile(fname)
+                    if (f != null && f.exists()) {
+                        uploadMediaFile("product-media", "products/${product.id}/$fname", f, "image/jpeg").getOrThrow()
+                    }
                 }
             }
-            if (product.thumbnailPath.isNotBlank() && product.thumbnailPath !in filenames) {
+            if (product.thumbnailPath.isNotBlank() && product.thumbnailPath !in filenames && !product.thumbnailPath.startsWith("http")) {
                 val tf = mediaStorage.getMediaFile(product.thumbnailPath)
                 if (tf != null && tf.exists()) {
                     uploadMediaFile("product-media", "products/${product.id}/${product.thumbnailPath}", tf, "image/jpeg")
@@ -620,26 +651,27 @@ class SupabaseCloudClient(
                 }
             }
 
+            // Usa ignore-duplicates (INSERT puro) pois UPDATE anónimo em products foi revogado por segurança no Trilho F.
             val req = Request.Builder()
-                .url("$baseUrl/rest/v1/products")
-                .withSupabaseHeaders("resolution=merge-duplicates")
+                .url("$baseUrl/rest/v1/products?on_conflict=id")
+                .withSupabaseHeaders("resolution=ignore-duplicates")
                 .post(buildPayload(true).toString().toRequestBody(jsonMediaType))
                 .build()
 
             val firstCode = client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) return@runCatching
+                if (resp.isSuccessful || resp.code == 409) return@runCatching
                 if (resp.code == 400 || resp.code == 404) resp.code else {
                     throw IllegalStateException("Erro ao publicar na nuvem (${resp.code}): ${resp.body?.string()}")
                 }
             }
             if (firstCode == 400 || firstCode == 404) {
                 val fallbackReq = Request.Builder()
-                    .url("$baseUrl/rest/v1/products")
-                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .url("$baseUrl/rest/v1/products?on_conflict=id")
+                    .withSupabaseHeaders("resolution=ignore-duplicates")
                     .post(buildPayload(false).toString().toRequestBody(jsonMediaType))
                     .build()
                 client.newCall(fallbackReq).execute().use { resp ->
-                    if (!resp.isSuccessful) {
+                    if (!resp.isSuccessful && resp.code != 409) {
                         throw IllegalStateException("Erro ao publicar na nuvem (${resp.code}): ${resp.body?.string()}")
                     }
                 }
@@ -1021,13 +1053,16 @@ class SupabaseCloudClient(
                 put("author_actor_id", comment.authorActorId)
                 put("created_at", comment.createdAt)
             }
+            // Usa ignore-duplicates (INSERT puro) pois UPDATE anónimo em product_comments foi revogado no Trilho F.
             val req = Request.Builder()
-                .url("$baseUrl/rest/v1/product_comments")
-                .withSupabaseHeaders("resolution=merge-duplicates")
+                .url("$baseUrl/rest/v1/product_comments?on_conflict=id")
+                .withSupabaseHeaders("resolution=ignore-duplicates")
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("Erro ao publicar comentário (${resp.code})")
+                if (!resp.isSuccessful && resp.code != 409) {
+                    throw IllegalStateException("Erro ao publicar comentário (${resp.code})")
+                }
             }
         }
     }
@@ -1463,6 +1498,42 @@ class SupabaseCloudClient(
                     ok = json.optBoolean("ok", false),
                     seller = sellerObj?.let { parseSellerJson(it) },
                     locked = json.optBoolean("locked", false),
+                    deviceSecret = json.optString("device_secret"),
+                    error = json.optString("error"),
+                )
+            }
+        }
+    }
+
+    suspend fun checkRecoveryCodeSql(
+        contact: String,
+        accessCode: String,
+    ): Result<SellerRecoverySqlOutcome> = withContext(Dispatchers.IO) {
+        if (!isConfigured || contact.isBlank() || accessCode.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        }
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_contact", contact.trim())
+                put("p_access_code", accessCode.trim().uppercase())
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/check_recovery_code_rpc")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    return@runCatching SellerRecoverySqlOutcome(ok = false, error = "RPC_NOT_FOUND")
+                }
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro ao validar código de acesso (${resp.code}).")
+                }
+                val json = JSONObject(bodyStr)
+                SellerRecoverySqlOutcome(
+                    ok = json.optBoolean("ok", false),
+                    locked = json.optBoolean("locked", false),
                     error = json.optString("error"),
                 )
             }
@@ -1503,6 +1574,7 @@ class SupabaseCloudClient(
                 SellerRecoverySqlOutcome(
                     ok = json.optBoolean("ok", false),
                     seller = sellerObj?.let { parseSellerJson(it) },
+                    deviceSecret = json.optString("device_secret"),
                     error = json.optString("error"),
                 )
             }
@@ -3557,7 +3629,12 @@ class SupabaseCloudClient(
                     windowSeconds = 60,
                 ).getOrThrow()
                 post.mediaFilenames().forEach { fname ->
-                    if (!fname.startsWith("http://") && !fname.startsWith("https://")) {
+                    val lower = fname.lowercase()
+                    val isExternalOrNonImage = lower.startsWith("http://") || lower.startsWith("https://") ||
+                        lower.endsWith(".mp4") || lower.endsWith(".mov") ||
+                        lower.endsWith(".mkv") || lower.endsWith(".webm") ||
+                        lower.endsWith(".pdf") || lower.endsWith(".doc") || lower.endsWith(".docx")
+                    if (!isExternalOrNonImage) {
                         val f = mediaStorage.getMediaFile(fname)
                         if (f != null && f.exists()) {
                             var uploadRes = uploadMediaFile("product-media", "social/${post.id}/$fname", f, "image/jpeg")
@@ -3603,23 +3680,24 @@ class SupabaseCloudClient(
                     }
                     put("created_at", post.createdAt)
                 }
+                // Usa ignore-duplicates (INSERT puro) pois UPDATE anónimo em feed_posts foi revogado por segurança no Trilho F.
                 val req = Request.Builder()
                     .url("$baseUrl/rest/v1/feed_posts?on_conflict=id")
-                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .withSupabaseHeaders("resolution=ignore-duplicates")
                     .post(buildPayload(true).toString().toRequestBody(jsonMediaType))
                     .build()
                 val (firstCode, firstBody) = client.newCall(req).execute().use { resp ->
-                    if (resp.isSuccessful) return@runCatching
+                    if (resp.isSuccessful || resp.code == 409) return@runCatching
                     resp.code to resp.body?.string().orEmpty()
                 }
                 if (firstCode == 400 || firstCode == 404) {
                     val fallbackReq = Request.Builder()
                         .url("$baseUrl/rest/v1/feed_posts?on_conflict=id")
-                        .withSupabaseHeaders("resolution=merge-duplicates")
+                        .withSupabaseHeaders("resolution=ignore-duplicates")
                         .post(buildPayload(false).toString().toRequestBody(jsonMediaType))
                         .build()
                     client.newCall(fallbackReq).execute().use { resp ->
-                        if (!resp.isSuccessful) {
+                        if (!resp.isSuccessful && resp.code != 409) {
                             val errBody = resp.body?.string().orEmpty().take(180).trim()
                             val detail = if (errBody.isNotBlank()) ": $errBody" else ""
                             throw IllegalStateException("Erro post social (HTTP ${resp.code})$detail")
@@ -3632,6 +3710,83 @@ class SupabaseCloudClient(
                 }
             }
         }
+
+    suspend fun updateMyFeedPostRpc(
+        postId: String,
+        deviceId: String = "",
+        pinHash: String = "",
+        deviceSecret: String = "",
+        title: String? = null,
+        description: String? = null,
+        expiresAt: Long? = null,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isConfigured || postId.isBlank()) return@withContext Result.success(Unit)
+        runCatching {
+            val effDevice = deviceId.trim().ifBlank { sessionDeviceId }
+            val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
+            if (effDevice.isNotBlank() && (pinHash.isNotBlank() || effSecret.isNotBlank())) {
+                val payload = JSONObject().apply {
+                    put("p_device_id", effDevice)
+                    if (pinHash.isNotBlank()) put("p_pin_hash", pinHash.trim().lowercase())
+                    if (effSecret.isNotBlank()) put("p_device_secret", effSecret)
+                    put("p_post_id", postId.trim())
+                    if (title != null) put("p_title", title)
+                    if (description != null) put("p_description", description)
+                    if (expiresAt != null) put("p_expires_at", expiresAt)
+                }
+                val rpcReq = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/update_my_feed_post_rpc")
+                    .withSupabaseHeaders()
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                val rpcDone = client.newCall(rpcReq).execute().use { resp ->
+                    when {
+                        resp.isSuccessful -> {
+                            val root = JSONObject(resp.body?.string().orEmpty().ifBlank { "{}" })
+                            if (!root.optBoolean("ok", false)) {
+                                throw IllegalStateException(root.optString("error", "Sem permissão para atualizar publicação."))
+                            }
+                            true
+                        }
+                        resp.code == 404 -> false
+                        else -> throw IllegalStateException("Erro ao atualizar publicação (${resp.code})")
+                    }
+                }
+                if (rpcDone) return@runCatching
+            }
+            val fallbackFields = JSONObject().apply {
+                if (title != null) put("title", title)
+                if (description != null) put("description", description)
+                if (expiresAt != null) put("expires_at", expiresAt)
+            }
+            patchSocialFeedPostFields(postId, fallbackFields).getOrThrow()
+        }
+    }
+
+    suspend fun reportClientError(
+        area: String,
+        errorCode: String,
+        message: String,
+        deviceId: String = "",
+        appVersion: String = "",
+    ) = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext
+        runCatching {
+            val payload = JSONObject().apply {
+                put("p_device_id", deviceId.trim().ifBlank { sessionDeviceId }.take(80))
+                put("p_area", area.trim().take(48))
+                put("p_error_code", errorCode.trim().take(40))
+                put("p_message", message.replace(Regex("[\r\n\t]+"), " ").take(300))
+                put("p_app_version", appVersion.trim().take(32))
+            }
+            val req = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/log_client_error_rpc")
+                .withSupabaseHeaders()
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().close()
+        }
+    }
 
     suspend fun patchSocialFeedPostFields(postId: String, fields: JSONObject): Result<Unit> =
         withContext(Dispatchers.IO) {
@@ -3755,23 +3910,26 @@ class SupabaseCloudClient(
                     put("created_at", comment.createdAt)
                 }
                 val hasParent = !comment.parentCommentId.isNullOrBlank()
+                // Usa ignore-duplicates (INSERT puro) pois UPDATE anónimo em feed_comments foi revogado no Trilho F.
                 val req = Request.Builder()
                     .url("$baseUrl/rest/v1/feed_comments?on_conflict=id")
-                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .withSupabaseHeaders("resolution=ignore-duplicates")
                     .post(buildPayload(hasParent).toString().toRequestBody(jsonMediaType))
                     .build()
                 val firstCode = client.newCall(req).execute().use { resp ->
-                    if (resp.isSuccessful) return@runCatching
+                    if (resp.isSuccessful || resp.code == 409) return@runCatching
                     resp.code
                 }
                 if (hasParent && (firstCode == 400 || firstCode == 404)) {
                     val fallbackReq = Request.Builder()
                         .url("$baseUrl/rest/v1/feed_comments?on_conflict=id")
-                        .withSupabaseHeaders("resolution=merge-duplicates")
+                        .withSupabaseHeaders("resolution=ignore-duplicates")
                         .post(buildPayload(false).toString().toRequestBody(jsonMediaType))
                         .build()
                     client.newCall(fallbackReq).execute().use { resp ->
-                        if (!resp.isSuccessful) throw IllegalStateException("Erro comentário social (${resp.code})")
+                        if (!resp.isSuccessful && resp.code != 409) {
+                            throw IllegalStateException("Erro comentário social (${resp.code})")
+                        }
                     }
                 } else {
                     throw IllegalStateException("Erro comentário social ($firstCode)")
@@ -4537,20 +4695,6 @@ class SupabaseCloudClient(
                     .build(),
             ).execute().close()
         }
-        if (false && sellerContact.isNotBlank()) {
-            val safeCount = connectionsCount.coerceAtLeast(0)
-            runCatching {
-                val enc = java.net.URLEncoder.encode(sellerContact, "UTF-8")
-                val prodBody = JSONObject().put("author_connections_count", safeCount).toString().toRequestBody(jsonMediaType)
-                client.newCall(
-                    Request.Builder()
-                        .url("$baseUrl/rest/v1/products?seller_contact=eq.$enc")
-                        .withSupabaseHeaders()
-                        .patch(prodBody)
-                        .build(),
-                ).execute().close()
-            }
-        }
     }
 
     suspend fun upsertSavedPostCloud(item: SavedPostEntity): Result<Unit> =
@@ -4592,13 +4736,16 @@ class SupabaseCloudClient(
                     put("status", item.status)
                     put("created_at", item.createdAt)
                 }
+                // INSERT puro: SELECT/UPDATE/DELETE em feedback_reports foram revogados por segurança no Trilho F.
                 val req = Request.Builder()
-                    .url("$baseUrl/rest/v1/feedback_reports?on_conflict=id")
-                    .withSupabaseHeaders("resolution=merge-duplicates")
+                    .url("$baseUrl/rest/v1/feedback_reports")
+                    .withSupabaseHeaders()
                     .post(payload.toString().toRequestBody(jsonMediaType))
                     .build()
                 client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("Erro registo (${resp.code})")
+                    if (!resp.isSuccessful && resp.code != 409) {
+                        throw IllegalStateException("Erro registo (${resp.code})")
+                    }
                 }
             }
         }

@@ -181,6 +181,7 @@ fun PublishScreen(
     onSetSellerPin: ((String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit)? = null,
     onLoginSeller: ((SellerProfileEntity) -> Unit)? = null,
     onCompleteAccountRecovery: (suspend (String, String, String, String) -> Result<SellerProfileEntity>)? = null,
+    onCheckRecoveryCode: (suspend (String, String) -> Result<com.example.data.SellerRecoverySqlOutcome>)? = null,
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -217,6 +218,7 @@ fun PublishScreen(
                 onSetSellerPin = onSetSellerPin,
                 onLoginSeller = onLoginSeller,
                 onCompleteAccountRecovery = onCompleteAccountRecovery,
+                onCheckRecoveryCode = onCheckRecoveryCode,
                 isPublishGate = true,
                 onDismiss = onBack,
                 modifier = Modifier.padding(innerPadding),

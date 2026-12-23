@@ -196,13 +196,22 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         viewModelScope.launch {
+            var tick = 0
             while (isActive) {
-                delay(15_000L)
+                val activeConvId = container.activeChatConversationId.value
+                val delayMs = if (!activeConvId.isNullOrBlank()) 5_000L else 15_000L
+                delay(delayMs)
                 if (repository.isCloudConfigured) {
+                    val syncFeedsNow = activeConvId.isNullOrBlank() || (tick % 3 == 0)
                     runCatching {
-                        socialChatRepository.syncFeedsFromCloud()
-                        socialChatRepository.syncConversationsAndMessagesFromCloud(container.activeChatConversationId.value)
+                        if (syncFeedsNow) {
+                            socialChatRepository.syncFeedsFromCloud()
+                        }
+                        socialChatRepository.syncConversationsAndMessagesFromCloud(
+                            container.activeChatConversationId.value,
+                        )
                     }
+                    tick++
                 }
             }
         }

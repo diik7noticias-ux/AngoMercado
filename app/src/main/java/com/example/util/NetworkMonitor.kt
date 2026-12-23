@@ -118,7 +118,6 @@ class NetworkMonitor(context: Context) {
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
             advertiseRunning = true
-            Log.d(TAG, "Bluetooth P2P advertising ativo.")
         }
 
         override fun onStartFailure(errorCode: Int) {

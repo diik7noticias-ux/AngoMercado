@@ -58,6 +58,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -152,6 +153,7 @@ fun SellerRegistrationGate(
     onSetSellerPin: ((String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit)? = null,
     onLoginSeller: ((SellerProfileEntity) -> Unit)? = null,
     onCompleteAccountRecovery: (suspend (String, String, String, String) -> Result<SellerProfileEntity>)? = null,
+    onCheckRecoveryCode: (suspend (String, String) -> Result<SellerRecoverySqlOutcome>)? = null,
     isPublishGate: Boolean = true,
     onDismiss: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -169,6 +171,7 @@ fun SellerRegistrationGate(
             onSetSellerPin = onSetSellerPin,
             onLoginSeller = onLoginSeller,
             onCompleteAccountRecovery = onCompleteAccountRecovery,
+            onCheckRecoveryCode = onCheckRecoveryCode,
             isPublishGate = isPublishGate,
             onDismiss = onDismiss,
             modifier = Modifier
@@ -205,6 +208,7 @@ fun SellerAuthDialog(
     onSetSellerPin: ((String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit)? = null,
     onLoginSeller: ((SellerProfileEntity) -> Unit)? = null,
     onCompleteAccountRecovery: (suspend (String, String, String, String) -> Result<SellerProfileEntity>)? = null,
+    onCheckRecoveryCode: (suspend (String, String) -> Result<SellerRecoverySqlOutcome>)? = null,
 ) {
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -261,6 +265,7 @@ fun SellerAuthDialog(
                     onSetSellerPin = onSetSellerPin,
                     onLoginSeller = onLoginSeller,
                     onCompleteAccountRecovery = onCompleteAccountRecovery,
+                    onCheckRecoveryCode = onCheckRecoveryCode,
                     isPublishGate = false,
                     onDismiss = onDismissRequest,
                     modifier = Modifier.fillMaxWidth(),
@@ -347,6 +352,7 @@ private fun SellerAuthFlowContent(
     onSetSellerPin: ((String, String, (Result<SellerProfileEntity>) -> Unit) -> Unit)?,
     onLoginSeller: ((SellerProfileEntity) -> Unit)?,
     onCompleteAccountRecovery: (suspend (String, String, String, String) -> Result<SellerProfileEntity>)?,
+    onCheckRecoveryCode: (suspend (String, String) -> Result<SellerRecoverySqlOutcome>)? = null,
     isPublishGate: Boolean,
     onDismiss: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -398,6 +404,7 @@ private fun SellerAuthFlowContent(
     // Registered Access Code to display upon registration success
     var registeredAccessCode by remember { mutableStateOf("") }
     var registeredSellerEntity by remember { mutableStateOf<SellerProfileEntity?>(null) }
+    var hasConfirmedMasterCodeSaved by remember { mutableStateOf(false) }
 
     // Recovery states
     var recoveryOldPhone by remember { mutableStateOf("") }
@@ -1649,8 +1656,12 @@ private fun SellerAuthFlowContent(
                     title = "Registo Concluído com Sucesso!",
                     subtitle = "O seu Código de Acesso Master foi gerado. Guarde-o num local seguro.",
                     onBack = {
-                        registeredSellerEntity?.let { onLoginSeller?.invoke(it) }
-                        onDismiss?.invoke()
+                        if (!hasConfirmedMasterCodeSaved) {
+                            Toast.makeText(context, "Confirme primeiro que guardou o seu Código Master.", Toast.LENGTH_SHORT).show()
+                        } else {
+                            registeredSellerEntity?.let { onLoginSeller?.invoke(it) }
+                            onDismiss?.invoke()
+                        }
                     },
                 )
 
@@ -1682,6 +1693,7 @@ private fun SellerAuthFlowContent(
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 clipboard.setPrimaryClip(ClipData.newPlainText("Código de Acesso Konexão", registeredAccessCode))
+                                hasConfirmedMasterCodeSaved = true
                                 Toast.makeText(context, "Código copiado para a área de transferência!", Toast.LENGTH_SHORT).show()
                             },
                         ) {
@@ -1692,11 +1704,32 @@ private fun SellerAuthFlowContent(
                     }
                 }
 
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { hasConfirmedMasterCodeSaved = !hasConfirmedMasterCodeSaved }
+                        .padding(vertical = 4.dp)
+                        .testTag("reg_success_confirm_checkbox"),
+                ) {
+                    Checkbox(
+                        checked = hasConfirmedMasterCodeSaved,
+                        onCheckedChange = { hasConfirmedMasterCodeSaved = it },
+                    )
+                    Text(
+                        text = "Já copiei ou anotei o meu Código Master num local seguro.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
                 Button(
                     onClick = {
                         registeredSellerEntity?.let { onLoginSeller?.invoke(it) }
                         onDismiss?.invoke()
                     },
+                    enabled = hasConfirmedMasterCodeSaved,
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1740,10 +1773,16 @@ private fun SellerAuthFlowContent(
                     Text(text = errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
 
+                Text(
+                    text = "Se apenas esqueceu o seu PIN, poderá manter o mesmo número de telefone no passo seguinte.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
                 Button(
                     onClick = {
                         val cleanOld = phoneInput.filter { it.isDigit() }
-                        val cleanCode = recoveryAccessCode.trim()
+                        val cleanCode = recoveryAccessCode.trim().uppercase()
                         if (cleanOld.length < 9) {
                             errorMessage = "Insira um número de telefone anterior válido com 9 dígitos."
                             return@Button
@@ -1752,39 +1791,85 @@ private fun SellerAuthFlowContent(
                             errorMessage = "Insira o seu Código de Acesso."
                             return@Button
                         }
-                        recoveryOldPhone = phoneInput
+                        val validator = onCheckRecoveryCode
+                        if (validator == null) {
+                            recoveryOldPhone = phoneInput
+                            recoveryAccessCode = cleanCode
+                            errorMessage = null
+                            recoveryNewPhone = phoneInput
+                            mode = "RECOVER_NEW_PHONE"
+                            return@Button
+                        }
+                        isLoading = true
                         errorMessage = null
-                        recoveryNewPhone = ""
-                        mode = "RECOVER_NEW_PHONE"
+                        scope.launch {
+                            val checkRes = validator(phoneInput, cleanCode)
+                            isLoading = false
+                            val outcome = checkRes.getOrNull()
+                            when {
+                                outcome?.ok == true -> {
+                                    recoveryOldPhone = phoneInput
+                                    recoveryAccessCode = cleanCode
+                                    recoveryNewPhone = phoneInput
+                                    mode = "RECOVER_NEW_PHONE"
+                                }
+                                outcome != null -> {
+                                    errorMessage = outcome.error.ifBlank { "Número anterior ou código de acesso incorretos." }
+                                }
+                                else -> {
+                                    errorMessage = checkRes.exceptionOrNull()?.message
+                                        ?: "Sem ligação para validar o código. Verifique a sua internet."
+                                }
+                            }
+                        }
                     },
+                    enabled = !isLoading,
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) {
-                    Text("Avançar para Novo Número", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                    if (isLoading) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("A verificar...")
+                    } else {
+                        Text("Avançar", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                    }
                 }
 
                 TextButton(onClick = { errorMessage = null; mode = "CHOICE" }, modifier = Modifier.fillMaxWidth()) { Text("Voltar") }
             }
 
             // ==========================================
-            // 4.1 RECOVER_NEW_PHONE: Step 2 • New phone number
+            // 4.1 RECOVER_NEW_PHONE: Step 2 • New phone number (or keep same)
             // ==========================================
             "RECOVER_NEW_PHONE" -> {
                 AuthStepHeader(
-                    title = "Novo Número de Telefone",
-                    subtitle = "Insira o novo número que ficará associado à sua conta:",
+                    title = "Número de Telefone da Conta",
+                    subtitle = "Mantenha o número atual se só esqueceu o PIN, ou introduza um novo se trocou de telemóvel:",
                     onBack = { errorMessage = null; mode = "RECOVER" },
                 )
 
                 OutlinedTextField(
                     value = recoveryNewPhone,
                     onValueChange = { recoveryNewPhone = InputSanitizer.sanitizePhone(it); errorMessage = null },
-                    label = { Text("Novo Número de Telefone *") },
+                    label = { Text("Número de Telefone *") },
                     placeholder = { Text("Ex: 933 000 000") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                if (recoveryNewPhone.filter { it.isDigit() }.takeLast(9) != recoveryOldPhone.filter { it.isDigit() }.takeLast(9)) {
+                    TextButton(
+                        onClick = {
+                            recoveryNewPhone = recoveryOldPhone
+                            errorMessage = null
+                        },
+                        modifier = Modifier.align(Alignment.Start),
+                    ) {
+                        Text("Manter o mesmo número ($recoveryOldPhone)")
+                    }
+                }
 
                 if (errorMessage != null) {
                     Text(text = errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -1849,6 +1934,12 @@ private fun SellerAuthFlowContent(
 
                 if (errorMessage != null) {
                     Text(text = errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    TextButton(
+                        onClick = { errorMessage = null; mode = "RECOVER" },
+                        modifier = Modifier.align(Alignment.Start),
+                    ) {
+                        Text("Rever número anterior e Código Master")
+                    }
                 }
 
                 Button(

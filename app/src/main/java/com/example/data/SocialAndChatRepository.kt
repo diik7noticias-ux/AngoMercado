@@ -363,16 +363,36 @@ class SocialAndChatRepository(
                 )
             val isHttpPermanent = Regex("HTTP\\s+4(?!08|29)\\d\\d").containsMatchIn(errMsg)
 
+            val isTimeoutFailure = syncFailure is java.net.SocketTimeoutException ||
+                errMsg.contains("timeout", ignoreCase = true) ||
+                errMsg.contains("HTTP 500", ignoreCase = true) ||
+                errMsg.contains("HTTP 502", ignoreCase = true) ||
+                errMsg.contains("HTTP 503", ignoreCase = true) ||
+                errMsg.contains("HTTP 504", ignoreCase = true)
+
             if (syncFailure != null) {
                 android.util.Log.w("SocialAndChatRepo", "Falha ao sincronizar post ${post.id}: $errMsg", syncFailure)
+                if (cloud != null && !isNetworkFailure && !isSslFailure) {
+                    val codeMatch = Regex("HTTP\\s+(\\d{3})").find(errMsg)?.groupValues?.getOrNull(1).orEmpty()
+                    runCatching {
+                        cloud.reportClientError(
+                            area = "publish_social",
+                            errorCode = codeMatch.ifBlank { syncFailure.javaClass.simpleName },
+                            message = errMsg.ifBlank { "Erro ao sincronizar publicação" },
+                            deviceId = profile?.deviceId.orEmpty(),
+                        )
+                    }
+                }
             }
 
             if (cloud == null) {
                 onOfflineAction?.invoke("Servidor ainda não configurado. A publicação ficou guardada localmente.")
             } else if (isSslFailure) {
                 onOfflineAction?.invoke(SupabaseCloudClient.SSL_PINNING_ERROR_MESSAGE)
+            } else if (isTimeoutFailure) {
+                onOfflineAction?.invoke("Servidor temporariamente lento. A publicação ficou na fila e será reenviada automaticamente.")
             } else if (isNetworkFailure) {
-                onOfflineAction?.invoke("Sem internet. A sua ação será enviada automaticamente quando a rede voltar.")
+                onOfflineAction?.invoke("Sem internet. A publicação será enviada automaticamente quando a rede voltar.")
             } else {
                 val readableReason = errMsg.ifBlank { "Erro desconhecido no servidor." }.take(140)
                 onOfflineAction?.invoke("Não foi possível enviar para o servidor: $readableReason")
@@ -2737,9 +2757,13 @@ class SocialAndChatRepository(
     suspend fun renewSocialPost(postId: String) {
         val newExpiresAt = System.currentTimeMillis() + (48L * 60L * 60L * 1000L)
         feedPostDao.renewSocialPost(postId, newExpiresAt)
-        cloudClient?.takeIf { it.isConfigured }?.patchSocialFeedPostFields(
-            postId,
-            org.json.JSONObject().put("expires_at", newExpiresAt),
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
+        val ownProfile = sellerProfileDao.getProfileSnapshot()
+        cloud.updateMyFeedPostRpc(
+            postId = postId,
+            deviceId = ownProfile?.deviceId.orEmpty(),
+            pinHash = ownProfile?.pinHash.orEmpty(),
+            expiresAt = newExpiresAt,
         )
     }
 
@@ -2772,12 +2796,17 @@ class SocialAndChatRepository(
             required = true,
         )
         feedPostDao.updatePostContent(post.id, cleanTitle, composedDesc)
-        cloudClient?.takeIf { it.isConfigured }?.patchSocialFeedPostFields(
-            post.id,
-            org.json.JSONObject()
-                .put("title", cleanTitle)
-                .put("description", composedDesc),
-        )
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+        if (cloud != null) {
+            val ownProfile = sellerProfileDao.getProfileSnapshot()
+            cloud.updateMyFeedPostRpc(
+                postId = post.id,
+                deviceId = ownProfile?.deviceId.orEmpty(),
+                pinHash = ownProfile?.pinHash.orEmpty(),
+                title = cleanTitle,
+                description = composedDesc,
+            ).getOrThrow()
+        }
     }
 
     suspend fun deleteSocialPost(post: SocialFeedPostEntity) {
