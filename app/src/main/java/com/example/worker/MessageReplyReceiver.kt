@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.RemoteInput
 import com.example.data.AppContainer
+import com.example.i18n.AppI18n
 import com.example.util.LocalNotificationHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +32,7 @@ class MessageReplyReceiver : BroadcastReceiver() {
         val senderName = intent.getStringExtra(LocalNotificationHelper.EXTRA_SENDER_NAME)
             ?.trim()
             .orEmpty()
-            .ifBlank { "Contacto Konexão" }
+            .ifBlank { AppI18n.get("Contacto Konexão") }
 
         if (replyText.isBlank() || conversationId.isBlank()) return
 
@@ -53,7 +54,7 @@ class MessageReplyReceiver : BroadcastReceiver() {
                         conversation = conversation,
                         rawText = replyText,
                         senderId = profile.deviceId.ifBlank { container.installationActorId },
-                        senderName = profile.name.ifBlank { "Eu" },
+                        senderName = profile.name.ifBlank { AppI18n.get("Eu") },
                     )
                     container.database.chatDao().markConversationRead(conversationId)
                     sentOk = true

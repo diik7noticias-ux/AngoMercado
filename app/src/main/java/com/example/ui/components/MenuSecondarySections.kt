@@ -590,7 +590,8 @@ fun MenuFeedbackReportSection(
                             details = ""
                             Toast.makeText(context, AppI18n.get("Registo enviado com sucesso!"), Toast.LENGTH_SHORT).show()
                         }.onFailure { err ->
-                            Toast.makeText(context, err.message ?: AppI18n.get("Erro ao enviar."), Toast.LENGTH_SHORT).show()
+                            val msg = err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao enviar.")
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                         }
                     }
                 },
@@ -1040,7 +1041,7 @@ fun MenuPrivacyPolicySection() {
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
-                text = tr("2. Segurança e PIN: O PIN pessoal (6 a 8 dígitos) é protegido com hash SHA-256 + salt no servidor e nunca é exibido em texto simples. A verificação de BI destina-se apenas à atribuição do selo de confiança e desbloqueio de limites."),
+                text = tr("2. Segurança e PIN: O PIN pessoal (6 a 8 dígitos) é protegido com encriptação forte no servidor e nunca é exibido em texto simples. A verificação de BI destina-se apenas à atribuição do selo de confiança e desbloqueio de limites."),
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(

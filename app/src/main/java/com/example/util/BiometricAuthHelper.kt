@@ -7,6 +7,8 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 
+import com.example.i18n.AppI18n
+
 object BiometricAuthHelper {
 
     private const val ALLOWED_AUTHENTICATORS =
@@ -19,25 +21,25 @@ object BiometricAuthHelper {
 
     fun availabilityLabel(context: Context): String = when (canAuthenticate(context)) {
         BiometricManager.BIOMETRIC_SUCCESS ->
-            "Disponível neste dispositivo (Impressão digital / Rosto / PIN do aparelho)"
+            AppI18n.get("Disponível neste dispositivo (Impressão digital / Rosto / PIN do aparelho)")
         BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ->
-            "Nenhuma biometria ou bloqueio de ecrã configurado nas Definições do Android."
+            AppI18n.get("Nenhuma biometria ou bloqueio de ecrã configurado nas Definições do Android.")
         BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE ->
-            "Sensor biométrico temporariamente indisponível."
+            AppI18n.get("Sensor biométrico temporariamente indisponível.")
         else ->
-            "Autenticação biométrica indisponível neste dispositivo."
+            AppI18n.get("Autenticação biométrica indisponível neste dispositivo.")
     }
 
     fun autenticarBiometria(
         context: Context,
-        title: String = "Autenticação Biométrica",
-        subtitle: String = "Confirme a sua identidade para continuar",
+        title: String = AppI18n.get("Autenticação Biométrica"),
+        subtitle: String = AppI18n.get("Confirme a sua identidade para continuar"),
         onSuccess: () -> Unit,
         onError: (String) -> Unit,
     ) {
         val activity = context.findFragmentActivity()
         if (activity == null) {
-            onError("Não foi possível iniciar o leitor biométrico neste ecrã.")
+            onError(AppI18n.get("Não foi possível iniciar o leitor biométrico neste ecrã."))
             return
         }
 
@@ -63,7 +65,7 @@ object BiometricAuthHelper {
                         errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
                         errorCode == BiometricPrompt.ERROR_CANCELED
                     ) {
-                        "Autenticação cancelada."
+                        AppI18n.get("Autenticação cancelada.")
                     } else {
                         errString.toString()
                     }

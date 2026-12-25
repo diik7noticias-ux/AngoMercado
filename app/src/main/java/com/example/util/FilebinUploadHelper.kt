@@ -24,6 +24,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 /**
@@ -112,7 +113,7 @@ object FilebinUploadHelper {
     }
 
     internal fun sanitizeServerErrorText(raw: String?): String {
-        val base = raw?.takeIf { it.isNotBlank() } ?: "falha de ligação"
+        val base = raw?.takeIf { it.isNotBlank() } ?: com.example.i18n.AppI18n.get("falha de ligação")
         return base
             .replace(Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE), "servidor Konexão")
             .replace(Regex("filebin(\\.net)?", RegexOption.IGNORE_CASE), "servidor Konexão")
@@ -132,12 +133,14 @@ object FilebinUploadHelper {
         destFile: File,
         expectedFileName: String,
         expectedMimeType: String? = null,
+        skipContentInspection: Boolean = false,
         onProgress: (Float) -> Unit = {},
     ): Result<File> = downloadFileWithRetryInternal(
         url = url,
         destFile = destFile,
         expectedFileName = expectedFileName,
         expectedMimeType = expectedMimeType,
+        skipContentInspection = skipContentInspection,
         client = httpClient,
         onProgress = onProgress,
     )
@@ -158,17 +161,18 @@ object FilebinUploadHelper {
         destFile: File,
         expectedFileName: String,
         expectedMimeType: String? = null,
+        skipContentInspection: Boolean = false,
         client: OkHttpClient = httpClient,
         onProgress: (Float) -> Unit = {},
     ): Result<File> {
         if (!isAllowedDownloadUrl(url)) {
             return Result.failure(
-                SecurityException("Link de transferência inseguro (apenas HTTPS permitido)."),
+                SecurityException(com.example.i18n.AppI18n.get("Link de transferência inseguro (apenas HTTPS permitido).")),
             )
         }
-        if (isDangerousFile(expectedFileName, expectedMimeType)) {
+        if (!skipContentInspection && isDangerousFile(expectedFileName, expectedMimeType)) {
             return Result.failure(
-                SecurityException("Ficheiro bloqueado por segurança (extensão não permitida)."),
+                SecurityException(com.example.i18n.AppI18n.get("Ficheiro bloqueado por segurança (extensão não permitida).")),
             )
         }
 
@@ -226,25 +230,22 @@ object FilebinUploadHelper {
             if (!success || !tempFile.exists() || tempFile.length() <= 0L) {
                 tempFile.delete()
                 return Result.failure(
-                    IllegalStateException("Link expirado ou bloqueado pelo servidor Konexão."),
+                    IllegalStateException(com.example.i18n.AppI18n.get("Link expirado ou bloqueado pelo servidor Konexão.")),
                 )
             }
 
             if (isHtmlInterstitialFile(tempFile, expectedFileName)) {
                 tempFile.delete()
                 return Result.failure(
-                    IllegalStateException("Link expirado ou bloqueado pelo servidor Konexão."),
+                    IllegalStateException(com.example.i18n.AppI18n.get("Link expirado ou bloqueado pelo servidor Konexão.")),
                 )
             }
 
-            if (isDangerousFile(expectedFileName, expectedMimeType) ||
-                hasExecutableMagicBytes(tempFile) ||
-                containsDangerousZipContent(tempFile, expectedFileName)
-            ) {
-                tempFile.delete()
-                return Result.failure(
-                    SecurityException("Ficheiro bloqueado por conter conteúdo executável proibido."),
-                )
+            if (!skipContentInspection) {
+                validatePlaintextFile(tempFile, expectedFileName, expectedMimeType)?.let { errorMsg ->
+                    tempFile.delete()
+                    return Result.failure(SecurityException(errorMsg))
+                }
             }
 
             if (destFile.exists()) destFile.delete()
@@ -270,6 +271,47 @@ object FilebinUploadHelper {
         val cleanMime = mimeType?.trim()?.lowercase().orEmpty()
         if (cleanMime in BLOCKED_MIME_TYPES) return true
         return false
+    }
+
+    /**
+     * Validates a plaintext file against blocked extensions/MIME types, executable magic bytes
+     * (MZ/ELF/DEX), and dangerous archive entries inside .zip files.
+     * Returns null when safe, or a localized error message when blocked.
+     */
+    fun validatePlaintextFile(
+        file: File,
+        expectedFileName: String,
+        expectedMimeType: String? = null,
+    ): String? {
+        if (isDangerousFile(expectedFileName, expectedMimeType)) {
+            return com.example.i18n.AppI18n.get("Ficheiro bloqueado por segurança (extensão não permitida).")
+        }
+        if (hasExecutableMagicBytes(file) || containsDangerousZipContent(file, expectedFileName)) {
+            return com.example.i18n.AppI18n.get("Ficheiro bloqueado por conter conteúdo executável proibido.")
+        }
+        return null
+    }
+
+    /**
+     * Builds a collision-free local cache filename by embedding a short SHA-256 hash of [url]
+     * before the sanitized file extension (e.g., `fatura_a1b2c3d4.pdf`).
+     */
+    fun buildCacheFilename(url: String, displayName: String): String {
+        val sanitized = sanitizeUploadFilename(displayName)
+        val digest = MessageDigest.getInstance("SHA-256").digest(url.trim().toByteArray(Charsets.UTF_8))
+        val shortHash = buildString(8) {
+            for (i in 0 until 4) {
+                append(String.format(Locale.US, "%02x", digest[i].toInt() and 0xFF))
+            }
+        }
+        val dotIdx = sanitized.lastIndexOf('.')
+        return if (dotIdx > 0 && dotIdx < sanitized.length - 1) {
+            val ext = sanitized.substring(dotIdx)
+            val base = sanitized.substring(0, dotIdx).take((90 - ext.length).coerceAtLeast(8))
+            "${base}_$shortHash$ext"
+        } else {
+            "${sanitized.take(80)}_$shortHash"
+        }
     }
 
     internal fun hasExecutableMagicBytes(file: File): Boolean {
@@ -381,10 +423,10 @@ object FilebinUploadHelper {
     }
 
     /**
-     * Gera um nome canónico curto e limpo para envio externo (ex.: `kx_daniel_1734864000_a1b2.mp4`),
-     * preservando sempre a extensão original e evitando rejeições por caracteres especiais ou tamanho.
+     * Gera um nome canónico curto, anónimo e limpo para envio externo (ex.: `kx_1734864000_a1b2c3.mp4`),
+     * preservando sempre a extensão original e evitando erros por caracteres especiais, tamanho ou exposição do nome.
      */
-    internal fun buildCanonicalUploadFilename(rawFilename: String, authorName: String = ""): String {
+    internal fun buildCanonicalUploadFilename(rawFilename: String, @Suppress("UNUSED_PARAMETER") authorName: String = ""): String {
         val sanitized = sanitizeUploadFilename(rawFilename)
         val ext = sanitized.substringAfterLast('.', "")
             .takeIf { sanitized.contains('.') && it.length in 1..10 }
@@ -393,19 +435,9 @@ object FilebinUploadHelper {
             .orEmpty()
         val extSuffix = if (ext.isNotBlank()) ".$ext" else ""
 
-        val authorSlug = Normalizer.normalize(authorName.trim(), Normalizer.Form.NFD)
-            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
-            .lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9]+"), "_")
-            .trim('_')
-            .take(16)
-            .ifBlank { "user" }
-
         val timestamp = System.currentTimeMillis() / 1000L
-        val shortId = UUID.randomUUID().toString().replace("-", "").take(4).lowercase(Locale.ROOT)
-        val core = "kx_${authorSlug}_${timestamp}_$shortId"
-        val maxCoreLen = (64 - extSuffix.length).coerceAtLeast(16)
-        return "${core.take(maxCoreLen)}$extSuffix"
+        val shortId = UUID.randomUUID().toString().replace("-", "").take(6).lowercase(Locale.ROOT)
+        return "kx_${timestamp}_$shortId$extSuffix"
     }
 
     private fun extractSanitizedErrorSnippet(responseBody: String): String {
@@ -470,33 +502,37 @@ object FilebinUploadHelper {
         baseUrl: String,
     ): Result<String> {
         if (responseBody.isBlank()) {
-            return Result.failure(IllegalStateException("Resposta vazia do servidor Konexão."))
+            return Result.failure(IllegalStateException(com.example.i18n.AppI18n.get("Resposta vazia do servidor Konexão.")))
         }
         return runCatching {
             val json = try {
                 JSONObject(responseBody)
             } catch (_: Exception) {
-                throw IllegalStateException("Resposta inválida do servidor Konexão.")
+                throw IllegalStateException(com.example.i18n.AppI18n.get("Resposta inválida do servidor Konexão."))
             }
             val binObj = json.optJSONObject("bin")
-                ?: throw IllegalStateException("Campo 'bin' ausente na resposta do servidor Konexão.")
+                ?: throw IllegalStateException(com.example.i18n.AppI18n.get("Campo 'bin' ausente na resposta do servidor Konexão."))
             val fileObj = json.optJSONObject("file")
-                ?: throw IllegalStateException("Campo 'file' ausente na resposta do servidor Konexão.")
+                ?: throw IllegalStateException(com.example.i18n.AppI18n.get("Campo 'file' ausente na resposta do servidor Konexão."))
 
             val serverBinId = binObj.optString("id").trim()
             val serverFilename = fileObj.optString("filename").trim()
             if (serverBinId.isBlank() || serverFilename.isBlank()) {
-                throw IllegalStateException("Metadados inválidos na resposta do servidor Konexão.")
+                throw IllegalStateException(com.example.i18n.AppI18n.get("Metadados inválidos na resposta do servidor Konexão."))
             }
 
             // Validação de integridade: garantir que o ficheiro aceite não tem tamanho 0
             val serverBytes = fileObj.optLong("bytes", -1L)
             if (serverBytes == 0L) {
-                throw IllegalStateException("O servidor Konexão rejeitou ou gravou o ficheiro com 0 bytes.")
+                throw IllegalStateException(com.example.i18n.AppI18n.get("O servidor Konexão rejeitou ou gravou o ficheiro com 0 bytes."))
             }
             if (serverBytes > 0L && expectedFileSize > 0L && serverBytes != expectedFileSize) {
                 throw IllegalStateException(
-                    "Divergência de integridade no servidor Konexão: enviado $expectedFileSize bytes, recebido $serverBytes bytes.",
+                    com.example.i18n.AppI18n.format(
+                        "Divergência de integridade no servidor Konexão: enviado %d bytes, recebido %d bytes.",
+                        expectedFileSize,
+                        serverBytes,
+                    ),
                 )
             }
 
@@ -515,39 +551,43 @@ object FilebinUploadHelper {
         expectedFileSize: Long,
     ): Result<String> {
         if (responseBody.isBlank()) {
-            return Result.failure(IllegalStateException("Resposta vazia do servidor Konexão."))
+            return Result.failure(IllegalStateException(com.example.i18n.AppI18n.get("Resposta vazia do servidor Konexão.")))
         }
         return runCatching {
             val json = try {
                 JSONObject(responseBody)
             } catch (_: Exception) {
-                throw IllegalStateException("Resposta inválida do servidor Konexão.")
+                throw IllegalStateException(com.example.i18n.AppI18n.get("Resposta inválida do servidor Konexão."))
             }
             if (!json.optBoolean("success", false)) {
-                throw IllegalStateException("O servidor Konexão recusou o carregamento do ficheiro.")
+                throw IllegalStateException(com.example.i18n.AppI18n.get("O servidor Konexão recusou o carregamento do ficheiro."))
             }
             val filesArray = json.optJSONArray("files")
-                ?: throw IllegalStateException("Metadados inválidos na resposta do servidor Konexão.")
+                ?: throw IllegalStateException(com.example.i18n.AppI18n.get("Metadados inválidos na resposta do servidor Konexão."))
             if (filesArray.length() == 0) {
-                throw IllegalStateException("Metadados inválidos na resposta do servidor Konexão.")
+                throw IllegalStateException(com.example.i18n.AppI18n.get("Metadados inválidos na resposta do servidor Konexão."))
             }
             val firstFile = filesArray.optJSONObject(0)
-                ?: throw IllegalStateException("Metadados inválidos na resposta do servidor Konexão.")
+                ?: throw IllegalStateException(com.example.i18n.AppI18n.get("Metadados inválidos na resposta do servidor Konexão."))
 
             val serverUrl = firstFile.optString("url").trim()
             if (!serverUrl.startsWith("http://", ignoreCase = true) &&
                 !serverUrl.startsWith("https://", ignoreCase = true)
             ) {
-                throw IllegalStateException("Link inválido devolvido pelo servidor Konexão.")
+                throw IllegalStateException(com.example.i18n.AppI18n.get("Link inválido devolvido pelo servidor Konexão."))
             }
 
             val serverSize = firstFile.optLong("size", -1L)
             if (serverSize == 0L) {
-                throw IllegalStateException("O servidor Konexão rejeitou ou gravou o ficheiro com 0 bytes.")
+                throw IllegalStateException(com.example.i18n.AppI18n.get("O servidor Konexão rejeitou ou gravou o ficheiro com 0 bytes."))
             }
             if (serverSize > 0L && expectedFileSize > 0L && serverSize != expectedFileSize) {
                 throw IllegalStateException(
-                    "Divergência de integridade no servidor Konexão: enviado $expectedFileSize bytes, recebido $serverSize bytes.",
+                    com.example.i18n.AppI18n.format(
+                        "Divergência de integridade no servidor Konexão: enviado %d bytes, recebido %d bytes.",
+                        expectedFileSize,
+                        serverSize,
+                    ),
                 )
             }
             serverUrl
@@ -560,7 +600,7 @@ object FilebinUploadHelper {
     internal fun parseAndValidateTempShResponse(responseBody: String): Result<String> {
         val candidate = responseBody.trim().lineSequence().firstOrNull()?.trim().orEmpty()
         if (candidate.isBlank()) {
-            return Result.failure(IllegalStateException("Resposta vazia do servidor Konexão."))
+            return Result.failure(IllegalStateException(com.example.i18n.AppI18n.get("Resposta vazia do servidor Konexão.")))
         }
         val lower = candidate.lowercase()
         if (lower.startsWith("<!doctype") ||
@@ -568,7 +608,7 @@ object FilebinUploadHelper {
             candidate.any { it.isWhitespace() } ||
             (!lower.startsWith("https://") && !lower.startsWith("http://"))
         ) {
-            return Result.failure(IllegalStateException("Resposta inválida do servidor Konexão."))
+            return Result.failure(IllegalStateException(com.example.i18n.AppI18n.get("Resposta inválida do servidor Konexão.")))
         }
         return Result.success(candidate)
     }
@@ -617,21 +657,23 @@ object FilebinUploadHelper {
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit,
         authorName: String = "",
+        skipContentInspection: Boolean = false,
     ) {
         if (!file.exists() || !file.isFile) {
-            postToMain { onError("Ficheiro não encontrado para envio.") }
+            postToMain { onError(com.example.i18n.AppI18n.get("Ficheiro não encontrado para envio.")) }
             return
         }
         val expectedSize = file.length()
         if (expectedSize <= 0L) {
-            postToMain { onError("O ficheiro está vazio (0 bytes) e não pode ser enviado.") }
+            postToMain { onError(com.example.i18n.AppI18n.get("O ficheiro está vazio (0 bytes) e não pode ser enviado.")) }
             return
         }
-        if (isDangerousFile(file.name, mimeType) ||
-            hasExecutableMagicBytes(file) ||
-            containsDangerousZipContent(file, file.name)
+        if (!skipContentInspection &&
+            (isDangerousFile(file.name, mimeType) ||
+                hasExecutableMagicBytes(file) ||
+                containsDangerousZipContent(file, file.name))
         ) {
-            postToMain { onError("Por segurança, ficheiros .exe, .apk e .bat (mesmo dentro de .zip) são bloqueados.") }
+            postToMain { onError(com.example.i18n.AppI18n.get("Por segurança, ficheiros .exe, .apk e .bat (mesmo dentro de .zip) são bloqueados.")) }
             return
         }
 
@@ -651,7 +693,7 @@ object FilebinUploadHelper {
                 }
             }.onFailure { err ->
                 postToMain {
-                    onError(err.message ?: "Erro de rede no servidor Konexão.")
+                    onError(err.message ?: com.example.i18n.AppI18n.get("Erro de rede no servidor Konexão."))
                 }
             }
         }
@@ -713,9 +755,9 @@ object FilebinUploadHelper {
             .onFailure { err -> attemptErrors.add("S3: ${sanitizeServerErrorText(err.message)}") }
 
         val summary = if (attemptErrors.isNotEmpty()) {
-            "Falha ao carregar para o servidor Konexão (${attemptErrors.joinToString(" | ")})."
+            com.example.i18n.AppI18n.format("Falha ao carregar para o servidor Konexão (%s).", attemptErrors.joinToString(" | "))
         } else {
-            "Falha ao carregar para o servidor Konexão."
+            com.example.i18n.AppI18n.get("Falha ao carregar para o servidor Konexão.")
         }
         return Result.failure(IllegalStateException(summary))
     }
@@ -755,7 +797,7 @@ object FilebinUploadHelper {
             }
         } catch (e: Exception) {
             Result.failure(
-                IllegalStateException("Erro de rede: ${sanitizeServerErrorText(e.message)}"),
+                IllegalStateException(com.example.i18n.AppI18n.format("Erro de rede: %s", sanitizeServerErrorText(e.message))),
             )
         }
     }
@@ -798,7 +840,7 @@ object FilebinUploadHelper {
             }
         } catch (e: Exception) {
             Result.failure(
-                IllegalStateException("Erro de rede: ${sanitizeServerErrorText(e.message)}"),
+                IllegalStateException(com.example.i18n.AppI18n.format("Erro de rede: %s", sanitizeServerErrorText(e.message))),
             )
         }
     }
@@ -839,7 +881,7 @@ object FilebinUploadHelper {
             }
         } catch (e: Exception) {
             Result.failure(
-                IllegalStateException("Erro de rede: ${sanitizeServerErrorText(e.message)}"),
+                IllegalStateException(com.example.i18n.AppI18n.format("Erro de rede: %s", sanitizeServerErrorText(e.message))),
             )
         }
     }

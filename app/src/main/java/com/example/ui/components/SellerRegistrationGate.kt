@@ -116,6 +116,7 @@ import com.example.data.SellerRecoverySqlOutcome
 import com.example.data.SellerTier
 import com.example.i18n.AppI18n
 import com.example.i18n.tr
+import com.example.i18n.trDynamic
 import com.example.i18n.trFormat
 import com.example.ui.theme.iosMono
 import com.example.util.InputSanitizer
@@ -691,7 +692,7 @@ private fun SellerAuthFlowContent(
                     }
 
                     if (errorMessage != null) {
-                        ValidationErrorBanner(message = errorMessage ?: "")
+                        ValidationErrorBanner(message = trDynamic(errorMessage ?: ""))
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -862,7 +863,7 @@ private fun SellerAuthFlowContent(
                     RegistrationStepperBar(currentStep = 1)
 
                     if (errorMessage != null) {
-                        ValidationErrorBanner(message = errorMessage ?: "")
+                        ValidationErrorBanner(message = trDynamic(errorMessage ?: ""))
                     }
 
                     Column(
@@ -1227,7 +1228,7 @@ private fun SellerAuthFlowContent(
                     RegistrationStepperBar(currentStep = 2)
 
                     if (errorMessage != null) {
-                        ValidationErrorBanner(message = errorMessage ?: "")
+                        ValidationErrorBanner(message = trDynamic(errorMessage ?: ""))
                     }
 
                     Column(
@@ -1429,7 +1430,7 @@ private fun SellerAuthFlowContent(
                     RegistrationStepperBar(currentStep = 3)
 
                     if (errorMessage != null) {
-                        ValidationErrorBanner(message = errorMessage ?: "")
+                        ValidationErrorBanner(message = trDynamic(errorMessage ?: ""))
                     }
 
                     Column(
@@ -1782,7 +1783,7 @@ private fun SellerAuthFlowContent(
                 )
 
                 if (errorMessage != null) {
-                    Text(text = errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text(text = trDynamic(errorMessage ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
 
                 Text(
@@ -1885,7 +1886,7 @@ private fun SellerAuthFlowContent(
                 }
 
                 if (errorMessage != null) {
-                    Text(text = errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text(text = trDynamic(errorMessage ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
 
                 Button(
@@ -1946,7 +1947,7 @@ private fun SellerAuthFlowContent(
                 )
 
                 if (errorMessage != null) {
-                    Text(text = errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text(text = trDynamic(errorMessage ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     TextButton(
                         onClick = { errorMessage = null; mode = "RECOVER" },
                         modifier = Modifier.align(Alignment.Start),

@@ -360,7 +360,11 @@ fun MenuScreen(
                 res.onSuccess {
                     Toast.makeText(context, AppI18n.get("Foto de perfil atualizada!"), Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    Toast.makeText(context, err.message ?: AppI18n.get("Erro ao atualizar foto."), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao atualizar foto."),
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
             }
         }
@@ -386,7 +390,11 @@ fun MenuScreen(
                 res.onSuccess {
                     Toast.makeText(context, AppI18n.get("Foto de perfil atualizada!"), Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    Toast.makeText(context, err.message ?: AppI18n.get("Erro ao atualizar foto."), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao atualizar foto."),
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
             }
         }
@@ -1951,7 +1959,11 @@ private fun MenuProfileSection(
                                     Toast.LENGTH_LONG,
                                 ).show()
                             }.onFailure { err ->
-                                Toast.makeText(context, err.message ?: AppI18n.get("Erro ao atualizar perfil."), Toast.LENGTH_LONG).show()
+                                Toast.makeText(
+                                    context,
+                                    err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao atualizar perfil."),
+                                    Toast.LENGTH_LONG,
+                                ).show()
                             }
                         }
                     },

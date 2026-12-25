@@ -378,7 +378,7 @@ private fun AdminLoginPane(
                 errorMsg = null
             },
             label = { Text(tr("E-mail de Administrador")) },
-            placeholder = { Text("ex: seuemail@dominio.com") },
+            placeholder = { Text(tr("ex: seuemail@dominio.com")) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             modifier = Modifier
@@ -423,7 +423,7 @@ private fun AdminLoginPane(
                 if (!hasAdminAccount) {
                     onSetupAdmin(email, password) { res ->
                         res.onFailure { err ->
-                            errorMsg = err.message ?: AppI18n.get("Dados inválidos.")
+                            errorMsg = AppI18n.translateDynamic(err.message ?: AppI18n.get("Dados inválidos."))
                         }
                     }
                 } else {
@@ -1169,14 +1169,14 @@ private fun AdminDashboardPane(
                                                 )
                                                 if (receipt.aiDossierSummary.isNotBlank()) {
                                                     Text(
-                                                        text = "🤖 ${receipt.aiDossierSummary}",
+                                                        text = "🤖 ${trDynamic(receipt.aiDossierSummary)}",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurface,
                                                     )
                                                 }
                                                 if (receipt.status == ReceiptStatus.REJECTED && receipt.rejectionReason.isNotBlank()) {
                                                     Text(
-                                                        text = trFormat("Motivo da rejeição: %s", receipt.rejectionReason),
+                                                        text = trFormat("Motivo da rejeição: %s", trDynamic(receipt.rejectionReason)),
                                                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                                         color = MaterialTheme.colorScheme.error,
                                                     )
@@ -1430,7 +1430,7 @@ private fun AdminDashboardPane(
                                                 modifier = Modifier.fillMaxWidth(),
                                             ) {
                                                 Text(
-                                                    text = aiNarrative,
+                                                    text = trDynamic(aiNarrative),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                     modifier = Modifier.padding(10.dp),

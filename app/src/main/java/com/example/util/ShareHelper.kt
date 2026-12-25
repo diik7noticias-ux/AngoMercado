@@ -5,6 +5,7 @@ import android.content.Intent
 import com.example.data.ProductEntity
 import com.example.data.ProductMediaType
 import com.example.data.ProductRepository
+import com.example.i18n.AppI18n
 
 object ShareHelper {
 
@@ -24,35 +25,35 @@ object ShareHelper {
 
         val caption = buildString {
             if (boostedMessage || product.isFeatured) {
-                append("🔥 *ANÚNCIO EM DESTAQUE NA KONEXÃO* 🔥\n\n")
+                append("🔥 *${AppI18n.get("ANÚNCIO EM DESTAQUE NA KONEXÃO")}* 🔥\n\n")
             }
             append("🛍️ *${product.title}*\n")
-            append("💰 Preço: $priceText\n")
-            append("🏷️ Categoria: ${product.category}\n")
+            append("💰 ${AppI18n.get("Preço")}: $priceText\n")
+            append("🏷️ ${AppI18n.get("Categoria")}: ${AppI18n.categoryDisplay(product.category)}\n")
             if (product.sellerName.isNotBlank()) {
-                append("👤 Vendedor/Loja: ${product.sellerName}\n")
+                append("👤 ${AppI18n.get("Vendedor/Loja")}: ${product.sellerName}\n")
             }
             if (product.originProvince.isNotBlank()) {
-                append("📍 Localização: ${product.originMunicipality}, ${product.originProvince}\n")
+                append("📍 ${AppI18n.get("Localização")}: ${product.originMunicipality}, ${product.originProvince}\n")
             }
             if (product.targetProvince.isNotBlank() && product.targetProvince != product.originProvince) {
-                append("🚚 Destino/Entrega: ${product.targetMunicipality}, ${product.targetProvince}\n")
+                append("🚚 ${AppI18n.get("Destino/Entrega")}: ${product.targetMunicipality}, ${product.targetProvince}\n")
             }
             if (product.sellerContact.isNotBlank()) {
-                append("📞 Contacto / WhatsApp: ${product.sellerContact}\n")
+                append("📞 ${AppI18n.get("Contacto / WhatsApp")}: ${product.sellerContact}\n")
             }
             val parsedDesc = PublishAttachmentCodec.extract(product.description)
             if (parsedDesc.cleanText.isNotBlank()) {
-                append("\n📝 *Descrição:*\n${parsedDesc.cleanText}\n")
+                append("\n📝 *${AppI18n.get("Descrição:")}*\n${parsedDesc.cleanText}\n")
             }
             if (parsedDesc.attachments.isNotEmpty()) {
-                append("\n📎 *Anexos:*\n")
+                append("\n📎 *${AppI18n.get("Anexos:")}*\n")
                 parsedDesc.attachments.forEach { att ->
                     append("• ${att.fileName}: ${att.url}\n")
                 }
             }
             val pubUrl = buildPostShareUrl(inviteCode = null, postId = product.id, isProduct = true)
-            append("\n🔗 Abrir na Konexão ou na web:\n$pubUrl")
+            append("\n🔗 ${AppI18n.get("Abrir na Konexão ou na web:")}\n$pubUrl")
         }
 
         val filenames = product.mediaFilenames()
@@ -99,35 +100,38 @@ object ShareHelper {
             }
         }
 
-        val title = if (boostedMessage) "Impulsionar produto" else "Partilhar produto"
+        val title = AppI18n.get(if (boostedMessage) "Impulsionar produto" else "Partilhar produto")
         context.startActivity(Intent.createChooser(intent, title))
     }
 
     fun shareServerUrl(context: Context, url: String) {
-        val text = "🛍️ Veja os meus produtos na Konexão (servidor direto do meu telemóvel):\n$url\n\nConecte-se ao meu Wi-Fi/Hotspot para abrir a vitrine completa com fotos e vídeos!"
+        val text = AppI18n.format(
+            "🛍️ Veja os meus produtos na Konexão (servidor direto do meu telemóvel):\n%s\n\nConecte-se ao meu Wi-Fi/Hotspot para abrir a vitrine completa com fotos e vídeos!",
+            url,
+        )
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        context.startActivity(Intent.createChooser(intent, "Partilhar link da vitrine local"))
+        context.startActivity(Intent.createChooser(intent, AppI18n.get("Partilhar link da vitrine local")))
     }
 
     fun shareInviteCode(context: Context, sellerName: String, inviteCode: String) {
         val cleanCode = inviteCode.trim().uppercase()
         val text = buildString {
-            append("🇦🇴 Vem vender e comprar na *Konexão*!\n\n")
+            append("🇦🇴 ${AppI18n.get("Vem vender e comprar na *Konexão*!")}\n\n")
             if (sellerName.isNotBlank()) {
-                append("Fui convidado por *$sellerName*.\n")
+                append("${AppI18n.format("Fui convidado por *%s*.", sellerName)}\n")
             }
-            append("Ao criar a sua conta de vendedor (Básico ou Verificado), use o meu Código de Convite:\n")
+            append("${AppI18n.get("Ao criar a sua conta de vendedor (Básico ou Verificado), use o meu Código de Convite:")}\n")
             append("🎟️ *$cleanCode*\n\n")
-            append("Comece com 7 dias grátis para publicar em toda Angola!")
+            append(AppI18n.get("Comece com 7 dias grátis para publicar em toda Angola!"))
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        context.startActivity(Intent.createChooser(intent, "Convidar amigo para a Konexão"))
+        context.startActivity(Intent.createChooser(intent, AppI18n.get("Convidar amigo para a Konexão")))
     }
 
     fun buildPostShareUrl(
@@ -153,13 +157,13 @@ object ShareHelper {
             if (cleanTitle.isNotBlank()) {
                 append("📢 $cleanTitle\n\n")
             }
-            append("Veja esta publicação na Konexão:\n")
+            append("${AppI18n.get("Veja esta publicação na Konexão:")}\n")
             append(shareUrl)
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        context.startActivity(Intent.createChooser(intent, "Partilhar publicação"))
+        context.startActivity(Intent.createChooser(intent, AppI18n.get("Partilhar publicação")))
     }
 }

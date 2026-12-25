@@ -109,6 +109,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.EmotionalCategory
 import com.example.data.FeedType
+import com.example.data.LocalMediaStorage
 import com.example.data.ProductCategories
 import com.example.data.ProductMediaType
 import com.example.data.ProductPostMode
@@ -237,7 +238,7 @@ fun PublishScreen(
     val minSponsorCost = ProductRepository.SPONSOR_PRICE_1D_DT
     val selectedSponsorCost = ProductRepository.sponsorCostForDays(form.sponsorDays)
     val totalFilesCount = form.selectedUris.size + form.filebinAttachments.size
-    val remainingFileSlots = (5 - totalFilesCount).coerceAtLeast(0)
+    val remainingFileSlots = (LocalMediaStorage.MAX_PUBLICATION_FILES - totalFilesCount).coerceAtLeast(0)
 
     LaunchedEffect(isPersonAccount, form.publishDestination) {
         if (isPersonAccount && form.publishDestination != FeedType.COMUNIDADE) {
@@ -328,14 +329,14 @@ fun PublishScreen(
 
     // System Gallery Pickers (zero-permission on modern Android)
     val multiPhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5),
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = LocalMediaStorage.MAX_PUBLICATION_FILES),
     ) { uris ->
         if (uris.isNotEmpty()) {
             val dropped = onPhotosPicked(uris)
             if (dropped > 0) {
                 Toast.makeText(
                     context,
-                    AppI18n.format("Limite total de 5 ficheiros atingido. %d ficheiro(s) extra ignorado(s).", dropped),
+                    AppI18n.format("Limite total de 4 ficheiros atingido. %d ficheiro(s) extra ignorado(s).", dropped),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -366,10 +367,10 @@ fun PublishScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        if (form.selectedUris.size + form.filebinAttachments.size >= 5) {
+        if (form.selectedUris.size + form.filebinAttachments.size >= LocalMediaStorage.MAX_PUBLICATION_FILES) {
             Toast.makeText(
                 context,
-                AppI18n.get("Limite máximo de 5 ficheiros por publicação atingido."),
+                AppI18n.get("Limite máximo de 4 ficheiros por publicação atingido."),
                 Toast.LENGTH_SHORT,
             ).show()
             return@rememberLauncherForActivityResult
@@ -481,7 +482,7 @@ fun PublishScreen(
                 isUploadingFilebin = false
                 filebinUploadProgress = 0f
                 filebinUploadLabel = ""
-                Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+                Toast.makeText(context, AppI18n.translateDynamic(errMsg), Toast.LENGTH_LONG).show()
             },
         )
     }
@@ -660,11 +661,11 @@ fun PublishScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = tr("Mídia e Ficheiros (máx. 5)"),
+                                    text = tr("Mídia e Ficheiros (máx. 4)"),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 )
                                 Text(
-                                    text = trFormat("%d / 5 ficheiros", totalFilesCount),
+                                    text = trFormat("%d / 4 ficheiros", totalFilesCount),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (remainingFileSlots == 0) {
                                         MaterialTheme.colorScheme.primary
@@ -1994,7 +1995,7 @@ private fun PublishFilebinAttachmentsSection(
                     trFormat("Anexar Vídeo, Áudio ou Documentos (%d vagas restantes)", remainingSlots)
                 }
             } else {
-                tr("Limite de 5 ficheiros atingido (remova um para anexar outro)")
+                tr("Limite de 4 ficheiros atingido (remova um para anexar outro)")
             },
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             color = if (remainingSlots > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,

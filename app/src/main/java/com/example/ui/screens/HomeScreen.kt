@@ -361,15 +361,6 @@ object HomeCategoryFilter {
         RELATIONSHIPS,
     )
 
-    val subcategoriesByCategory: Map<String, List<String>> = mapOf(
-        BUSINESS to listOf("Eletrónica", "Moda", "Casa", "Alimentação", "Serviços", "Veículos", "Outros"),
-        ELECTRONICS to listOf("Telemóveis", "Computadores", "TV & Áudio", "Acessórios"),
-        FASHION to listOf("Roupa", "Calçado", "Bolsas & Relógios", "Beleza"),
-        HOME to listOf("Móveis", "Eletrodomésticos", "Decoração"),
-        VEHICLES to listOf("Carros", "Motas", "Peças & Acessórios"),
-        SERVICES to listOf("Tecnologia", "Construção", "Transporte", "Aulas & Cursos"),
-    )
-
     private val categoryKeywords: Map<String, List<String>> = mapOf(
         BUSINESS to listOf(
             "negocio", "negocios", "empresa", "empresas", "loja", "lojas", "comercio", "comercial",
@@ -466,55 +457,6 @@ object HomeCategoryFilter {
         ),
     )
 
-    private val subcategoryKeywords: Map<String, List<String>> = mapOf(
-        "Alimentação" to listOf(
-            "comida", "alimento", "alimentacao", "arroz", "feijao", "oleo", "farinha", "acucar",
-            "fruta", "frutas", "peixe", "carne", "frango", "bolo", "bolos", "doce", "doces",
-            "salgado", "salgados", "marmita", "restaurante", "sumo", "agua", "cafe", "pao",
-        ),
-        "Outros" to listOf("outro", "outros", "diversos", "varios", "geral"),
-        "Telemóveis" to listOf(
-            "telemovel", "telemoveis", "celular", "celulares", "smartphone", "iphone", "samsung",
-            "xiaomi", "redmi", "tecno", "infinix", "huawei", "telefone",
-        ),
-        "Computadores" to listOf(
-            "computador", "computadores", "laptop", "portatil", "portateis", "notebook", "macbook",
-            "desktop", "pc", "pcs", "hp", "dell", "lenovo", "asus", "acer", "tablet", "ipad",
-        ),
-        "TV & Áudio" to listOf(
-            "tv", "tvs", "televisao", "televisor", "smart tv", "som", "audio", "coluna", "colunas",
-            "auscultador", "auscultadores", "fone", "fones", "bluetooth", "microfone",
-        ),
-        "Acessórios" to listOf(
-            "acessorio", "acessorios", "carregador", "cabo", "cabos", "capa", "pelicula",
-            "powerbank", "power bank", "teclado", "rato", "mouse", "ssd",
-        ),
-        "Roupa" to listOf(
-            "roupa", "roupas", "camisa", "camisas", "camisola", "calca", "calcas", "vestido",
-            "vestidos", "fato", "fatos", "casaco", "casacos", "blusa", "t-shirt", "tshirt",
-            "saia", "saias", "shorts", "jeans",
-        ),
-        "Calçado" to listOf(
-            "calcado", "sapato", "sapatos", "tenis", "sandalia", "sandalias", "chinelo", "chinelos",
-            "bota", "botas", "sapatilha", "sapatilhas",
-        ),
-        "Bolsas & Relógios" to listOf(
-            "bolsa", "bolsas", "mochila", "mochilas", "carteira", "carteiras", "relogio", "relogios",
-            "oculos", "mala", "malas",
-        ),
-        "Beleza" to listOf("perfume", "perfumes", "creme", "maquiagem", "maquilhagem", "cabelo", "peruca", "cosmetico"),
-        "Móveis" to listOf("movel", "moveis", "sofa", "sofas", "cama", "camas", "mesa", "mesas", "cadeira", "cadeiras", "armario", "colchao"),
-        "Eletrodomésticos" to listOf("geleira", "frigorifico", "arca", "fogao", "microondas", "maquina de lavar", "ar condicionado", "ventoinha"),
-        "Decoração" to listOf("decoracao", "tapete", "tapetes", "cortina", "cortinas", "quadro", "candeeiro", "espelho"),
-        "Carros" to listOf("carro", "carros", "viatura", "toyota", "hyundai", "kia", "suzuki", "mercedes", "bmw", "hilux", "rav4", "corolla", "elantra", "suv"),
-        "Motas" to listOf("mota", "motas", "moto", "motos", "motorizada", "scooter", "yamaha", "honda", "triciclo"),
-        "Peças & Acessórios" to listOf("peca", "pecas", "pneu", "pneus", "bateria", "oleo", "jante", "farol"),
-        "Tecnologia" to listOf("tecnologia", "manutencao", "formatacao", "reparacao", "design", "site", "sites", "software", "cctv"),
-        "Construção" to listOf("construcao", "pedreiro", "pintor", "canalizacao", "eletricista", "obra", "obras", "reforma"),
-        "Transporte" to listOf("transporte", "mudanca", "mudancas", "entrega", "entregas", "taxi", "frete", "aluguer"),
-        "Aulas & Cursos" to listOf("aula", "aulas", "curso", "cursos", "formacao", "explicacao", "ingles", "professor"),
-    )
-
     fun normalizeForKeywordSearch(raw: String): String {
         if (raw.isBlank()) return ""
         val decomposed = Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD)
@@ -549,39 +491,17 @@ object HomeCategoryFilter {
     private fun matchesKeywordList(normalizedHaystack: String, keywords: List<String>): Boolean =
         keywords.any { kw -> containsKeyword(normalizedHaystack, kw) }
 
-    fun matchesSubcategory(
-        subcategory: String,
-        title: String,
-        rawDescription: String,
-        categoryField: String = "",
-    ): Boolean {
-        val normSub = normalizeForKeywordSearch(subcategory).trim()
-        if (normSub.isEmpty()) return true
-        if (normalizeForKeywordSearch(categoryField).trim() == normSub) return true
-        val haystack = buildPublicationSearchText(title, rawDescription, categoryField)
-        val keywords = subcategoryKeywords[subcategory]
-            ?: categoryKeywords[subcategory]
-        if (!keywords.isNullOrEmpty()) {
-            return matchesKeywordList(haystack, keywords)
-        }
-        return containsKeyword(haystack, normSub)
-    }
-
     fun matchesMarketItem(
         product: ProductEntity,
         category: String,
-        subcategory: String?,
     ): Boolean {
-        if (category == ALL) {
-            return subcategory.isNullOrBlank() ||
-                matchesSubcategory(subcategory, product.title, product.description, product.category)
-        }
+        if (category == ALL) return true
         val haystack = buildPublicationSearchText(
             title = product.title,
             rawDescription = product.description,
             extraContentTags = product.category,
         )
-        val baseMatches = when (category) {
+        return when (category) {
             BUSINESS -> true
             ELECTRONICS, FASHION, HOME, VEHICLES, SERVICES -> {
                 product.category.trim().equals(category, ignoreCase = true) ||
@@ -589,27 +509,20 @@ object HomeCategoryFilter {
             }
             else -> matchesKeywordList(haystack, categoryKeywords[category].orEmpty())
         }
-        if (!baseMatches) return false
-        return subcategory.isNullOrBlank() ||
-            matchesSubcategory(subcategory, product.title, product.description, product.category)
     }
 
     fun matchesSocialItem(
         post: SocialFeedPostEntity,
         category: String,
-        subcategory: String?,
     ): Boolean {
-        if (category == ALL) {
-            return subcategory.isNullOrBlank() ||
-                matchesSubcategory(subcategory, post.title, post.description)
-        }
+        if (category == ALL) return true
         // Pesquisa estritamente pelo conteúdo da publicação (nunca pelo nome da pessoa/autor)
         val haystack = buildPublicationSearchText(
             title = post.title,
             rawDescription = post.description,
         )
         val emotionalLower = post.emotionalCategory.trim().lowercase()
-        val baseMatches = when (category) {
+        return when (category) {
             HUMOR -> emotionalLower == EmotionalCategory.HUMOR ||
                 matchesKeywordList(haystack, categoryKeywords[HUMOR].orEmpty())
             DEBATE -> emotionalLower == EmotionalCategory.DEBATE ||
@@ -620,9 +533,6 @@ object HomeCategoryFilter {
                 matchesKeywordList(haystack, categoryKeywords[NEWS].orEmpty())
             else -> matchesKeywordList(haystack, categoryKeywords[category].orEmpty())
         }
-        if (!baseMatches) return false
-        return subcategory.isNullOrBlank() ||
-            matchesSubcategory(subcategory, post.title, post.description)
     }
 }
 
@@ -718,10 +628,6 @@ fun HomeScreen(
     var bottomBarHiddenPx by remember { mutableFloatStateOf(0f) }
 
     var selectedCategory by remember { mutableStateOf(HomeCategoryFilter.ALL) }
-    var selectedSubcategory by remember { mutableStateOf<String?>(null) }
-    val activeSubcategories = remember(selectedCategory) {
-        HomeCategoryFilter.subcategoriesByCategory[selectedCategory].orEmpty()
-    }
 
     var activeCommentProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var activeContactProduct by remember { mutableStateOf<ProductEntity?>(null) }
@@ -757,14 +663,12 @@ fun HomeScreen(
 
     val resetHomeFiltersAndSearch: () -> Unit = {
         selectedCategory = HomeCategoryFilter.ALL
-        selectedSubcategory = null
         onClearAllFilters()
     }
 
     LaunchedEffect(filterResetNonce) {
         if (filterResetNonce > 0) {
             selectedCategory = HomeCategoryFilter.ALL
-            selectedSubcategory = null
             runCatching { listState.scrollToItem(0) }
         }
     }
@@ -773,8 +677,7 @@ fun HomeScreen(
         selectedMunicipality != "Todos" ||
         searchQuery.isNotBlank() ||
         hasActiveSearchDraft ||
-        selectedCategory != HomeCategoryFilter.ALL ||
-        selectedSubcategory != null
+        selectedCategory != HomeCategoryFilter.ALL
 
     val unifiedItems = remember(
         products,
@@ -782,7 +685,6 @@ fun HomeScreen(
         selectedProvince,
         selectedMunicipality,
         selectedCategory,
-        selectedSubcategory,
         searchQuery,
         effectiveViewerProvince,
         effectiveViewerMunicipality,
@@ -797,7 +699,7 @@ fun HomeScreen(
             .asSequence()
             .filter { !it.isExpired(now) }
             .filter { product ->
-                HomeCategoryFilter.matchesMarketItem(product, selectedCategory, selectedSubcategory)
+                HomeCategoryFilter.matchesMarketItem(product, selectedCategory)
             }
             .filter { product ->
                 val isNationalSponsor = product.isSponsorActive(now) && product.sponsorScope == SponsorScope.NATIONAL
@@ -827,7 +729,7 @@ fun HomeScreen(
             .asSequence()
             .filter { !it.isExpired(now) }
             .filter { post ->
-                HomeCategoryFilter.matchesSocialItem(post, selectedCategory, selectedSubcategory)
+                HomeCategoryFilter.matchesSocialItem(post, selectedCategory)
             }
             .filter { post ->
                 val isNationalSponsor = post.isSponsorActive(now) && post.sponsorScope == SponsorScope.NATIONAL
@@ -1239,7 +1141,7 @@ fun HomeScreen(
         )
         AuthorProfileBottomSheet(
             author = AuthorProfileSheetData(
-                name = product.sellerName.ifBlank { "Vendedor Konexão" },
+                name = product.sellerName.ifBlank { tr("Vendedor Konexão") },
                 location = "${product.originMunicipality}, ${product.originProvince}",
                 badge = if (product.isStoreAuthor()) "Loja Oficial" else "Membro",
                 avatarPath = product.sellerAvatarPath,

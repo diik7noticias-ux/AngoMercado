@@ -342,7 +342,8 @@ internal fun SocialPostCommentsSheet(
                                 replyingTo = null
                                 validationError = null
                             }.onFailure { err ->
-                                validationError = err.message ?: AppI18n.get("Erro ao comentar.")
+                                validationError = err.message?.let { AppI18n.translateDynamic(it) }
+                                    ?: AppI18n.get("Erro ao comentar.")
                             }
                         }
                     },

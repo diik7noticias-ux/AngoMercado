@@ -1,5 +1,6 @@
 package com.example.util
 
+import com.example.i18n.AppI18n
 import java.security.MessageDigest
 
 /**
@@ -97,12 +98,15 @@ object InputSanitizer {
         required: Boolean = true,
         allowNewlines: Boolean = false,
     ): String {
+        val localizedField = AppI18n.get(fieldLabel)
         require(!containsDangerousMarkup(raw)) {
-            "O campo \"$fieldLabel\" contém sequências ou código não permitidos por segurança."
+            AppI18n.format("O campo \"%s\" contém sequências ou código não permitidos por segurança.", localizedField)
         }
         val clean = sanitizeText(raw, maxLength, allowNewlines)
         if (required) {
-            require(clean.isNotEmpty()) { "Preencha o campo \"$fieldLabel\"." }
+            require(clean.isNotEmpty()) {
+                AppI18n.format("Preencha o campo \"%s\".", localizedField)
+            }
         }
         return clean
     }

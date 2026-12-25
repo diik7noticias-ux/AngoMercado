@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AppNotificationEntity
 import com.example.i18n.tr
+import com.example.i18n.trDynamic
 import com.example.i18n.trFormat
 import com.example.util.FormatUtils
 
@@ -260,7 +261,7 @@ fun NotificationsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = item.title,
+                                        text = trDynamic(item.title),
                                         style = MaterialTheme.typography.titleSmall.copy(
                                             fontWeight = if (!item.isRead) FontWeight.Bold else FontWeight.Medium,
                                         ),
@@ -291,7 +292,7 @@ fun NotificationsScreen(
                                     }
                                 }
                                 Text(
-                                    text = item.message,
+                                    text = trDynamic(item.message),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

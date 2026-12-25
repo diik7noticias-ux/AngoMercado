@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.net.Uri
+import com.example.i18n.AppI18n
 import com.example.util.InputSanitizer
 import com.example.util.PublishAttachmentCodec
 import kotlinx.coroutines.flow.Flow
@@ -501,7 +502,7 @@ class ProductRepository(
     }
 
     suspend fun testSupabaseConnection(): Result<String> {
-        val cloud = cloudClient ?: return Result.failure(IllegalStateException("Cliente Supabase indisponível."))
+        val cloud = cloudClient ?: return Result.failure(IllegalStateException(AppI18n.get("Cliente Supabase indisponível.")))
         return cloud.testConnection()
     }
 
@@ -572,7 +573,7 @@ class ProductRepository(
         }
         val computedPinHash = if (rawPin.isNotBlank()) {
             require(InputSanitizer.isValidSellerPin(rawPin.trim())) {
-                "O PIN de segurança deve ter entre 6 e 8 dígitos numéricos."
+                AppI18n.get("O PIN de segurança deve ter entre 6 e 8 dígitos numéricos.")
             }
             InputSanitizer.preHashSellerPin(rawPin.trim())
         } else {
@@ -658,7 +659,7 @@ class ProductRepository(
                     }
                 }
                 if (!synced) {
-                    throw (lastErr ?: IllegalStateException("Não foi possível guardar a conta no servidor."))
+                    throw (lastErr ?: IllegalStateException(AppI18n.get("Não foi possível guardar a conta no servidor.")))
                 }
 
                 if (computedPinHash.isNotBlank()) {
@@ -669,9 +670,9 @@ class ProductRepository(
                     ).getOrThrow()
                     if (!pinRes.ok) {
                         val errMsg = if (pinRes.error == "RPC_NOT_FOUND") {
-                            "Função de segurança do PIN ainda não foi ativada no servidor."
+                            AppI18n.get("Função de segurança do PIN ainda não foi ativada no servidor.")
                         } else {
-                            pinRes.error.ifBlank { "Não foi possível guardar o PIN pessoal no servidor." }
+                            AppI18n.translateDynamic(pinRes.error.ifBlank { "Não foi possível guardar o PIN pessoal no servidor." })
                         }
                         throw IllegalStateException(errMsg)
                     }
@@ -710,7 +711,7 @@ class ProductRepository(
 
     suspend fun updateBasicAvatar(avatarUri: Uri): SellerProfileEntity {
         val profile = sellerProfileDao.getProfileSnapshot()
-            ?: throw IllegalStateException("Inicie sessão primeiro.")
+            ?: throw IllegalStateException(AppI18n.get("Inicie sessão primeiro."))
         val savedAvatar = mediaStorage.saveAvatar(avatarUri)
         if (profile.avatarPath.isNotBlank() && profile.avatarPath != savedAvatar) {
             mediaStorage.deleteFiles(listOf(profile.avatarPath))
@@ -726,7 +727,7 @@ class ProductRepository(
 
     suspend fun updateSellerBio(bio: String, maritalStatus: String? = null): SellerProfileEntity {
         val profile = sellerProfileDao.getProfileSnapshot()
-            ?: throw IllegalStateException("Inicie sessão primeiro.")
+            ?: throw IllegalStateException(AppI18n.get("Inicie sessão primeiro."))
         val cleanBio = InputSanitizer.requireSafeText(
             raw = bio,
             fieldLabel = "Biografia",
@@ -747,7 +748,7 @@ class ProductRepository(
 
     suspend fun updateSellerMaritalStatus(maritalStatus: String): SellerProfileEntity {
         val profile = sellerProfileDao.getProfileSnapshot()
-            ?: throw IllegalStateException("Inicie sessão primeiro.")
+            ?: throw IllegalStateException(AppI18n.get("Inicie sessão primeiro."))
         val cleanMarital = InputSanitizer.sanitizeText(maritalStatus, 40)
         val updated = profile.copy(
             maritalStatus = cleanMarital,
@@ -768,15 +769,15 @@ class ProductRepository(
         maritalStatus: String? = null,
     ): SellerProfileEntity {
         val profile = sellerProfileDao.getProfileSnapshot()
-            ?: throw IllegalStateException("Inicie sessão primeiro.")
+            ?: throw IllegalStateException(AppI18n.get("Inicie sessão primeiro."))
         val now = System.currentTimeMillis()
         if (!profile.canEditSensitiveInfo(now)) {
             val remaining = profile.daysUntilNextSensitiveEdit(now)
-            throw IllegalStateException("Só pode alterar estes dados de 30 em 30 dias. Faltam $remaining dia(s).")
+            throw IllegalStateException(AppI18n.format("Só pode alterar estes dados de 30 em 30 dias. Faltam %d dia(s).", remaining))
         }
         val cleanName = InputSanitizer.requireSafeText(name, "Nome", InputSanitizer.MAX_SELLER_NAME)
         val cleanContact = InputSanitizer.sanitizePhone(contact).trim()
-        require(cleanContact.filter { it.isDigit() }.length >= 9) { "Informe um número de telefone válido (mín. 9 dígitos)." }
+        require(cleanContact.filter { it.isDigit() }.length >= 9) { AppI18n.get("Informe um número de telefone válido (mín. 9 dígitos).") }
         val cleanMarital = maritalStatus?.let { InputSanitizer.sanitizeText(it, 40) }
 
         val updated = profile.copy(
@@ -810,16 +811,16 @@ class ProductRepository(
 
     suspend fun setSellerPin(oldPin: String, newPin: String): SellerProfileEntity {
         val profile = sellerProfileDao.getProfileSnapshot()
-            ?: throw IllegalStateException("Inicie sessão primeiro.")
+            ?: throw IllegalStateException(AppI18n.get("Inicie sessão primeiro."))
         val cleanNew = newPin.trim()
         require(InputSanitizer.isValidSellerPin(cleanNew)) {
-            "O PIN de segurança deve ter entre ${InputSanitizer.MIN_SELLER_PIN} e ${InputSanitizer.MAX_SELLER_PIN} dígitos numéricos."
+            AppI18n.format("O PIN de segurança deve ter entre %d e %d dígitos numéricos.", InputSanitizer.MIN_SELLER_PIN, InputSanitizer.MAX_SELLER_PIN)
         }
         val newHash = InputSanitizer.preHashSellerPin(cleanNew)
         val oldHash = if (oldPin.isNotBlank()) InputSanitizer.preHashSellerPin(oldPin.trim()) else ""
 
         if (profile.pinHash.isNotBlank()) {
-            require(oldHash == profile.pinHash) { "O PIN atual está incorreto." }
+            require(oldHash == profile.pinHash) { AppI18n.get("O PIN atual está incorreto.") }
         }
 
         val cloud = cloudClient?.takeIf { it.isConfigured }
@@ -830,7 +831,7 @@ class ProductRepository(
                 newClientHash = newHash,
             ).getOrThrow()
             if (!sqlRes.ok && sqlRes.error != "RPC_NOT_FOUND") {
-                throw IllegalStateException(sqlRes.error.ifBlank { "Não foi possível guardar o PIN." })
+                throw IllegalStateException(AppI18n.translateDynamic(sqlRes.error.ifBlank { "Não foi possível guardar o PIN." }))
             }
         }
 
@@ -847,7 +848,7 @@ class ProductRepository(
         val cleanPhone = InputSanitizer.sanitizePhone(contact)
         val cleanDigits = cleanPhone.filter { it.isDigit() }
         if (cleanDigits.length < 6) {
-            return Result.failure(IllegalArgumentException("Insira um número de telefone válido."))
+            return Result.failure(IllegalArgumentException(AppI18n.get("Insira um número de telefone válido.")))
         }
         val isAccessCode = pin.trim().startsWith("KNX", ignoreCase = true) || pin.trim().contains("-") || (pin.trim().length >= 8 && pin.trim().any { it.isLetter() })
         val clientPinHash = if (pin.isNotBlank() && !isAccessCode) InputSanitizer.preHashSellerPin(pin.trim()) else ""
@@ -890,7 +891,7 @@ class ProductRepository(
             return Result.success(
                 SellerRecoverySqlOutcome(
                     ok = false,
-                    error = "Código de acesso incorreto ou conta não encontrada.",
+                    error = AppI18n.get("Código de acesso incorreto ou conta não encontrada."),
                 ),
             )
         }
@@ -923,7 +924,7 @@ class ProductRepository(
                         SellerRecoverySqlOutcome(
                             ok = false,
                             requiresPin = true,
-                            error = "PIN de segurança incorreto.",
+                            error = AppI18n.get("PIN de segurança incorreto."),
                         ),
                     )
                 }
@@ -935,7 +936,7 @@ class ProductRepository(
                         SellerRecoverySqlOutcome(
                             ok = false,
                             requiresLegacyAccount = true,
-                            error = "Conta sem PIN definido. Confirme o seu Nº de Conta (ex: AM-123456).",
+                            error = AppI18n.get("Conta sem PIN definido. Confirme o seu Nº de Conta (ex: AM-123456)."),
                         ),
                     )
                 }
@@ -946,7 +947,7 @@ class ProductRepository(
         return Result.success(
             SellerRecoverySqlOutcome(
                 ok = false,
-                error = "Não foi possível validar os dados de recuperação.",
+                error = AppI18n.get("Não foi possível validar os dados de recuperação."),
             ),
         )
     }
@@ -962,7 +963,7 @@ class ProductRepository(
             return Result.success(
                 SellerRecoverySqlOutcome(
                     ok = false,
-                    error = "Insira um número válido (9 dígitos) e o seu Código Master.",
+                    error = AppI18n.get("Insira um número válido (9 dígitos) e o seu Código Master."),
                 ),
             )
         }
@@ -977,7 +978,7 @@ class ProductRepository(
             }
             return Result.success(outcome)
         }
-        return Result.failure(res.exceptionOrNull() ?: IllegalStateException("Sem ligação para validar o código."))
+        return Result.failure(res.exceptionOrNull() ?: IllegalStateException(AppI18n.get("Sem ligação para validar o código.")))
     }
 
     suspend fun completeAccountRecovery(
@@ -992,10 +993,10 @@ class ProductRepository(
         val cleanPin = newPin.trim()
 
         if (cleanOld.length < 6 || cleanCode.isBlank() || cleanNew.filter { it.isDigit() }.length < 9) {
-            return Result.failure(IllegalArgumentException("Insira os dados válidos para recuperação."))
+            return Result.failure(IllegalArgumentException(AppI18n.get("Insira os dados válidos para recuperação.")))
         }
         require(InputSanitizer.isValidSellerPin(cleanPin)) {
-            "O PIN pessoal deve ter entre ${InputSanitizer.MIN_SELLER_PIN} e ${InputSanitizer.MAX_SELLER_PIN} dígitos."
+            AppI18n.format("O PIN pessoal deve ter entre %d e %d dígitos.", InputSanitizer.MIN_SELLER_PIN, InputSanitizer.MAX_SELLER_PIN)
         }
         val newPinHash = InputSanitizer.preHashSellerPin(cleanPin)
 
@@ -1027,9 +1028,9 @@ class ProductRepository(
                 return Result.success(merged)
             }
             val msg = if (outcome.error == "RPC_NOT_FOUND") {
-                "Função de recuperação segura ainda não está disponível no servidor."
+                AppI18n.get("Função de recuperação segura ainda não está disponível no servidor.")
             } else {
-                outcome.error.ifBlank { "Número anterior ou código de acesso incorretos." }
+                AppI18n.translateDynamic(outcome.error.ifBlank { "Número anterior ou código de acesso incorretos." })
             }
             return Result.failure(IllegalStateException(msg))
         }
@@ -1048,7 +1049,7 @@ class ProductRepository(
             }
         }
 
-        return Result.failure(IllegalStateException("Número anterior ou código de acesso incorretos."))
+        return Result.failure(IllegalStateException(AppI18n.get("Número anterior ou código de acesso incorretos.")))
     }
 
     suspend fun loginWithExistingSeller(profile: SellerProfileEntity) {
@@ -1084,8 +1085,8 @@ class ProductRepository(
     suspend fun findRecipientByAccount(accountQuery: String): Result<SellerProfileEntity?> {
         val clean = accountQuery.trim().uppercase()
         if (clean.length < 4) return Result.success(null)
-        val cloud = cloudClient ?: return Result.failure(IllegalStateException("Cliente Supabase indisponível."))
-        if (!cloud.isConfigured) return Result.failure(IllegalStateException("Transferências entre contas requerem ligação ao Supabase."))
+        val cloud = cloudClient ?: return Result.failure(IllegalStateException(AppI18n.get("Cliente Supabase indisponível.")))
+        if (!cloud.isConfigured) return Result.failure(IllegalStateException(AppI18n.get("Transferências entre contas requerem ligação ao Supabase.")))
         return cloud.fetchSellerByAccountNumber(clean)
     }
 
@@ -1137,20 +1138,20 @@ class ProductRepository(
         note: String = "",
     ): DtTransferCloudResult {
         val sender = sellerProfileDao.getProfileSnapshot()
-            ?: throw IllegalStateException("Inicie sessão primeiro.")
+            ?: throw IllegalStateException(AppI18n.get("Inicie sessão primeiro."))
         require(sender.isVerifiedSeller()) {
-            "Verifique a sua conta (BI e Selfie) para ativar as transferências de DT."
+            AppI18n.get("Verifique a sua conta (BI e Selfie) para ativar as transferências de DT.")
         }
         require(amountDt >= MIN_TRANSFER_DT) {
-            "O valor mínimo de transferência é $MIN_TRANSFER_DT DT."
+            AppI18n.format("O valor mínimo de transferência é %d DT.", MIN_TRANSFER_DT)
         }
         require(sender.walletBalanceKz >= amountDt) {
-            "Saldo insuficiente (${sender.walletBalanceKz} DT disponíveis)."
+            AppI18n.format("Saldo insuficiente (%d DT disponíveis).", sender.walletBalanceKz)
         }
         val cleanTarget = recipientAccount.trim().uppercase()
-        require(cleanTarget.length >= 4) { "Informe o Número da Conta de destino (ex: AM-123456)." }
+        require(cleanTarget.length >= 4) { AppI18n.get("Informe o Número da Conta de destino (ex: AM-123456).") }
         require(cleanTarget != sender.accountNumber.uppercase() && cleanTarget != sender.deviceId.uppercase()) {
-            "Não pode transferir DT para a sua própria conta."
+            AppI18n.get("Não pode transferir DT para a sua própria conta.")
         }
 
         val clientTxId = "tx_out_" + UUID.randomUUID().toString()
@@ -1186,7 +1187,7 @@ class ProductRepository(
                 note = note,
             )
 
-            onOfflineAction?.invoke("Sem internet. A sua ação será enviada automaticamente quando a rede voltar.")
+            onOfflineAction?.invoke(AppI18n.get("Sem internet. A sua ação será enviada automaticamente quando a rede voltar."))
 
             return DtTransferCloudResult(
                 ok = true,
@@ -1198,7 +1199,7 @@ class ProductRepository(
         }
 
         val cloud = cloudClient?.takeIf { it.isConfigured }
-            ?: throw IllegalStateException("Transferências entre contas requerem ligação à internet e Supabase configurado.")
+            ?: throw IllegalStateException(AppI18n.get("Transferências entre contas requerem ligação à internet e Supabase configurado."))
 
         val res = try {
             val deviceSecret = ensureCloudDeviceSecret(sender)
@@ -1216,7 +1217,7 @@ class ProductRepository(
                 // Evita débito duplicado em caso de timeout após envio ou rejeição do servidor.
                 runCatching { syncSellerReceiptsAndWalletFromCloud() }
                 throw IllegalStateException(
-                    "Ligação instável durante a transferência. Verifique o saldo e o extrato antes de tentar novamente.",
+                    AppI18n.get("Ligação instável durante a transferência. Verifique o saldo e o extrato antes de tentar novamente."),
                     e,
                 )
             }
@@ -1246,7 +1247,7 @@ class ProductRepository(
                 note = note,
             )
 
-            onOfflineAction?.invoke("Sem internet. A sua ação será enviada automaticamente quando a rede voltar.")
+            onOfflineAction?.invoke(AppI18n.get("Sem internet. A sua ação será enviada automaticamente quando a rede voltar."))
 
             return DtTransferCloudResult(
                 ok = true,
@@ -1258,7 +1259,7 @@ class ProductRepository(
         }
 
         if (!res.ok) {
-            throw IllegalStateException(res.error.ifBlank { "Não foi possível concluir a transferência." })
+            throw IllegalStateException(AppI18n.translateDynamic(res.error.ifBlank { "Não foi possível concluir a transferência." }))
         }
 
         val updatedSender = sender.copy(
@@ -1303,7 +1304,7 @@ class ProductRepository(
                 remainingDays = 0,
                 planType = "",
                 todayCount = 0,
-                reason = "Registe primeiro o seu perfil de vendedor.",
+                reason = AppI18n.get("Registe primeiro o seu perfil de vendedor."),
             )
         }
 
@@ -1327,7 +1328,11 @@ class ProductRepository(
             reason = if (canPublish) {
                 null
             } else {
-                "Atingiu o limite diário de $limit publicações da sua conta (${profile.tierLabel()}). Tente novamente amanhã ou evolua a sua conta."
+                AppI18n.format(
+                    "Atingiu o limite diário de %d publicações da sua conta (%s). Tente novamente amanhã ou evolua a sua conta.",
+                    limit,
+                    AppI18n.badgeOrTierDisplay(profile.tierLabel()),
+                )
             },
         )
     }
@@ -1339,7 +1344,7 @@ class ProductRepository(
         selfieUri: Uri,
     ): SellerProfileEntity {
         val profile = sellerProfileDao.getProfileSnapshot()
-            ?: throw IllegalStateException("Complete primeiro o seu perfil.")
+            ?: throw IllegalStateException(AppI18n.get("Complete primeiro o seu perfil."))
         val verificationType = if (profile.sellerTier == SellerTier.STORE && profile.companyNif.isNotBlank()) {
             DocumentVerificationType.STORE_NIF
         } else {
@@ -1370,31 +1375,31 @@ class ProductRepository(
         val cleanBi = InputSanitizer.sanitizeBiNumber(biNumber)
         val cleanNif = companyNif.filter { it.isDigit() }
         val profile = sellerProfileDao.getProfileSnapshot()
-            ?: throw IllegalStateException("Complete primeiro o seu perfil.")
+            ?: throw IllegalStateException(AppI18n.get("Complete primeiro o seu perfil."))
 
         when (verificationType) {
             DocumentVerificationType.BI_PERSONAL -> {
-                require(cleanBi.length >= 6) { "Digite um número de Bilhete de Identidade válido." }
+                require(cleanBi.length >= 6) { AppI18n.get("Digite um número de Bilhete de Identidade válido.") }
                 require(roleUris.containsKey("bi_front") && roleUris.containsKey("bi_back") && roleUris.containsKey("selfie")) {
-                    "Capture frente do BI, verso do BI e selfie diretamente com a câmara."
+                    AppI18n.get("Capture frente do BI, verso do BI e selfie diretamente com a câmara.")
                 }
             }
             DocumentVerificationType.STORE_NIF -> {
-                require(cleanBi.length >= 6) { "Digite um número de BI do proprietário válido." }
-                require(cleanNif.length >= 8) { "Digite um NIF válido com pelo menos 8 dígitos." }
+                require(cleanBi.length >= 6) { AppI18n.get("Digite um número de BI do proprietário válido.") }
+                require(cleanNif.length >= 8) { AppI18n.get("Digite um NIF válido com pelo menos 8 dígitos.") }
                 require(
                     roleUris.containsKey("bi_front") &&
                         roleUris.containsKey("bi_back") &&
                         roleUris.containsKey("selfie") &&
                         roleUris.containsKey("nif_doc"),
                 ) {
-                    "Para Loja, capture BI (frente e verso), selfie do proprietário e comprovativo de NIF com a câmara."
+                    AppI18n.get("Para Loja, capture BI (frente e verso), selfie do proprietário e comprovativo de NIF com a câmara.")
                 }
             }
             DocumentVerificationType.COMPANY_DOCS -> {
-                require(cleanNif.length >= 8) { "Digite um NIF empresarial válido com pelo menos 8 dígitos." }
+                require(cleanNif.length >= 8) { AppI18n.get("Digite um NIF empresarial válido com pelo menos 8 dígitos.") }
                 require(roleUris.size >= 4) {
-                    "Para Empresa, capture no mínimo 4 tipos de documentos oficiais diretamente com a câmara."
+                    AppI18n.get("Para Empresa, capture no mínimo 4 tipos de documentos oficiais diretamente com a câmara.")
                 }
             }
         }
@@ -1439,7 +1444,7 @@ class ProductRepository(
             )
             uploadedRolePaths = uploadRes.getOrElse { err ->
                 mediaStorage.deleteFiles(allSavedNames)
-                throw IllegalStateException("Falha ao enviar os documentos para verificação segura: ${err.message}")
+                throw IllegalStateException(AppI18n.format("Falha ao enviar os documentos para verificação segura: %s", err.message.orEmpty()))
             }
 
             val imagesBase64 = fileByRole.entries.mapNotNull { (role, file) ->
@@ -1555,23 +1560,23 @@ class ProductRepository(
         receiptUri: Uri,
     ): PaymentReceiptEntity {
         val profile = sellerProfileDao.getProfileSnapshot()
-            ?: throw IllegalStateException("Complete primeiro o seu perfil de vendedor.")
+            ?: throw IllegalStateException(AppI18n.get("Complete primeiro o seu perfil de vendedor."))
 
         if (planType == SellerPlanType.WALLET_TOPUP) {
             require(profile.isStoreAccount() && profile.isVerifiedSeller()) {
-                "Apenas contas Loja ou Empresa verificadas podem carregar a carteira diretamente com comprovativo. Contas Pessoa podem receber DT e usar o saldo para impulsionar."
+                AppI18n.get("Apenas contas Loja ou Empresa verificadas podem carregar a carteira diretamente com comprovativo. Contas Pessoa podem receber DT e usar o saldo para impulsionar.")
             }
         }
 
         val originalSha256 = computeUriSha256(receiptUri)
         val savedImage = mediaStorage.saveDocumentImage("receipt", receiptUri)
         val imageFile = mediaStorage.getMediaFile(savedImage)
-            ?: throw IllegalStateException("Não foi possível ler a imagem do comprovativo.")
+            ?: throw IllegalStateException(AppI18n.get("Não foi possível ler a imagem do comprovativo."))
         val fileSha256 = originalSha256.ifBlank { computeFileSha256(imageFile) }
 
         if (fileSha256.isNotBlank() && receiptDao.countByFileSha256(fileSha256) > 0) {
             mediaStorage.deleteFiles(listOf(savedImage))
-            throw IllegalArgumentException("Este ficheiro de comprovativo já foi utilizado anteriormente.")
+            throw IllegalArgumentException(AppI18n.get("Este ficheiro de comprovativo já foi utilizado anteriormente."))
         }
 
         val cloud = cloudClient?.takeIf { it.isConfigured }
@@ -1579,11 +1584,11 @@ class ProductRepository(
             val dupCheck = cloud.checkReceiptFileHashExistsCloud(fileSha256)
                 .getOrElse { err ->
                     mediaStorage.deleteFiles(listOf(savedImage))
-                    throw IllegalStateException("Não foi possível validar o comprovativo no servidor. Verifique a ligação e tente novamente.", err)
+                    throw IllegalStateException(AppI18n.get("Não foi possível validar o comprovativo no servidor. Verifique a ligação e tente novamente."), err)
                 }
             if (dupCheck) {
                 mediaStorage.deleteFiles(listOf(savedImage))
-                throw IllegalArgumentException("Este ficheiro de comprovativo já foi utilizado noutro utilizador.")
+                throw IllegalArgumentException(AppI18n.get("Este ficheiro de comprovativo já foi utilizado noutro utilizador."))
             }
         }
 
@@ -1601,19 +1606,19 @@ class ProductRepository(
         if (aiResult.duplicate) {
             mediaStorage.deleteFiles(listOf(savedImage))
             throw IllegalArgumentException(
-                aiResult.duplicateMessage.ifBlank { "Este comprovativo já foi utilizado noutra conta." },
+                AppI18n.translateDynamic(aiResult.duplicateMessage.ifBlank { "Este comprovativo já foi utilizado noutra conta." }),
             )
         }
         if (aiResult.aiAvailable && !aiResult.isValidReceipt) {
             mediaStorage.deleteFiles(listOf(savedImage))
             throw IllegalArgumentException(
-                aiResult.tamperReason.ifBlank { "A imagem não parece ser um comprovativo válido." },
+                AppI18n.translateDynamic(aiResult.tamperReason.ifBlank { "A imagem não parece ser um comprovativo válido." }),
             )
         }
         if (!aiResult.aiAvailable && planType == SellerPlanType.WALLET_TOPUP) {
             mediaStorage.deleteFiles(listOf(savedImage))
             throw IllegalArgumentException(
-                "Não foi possível ler automaticamente o valor do comprovativo agora. Aguarde alguns instantes e tente enviar uma foto bem nítida.",
+                AppI18n.get("Não foi possível ler automaticamente o valor do comprovativo agora. Aguarde alguns instantes e tente enviar uma foto bem nítida."),
             )
         }
 
@@ -1624,7 +1629,7 @@ class ProductRepository(
             (aiResult.txFingerprint.isNotBlank() && receiptDao.countByTxFingerprint(aiResult.txFingerprint) > 0)
         ) {
             mediaStorage.deleteFiles(listOf(savedImage))
-            throw IllegalArgumentException("Este comprovativo já foi registado anteriormente.")
+            throw IllegalArgumentException(AppI18n.get("Este comprovativo já foi registado anteriormente."))
         }
 
         val resolvedAmount = when (planType) {
@@ -1636,7 +1641,7 @@ class ProductRepository(
 
         if (planType == SellerPlanType.WALLET_TOPUP && resolvedAmount > 0L && resolvedAmount < MIN_TOPUP_DT) {
             mediaStorage.deleteFiles(listOf(savedImage))
-            throw IllegalArgumentException("O valor mínimo de carregamento é $MIN_TOPUP_DT DT ($MIN_TOPUP_DT Kz).")
+            throw IllegalArgumentException(AppI18n.format("O valor mínimo de carregamento é %d DT (%d Kz).", MIN_TOPUP_DT, MIN_TOPUP_DT))
         }
 
         val summary = buildString {
@@ -1706,7 +1711,7 @@ class ProductRepository(
         val effectiveAmount = confirmedAmountDtOverride ?: receipt.amountKz
         if (receipt.planType == SellerPlanType.WALLET_TOPUP) {
             require(effectiveAmount >= MIN_TOPUP_DT) {
-                "O valor mínimo de carregamento é $MIN_TOPUP_DT DT (informe o valor exato lido no comprovativo)."
+                AppI18n.format("O valor mínimo de carregamento é %d DT (informe o valor exato lido no comprovativo).", MIN_TOPUP_DT)
             }
         }
 
@@ -1723,7 +1728,7 @@ class ProductRepository(
                 if (rpcRes.ok) {
                     rpcHandled = true
                 } else if (rpcRes.error != "RPC_NOT_FOUND") {
-                    throw IllegalStateException(rpcRes.error.ifBlank { "Erro ao aprovar comprovativo." })
+                    throw IllegalStateException(AppI18n.translateDynamic(rpcRes.error.ifBlank { "Erro ao aprovar comprovativo." }))
                 }
             }
         }
@@ -1837,11 +1842,11 @@ class ProductRepository(
 
     suspend fun purchasePlanWithWallet(planType: String): SellerProfileEntity {
         val profile = sellerProfileDao.getProfileSnapshot()
-            ?: throw IllegalStateException("Inicie sessão primeiro.")
+            ?: throw IllegalStateException(AppI18n.get("Inicie sessão primeiro."))
         val cost = planCostDt(planType)
         val days = planDurationDays(planType)
         require(profile.walletBalanceKz >= cost) {
-            "Saldo insuficiente na carteira ($cost DT necessários)."
+            AppI18n.format("Saldo insuficiente na carteira (%d DT necessários).", cost)
         }
 
         val now = System.currentTimeMillis()
@@ -1864,7 +1869,7 @@ class ProductRepository(
                     legacyFallbackNeeded = true
                 } else {
                     syncSellerReceiptsAndWalletFromCloud()
-                    throw IllegalStateException(rpcRes.error.ifBlank { "Não foi possível ativar o plano." })
+                    throw IllegalStateException(AppI18n.translateDynamic(rpcRes.error.ifBlank { "Não foi possível ativar o plano." }))
                 }
             } else {
                 effectiveNewBalance = rpcRes.newBalance
@@ -1913,13 +1918,13 @@ class ProductRepository(
 
     suspend fun sponsorProductWithWallet(productId: String, durationHours: Int = 24): SellerProfileEntity {
         val profile = sellerProfileDao.getProfileSnapshot()
-            ?: throw IllegalStateException("Inicie sessão primeiro.")
+            ?: throw IllegalStateException(AppI18n.get("Inicie sessão primeiro."))
         val product = dao.getProductById(productId)
-            ?: throw IllegalStateException("Produto não encontrado.")
+            ?: throw IllegalStateException(AppI18n.get("Produto não encontrado."))
         val cost = sponsorCostForHours(durationHours)
-        require(!product.isSponsorActive()) { "Este anúncio já está patrocinado / em destaque." }
+        require(!product.isSponsorActive()) { AppI18n.get("Este anúncio já está patrocinado / em destaque.") }
         require(profile.walletBalanceKz >= cost) {
-            "Saldo insuficiente ($cost DT necessários para patrocinar por ${durationHours}h)."
+            AppI18n.format("Saldo insuficiente (%d DT necessários para patrocinar por %dh).", cost, durationHours)
         }
 
         val now = System.currentTimeMillis()
@@ -1942,7 +1947,7 @@ class ProductRepository(
                     legacyFallbackNeeded = true
                 } else {
                     syncSellerReceiptsAndWalletFromCloud()
-                    throw IllegalStateException(rpcRes.error.ifBlank { "Não foi possível patrocinar o anúncio." })
+                    throw IllegalStateException(AppI18n.translateDynamic(rpcRes.error.ifBlank { "Não foi possível patrocinar o anúncio." }))
                 }
             } else {
                 effectiveNewBalance = rpcRes.newBalance
@@ -2026,12 +2031,12 @@ class ProductRepository(
         days: Int,
     ): SellerProfileEntity {
         val profile = sellerProfileDao.getProfileSnapshot()
-            ?: throw IllegalStateException("Inicie sessão primeiro.")
+            ?: throw IllegalStateException(AppI18n.get("Inicie sessão primeiro."))
         val cleanScope = if (scope == SponsorScope.NATIONAL) SponsorScope.NATIONAL else SponsorScope.LOCAL
         val validDays = days.coerceIn(1, 30)
         val cost = boostCostForScopeAndDays(cleanScope, validDays)
         require(profile.walletBalanceKz >= cost) {
-            "Saldo insuficiente na carteira ($cost DT necessários para impulsionar por $validDays dia(s))."
+            AppI18n.format("Saldo insuficiente na carteira (%d DT necessários para impulsionar por %d dia(s)).", cost, validDays)
         }
 
         val now = System.currentTimeMillis()
@@ -2041,21 +2046,21 @@ class ProductRepository(
 
         val productSnapshot = if (isProduct) {
             val product = dao.getProductById(targetId)
-                ?: throw IllegalStateException("Anúncio não encontrado.")
-            require(!product.isSponsorActive(now)) { "Este anúncio já está impulsionado." }
+                ?: throw IllegalStateException(AppI18n.get("Anúncio não encontrado."))
+            require(!product.isSponsorActive(now)) { AppI18n.get("Este anúncio já está impulsionado.") }
             product
         } else {
             null
         }
         val postDao = if (!isProduct) {
-            socialFeedPostDao ?: throw IllegalStateException("Repositório social indisponível.")
+            socialFeedPostDao ?: throw IllegalStateException(AppI18n.get("Repositório social indisponível."))
         } else {
             null
         }
         val postSnapshot = if (!isProduct) {
             val post = postDao!!.getPostById(targetId)
-                ?: throw IllegalStateException("Publicação não encontrada.")
-            require(!post.isSponsorActive(now)) { "Esta publicação já está impulsionada." }
+                ?: throw IllegalStateException(AppI18n.get("Publicação não encontrada."))
+            require(!post.isSponsorActive(now)) { AppI18n.get("Esta publicação já está impulsionada.") }
             post
         } else {
             null
@@ -2080,7 +2085,7 @@ class ProductRepository(
                     legacyFallbackNeeded = true
                 } else {
                     syncSellerReceiptsAndWalletFromCloud()
-                    throw IllegalStateException(rpcRes.error.ifBlank { "Não foi possível impulsionar a publicação." })
+                    throw IllegalStateException(AppI18n.translateDynamic(rpcRes.error.ifBlank { "Não foi possível impulsionar a publicação." }))
                 }
             } else {
                 effectiveNewBalance = rpcRes.newBalance
@@ -2196,7 +2201,7 @@ class ProductRepository(
                 if (rpcRes.ok) {
                     rpcHandled = true
                 } else if (rpcRes.error != "RPC_NOT_FOUND") {
-                    throw IllegalStateException(rpcRes.error.ifBlank { "Sem permissão para rejeitar comprovativo." })
+                    throw IllegalStateException(AppI18n.translateDynamic(rpcRes.error.ifBlank { "Sem permissão para rejeitar comprovativo." }))
                 }
             }
         }
@@ -2257,7 +2262,7 @@ class ProductRepository(
 
     suspend fun fetchPendingVerifications(): Result<List<PendingVerificationItem>> {
         val cloud = cloudClient?.takeIf { it.isConfigured }
-            ?: return Result.failure(IllegalStateException("Supabase não configurado neste dispositivo."))
+            ?: return Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado neste dispositivo.")))
         return cloud.fetchPendingVerificationsCloud(
             adminEmail = activeAdminEmail,
             adminPasswordHash = activeAdminPasswordHash,
@@ -2267,7 +2272,7 @@ class ProductRepository(
     suspend fun approveBiVerification(targetDeviceId: String = "") {
         val localProfile = sellerProfileDao.getProfileSnapshot()
         val resolvedDeviceId = targetDeviceId.ifBlank { localProfile?.deviceId.orEmpty() }
-        require(resolvedDeviceId.isNotBlank()) { "Conta alvo não identificada." }
+        require(resolvedDeviceId.isNotBlank()) { AppI18n.get("Conta alvo não identificada.") }
 
         val cloud = cloudClient?.takeIf { it.isConfigured }
         var serverBalance: Long? = null
@@ -2281,9 +2286,9 @@ class ProductRepository(
             if (!rpcOutcome.ok) {
                 throw IllegalStateException(
                     if (rpcOutcome.error == "RPC_NOT_FOUND") {
-                        "Função de aprovação segura não encontrada no servidor."
+                        AppI18n.get("Função de aprovação segura não encontrada no servidor.")
                     } else {
-                        rpcOutcome.error.ifBlank { "Permissão insuficiente para aprovar verificação." }
+                        AppI18n.translateDynamic(rpcOutcome.error.ifBlank { "Permissão insuficiente para aprovar verificação." })
                     },
                 )
             }
@@ -2334,7 +2339,7 @@ class ProductRepository(
     suspend fun rejectBiVerification(targetDeviceId: String = "", reason: String) {
         val localProfile = sellerProfileDao.getProfileSnapshot()
         val resolvedDeviceId = targetDeviceId.ifBlank { localProfile?.deviceId.orEmpty() }
-        require(resolvedDeviceId.isNotBlank()) { "Conta alvo não identificada." }
+        require(resolvedDeviceId.isNotBlank()) { AppI18n.get("Conta alvo não identificada.") }
 
         val cleanReason = InputSanitizer.sanitizeText(reason, InputSanitizer.MAX_REJECTION_REASON)
             .ifBlank { "Foto do BI ilegível ou selfie não coincide." }
@@ -2350,9 +2355,9 @@ class ProductRepository(
             if (!rpcRes.ok) {
                 throw IllegalStateException(
                     if (rpcRes.error == "RPC_NOT_FOUND") {
-                        "Função de recusa segura não encontrada no servidor."
+                        AppI18n.get("Função de recusa segura não encontrada no servidor.")
                     } else {
-                        rpcRes.error.ifBlank { "Permissão insuficiente para recusar verificação." }
+                        AppI18n.translateDynamic(rpcRes.error.ifBlank { "Permissão insuficiente para recusar verificação." })
                     },
                 )
             }
@@ -2381,7 +2386,7 @@ class ProductRepository(
 
     suspend fun deleteMyVerificationDocuments(): Result<Int> = runCatching {
         val profile = sellerProfileDao.getProfileSnapshot()
-            ?: throw IllegalStateException("Complete primeiro o seu perfil.")
+            ?: throw IllegalStateException(AppI18n.get("Complete primeiro o seu perfil."))
         val cloud = cloudClient?.takeIf { it.isConfigured }
         var deletedCount = 0
         if (cloud != null) {
@@ -2706,9 +2711,9 @@ class ProductRepository(
 
     suspend fun setupAdminAccount(email: String, password: String): AdminMemberEntity {
         val cleanEmail = InputSanitizer.sanitizeEmail(email)
-        require(cleanEmail.contains("@") && cleanEmail.length >= 5) { "Digite um e-mail válido." }
+        require(cleanEmail.contains("@") && cleanEmail.length >= 5) { AppI18n.get("Digite um e-mail válido.") }
         require(password.length in 4..InputSanitizer.MAX_PASSWORD) {
-            "A senha deve ter entre 4 e ${InputSanitizer.MAX_PASSWORD} caracteres."
+            AppI18n.format("A senha deve ter entre 4 e %d caracteres.", InputSanitizer.MAX_PASSWORD)
         }
         val existing = adminConfigDao.getConfigSnapshot()
         val hash = hashPassword(cleanEmail, password)
@@ -2718,7 +2723,7 @@ class ProductRepository(
         if (cloud != null) {
             val rpcRes = cloud.setupPrimaryAdminSql(cleanEmail, hash).getOrThrow()
             if (!rpcRes.ok) {
-                throw IllegalStateException(rpcRes.error.ifBlank { "Erro ao configurar administrador." })
+                throw IllegalStateException(AppI18n.translateDynamic(rpcRes.error.ifBlank { "Erro ao configurar administrador." }))
             }
         }
 
@@ -2820,7 +2825,7 @@ class ProductRepository(
         isActive: Boolean = true,
     ): AdminMemberEntity {
         val cleanEmail = InputSanitizer.sanitizeEmail(email)
-        require(cleanEmail.contains("@") && cleanEmail.length >= 5) { "Digite um e-mail válido." }
+        require(cleanEmail.contains("@") && cleanEmail.length >= 5) { AppI18n.get("Digite um e-mail válido.") }
         val cleanName = InputSanitizer.sanitizeText(displayName, InputSanitizer.MAX_ADMIN_DISPLAY_NAME)
             .ifBlank { cleanEmail.substringBefore("@") }
         val existing = adminMemberDao.getMemberByEmail(cleanEmail)
@@ -2829,7 +2834,7 @@ class ProductRepository(
         val finalHash = when {
             cleanPass.isNotEmpty() -> {
                 require(cleanPass.length in 8..InputSanitizer.MAX_PASSWORD) {
-                    "A senha deve ter entre 8 e ${InputSanitizer.MAX_PASSWORD} caracteres."
+                    AppI18n.format("A senha deve ter entre 8 e %d caracteres.", InputSanitizer.MAX_PASSWORD)
                 }
                 hashPassword(cleanEmail, cleanPass)
             }
@@ -2881,9 +2886,9 @@ class ProductRepository(
                 member = member,
                 targetPasswordHash = finalHash,
             ).getOrThrow()
-            if (!res.ok) throw IllegalStateException(res.error.ifBlank { "Erro ao guardar membro." })
+            if (!res.ok) throw IllegalStateException(AppI18n.translateDynamic(res.error.ifBlank { "Erro ao guardar membro." }))
         } else if (finalHash.isBlank()) {
-            throw IllegalArgumentException("Defina uma senha inicial (mín. 4 caracteres) para o novo membro.")
+            throw IllegalArgumentException(AppI18n.get("Defina uma senha inicial (mín. 4 caracteres) para o novo membro."))
         }
 
         adminMemberDao.upsertMember(member)
@@ -2893,13 +2898,13 @@ class ProductRepository(
     suspend fun removeAdminMember(email: String) {
         val cleanEmail = InputSanitizer.sanitizeEmail(email)
         require(cleanEmail != AdminRoles.PRIMARY_ADMIN_EMAIL) {
-            "O administrador principal (${AdminRoles.PRIMARY_ADMIN_EMAIL}) não pode ser removido."
+            AppI18n.format("O administrador principal (%s) não pode ser removido.", AdminRoles.PRIMARY_ADMIN_EMAIL)
         }
         val existing = adminMemberDao.getMemberByEmail(cleanEmail)
-        require(existing?.isPrimary != true) { "O administrador principal não pode ser removido." }
+        require(existing?.isPrimary != true) { AppI18n.get("O administrador principal não pode ser removido.") }
         cloudClient?.takeIf { it.isConfigured }?.let { cloud ->
             val res = cloud.deleteAdminMemberSecure(activeAdminEmail, activeAdminPasswordHash, cleanEmail).getOrThrow()
-            if (!res.ok) throw IllegalStateException(res.error.ifBlank { "Erro ao remover membro." })
+            if (!res.ok) throw IllegalStateException(AppI18n.translateDynamic(res.error.ifBlank { "Erro ao remover membro." }))
         }
         adminMemberDao.deleteMember(cleanEmail)
     }
@@ -2916,7 +2921,7 @@ class ProductRepository(
                 expressPhone = cleanExpress,
                 beneficiary = cleanBeneficiary,
             ).getOrThrow()
-            if (!res.ok) throw IllegalStateException(res.error.ifBlank { "Erro ao guardar coordenadas." })
+            if (!res.ok) throw IllegalStateException(AppI18n.translateDynamic(res.error.ifBlank { "Erro ao guardar coordenadas." }))
         }
         val existing = adminConfigDao.getConfigSnapshot() ?: AdminConfigEntity()
         adminConfigDao.saveConfig(
@@ -3021,7 +3026,7 @@ class ProductRepository(
         if (product.userLiked || product.userFired ||
             (existingInteraction != null && existingInteraction.reactionType.isNotBlank())
         ) {
-            return Result.failure(IllegalStateException("Só pode reagir uma vez a este anúncio."))
+            return Result.failure(IllegalStateException(AppI18n.get("Só pode reagir uma vez a este anúncio.")))
         }
 
         val now = System.currentTimeMillis()
@@ -3051,7 +3056,7 @@ class ProductRepository(
                         )
                     }
                     return Result.failure(
-                        IllegalStateException(sqlRes.error.ifBlank { "Só pode reagir uma vez a este anúncio." }),
+                        IllegalStateException(AppI18n.translateDynamic(sqlRes.error.ifBlank { "Só pode reagir uma vez a este anúncio." })),
                     )
                 }
                 userInteractionDao.upsertInteraction(
@@ -3208,7 +3213,7 @@ class ProductRepository(
                 localProduct?.userCommented == true ||
                 localActorCount > 0
             ) {
-                throw IllegalStateException("Só pode comentar uma vez neste anúncio. Toque em \"Responder\" num comentário para responder.")
+                throw IllegalStateException(AppI18n.get("Só pode comentar uma vez neste anúncio. Toque em \"Responder\" num comentário para responder."))
             }
         }
 
@@ -3251,7 +3256,7 @@ class ProductRepository(
                             )
                         }
                         throw IllegalStateException(
-                            sqlRes.error.ifBlank { "Só pode comentar uma vez neste anúncio." },
+                            AppI18n.translateDynamic(sqlRes.error.ifBlank { "Só pode comentar uma vez neste anúncio." }),
                         )
                     }
                 } else {
@@ -3334,7 +3339,7 @@ class ProductRepository(
     suspend fun publishProduct(request: PublishProductRequest): ProductEntity {
         val eligibility = checkPublishEligibility()
         require(eligibility.canPublish) {
-            eligibility.reason ?: "Não é possível publicar agora. Verifique o seu Plano Vendedor."
+            eligibility.reason ?: AppI18n.get("Não é possível publicar agora. Verifique o seu Plano Vendedor.")
         }
 
         val cleanTitle = InputSanitizer.requireSafeText(
@@ -3360,7 +3365,7 @@ class ProductRepository(
         if (sponsorCost > 0L) {
             val currentBalance = profileSnapshot?.walletBalanceKz ?: 0L
             require(currentBalance >= sponsorCost) {
-                "Saldo insuficiente na carteira ($sponsorCost DT necessários para patrocinar por $sponsorDays dia(s))."
+                AppI18n.format("Saldo insuficiente na carteira (%d DT necessários para patrocinar por %d dia(s)).", sponsorCost, sponsorDays)
             }
         }
 
@@ -3369,11 +3374,11 @@ class ProductRepository(
         val isWanted = request.postMode == ProductPostMode.WANTED
         if (!isWanted && totalFilesCount == 0) {
             require(totalFilesCount > 0) {
-                "Adicione pelo menos 1 ficheiro ou foto à publicação."
+                AppI18n.get("Adicione pelo menos 1 ficheiro ou foto à publicação.")
             }
         }
-        require(totalFilesCount <= 5) {
-            "Pode adicionar no máximo 5 ficheiros por publicação (independentemente do tipo)."
+        require(totalFilesCount <= LocalMediaStorage.MAX_PUBLICATION_FILES) {
+            AppI18n.get("Pode adicionar no máximo 4 ficheiros por publicação (independentemente do tipo).")
         }
 
         val productId = UUID.randomUUID().toString().take(12)
@@ -3747,7 +3752,7 @@ class ProductRepository(
 
     suspend fun fetchSuperAdminDeviceStats(): Result<SuperAdminDeviceStats> {
         val cloud = cloudClient?.takeIf { it.isConfigured }
-            ?: return Result.failure(IllegalStateException("Supabase não configurado neste dispositivo."))
+            ?: return Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado neste dispositivo.")))
         return cloud.fetchSuperAdminDeviceStats(
             adminEmail = activeAdminEmail,
             adminPasswordHash = activeAdminPasswordHash,
@@ -3769,7 +3774,7 @@ class ProductRepository(
         downloadUrl: String = "https://bit.ly/KonexaoOficial",
     ): Result<AppSettingsInfo> {
         val cloud = cloudClient?.takeIf { it.isConfigured }
-            ?: return Result.failure(IllegalStateException("Supabase não configurado neste dispositivo."))
+            ?: return Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado neste dispositivo.")))
         return cloud.updateAppSettingsForceUpdate(
             adminEmail = activeAdminEmail,
             adminPasswordHash = activeAdminPasswordHash,
@@ -3802,7 +3807,7 @@ class ProductRepository(
             if (startedAt >= sinceMs) {
                 usersCount = 1
                 val prov = localProfile.originProvince.trim().ifBlank { "Luanda" }
-                val mun = localProfile.originMunicipality.trim().ifBlank { "Sede ($prov)" }
+                val mun = localProfile.originMunicipality.trim().ifBlank { AppI18n.format("Sede (%s)", prov) }
                 val munMap = provinceMap.getOrPut(prov) { linkedMapOf() }
                 munMap[mun] = (munMap[mun] ?: 0) + 1
             }
@@ -3859,7 +3864,7 @@ class ProductRepository(
 
     suspend fun fetchDeviceAnalyticsStats(): Result<DeviceAnalyticsSummary> {
         val cloud = cloudClient?.takeIf { it.isConfigured }
-            ?: return Result.failure(IllegalStateException("Supabase não configurado neste dispositivo."))
+            ?: return Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado neste dispositivo.")))
         return cloud.fetchDeviceAnalyticsStats(
             adminEmail = activeAdminEmail,
             adminPasswordHash = activeAdminPasswordHash,
@@ -3872,7 +3877,7 @@ class ProductRepository(
         targetLanguage: String,
     ): Result<Pair<String, String>> {
         val cloud = cloudClient?.takeIf { it.isConfigured }
-            ?: return Result.failure(IllegalStateException("Tradução indisponível sem ligação ao Supabase."))
+            ?: return Result.failure(IllegalStateException(AppI18n.get("Tradução indisponível sem ligação ao Supabase.")))
         val deviceId = sellerProfileDao.getProfileSnapshot()?.deviceId
             ?: securePrefs?.getOrCreateInstallationActorId()
             .orEmpty()

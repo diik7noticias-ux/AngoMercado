@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AccountType
 import com.example.data.AiModelTestResult
 import com.example.data.AppContainer
+import com.example.i18n.AppI18n
 import com.example.data.ChatAuthRequiredException
 import com.example.data.ChatContextType
 import com.example.data.ChatConversationEntity
@@ -18,6 +19,7 @@ import com.example.data.ConnectionStatus
 import com.example.data.FeedType
 import com.example.data.FeedbackReportEntity
 import com.example.data.GeneratedAgentPost
+import com.example.data.LocalMediaStorage
 import com.example.data.ProductEntity
 import com.example.data.RealtimeTable
 import com.example.data.SavedPostEntity
@@ -344,20 +346,20 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         val cleanDesc = rawDescription.trim()
 
         if (cleanDesc.isEmpty() && filebinAttachments.isEmpty()) {
-            onStateChange(false, "Escreva a sua mensagem ou anexe um ficheiro antes de publicar.")
+            onStateChange(false, AppI18n.get("Escreva a sua mensagem ou anexe um ficheiro antes de publicar."))
             return
         }
         if (InputSanitizer.containsDangerousMarkup(cleanTitle) || InputSanitizer.containsDangerousMarkup(cleanDesc)) {
-            onStateChange(false, "O texto contém caracteres ou código não permitido.")
+            onStateChange(false, AppI18n.get("O texto contém caracteres ou código não permitido."))
             return
         }
         val totalFilesCount = selectedUris.size + filebinAttachments.size
-        if (totalFilesCount > 5) {
-            onStateChange(false, "Pode adicionar no máximo 5 ficheiros por publicação (independentemente do tipo).")
+        if (totalFilesCount > LocalMediaStorage.MAX_PUBLICATION_FILES) {
+            onStateChange(false, AppI18n.get("Pode adicionar no máximo 4 ficheiros por publicação (independentemente do tipo)."))
             return
         }
-        val cappedAttachments = filebinAttachments.take(5)
-        val cappedUris = selectedUris.take((5 - cappedAttachments.size).coerceAtLeast(0))
+        val cappedAttachments = filebinAttachments.take(LocalMediaStorage.MAX_PUBLICATION_FILES)
+        val cappedUris = selectedUris.take((LocalMediaStorage.MAX_PUBLICATION_FILES - cappedAttachments.size).coerceAtLeast(0))
 
         val composedDescription = com.example.util.PublishAttachmentCodec.composeDescription(
             userText = cleanDesc,
@@ -387,7 +389,11 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                 onStateChange(false, null)
                 onSuccess(post)
             }.onFailure { err ->
-                onStateChange(false, err.message ?: "Não foi possível concluir a publicação.")
+                onStateChange(
+                    false,
+                    err.message?.let { AppI18n.translateDynamic(it) }
+                        ?: AppI18n.get("Não foi possível concluir a publicação."),
+                )
             }
         }
     }
@@ -437,25 +443,31 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                     contextType = if (isCommercial) ChatContextType.COMMERCIAL else ChatContextType.PERSONAL,
                     contextTitle = product.title,
                     peerId = "",
-                    peerName = product.sellerName.ifBlank { "Anunciante" },
+                    peerName = product.sellerName.ifBlank { AppI18n.get("Anunciante") },
                     peerPhone = product.sellerContact,
                     peerAvatar = product.sellerAvatarPath,
                     peerAccountType = if (isCommercial) AccountType.STORE else AccountType.PERSON,
                     peerBadge = badge,
                     initialSystemHint = if (product.isWantedRequest()) {
-                        "Procura: ${product.title}"
+                        AppI18n.format("Procura: %s", product.title)
                     } else {
-                        "Negócio: ${product.title}"
+                        AppI18n.format("Negócio: %s", product.title)
                     },
                 )
             }.onSuccess { conv ->
                 onOpened(conv)
             }.onFailure { err ->
                 if (err is ChatAuthRequiredException) {
-                    container.emitFeedbackSuspend(err.message ?: "Entre na sua conta para iniciar conversas.")
+                    container.emitFeedbackSuspend(
+                        err.message?.let { AppI18n.translateDynamic(it) }
+                            ?: AppI18n.get("Entre na sua conta para iniciar conversas."),
+                    )
                     onAuthRequired()
                 } else {
-                    container.emitFeedbackSuspend(err.message ?: "Não foi possível abrir a conversa.")
+                    container.emitFeedbackSuspend(
+                        err.message?.let { AppI18n.translateDynamic(it) }
+                            ?: AppI18n.get("Não foi possível abrir a conversa."),
+                    )
                 }
             }
         }
@@ -468,12 +480,12 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
     ) {
         viewModelScope.launch {
             if (post.isSeed) {
-                container.emitFeedbackSuspend("Este perfil editorial não aceita mensagens privadas.")
+                container.emitFeedbackSuspend(AppI18n.get("Este perfil editorial não aceita mensagens privadas."))
                 return@launch
             }
             val profile = repository.getSellerProfile()
             if (profile == null || profile.name.isBlank()) {
-                container.emitFeedbackSuspend("Entre ou crie a sua conta para iniciar conversas na Konexão.")
+                container.emitFeedbackSuspend(AppI18n.get("Entre ou crie a sua conta para iniciar conversas na Konexão."))
                 onAuthRequired()
                 return@launch
             }
@@ -491,7 +503,9 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
             }
             val isCommercial = ChatIdentityHelper.isCommercialAccount(post.accountType, post.authorBadge)
             if (!isCommercial && matchedConn == null) {
-                container.emitFeedbackSuspend("Conecte-se com ${post.authorName} para iniciar uma conversa privada.")
+                container.emitFeedbackSuspend(
+                    AppI18n.format("Conecte-se com %s para iniciar uma conversa privada.", post.authorName),
+                )
                 return@launch
             }
             runCatching {
@@ -504,16 +518,26 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                     peerAvatar = post.authorAvatar,
                     peerAccountType = if (isCommercial) AccountType.STORE else AccountType.PERSON,
                     peerBadge = post.authorBadge,
-                    initialSystemHint = if (post.title.isNotBlank()) "Tema: ${post.title}" else "Conversa iniciada",
+                    initialSystemHint = if (post.title.isNotBlank()) {
+                        AppI18n.format("Tema: %s", post.title)
+                    } else {
+                        AppI18n.get("Conversa iniciada")
+                    },
                 )
             }.onSuccess { conv ->
                 onOpened(conv)
             }.onFailure { err ->
                 if (err is ChatAuthRequiredException) {
-                    container.emitFeedbackSuspend(err.message ?: "Entre na sua conta para iniciar conversas.")
+                    container.emitFeedbackSuspend(
+                        err.message?.let { AppI18n.translateDynamic(it) }
+                            ?: AppI18n.get("Entre na sua conta para iniciar conversas."),
+                    )
                     onAuthRequired()
                 } else {
-                    container.emitFeedbackSuspend(err.message ?: "Não foi possível abrir a conversa.")
+                    container.emitFeedbackSuspend(
+                        err.message?.let { AppI18n.translateDynamic(it) }
+                            ?: AppI18n.get("Não foi possível abrir a conversa."),
+                    )
                 }
             }
         }
@@ -526,7 +550,7 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
     ) {
         if (conn.status != ConnectionStatus.ACCEPTED || conn.isEditorialAgentFollow()) {
             viewModelScope.launch {
-                container.emitFeedbackSuspend("O chat só fica disponível após a conexão ser aceite.")
+                container.emitFeedbackSuspend(AppI18n.get("O chat só fica disponível após a conexão ser aceite."))
             }
             return
         }
@@ -544,19 +568,25 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                     peerAccountType = if (isCommercial) AccountType.STORE else AccountType.PERSON,
                     peerBadge = conn.peerBadge,
                     initialSystemHint = if (conn.peerLocation.isNotBlank()) {
-                        "Conversa com ${conn.peerName} • ${conn.peerLocation}"
+                        AppI18n.format("Conversa com %s • %s", conn.peerName, conn.peerLocation)
                     } else {
-                        "Conversa iniciada"
+                        AppI18n.get("Conversa iniciada")
                     },
                 )
             }.onSuccess { conv ->
                 onOpened(conv)
             }.onFailure { err ->
                 if (err is ChatAuthRequiredException) {
-                    container.emitFeedbackSuspend(err.message ?: "Entre na sua conta para iniciar conversas.")
+                    container.emitFeedbackSuspend(
+                        err.message?.let { AppI18n.translateDynamic(it) }
+                            ?: AppI18n.get("Entre na sua conta para iniciar conversas."),
+                    )
                     onAuthRequired()
                 } else {
-                    container.emitFeedbackSuspend(err.message ?: "Não foi possível abrir a conversa.")
+                    container.emitFeedbackSuspend(
+                        err.message?.let { AppI18n.translateDynamic(it) }
+                            ?: AppI18n.get("Não foi possível abrir a conversa."),
+                    )
                 }
             }
         }
@@ -575,12 +605,12 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
     ) {
         viewModelScope.launch {
             if (isSeed) {
-                container.emitFeedbackSuspend("Este perfil editorial não aceita mensagens privadas.")
+                container.emitFeedbackSuspend(AppI18n.get("Este perfil editorial não aceita mensagens privadas."))
                 return@launch
             }
             val profile = repository.getSellerProfile()
             if (profile == null || profile.name.isBlank()) {
-                container.emitFeedbackSuspend("Entre ou crie a sua conta para iniciar conversas na Konexão.")
+                container.emitFeedbackSuspend(AppI18n.get("Entre ou crie a sua conta para iniciar conversas na Konexão."))
                 onAuthRequired()
                 return@launch
             }
@@ -597,7 +627,9 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                     )
             }
             if (!isCommercial && matchedConn == null) {
-                container.emitFeedbackSuspend("Conecte-se com $peerName para iniciar uma conversa privada.")
+                container.emitFeedbackSuspend(
+                    AppI18n.format("Conecte-se com %s para iniciar uma conversa privada.", peerName),
+                )
                 return@launch
             }
             runCatching {
@@ -605,21 +637,27 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                     contextType = if (isCommercial) ChatContextType.COMMERCIAL else ChatContextType.PERSONAL,
                     contextTitle = "",
                     peerId = peerId,
-                    peerName = peerName.ifBlank { "Utilizador" },
+                    peerName = peerName.ifBlank { AppI18n.get("Utilizador") },
                     peerPhone = peerPhone.ifBlank { matchedConn?.peerPhone.orEmpty() },
                     peerAvatar = peerAvatar,
                     peerAccountType = if (isCommercial) AccountType.STORE else AccountType.PERSON,
                     peerBadge = peerBadge,
-                    initialSystemHint = "Conversa iniciada",
+                    initialSystemHint = AppI18n.get("Conversa iniciada"),
                 )
             }.onSuccess { conv ->
                 onOpened(conv)
             }.onFailure { err ->
                 if (err is ChatAuthRequiredException) {
-                    container.emitFeedbackSuspend(err.message ?: "Entre na sua conta para iniciar conversas.")
+                    container.emitFeedbackSuspend(
+                        err.message?.let { AppI18n.translateDynamic(it) }
+                            ?: AppI18n.get("Entre na sua conta para iniciar conversas."),
+                    )
                     onAuthRequired()
                 } else {
-                    container.emitFeedbackSuspend(err.message ?: "Não foi possível abrir a conversa.")
+                    container.emitFeedbackSuspend(
+                        err.message?.let { AppI18n.translateDynamic(it) }
+                            ?: AppI18n.get("Não foi possível abrir a conversa."),
+                    )
                 }
             }
         }
@@ -688,6 +726,18 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun retryChatMessage(
+        message: ChatMessageEntity,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val res = runCatching {
+                socialChatRepository.retryChatMessage(message)
+            }
+            onResult(res)
+        }
+    }
+
     fun deleteChatTextMessage(message: ChatMessageEntity) {
         viewModelScope.launch {
             socialChatRepository.deleteTextMessage(message)
@@ -743,17 +793,23 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                 )
             }.onSuccess { created ->
                 if (created.status == ConnectionStatus.ACCEPTED) {
-                    container.emitFeedbackSuspend("Conectado com ${created.peerName}!")
+                    container.emitFeedbackSuspend(AppI18n.format("Conectado com %s!", created.peerName))
                 } else {
-                    container.emitFeedbackSuspend("Pedido de conexão enviado para ${created.peerName}.")
+                    container.emitFeedbackSuspend(AppI18n.format("Pedido de conexão enviado para %s.", created.peerName))
                 }
                 onResult(true)
             }.onFailure { err ->
                 if (err is ChatAuthRequiredException) {
-                    container.emitFeedbackSuspend(err.message ?: "Entre na sua conta para se conectar.")
+                    container.emitFeedbackSuspend(
+                        err.message?.let { AppI18n.translateDynamic(it) }
+                            ?: AppI18n.get("Entre na sua conta para se conectar."),
+                    )
                     onAuthRequired()
                 } else {
-                    container.emitFeedbackSuspend(err.message ?: "Não foi possível enviar o pedido de conexão.")
+                    container.emitFeedbackSuspend(
+                        err.message?.let { AppI18n.translateDynamic(it) }
+                            ?: AppI18n.get("Não foi possível enviar o pedido de conexão."),
+                    )
                 }
                 onResult(false)
             }
@@ -777,14 +833,16 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         if (matches.isEmpty()) return
         viewModelScope.launch {
             matches.forEach { socialChatRepository.removeConnection(it.id) }
-            container.emitFeedbackSuspend("Pedido de conexão para ${matches.first().peerName} cancelado.")
+            container.emitFeedbackSuspend(
+                AppI18n.format("Pedido de conexão para %s cancelado.", matches.first().peerName),
+            )
         }
     }
 
     fun unfollowAgent(agentName: String) {
         viewModelScope.launch {
             socialChatRepository.unfollowAgentByName(agentName)
-            container.emitFeedbackSuspend("Deixou de seguir $agentName.")
+            container.emitFeedbackSuspend(AppI18n.format("Deixou de seguir %s.", agentName))
         }
     }
 
@@ -797,7 +855,9 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
         if (matches.isEmpty()) return
         viewModelScope.launch {
             matches.forEach { socialChatRepository.removeConnection(it.id) }
-            container.emitFeedbackSuspend("Desconectado de ${matches.first().peerName}.")
+            container.emitFeedbackSuspend(
+                AppI18n.format("Desconectado de %s.", matches.first().peerName),
+            )
         }
     }
 
@@ -807,10 +867,13 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                 socialChatRepository.updateConnectionStatus(conn, newStatus)
             }.onSuccess {
                 if (newStatus == ConnectionStatus.ACCEPTED) {
-                    container.emitFeedbackSuspend("Conexão com ${conn.peerName} aceite!")
+                    container.emitFeedbackSuspend(AppI18n.format("Conexão com %s aceite!", conn.peerName))
                 }
             }.onFailure { err ->
-                container.emitFeedbackSuspend(err.message ?: "Não foi possível atualizar a conexão.")
+                container.emitFeedbackSuspend(
+                    err.message?.let { AppI18n.translateDynamic(it) }
+                        ?: AppI18n.get("Não foi possível atualizar a conexão."),
+                )
             }
         }
     }
@@ -836,7 +899,9 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                 subtitle = subtitle,
                 authorName = authorName,
             )
-            container.emitFeedbackSuspend(if (saved) "Guardado nos favoritos!" else "Removido dos guardados.")
+            container.emitFeedbackSuspend(
+                AppI18n.get(if (saved) "Guardado nos favoritos!" else "Removido dos guardados."),
+            )
         }
     }
 
@@ -906,7 +971,13 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                 _aiModelTestResults.value = results
             } catch (e: Exception) {
                 _aiModelTestResults.value = listOf(
-                    AiModelTestResult("error", "Erro ao executar testes", false, 0L, e.message ?: "Erro desconhecido"),
+                    AiModelTestResult(
+                        "error",
+                        AppI18n.get("Erro ao executar testes"),
+                        false,
+                        0L,
+                        e.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro desconhecido"),
+                    ),
                 )
             } finally {
                 _isTestingAiModels.value = false

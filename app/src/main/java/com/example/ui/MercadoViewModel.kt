@@ -7,8 +7,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AngolaGeography
 import com.example.data.AppContainer
+import com.example.i18n.AppI18n
 import com.example.data.ConnectionStatus
 import com.example.data.EmotionalCategory
+import com.example.data.LocalMediaStorage
 import com.example.data.ProductCategories
 import com.example.data.ProductCommentEntity
 import com.example.data.ProductEntity
@@ -453,7 +455,10 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
             val region = resolveViewerProvince()
             repository.recordProductView(product.id, actorId, region)
             repository.toggleLike(product, actorId).onFailure { err ->
-                container.emitFeedback(err.message ?: "Só pode reagir uma vez a este anúncio.")
+                container.emitFeedback(
+                    err.message?.let { AppI18n.translateDynamic(it) }
+                        ?: AppI18n.get("Só pode reagir uma vez a este anúncio."),
+                )
             }
         }
     }
@@ -464,7 +469,10 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
             val region = resolveViewerProvince()
             repository.recordProductView(product.id, actorId, region)
             repository.toggleFire(product, actorId).onFailure { err ->
-                container.emitFeedback(err.message ?: "Só pode reagir uma vez a este anúncio.")
+                container.emitFeedback(
+                    err.message?.let { AppI18n.translateDynamic(it) }
+                        ?: AppI18n.get("Só pode reagir uma vez a este anúncio."),
+                )
             }
         }
     }
@@ -822,7 +830,7 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
         if (uris.isEmpty()) return 0
         var droppedCount = 0
         _publishForm.update { current ->
-            val maxPhotoSlots = (5 - current.filebinAttachments.size).coerceAtLeast(0)
+            val maxPhotoSlots = (LocalMediaStorage.MAX_PUBLICATION_FILES - current.filebinAttachments.size).coerceAtLeast(0)
             val combined = (current.selectedUris + uris).distinct()
             val capped = combined.take(maxPhotoSlots)
             droppedCount = (combined.size - capped.size).coerceAtLeast(0)
@@ -838,8 +846,8 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
     fun onVideoPicked(uri: Uri?) {
         if (uri == null) return
         _publishForm.update { current ->
-            if (current.filebinAttachments.size >= 5) {
-                current.copy(errorMessage = "Limite máximo de 5 ficheiros por publicação atingido.")
+            if (current.filebinAttachments.size >= LocalMediaStorage.MAX_PUBLICATION_FILES) {
+                current.copy(errorMessage = AppI18n.get("Limite máximo de 4 ficheiros por publicação atingido."))
             } else {
                 current.copy(
                     mediaType = ProductMediaType.VIDEO,
@@ -852,13 +860,13 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
 
     fun addCapturedPhoto(uri: Uri) {
         _publishForm.update { current ->
-            val maxPhotoSlots = (5 - current.filebinAttachments.size).coerceAtLeast(0)
+            val maxPhotoSlots = (LocalMediaStorage.MAX_PUBLICATION_FILES - current.filebinAttachments.size).coerceAtLeast(0)
             val updated = (current.selectedUris + uri).distinct().take(maxPhotoSlots)
             current.copy(
                 mediaType = ProductMediaType.PHOTOS,
                 selectedUris = updated,
-                errorMessage = if (current.selectedUris.size + current.filebinAttachments.size >= 5) {
-                    "Limite máximo de 5 ficheiros por publicação atingido."
+                errorMessage = if (current.selectedUris.size + current.filebinAttachments.size >= LocalMediaStorage.MAX_PUBLICATION_FILES) {
+                    AppI18n.get("Limite máximo de 4 ficheiros por publicação atingido.")
                 } else {
                     null
                 },
@@ -868,8 +876,8 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
 
     fun setCapturedVideo(uri: Uri) {
         _publishForm.update { current ->
-            if (current.filebinAttachments.size >= 5) {
-                current.copy(errorMessage = "Limite máximo de 5 ficheiros por publicação atingido.")
+            if (current.filebinAttachments.size >= LocalMediaStorage.MAX_PUBLICATION_FILES) {
+                current.copy(errorMessage = AppI18n.get("Limite máximo de 4 ficheiros por publicação atingido."))
             } else {
                 current.copy(
                     mediaType = ProductMediaType.VIDEO,
@@ -896,9 +904,9 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
     fun onAddPublishFilebinAttachment(item: PublishFileAttachment) {
         _publishForm.update { current ->
             val existingWithoutUrl = current.filebinAttachments.filterNot { it.url == item.url }
-            val maxFilebinSlots = (5 - current.selectedUris.size).coerceAtLeast(0)
+            val maxFilebinSlots = (LocalMediaStorage.MAX_PUBLICATION_FILES - current.selectedUris.size).coerceAtLeast(0)
             if (existingWithoutUrl.size >= maxFilebinSlots) {
-                current.copy(errorMessage = "Limite máximo de 5 ficheiros por publicação atingido.")
+                current.copy(errorMessage = AppI18n.get("Limite máximo de 4 ficheiros por publicação atingido."))
             } else {
                 val updated = existingWithoutUrl + item
                 current.copy(filebinAttachments = updated, errorMessage = null)
@@ -947,23 +955,31 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
         val rawTitle = form.title.trim()
         if (rawTitle.isEmpty()) {
             _publishForm.update {
-                it.copy(errorMessage = if (isWanted) "Escreva o que está à procura." else "Escreva o título do produto.")
+                it.copy(
+                    errorMessage = AppI18n.get(
+                        if (isWanted) "Escreva o que está à procura." else "Escreva o título do produto.",
+                    ),
+                )
             }
             return
         }
         if (InputSanitizer.containsDangerousMarkup(rawTitle)) {
-            _publishForm.update { it.copy(errorMessage = "O título contém caracteres ou código não permitido.") }
+            _publishForm.update { it.copy(errorMessage = AppI18n.get("O título contém caracteres ou código não permitido.")) }
             return
         }
         val title = InputSanitizer.sanitizeText(rawTitle, InputSanitizer.MAX_PRODUCT_TITLE)
 
         val rawDescription = form.description.trim()
         if (rawDescription.isEmpty() && form.filebinAttachments.isEmpty()) {
-            _publishForm.update { it.copy(errorMessage = "Escreva a descrição detalhada ou anexe um ficheiro.") }
+            _publishForm.update {
+                it.copy(errorMessage = AppI18n.get("Escreva a descrição detalhada ou anexe um ficheiro."))
+            }
             return
         }
         if (InputSanitizer.containsDangerousMarkup(rawDescription)) {
-            _publishForm.update { it.copy(errorMessage = "A descrição contém caracteres ou código não permitido.") }
+            _publishForm.update {
+                it.copy(errorMessage = AppI18n.get("A descrição contém caracteres ou código não permitido."))
+            }
             return
         }
         val cleanUserDesc = if (rawDescription.isNotEmpty()) {
@@ -979,23 +995,27 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
         val price = form.priceInput.toLongOrNull() ?: 0L
         if (!isWanted && price <= 0L) {
             _publishForm.update {
-                it.copy(errorMessage = "Informe o preço em Kwanzas (Kz).")
+                it.copy(errorMessage = AppI18n.get("Informe o preço em Kwanzas (Kz)."))
             }
             return
         }
 
         val totalFilesCount = form.selectedUris.size + form.filebinAttachments.size
         if (!isWanted && totalFilesCount == 0) {
-            val msg = when {
-                form.mediaType == ProductMediaType.PHOTOS -> "Adicione pelo menos 1 foto ou ficheiro (máximo 4)."
-                form.mediaType == ProductMediaType.VIDEO -> "Selecione ou grave 1 vídeo ou anexe um ficheiro."
-                else -> "Anexe pelo menos 1 ficheiro ou foto para publicar o produto."
-            }
+            val msg = AppI18n.get(
+                when {
+                    form.mediaType == ProductMediaType.PHOTOS -> "Adicione pelo menos 1 foto ou ficheiro (máximo 4)."
+                    form.mediaType == ProductMediaType.VIDEO -> "Selecione ou grave 1 vídeo ou anexe um ficheiro."
+                    else -> "Anexe pelo menos 1 ficheiro ou foto para publicar o produto."
+                },
+            )
             _publishForm.update { it.copy(errorMessage = msg) }
             return
         }
-        if (totalFilesCount > 4) {
-            _publishForm.update { it.copy(errorMessage = "Pode adicionar no máximo 4 ficheiros por publicação.") }
+        if (totalFilesCount > LocalMediaStorage.MAX_PUBLICATION_FILES) {
+            _publishForm.update {
+                it.copy(errorMessage = AppI18n.get("Pode adicionar no máximo 4 ficheiros por publicação."))
+            }
             return
         }
 
@@ -1083,7 +1103,8 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
                 _publishForm.update {
                     it.copy(
                         isPublishing = false,
-                        errorMessage = e.message ?: "Erro ao guardar o produto no telefone.",
+                        errorMessage = e.message?.let { msg -> AppI18n.translateDynamic(msg) }
+                            ?: AppI18n.get("Erro ao guardar o produto no telefone."),
                     )
                 }
             }

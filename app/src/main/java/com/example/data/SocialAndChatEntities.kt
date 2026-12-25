@@ -42,6 +42,7 @@ object ChatContextType {
 }
 
 object MessageDeliveryStatus {
+    const val FAILED = "FAILED"
     const val SENDING = "SENDING"
     const val SENT = "SENT"
     const val DELIVERED = "DELIVERED"
@@ -51,7 +52,8 @@ object MessageDeliveryStatus {
         READ -> 3
         DELIVERED -> 2
         SENT -> 1
-        else -> 0
+        SENDING -> 0
+        else -> -1
     }
 
     fun maxOfStatus(a: String, b: String): String =
@@ -106,7 +108,7 @@ data class SocialFeedPostEntity(
     }
 
     fun remainingFormatted(now: Long = System.currentTimeMillis()): String =
-        if (expiresAt <= 0L) "Ativo" else com.example.util.PublicationCountdownEngine.formatDuration(remainingMillis(now))
+        if (expiresAt <= 0L) com.example.i18n.AppI18n.get("Ativo") else com.example.util.PublicationCountdownEngine.formatDuration(remainingMillis(now))
 
     fun isSponsorActive(now: Long = System.currentTimeMillis()): Boolean =
         isFeatured && (sponsoredUntil <= 0L || now < sponsoredUntil)
@@ -118,7 +120,7 @@ data class SocialFeedPostEntity(
     }
 
     fun remainingSponsorFormatted(now: Long = System.currentTimeMillis()): String {
-        if (!isFeatured || sponsoredUntil <= 0L) return "Inativo"
+        if (!isFeatured || sponsoredUntil <= 0L) return com.example.i18n.AppI18n.get("Inativo")
         return com.example.util.PublicationCountdownEngine.formatDuration((sponsoredUntil - now).coerceAtLeast(0L))
     }
 

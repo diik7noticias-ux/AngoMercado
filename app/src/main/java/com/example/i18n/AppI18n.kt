@@ -24,12 +24,17 @@ object AppI18n {
         get() = currentLanguageState
 
     internal val dictionary: Map<String, Pair<String, String>> by lazy {
-        LinkedHashMap<String, Pair<String, String>>(600).apply {
+        LinkedHashMap<String, Pair<String, String>>(2000).apply {
             putAll(translationsCoreAndNav)
             putAll(translationsHomeFeedAndPublish)
             putAll(translationsChatNotifProfile)
             putAll(translationsMenuWalletAdmin)
             putAll(translationsSystemAndErrors)
+            putAll(translationsExtendedPart1)
+            putAll(translationsExtendedPart2)
+            putAll(translationsExtendedPart3)
+            putAll(translationsExtendedPart4)
+            putAll(translationsExtendedPart5)
         }
     }
 
@@ -157,45 +162,7 @@ object AppI18n {
 
     fun translateDynamic(raw: String, lang: String = currentLanguageState): String {
         val norm = AppLanguage.normalize(lang)
-        if (norm == AppLanguage.PT || raw.isBlank()) return raw
-
-        val exact = dictionary[raw]
-        if (exact != null) {
-            return if (norm == AppLanguage.EN) exact.first else exact.second
-        }
-
-        // Padrões dinâmicos comuns de erros e notificações
-        Regex("^Aguarde (\\d+) segundos.*").find(raw)?.let { m ->
-            val secs = m.groupValues[1]
-            return when (norm) {
-                AppLanguage.EN -> "Please wait $secs seconds before trying again."
-                AppLanguage.FR -> "Veuillez patienter $secs secondes avant de réessayer."
-                else -> raw
-            }
-        }
-        Regex("^Faltam (\\d+) dia\\(s\\).*").find(raw)?.let { m ->
-            val days = m.groupValues[1]
-            return when (norm) {
-                AppLanguage.EN -> "$days day(s) remaining before changing sensitive details."
-                AppLanguage.FR -> "Il reste $days jour(s) avant de pouvoir modifier les données sensibles."
-                else -> raw
-            }
-        }
-        if (raw.contains("PIN incorreto", ignoreCase = true)) {
-            return when (norm) {
-                AppLanguage.EN -> "Incorrect PIN. Check your digits and try again."
-                AppLanguage.FR -> "Code PIN incorrect. Vérifiez vos chiffres et réessayez."
-                else -> raw
-            }
-        }
-        if (raw.contains("Código de acesso", ignoreCase = true) && raw.contains("inválido", ignoreCase = true)) {
-            return when (norm) {
-                AppLanguage.EN -> "Invalid master code or phone number."
-                AppLanguage.FR -> "Code master ou numéro de téléphone invalide."
-                else -> raw
-            }
-        }
-        return raw
+        return DynamicTranslator.translate(raw = raw, norm = norm, dictionary = dictionary)
     }
 }
 

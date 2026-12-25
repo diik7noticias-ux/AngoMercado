@@ -183,11 +183,9 @@ fun SmartMediaView(
     }
 
     val isHttp = trimmed.startsWith("http://") || trimmed.startsWith("https://")
-    val localFile = remember(trimmed, isHttp, mediaDir, repository) {
+    val localFile = remember(trimmed, effectiveName, isHttp, mediaDir, repository) {
         if (isHttp) {
-            val safeDiskName = trimmed.substringBefore('?').substringAfterLast('/')
-                .replace(Regex("[^A-Za-z0-9._-]"), "_")
-                .ifBlank { "media_${trimmed.hashCode().toUInt()}" }
+            val safeDiskName = FilebinUploadHelper.buildCacheFilename(trimmed, effectiveName)
             File(mediaDir, safeDiskName)
         } else {
             repository?.resolveMediaFile(trimmed) ?: File(mediaDir, trimmed)

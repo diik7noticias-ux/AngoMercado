@@ -17,26 +17,23 @@ import androidx.core.content.FileProvider
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 sealed interface ChatAttachment {
     val url: String
     val sizeBytes: Long
+    val encryptionKey: String
 
     data class Audio(
         override val url: String,
         val durationSec: Int,
         val fileName: String,
         override val sizeBytes: Long,
+        override val encryptionKey: String = "",
     ) : ChatAttachment
 
     data class FileItem(
@@ -44,6 +41,7 @@ sealed interface ChatAttachment {
         val fileName: String,
         val mimeType: String,
         override val sizeBytes: Long,
+        override val encryptionKey: String = "",
     ) : ChatAttachment
 }
 
@@ -61,10 +59,13 @@ object ChatAttachmentCodec {
         durationSec: Int,
         sizeBytes: Long,
         fileName: String = "audio.m4a",
+        encryptionKey: String = "",
     ): String {
         val safeUrl = url.replace("|", "%7C").trim()
         val safeName = fileName.replace("|", "_").replace("]]", "").trim().take(60)
-        return "$AUDIO_PREFIX$safeUrl|${durationSec.coerceAtLeast(0)}|${sizeBytes.coerceAtLeast(0L)}|$safeName$SUFFIX"
+        val safeKey = encryptionKey.replace("|", "").replace("]]", "").trim()
+        val keySegment = if (safeKey.isNotBlank()) "|$safeKey" else ""
+        return "$AUDIO_PREFIX$safeUrl|${durationSec.coerceAtLeast(0)}|${sizeBytes.coerceAtLeast(0L)}|$safeName$keySegment$SUFFIX"
     }
 
     fun encodeFile(
@@ -72,11 +73,14 @@ object ChatAttachmentCodec {
         fileName: String,
         mimeType: String,
         sizeBytes: Long,
+        encryptionKey: String = "",
     ): String {
         val safeUrl = url.replace("|", "%7C").trim()
         val safeName = fileName.replace("|", "_").replace("]]", "").trim().take(80)
         val safeMime = mimeType.replace("|", "_").replace("]]", "").trim().ifBlank { "application/octet-stream" }
-        return "$FILE_PREFIX$safeUrl|$safeName|$safeMime|${sizeBytes.coerceAtLeast(0L)}$SUFFIX"
+        val safeKey = encryptionKey.replace("|", "").replace("]]", "").trim()
+        val keySegment = if (safeKey.isNotBlank()) "|$safeKey" else ""
+        return "$FILE_PREFIX$safeUrl|$safeName|$safeMime|${sizeBytes.coerceAtLeast(0L)}$keySegment$SUFFIX"
     }
 
     fun decode(rawText: String): ChatAttachment? {
@@ -90,7 +94,14 @@ object ChatAttachmentCodec {
                 val duration = parts[1].toIntOrNull() ?: 0
                 val size = parts[2].toLongOrNull() ?: 0L
                 val name = parts.getOrNull(3)?.ifBlank { "audio.m4a" } ?: "audio.m4a"
-                return ChatAttachment.Audio(url = url, durationSec = duration, fileName = name, sizeBytes = size)
+                val key = parts.getOrNull(4)?.trim().orEmpty()
+                return ChatAttachment.Audio(
+                    url = url,
+                    durationSec = duration,
+                    fileName = name,
+                    sizeBytes = size,
+                    encryptionKey = key,
+                )
             }
         } else if (trimmed.startsWith(FILE_PREFIX) && trimmed.endsWith(SUFFIX)) {
             val inner = trimmed.removePrefix(FILE_PREFIX).removeSuffix(SUFFIX)
@@ -101,7 +112,14 @@ object ChatAttachmentCodec {
                 val name = parts[1].ifBlank { "ficheiro" }
                 val mime = parts[2].ifBlank { "application/octet-stream" }
                 val size = parts[3].toLongOrNull() ?: 0L
-                return ChatAttachment.FileItem(url = url, fileName = name, mimeType = mime, sizeBytes = size)
+                val key = parts.getOrNull(4)?.trim().orEmpty()
+                return ChatAttachment.FileItem(
+                    url = url,
+                    fileName = name,
+                    mimeType = mime,
+                    sizeBytes = size,
+                    encryptionKey = key,
+                )
             }
         }
         return null
@@ -270,9 +288,9 @@ object PublishAttachmentCodec {
     }
 
     fun kindDisplayLabel(kind: String): String = when (kind.uppercase()) {
-        "VIDEO" -> "Vídeo"
-        "AUDIO" -> "Áudio"
-        else -> "Documento"
+        "VIDEO" -> com.example.i18n.AppI18n.get("Vídeo")
+        "AUDIO" -> com.example.i18n.AppI18n.get("Áudio")
+        else -> com.example.i18n.AppI18n.get("Documento")
     }
 
     fun cleanTitleIfAutoAttachment(
@@ -444,14 +462,16 @@ object ChatFileHelper {
 
     private val downloadExecutor = Executors.newCachedThreadPool()
 
-    private val downloadHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .cookieJar(SimpleCookieJar())
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
+    /**
+     * Encrypts a validated plaintext chat attachment into a temporary `.bin` file
+     * using a fresh random AES-256-GCM key. Returns `(encryptedFile, keyBase64)`.
+     */
+    fun encryptChatFileToTemp(context: Context, sourceFile: File): Result<Pair<File, String>> {
+        val dir = File(context.cacheDir, "chat_uploads").apply { if (!exists()) mkdirs() }
+        val keyBase64 = ChatMediaCrypto.generateKeyBase64()
+        val encryptedFile = File(dir, "kx_enc_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(6)}.bin")
+        return ChatMediaCrypto.encryptFile(sourceFile, encryptedFile, keyBase64)
+            .map { it to keyBase64 }
     }
 
     private fun postToMain(block: () -> Unit) {
@@ -520,19 +540,22 @@ object ChatFileHelper {
     }
 
     /**
-     * Faz download em background thread via OkHttpClient com JavaNetCookieJar (ACCEPT_ALL),
-     * redirecionamentos S3 e lógica de segunda tentativa automática para contornar o desafio Cloudflare (se text/html).
+     * Faz download em background reutilizando integralmente [FilebinUploadHelper.downloadFileWithRetry]
+     * (apenas HTTPS, CookieJar em memória, retry contra HTML intersticial, verificação de magic bytes
+     * e inspeção de .zip). Quando [encryptionKey] está presente, descarrega o blob cifrado,
+     * desencripta em AES-256-GCM validando a tag de autenticidade e só depois revalida e abre o ficheiro.
      */
     fun downloadAndOpenFile(
         context: Context,
         url: String,
         filename: String,
         mimeType: String,
+        encryptionKey: String = "",
         onStateChange: (downloading: Boolean, message: String?) -> Unit,
     ) {
         if (FilebinUploadHelper.isDangerousFile(filename, mimeType)) {
             postToMain {
-                onStateChange(false, "Download bloqueado por segurança (.exe, .apk, .bat não permitidos).")
+                onStateChange(false, com.example.i18n.AppI18n.get("Download bloqueado por segurança (.exe, .apk, .bat não permitidos)."))
             }
             return
         }
@@ -540,107 +563,114 @@ object ChatFileHelper {
         val appContext = context.applicationContext
         val downloadDir = appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
         if (downloadDir == null) {
-            postToMain { onStateChange(false, "Pasta de transferências indisponível.") }
+            postToMain { onStateChange(false, com.example.i18n.AppI18n.get("Pasta de transferências indisponível.")) }
             return
         }
         if (!downloadDir.exists()) downloadDir.mkdirs()
 
-        val safeName = FilebinUploadHelper.sanitizeUploadFilename(filename)
-        val localFile = File(downloadDir, safeName)
+        val displaySafeName = FilebinUploadHelper.sanitizeUploadFilename(filename)
+        val cacheName = FilebinUploadHelper.buildCacheFilename(url, filename)
+        val localFile = File(downloadDir, cacheName)
 
-        if (localFile.exists() && localFile.length() > 0L) {
+        if (localFile.exists() && localFile.length() > 0L &&
+            !FilebinUploadHelper.isHtmlInterstitialFile(localFile, displaySafeName)
+        ) {
+            val validationError = FilebinUploadHelper.validatePlaintextFile(localFile, displaySafeName, mimeType)
+            if (validationError != null) {
+                runCatching { localFile.delete() }
+                postToMain { onStateChange(false, validationError) }
+                return
+            }
             postToMain { openFileWithFileProvider(appContext, localFile, mimeType, onStateChange) }
             return
         }
 
-        postToMain { onStateChange(true, "A descarregar $safeName...") }
+        postToMain { onStateChange(true, com.example.i18n.AppI18n.format("A descarregar %s...", displaySafeName)) }
+
+        val cleanKey = encryptionKey.trim()
+        val isEncrypted = cleanKey.isNotBlank()
 
         downloadExecutor.execute {
-            val tempFile = File(downloadDir, "$safeName.${System.currentTimeMillis()}.part")
+            if (!isEncrypted) {
+                val res = FilebinUploadHelper.downloadFileWithRetry(
+                    url = url,
+                    destFile = localFile,
+                    expectedFileName = displaySafeName,
+                    expectedMimeType = mimeType,
+                )
+                res.onSuccess { savedFile ->
+                    postToMain {
+                        openFileWithFileProvider(appContext, savedFile, mimeType, onStateChange)
+                    }
+                }.onFailure { err ->
+                    postToMain {
+                        onStateChange(
+                            false,
+                            err.message?.let { com.example.i18n.AppI18n.translateDynamic(it) }
+                                ?: com.example.i18n.AppI18n.get("Link expirado ou bloqueado pelo servidor."),
+                        )
+                    }
+                }
+                return@execute
+            }
+
+            if (!ChatMediaCrypto.isValidKey(cleanKey)) {
+                postToMain {
+                    onStateChange(false, com.example.i18n.AppI18n.get("Não foi possível verificar a integridade do ficheiro."))
+                }
+                return@execute
+            }
+
+            val encTemp = File(downloadDir, "${cacheName}.${System.currentTimeMillis()}.enc.part")
+            val plainTemp = File(downloadDir, "${cacheName}.${System.currentTimeMillis()}.plain.part")
             try {
-                fun executeDownloadAttempt(): Boolean {
-                    val requestBuilder = Request.Builder()
-                        .url(url)
-                        .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-                        .addHeader("Accept", "application/octet-stream, */*")
-                    val request = if (FilebinUploadHelper.isTempShDownloadUrl(url)) {
-                        requestBuilder.post(ByteArray(0).toRequestBody(null)).build()
-                    } else {
-                        requestBuilder.get().build()
-                    }
-
-                    downloadHttpClient.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) return false
-                        val contentType = response.header("Content-Type").orEmpty().lowercase()
-                        if (contentType.contains("text/html")) {
-                            response.close()
-                            return false
-                        }
-
-                        val bodyStream = response.body?.byteStream() ?: return false
-                        bodyStream.use { input ->
-                            FileOutputStream(tempFile).use { output ->
-                                val buffer = ByteArray(8 * 1024)
-                                var bytesRead: Int
-                                while (input.read(buffer).also { bytesRead = it } != -1) {
-                                    output.write(buffer, 0, bytesRead)
-                                }
-                                output.flush()
-                            }
-                        }
-                        return true
-                    }
+                val dlRes = FilebinUploadHelper.downloadFileWithRetry(
+                    url = url,
+                    destFile = encTemp,
+                    expectedFileName = "data.bin",
+                    expectedMimeType = "application/octet-stream",
+                    skipContentInspection = true,
+                )
+                if (dlRes.isFailure) {
+                    val msg = dlRes.exceptionOrNull()?.message
+                        ?.let { com.example.i18n.AppI18n.translateDynamic(it) }
+                        ?: com.example.i18n.AppI18n.get("Link expirado ou bloqueado pelo servidor.")
+                    postToMain { onStateChange(false, msg) }
+                    return@execute
                 }
 
-                var success = executeDownloadAttempt()
-                if (!success && (!tempFile.exists() || tempFile.length() == 0L)) {
-                    success = executeDownloadAttempt()
-                }
-
-                if (!success || !tempFile.exists() || tempFile.length() <= 0L ||
-                    isCloudflareHtmlInterstitial(tempFile)
-                ) {
-                    runCatching { tempFile.delete() }
+                val decRes = ChatMediaCrypto.decryptFile(encTemp, plainTemp, cleanKey)
+                runCatching { encTemp.delete() }
+                if (decRes.isFailure) {
+                    runCatching { plainTemp.delete() }
                     postToMain {
-                        onStateChange(false, "Link expirado ou bloqueado pelo servidor.")
+                        onStateChange(false, com.example.i18n.AppI18n.get("Não foi possível verificar a integridade do ficheiro."))
                     }
                     return@execute
                 }
 
-                if (FilebinUploadHelper.containsDangerousZipContent(tempFile, safeName)) {
-                    runCatching { tempFile.delete() }
-                    postToMain {
-                        onStateChange(false, "Ficheiro .zip bloqueado por conter executáveis proibidos.")
-                    }
+                val validationError = FilebinUploadHelper.validatePlaintextFile(plainTemp, displaySafeName, mimeType)
+                if (validationError != null) {
+                    runCatching { plainTemp.delete() }
+                    postToMain { onStateChange(false, validationError) }
                     return@execute
                 }
 
-                if (localFile.exists()) {
-                    runCatching { localFile.delete() }
+                if (localFile.exists()) runCatching { localFile.delete() }
+                if (!plainTemp.renameTo(localFile)) {
+                    plainTemp.copyTo(localFile, overwrite = true)
+                    plainTemp.delete()
                 }
-                val savedFile = if (tempFile.renameTo(localFile)) localFile else tempFile
                 postToMain {
-                    openFileWithFileProvider(appContext, savedFile, mimeType, onStateChange)
+                    openFileWithFileProvider(appContext, localFile, mimeType, onStateChange)
                 }
-            } catch (e: Exception) {
-                runCatching { tempFile.delete() }
+            } catch (_: Exception) {
+                runCatching { encTemp.delete() }
+                runCatching { plainTemp.delete() }
                 postToMain {
-                    onStateChange(false, "Link expirado ou bloqueado pelo servidor.")
+                    onStateChange(false, com.example.i18n.AppI18n.get("Link expirado ou bloqueado pelo servidor."))
                 }
             }
-        }
-    }
-
-    private fun isCloudflareHtmlInterstitial(file: File): Boolean {
-        if (!file.exists() || !file.isFile || file.length() <= 0L) return false
-        return try {
-            val sample = ByteArray(512)
-            val read = FileInputStream(file).use { it.read(sample) }
-            if (read <= 0) return false
-            val head = String(sample, 0, read, Charsets.UTF_8).trimStart().lowercase()
-            head.startsWith("<!DOCTYPE html") || head.startsWith("<!doctype html") || head.startsWith("<html")
-        } catch (_: Exception) {
-            false
         }
     }
 
@@ -663,11 +693,23 @@ object ChatFileHelper {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(viewIntent)
-            onStateChange(false, "Ficheiro aberto.")
+            onStateChange(false, com.example.i18n.AppI18n.get("Ficheiro aberto."))
         } catch (_: ActivityNotFoundException) {
-            onStateChange(false, "Ficheiro guardado, mas não há app instalada para abrir (${file.extension.uppercase()}).")
+            onStateChange(
+                false,
+                com.example.i18n.AppI18n.format(
+                    "Ficheiro guardado, mas não há app instalada para abrir (%s).",
+                    file.extension.uppercase(),
+                ),
+            )
         } catch (e: Exception) {
-            onStateChange(false, "Erro ao abrir ficheiro: ${e.message ?: "falha"}")
+            onStateChange(
+                false,
+                com.example.i18n.AppI18n.format(
+                    "Erro ao abrir ficheiro: %s",
+                    e.message ?: com.example.i18n.AppI18n.get("falha"),
+                ),
+            )
         }
     }
 

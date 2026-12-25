@@ -22,6 +22,7 @@ import android.os.Build
 import android.os.ParcelUuid
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.example.i18n.AppI18n
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
@@ -65,7 +66,7 @@ class NetworkMonitor(context: Context) {
     val isBluetoothP2pActive: StateFlow<Boolean> = _isBluetoothP2pActive.asStateFlow()
 
     private val _p2pStatusMessage = MutableStateFlow(
-        if (_isOnline.value) "Ligado à internet" else "Modo Bluetooth P2P preparado",
+        if (_isOnline.value) AppI18n.get("Ligado à internet") else AppI18n.get("Modo Bluetooth P2P preparado"),
     )
     val p2pStatusMessage: StateFlow<String> = _p2pStatusMessage.asStateFlow()
 
@@ -278,20 +279,20 @@ class NetworkMonitor(context: Context) {
 
         val adapter = bluetoothAdapter
         if (adapter == null) {
-            _p2pStatusMessage.value = "Modo Offline P2P ativo (Bluetooth indisponível neste aparelho)"
+            _p2pStatusMessage.value = AppI18n.get("Modo Offline P2P ativo (Bluetooth indisponível neste aparelho)")
             return
         }
         if (!hasBluetoothPermissions()) {
-            _p2pStatusMessage.value = "Modo Bluetooth P2P em espera (ative a permissão Bluetooth)"
+            _p2pStatusMessage.value = AppI18n.get("Modo Bluetooth P2P em espera (ative a permissão Bluetooth)")
             return
         }
         val adapterEnabled = runCatching { adapter.isEnabled }.getOrDefault(false)
         if (!adapterEnabled) {
-            _p2pStatusMessage.value = "Modo Bluetooth P2P em espera (ative o Bluetooth do dispositivo)"
+            _p2pStatusMessage.value = AppI18n.get("Modo Bluetooth P2P em espera (ative o Bluetooth do dispositivo)")
             return
         }
 
-        _p2pStatusMessage.value = "Modo Bluetooth P2P ativo (Offline)"
+        _p2pStatusMessage.value = AppI18n.get("Modo Bluetooth P2P ativo (Offline)")
 
         if (!advertiseRunning) {
             runCatching {
@@ -353,7 +354,7 @@ class NetworkMonitor(context: Context) {
             _nearbyPeersDetected.value = 0
         }
         _isBluetoothP2pActive.value = false
-        _p2pStatusMessage.value = "Ligado à internet"
+        _p2pStatusMessage.value = AppI18n.get("Ligado à internet")
     }
 
     private fun hasBluetoothPermissions(): Boolean {

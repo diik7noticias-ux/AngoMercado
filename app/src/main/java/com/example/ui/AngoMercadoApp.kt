@@ -912,6 +912,8 @@ fun AngoMercadoApp(
                                     }
                                     comunidadeViewModel.deleteChatConversation(convId)
                                 },
+                                onRetryMessage = comunidadeViewModel::retryChatMessage,
+                                isOnline = isOnline,
                                 connections = connections,
                                 onStartDirectChat = { conn ->
                                     comunidadeViewModel.openDirectTextChatWithConnection(
@@ -1722,7 +1724,9 @@ fun AngoMercadoApp(
                             res.onSuccess {
                                 snackbarHostState.showSnackbar(AppI18n.get("Publicação atualizada!"))
                             }.onFailure { err ->
-                                snackbarHostState.showSnackbar(err.message ?: AppI18n.get("Erro ao atualizar publicação."))
+                                snackbarHostState.showSnackbar(
+                                    err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao atualizar publicação."),
+                                )
                             }
                         }
                     }
@@ -1745,7 +1749,9 @@ fun AngoMercadoApp(
                             res.onSuccess {
                                 snackbarHostState.showSnackbar(AppI18n.get("Publicação atualizada!"))
                             }.onFailure { err ->
-                                snackbarHostState.showSnackbar(err.message ?: AppI18n.get("Erro ao atualizar publicação."))
+                                snackbarHostState.showSnackbar(
+                                    err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao atualizar publicação."),
+                                )
                             }
                         }
                     }

@@ -73,6 +73,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.ThemeModePreference
 import com.example.i18n.tr
+import com.example.i18n.trFormat
 import com.example.ui.theme.KonexaoThemeCatalog
 import com.example.ui.theme.KonexaoThemeVisualSpec
 import com.example.ui.theme.resolveKonexaoThemeSpec
@@ -154,6 +155,7 @@ fun KonexaoThemePickerDialog(
                                 animationSpec = spring(dampingRatio = 0.85f, stiffness = 1400f),
                                 label = "swatch_scale_${spec.id}",
                             )
+                            val swatchContentDesc = trFormat("Tema %s", tr(spec.title))
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
@@ -164,7 +166,7 @@ fun KonexaoThemePickerDialog(
                                     }
                                     .clip(CircleShape)
                                     .clickable { selectedThemeId = spec.id }
-                                    .semantics { contentDescription = "Tema ${spec.title}" }
+                                    .semantics { contentDescription = swatchContentDesc }
                                     .testTag("theme_swatch_${spec.id}"),
                                 contentAlignment = Alignment.Center,
                             ) {

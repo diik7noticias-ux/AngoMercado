@@ -65,13 +65,13 @@ internal val translationsSystemAndErrors: Map<String, Pair<String, String>> = ma
             "Vous ne pouvez commenter qu'une seule fois sur cette annonce. Touchez « Répondre » sur un commentaire pour répondre."
         ),
     "Supabase não configurado neste dispositivo." to (
-        "Supabase not configured on this device." to
-            "Supabase n'est pas configuré sur cet appareil."
+        "Online service is temporarily unavailable on this device." to
+            "Le service en ligne est temporairement indisponible sur cet appareil."
         ),
-    "Supabase não configurado." to ("Supabase not configured." to "Supabase non configuré."),
+    "Supabase não configurado." to ("Online service unavailable." to "Service en ligne indisponible."),
     "Tradução indisponível sem ligação ao Supabase." to (
-        "Translation unavailable without Supabase connection." to
-            "Traduction indisponible sans connexion à Supabase."
+        "Translation unavailable without an online connection." to
+            "Traduction indisponible sans connexion en ligne."
         ),
     "Autenticação necessária para apagar documentos." to (
         "Authentication required to delete documents." to

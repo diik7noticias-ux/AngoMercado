@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.data.AppContainer
+import com.example.i18n.AppI18n
 
 class SyncWalletWorker(
     context: Context,
@@ -73,12 +74,14 @@ class SyncWalletWorker(
                             )
                         }
                         container.database.walletTransactionDao().updateSyncStatus(tx.id, "FAILED")
-                        val reason = outcome.error.ifBlank { "Transferência recusada pelo servidor." }
+                        val reason = outcome.error
+                            .ifBlank { AppI18n.get("Transferência recusada pelo servidor.") }
+                            .let { AppI18n.translateDynamic(it) }
                         container.database.appNotificationDao().insertNotification(
                             com.example.data.AppNotificationEntity(
                                 id = "notif_${tx.id.takeLast(8)}",
-                                title = "Transferência não concluída",
-                                message = "$reason O valor de $amountDt DT foi reposto na sua carteira.",
+                                title = AppI18n.get("Transferência não concluída"),
+                                message = AppI18n.format("%s O valor de %d DT foi reposto na sua carteira.", reason, amountDt),
                                 category = "PAYMENT",
                                 isRead = false,
                                 createdAt = System.currentTimeMillis(),

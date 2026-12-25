@@ -60,6 +60,11 @@ import androidx.compose.material.icons.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.rounded.Wifi
@@ -423,7 +428,11 @@ fun KonexaoTopBar(
                         },
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.Send,
+                            imageVector = if (unreadChatsCount > 0) {
+                                Icons.Filled.ChatBubble
+                            } else {
+                                Icons.Outlined.ChatBubbleOutline
+                            },
                             contentDescription = tr("Conversas"),
                             tint = if (unreadChatsCount > 0) {
                                 MaterialTheme.colorScheme.primary
@@ -458,9 +467,9 @@ fun KonexaoTopBar(
                     ) {
                         Icon(
                             imageVector = if (unreadNotificationsCount > 0) {
-                                Icons.Filled.CircleNotifications
+                                Icons.Filled.Notifications
                             } else {
-                                Icons.Outlined.CircleNotifications
+                                Icons.Outlined.Notifications
                             },
                             contentDescription = tr("Notificações"),
                             tint = if (unreadNotificationsCount > 0) {
@@ -492,8 +501,8 @@ fun KonexaoTopBar(
                     Icon(
                         imageVector = when {
                             isSearchOpen -> Icons.Outlined.Close
-                            hasActiveFilter -> Icons.Filled.ManageSearch
-                            else -> Icons.Outlined.ManageSearch
+                            hasActiveFilter -> Icons.Filled.Search
+                            else -> Icons.Outlined.Search
                         },
                         contentDescription = if (isSearchOpen) tr("Fechar pesquisa") else tr("Pesquisar"),
                         tint = if (isSearchOpen || hasActiveFilter) {
@@ -1573,7 +1582,7 @@ fun KonexaoFullscreenSearchOverlay(
                                                         .data(avatarFile)
                                                         .crossfade(true)
                                                         .build(),
-                                                    contentDescription = "Foto de ${person.name}",
+                                                    contentDescription = trFormat("Foto de %s", person.name),
                                                     contentScale = ContentScale.Crop,
                                                     alignment = Alignment.TopCenter,
                                                     modifier = Modifier.fillMaxSize(),

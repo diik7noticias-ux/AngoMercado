@@ -164,7 +164,7 @@ fun BirthDateSelectorRow(
                     readOnly = true,
                     enabled = enabled,
                     label = { Text(tr("Dia")) },
-                    placeholder = { Text("DD") },
+                    placeholder = { Text(tr("DD")) },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     trailingIcon = {

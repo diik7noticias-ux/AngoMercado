@@ -26,6 +26,7 @@ import com.example.data.AppNotificationEntity
 import com.example.data.PaymentReceiptEntity
 import com.example.data.ReceiptStatus
 import com.example.data.SellerPlanType
+import com.example.i18n.AppI18n
 import com.example.worker.MessageReplyReceiver
 import java.io.File
 
@@ -80,10 +81,10 @@ object LocalNotificationHelper {
             if (manager.getNotificationChannel(MESSAGES_CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     MESSAGES_CHANNEL_ID,
-                    MESSAGES_CHANNEL_NAME,
+                    AppI18n.get(MESSAGES_CHANNEL_NAME),
                     NotificationManager.IMPORTANCE_HIGH,
                 ).apply {
-                    description = MESSAGES_CHANNEL_DESC
+                    description = AppI18n.get(MESSAGES_CHANNEL_DESC)
                     enableVibration(true)
                     enableLights(true)
                     lightColor = BRAND_COLOR
@@ -93,10 +94,10 @@ object LocalNotificationHelper {
             if (manager.getNotificationChannel(PAYMENT_CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     PAYMENT_CHANNEL_ID,
-                    PAYMENT_CHANNEL_NAME,
+                    AppI18n.get(PAYMENT_CHANNEL_NAME),
                     NotificationManager.IMPORTANCE_HIGH,
                 ).apply {
-                    description = PAYMENT_CHANNEL_DESC
+                    description = AppI18n.get(PAYMENT_CHANNEL_DESC)
                     enableVibration(true)
                 }
                 manager.createNotificationChannel(channel)
@@ -104,10 +105,10 @@ object LocalNotificationHelper {
             if (manager.getNotificationChannel(CONNECTION_CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     CONNECTION_CHANNEL_ID,
-                    CONNECTION_CHANNEL_NAME,
+                    AppI18n.get(CONNECTION_CHANNEL_NAME),
                     NotificationManager.IMPORTANCE_HIGH,
                 ).apply {
-                    description = "Alertas quando um pedido de conexão é aceite ou recebido."
+                    description = AppI18n.get("Alertas quando um pedido de conexão é aceite ou recebido.")
                     enableVibration(true)
                 }
                 manager.createNotificationChannel(channel)
@@ -115,10 +116,10 @@ object LocalNotificationHelper {
             if (manager.getNotificationChannel(SOCIAL_UPDATES_CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     SOCIAL_UPDATES_CHANNEL_ID,
-                    SOCIAL_UPDATES_CHANNEL_NAME,
+                    AppI18n.get(SOCIAL_UPDATES_CHANNEL_NAME),
                     NotificationManager.IMPORTANCE_HIGH,
                 ).apply {
-                    description = SOCIAL_UPDATES_CHANNEL_DESC
+                    description = AppI18n.get(SOCIAL_UPDATES_CHANNEL_DESC)
                     enableVibration(true)
                 }
                 manager.createNotificationChannel(channel)
@@ -191,9 +192,11 @@ object LocalNotificationHelper {
         if (!hasNotificationPermission(context)) return
         ensureChannel(context)
 
-        val cleanSender = senderName.trim().ifBlank { "Contacto Konexão" }
+        val cleanSender = senderName.trim().let {
+            if (it.isBlank() || it == "Contacto Konexão") AppI18n.get("Contacto Konexão") else it
+        }
         val cleanPreview = ChatAttachmentCodec.friendlyPreviewText(messageText)
-            .ifBlank { "Nova mensagem" }
+            .ifBlank { AppI18n.get("Nova mensagem") }
         val notifId = chatNotificationId(conversationId)
 
         val avatarBitmap = createCircularAvatarBitmap(senderAvatarFile)
@@ -203,12 +206,12 @@ object LocalNotificationHelper {
         }
         val senderPerson = senderPersonBuilder.build()
 
-        val mePerson = Person.Builder().setName("Você").build()
+        val mePerson = Person.Builder().setName(AppI18n.get("Você")).build()
         val messagingStyle = NotificationCompat.MessagingStyle(mePerson)
             .setGroupConversation(false)
             .addMessage(cleanPreview, timestampMs, senderPerson)
         if (contextTitle.isNotBlank() && !contextTitle.equals("Konexão Direta", ignoreCase = true)) {
-            messagingStyle.setConversationTitle("$cleanSender • $contextTitle")
+            messagingStyle.setConversationTitle("$cleanSender • ${AppI18n.translateDynamic(contextTitle)}")
         }
 
         val openPendingIntent = buildLaunchIntent(
@@ -219,7 +222,7 @@ object LocalNotificationHelper {
         )
 
         val remoteInput = RemoteInput.Builder(KEY_REPLY_TEXT)
-            .setLabel("Escrever resposta...")
+            .setLabel(AppI18n.get("Escrever resposta..."))
             .build()
 
         val replyIntent = Intent(context, MessageReplyReceiver::class.java).apply {
@@ -241,7 +244,7 @@ object LocalNotificationHelper {
 
         val replyAction = NotificationCompat.Action.Builder(
             R.drawable.ic_notification_receipt,
-            "Responder",
+            AppI18n.get("Responder"),
             replyPendingIntent,
         )
             .addRemoteInput(remoteInput)
@@ -251,7 +254,7 @@ object LocalNotificationHelper {
 
         val readAction = NotificationCompat.Action.Builder(
             R.drawable.ic_notification_receipt,
-            "Ler mensagem",
+            AppI18n.get("Ler mensagem"),
             openPendingIntent,
         )
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
@@ -276,9 +279,9 @@ object LocalNotificationHelper {
         val summaryNotification = NotificationCompat.Builder(context, MESSAGES_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_receipt)
             .setColor(BRAND_COLOR)
-            .setContentTitle("Konexão • Mensagens")
-            .setContentText("Novas mensagens recebidas")
-            .setStyle(NotificationCompat.InboxStyle().setSummaryText("Mensagens"))
+            .setContentTitle(AppI18n.get("Konexão • Mensagens"))
+            .setContentText(AppI18n.get("Novas mensagens recebidas"))
+            .setStyle(NotificationCompat.InboxStyle().setSummaryText(AppI18n.get("Mensagens")))
             .setGroup(GROUP_MESSAGES)
             .setGroupSummary(true)
             .setAutoCancel(true)
@@ -321,15 +324,15 @@ object LocalNotificationHelper {
         )
 
         val statusBody = if (success) {
-            "Resposta enviada para $senderName: $replyText"
+            AppI18n.format("Resposta enviada para %s: %s", senderName, replyText)
         } else {
-            "Não foi possível enviar a resposta para $senderName. Toque para abrir a conversa."
+            AppI18n.format("Não foi possível enviar a resposta para %s. Toque para abrir a conversa.", senderName)
         }
 
         val notification = NotificationCompat.Builder(context, MESSAGES_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_receipt)
             .setColor(BRAND_COLOR)
-            .setContentTitle(if (success) "Resposta enviada" else "Falha ao responder")
+            .setContentTitle(AppI18n.get(if (success) "Resposta enviada" else "Falha ao responder"))
             .setContentText(statusBody)
             .setStyle(NotificationCompat.BigTextStyle().bigText(statusBody))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -359,23 +362,31 @@ object LocalNotificationHelper {
         val (title, body) = when (receipt.status) {
             ReceiptStatus.APPROVED -> {
                 if (receipt.planType == SellerPlanType.WALLET_TOPUP) {
-                    "✅ Carregamento Confirmado" to
-                        "Foram confirmados ${FormatUtils.formatDt(receipt.amountKz)} na sua Carteira Konexão (Op. ${receipt.transactionRef})."
+                    "✅ ${AppI18n.get("Carregamento Confirmado")}" to AppI18n.format(
+                        "Foram confirmados %s na sua Carteira Konexão (Op. %s).",
+                        FormatUtils.formatDt(receipt.amountKz),
+                        receipt.transactionRef,
+                    )
                 } else {
-                    val planLabel = when (receipt.planType) {
-                        SellerPlanType.MONTHLY -> "Plano Mensal (30 dias)"
-                        SellerPlanType.DAILY -> "Plano Diário (24 horas)"
-                        else -> "Plano Semanal (7 dias)"
-                    }
-                    "✅ Pagamento Confirmado" to
-                        "O seu $planLabel (Op. ${receipt.transactionRef}) foi confirmado e ativado!"
+                    val planLabel = AppI18n.get(
+                        when (receipt.planType) {
+                            SellerPlanType.MONTHLY -> "Plano Mensal (30 dias)"
+                            SellerPlanType.DAILY -> "Plano Diário (24 horas)"
+                            else -> "Plano Semanal (7 dias)"
+                        },
+                    )
+                    "✅ ${AppI18n.get("Pagamento Confirmado")}" to AppI18n.format(
+                        "O seu %s (Op. %s) foi confirmado e ativado!",
+                        planLabel,
+                        receipt.transactionRef,
+                    )
                 }
             }
             ReceiptStatus.REJECTED -> {
                 val reason = receipt.rejectionReason.trim().ifBlank {
-                    "Não foi possível confirmar o valor transferido."
-                }
-                "❌ Comprovativo Rejeitado" to
+                    AppI18n.get("Não foi possível confirmar o valor transferido.")
+                }.let { AppI18n.translateDynamic(it) }
+                "❌ ${AppI18n.get("Comprovativo Rejeitado")}" to
                     "Op. ${receipt.transactionRef}: $reason"
             }
             else -> return
@@ -410,11 +421,11 @@ object LocalNotificationHelper {
         if (!hasNotificationPermission(context)) return
         ensureChannel(context)
 
-        val title = "🤝 Conexão aceite!"
+        val title = "🤝 ${AppI18n.get("Conexão aceite!")}"
         val body = if (isAgent) {
-            "$peerName aceitou o teu pedido de conexão."
+            AppI18n.format("%s aceitou o teu pedido de conexão.", peerName)
         } else {
-            "$peerName aceitou o teu pedido de conexão. Já podes enviar mensagem!"
+            AppI18n.format("%s aceitou o teu pedido de conexão. Já podes enviar mensagem!", peerName)
         }
 
         val pendingIntent = buildLaunchIntent(
@@ -440,9 +451,9 @@ object LocalNotificationHelper {
         val summary = NotificationCompat.Builder(context, SOCIAL_UPDATES_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_receipt)
             .setColor(BRAND_COLOR)
-            .setContentTitle("Konexão • Notificações")
-            .setContentText("Novas atividades na sua conta")
-            .setStyle(NotificationCompat.InboxStyle().setSummaryText("Notificações"))
+            .setContentTitle(AppI18n.get("Konexão • Notificações"))
+            .setContentText(AppI18n.get("Novas atividades na sua conta"))
+            .setStyle(NotificationCompat.InboxStyle().setSummaryText(AppI18n.get("Notificações")))
             .setGroup(GROUP_GENERAL)
             .setGroupSummary(true)
             .setAutoCancel(true)
@@ -479,12 +490,15 @@ object LocalNotificationHelper {
             suggestedTitle = notif.suggestedTitle,
         )
 
+        val translatedTitle = AppI18n.translateDynamic(notif.title)
+        val translatedMsg = AppI18n.translateDynamic(notif.message)
+
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification_receipt)
             .setColor(BRAND_COLOR)
-            .setContentTitle(notif.title)
-            .setContentText(notif.message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(notif.message))
+            .setContentTitle(translatedTitle)
+            .setContentText(translatedMsg)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(translatedMsg))
             .setGroup(GROUP_GENERAL)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
@@ -495,9 +509,9 @@ object LocalNotificationHelper {
         val summary = NotificationCompat.Builder(context, SOCIAL_UPDATES_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_receipt)
             .setColor(BRAND_COLOR)
-            .setContentTitle("Konexão • Notificações")
-            .setContentText("Novas atividades na sua conta")
-            .setStyle(NotificationCompat.InboxStyle().setSummaryText("Notificações"))
+            .setContentTitle(AppI18n.get("Konexão • Notificações"))
+            .setContentText(AppI18n.get("Novas atividades na sua conta"))
+            .setStyle(NotificationCompat.InboxStyle().setSummaryText(AppI18n.get("Notificações")))
             .setGroup(GROUP_GENERAL)
             .setGroupSummary(true)
             .setAutoCancel(true)

@@ -12,6 +12,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
+import com.example.i18n.AppI18n
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -30,6 +31,7 @@ class LocalMediaStorage(private val context: Context) {
 
     companion object {
         const val MAX_VIDEO_DURATION_MS = 30_000L
+        const val MAX_PUBLICATION_FILES = 4
     }
 
     val mediaDir: File
@@ -80,11 +82,11 @@ class LocalMediaStorage(private val context: Context) {
             val savedNames = mutableListOf<String>()
             var totalBytes = 0L
 
-            uris.take(5).forEachIndexed { index, uri ->
+            uris.take(MAX_PUBLICATION_FILES).forEachIndexed { index, uri ->
                 val filename = "img_${productId}_${index}.jpg"
                 val destFile = File(mediaDir, filename)
                 val bitmap = decodeScaledBitmap(uri, maxDim = 1080)
-                    ?: throw IllegalStateException("Não foi possível ler uma das fotos selecionadas.")
+                    ?: throw IllegalStateException(AppI18n.get("Não foi possível ler uma das fotos selecionadas."))
                 try {
                     FileOutputStream(destFile).use { out ->
                         bitmap.compress(Bitmap.CompressFormat.JPEG, 75, out)
@@ -97,7 +99,7 @@ class LocalMediaStorage(private val context: Context) {
             }
 
             if (savedNames.isEmpty()) {
-                throw IllegalArgumentException("Selecione pelo menos 1 foto.")
+                throw IllegalArgumentException(AppI18n.get("Selecione pelo menos 1 foto."))
             }
 
             SavedMediaBundle(
@@ -126,7 +128,7 @@ class LocalMediaStorage(private val context: Context) {
         val filename = "${prefix}_${System.currentTimeMillis()}.jpg"
         val destFile = File(mediaDir, filename)
         val bitmap = decodeScaledBitmap(uri, maxDim = 1080)
-            ?: throw IllegalStateException("Não foi possível ler a imagem selecionada.")
+            ?: throw IllegalStateException(AppI18n.get("Não foi possível ler a imagem selecionada."))
         try {
             FileOutputStream(destFile).use { out ->
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 75, out)
@@ -143,7 +145,7 @@ class LocalMediaStorage(private val context: Context) {
             val videoFile = File(mediaDir, videoFilename)
 
             val inputStream = context.contentResolver.openInputStream(uri)
-                ?: throw IllegalStateException("Não foi possível abrir o vídeo selecionado.")
+                ?: throw IllegalStateException(AppI18n.get("Não foi possível abrir o vídeo selecionado."))
 
             inputStream.use { input ->
                 FileOutputStream(videoFile).use { output ->

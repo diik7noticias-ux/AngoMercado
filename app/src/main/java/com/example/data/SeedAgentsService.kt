@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.util.Log
+import com.example.i18n.AppI18n
 import com.example.util.CopyWritingPsychologyHelper
 import com.example.util.RetentionFormula
 import kotlinx.coroutines.Dispatchers
@@ -719,20 +720,22 @@ class SeedAgentsService(
                 Log.w("SeedAgentsService", "Falha ao testar modelos na Edge Function: ${err.message}")
             }
             edgeAttempt.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
-            val errReason = edgeAttempt.exceptionOrNull()?.message?.take(80) ?: "sem resposta"
+            val errReason = edgeAttempt.exceptionOrNull()?.message?.take(80) ?: AppI18n.get("sem resposta")
+            val edgeUnavail = AppI18n.format("Edge Function indisponível (%s).", errReason)
             return@withContext listOf(
-                AiModelTestResult("gemini", "Gemini (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason)."),
-                AiModelTestResult("mistral", "Mistral (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason)."),
-                AiModelTestResult("groq", "Groq Llama 3.3 (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason)."),
-                AiModelTestResult("openrouter", "OpenRouter Gateway (Supabase Edge)", false, 0L, "Edge Function indisponível ($errReason)."),
+                AiModelTestResult("gemini", "Gemini (Supabase Edge)", false, 0L, edgeUnavail),
+                AiModelTestResult("mistral", "Mistral (Supabase Edge)", false, 0L, edgeUnavail),
+                AiModelTestResult("groq", "Groq Llama 3.3 (Supabase Edge)", false, 0L, edgeUnavail),
+                AiModelTestResult("openrouter", "OpenRouter Gateway (Supabase Edge)", false, 0L, edgeUnavail),
             )
         }
 
+        val notConfiguredMsg = AppI18n.get("Supabase não configurado.")
         listOf(
-            AiModelTestResult("gemini", "Gemini (Supabase Edge)", false, 0L, "Supabase não configurado."),
-            AiModelTestResult("mistral", "Mistral (Supabase Edge)", false, 0L, "Supabase não configurado."),
-            AiModelTestResult("groq", "Groq Llama 3.3 (Supabase Edge)", false, 0L, "Supabase não configurado."),
-            AiModelTestResult("openrouter", "OpenRouter Gateway (Supabase Edge)", false, 0L, "Supabase não configurado."),
+            AiModelTestResult("gemini", "Gemini (Supabase Edge)", false, 0L, notConfiguredMsg),
+            AiModelTestResult("mistral", "Mistral (Supabase Edge)", false, 0L, notConfiguredMsg),
+            AiModelTestResult("groq", "Groq Llama 3.3 (Supabase Edge)", false, 0L, notConfiguredMsg),
+            AiModelTestResult("openrouter", "OpenRouter Gateway (Supabase Edge)", false, 0L, notConfiguredMsg),
         )
     }
 
@@ -786,7 +789,10 @@ class SeedAgentsService(
             val realArticles = RealNewsFetcher.fetchNewsForAgent(agent.id, cleanTopic)
             val article = realArticles.firstOrNull()
                 ?: throw IllegalStateException(
-                    "Sem notícias reais verificadas no RSS para ${agent.fullName} neste momento. Nenhuma publicação inventada foi criada.",
+                    AppI18n.format(
+                        "Sem notícias reais verificadas no RSS para %s neste momento. Nenhuma publicação inventada foi criada.",
+                        agent.fullName,
+                    ),
                 )
             val (newsTitle, newsBody) = CopyWritingPsychologyHelper.formatNewsWithFormulaAndSource(
                 article = article,

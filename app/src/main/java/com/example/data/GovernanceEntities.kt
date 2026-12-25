@@ -7,6 +7,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import com.example.i18n.AppI18n
 import kotlinx.coroutines.flow.Flow
 
 object ReceiptStatus {
@@ -116,11 +117,11 @@ object AdminRoles {
     const val CUSTOM = "CUSTOM"
 
     fun label(role: String): String = when (role) {
-        SUPER_ADMIN -> "Administrador Principal"
-        FINANCE -> "Gestor Financeiro"
-        VERIFIER -> "Verificador de BI"
-        MODERATOR -> "Moderador de Vitrine"
-        else -> "Função Personalizada"
+        SUPER_ADMIN -> AppI18n.get("Administrador Principal")
+        FINANCE -> AppI18n.get("Gestor Financeiro")
+        VERIFIER -> AppI18n.get("Verificador de BI")
+        MODERATOR -> AppI18n.get("Moderador de Vitrine")
+        else -> AppI18n.get("Função Personalizada")
     }
 }
 
@@ -156,13 +157,13 @@ data class AdminMemberEntity(
 
     fun permissionsSummary(): String {
         val perms = buildList {
-            if (canReviewPayments) add("Pagamentos")
-            if (canReviewBi) add("BI/Selfie")
-            if (canModerateProducts) add("Moderação")
-            if (canManagePaymentInfo) add("IBAN/Express")
-            if (canManageAdmins) add("Gerir Equipa")
+            if (canReviewPayments) add(AppI18n.get("Pagamentos"))
+            if (canReviewBi) add(AppI18n.get("BI/Selfie"))
+            if (canModerateProducts) add(AppI18n.get("Moderação"))
+            if (canManagePaymentInfo) add(AppI18n.get("IBAN/Express"))
+            if (canManageAdmins) add(AppI18n.get("Gerir Equipa"))
         }
-        return if (perms.isEmpty()) "Apenas leitura (Resumo)" else perms.joinToString(" • ")
+        return if (perms.isEmpty()) AppI18n.get("Apenas leitura (Resumo)") else perms.joinToString(" • ")
     }
 }
 

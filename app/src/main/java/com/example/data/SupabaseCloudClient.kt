@@ -2,6 +2,7 @@ package com.example.data
 
 import android.util.Log
 import com.example.BuildConfig
+import com.example.i18n.AppI18n
 import com.example.util.RateLimitHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -281,8 +282,8 @@ class SupabaseCloudClient(
     }
 
     val configurationWarning: String? = when {
-        !validHttpBaseUrl -> "SUPABASE_URL ausente ou inválida — Modo Offline ativado."
-        !validAnonKey -> "SUPABASE_ANON_KEY ausente ou inválida — Modo Offline ativado."
+        !validHttpBaseUrl -> AppI18n.get("SUPABASE_URL ausente ou inválida — Modo Offline ativado.")
+        !validAnonKey -> AppI18n.get("SUPABASE_ANON_KEY ausente ou inválida — Modo Offline ativado.")
         else -> null
     }
 
@@ -451,7 +452,7 @@ class SupabaseCloudClient(
             val now = System.currentTimeMillis()
             if (now - lastSslAlertEpochMs >= 4_000L) {
                 lastSslAlertEpochMs = now
-                _sslErrorEvents.tryEmit(SSL_PINNING_ERROR_MESSAGE)
+                _sslErrorEvents.tryEmit(AppI18n.get(SSL_PINNING_ERROR_MESSAGE))
             }
         }
 
@@ -493,8 +494,8 @@ class SupabaseCloudClient(
         file: File,
         mimeType: String = "image/jpeg",
     ): Result<String> = withContext(Dispatchers.IO) {
-        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
-        if (!file.exists()) return@withContext Result.failure(IllegalStateException("Ficheiro inexistente: ${file.name}"))
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
+        if (!file.exists()) return@withContext Result.failure(IllegalStateException(AppI18n.format("Ficheiro inexistente: %s", file.name)))
 
         runCatching {
             val url = "$baseUrl/storage/v1/object/$bucket/$objectPath"
@@ -579,7 +580,7 @@ class SupabaseCloudClient(
         product: ProductEntity,
         sellerDeviceId: String = sessionDeviceId,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         runCatching {
             RateLimitHelper.checkRateLimit(
                 supabaseUrl = baseUrl,
@@ -737,7 +738,7 @@ class SupabaseCloudClient(
     }
 
     suspend fun fetchActiveProducts(): Result<List<ProductEntity>> = withContext(Dispatchers.IO) {
-        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         runCatching {
             val now = System.currentTimeMillis()
             val pageSize = 200
@@ -764,7 +765,7 @@ class SupabaseCloudClient(
 
     suspend fun fetchProductByIdCloud(productId: String): Result<ProductEntity?> = withContext(Dispatchers.IO) {
         if (!isConfigured || productId.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         }
         runCatching {
             val encodedId = java.net.URLEncoder.encode(productId.trim(), "UTF-8")
@@ -914,7 +915,7 @@ class SupabaseCloudClient(
         region: String = "Não informada",
     ): Result<ViewSqlOutcome> = withContext(Dispatchers.IO) {
         if (!isConfigured || productId.isBlank() || actorId.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         }
         runCatching {
             val cleanRegion = region.trim().ifBlank { "Não informada" }.take(50)
@@ -1006,7 +1007,7 @@ class SupabaseCloudClient(
         reactionType: String,
     ): Result<ReactionSqlOutcome> = withContext(Dispatchers.IO) {
         if (!isConfigured || productId.isBlank() || actorId.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         }
         runCatching {
             val payload = JSONObject().apply {
@@ -1073,7 +1074,7 @@ class SupabaseCloudClient(
     suspend fun addProductCommentSql(comment: ProductCommentEntity): Result<CommentSqlOutcome> =
         withContext(Dispatchers.IO) {
             if (!isConfigured) {
-                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+                return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             }
             runCatching {
                 val payload = JSONObject().apply {
@@ -1145,7 +1146,7 @@ class SupabaseCloudClient(
 
     suspend fun fetchCommentsForProduct(productId: String): Result<List<ProductCommentEntity>> =
         withContext(Dispatchers.IO) {
-            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             runCatching {
                 val url = "$baseUrl/rest/v1/product_comments?product_id=eq.$productId&order=created_at.asc"
                 val req = Request.Builder().url(url).withSupabaseHeaders().get().build()
@@ -1253,7 +1254,7 @@ class SupabaseCloudClient(
         backFile: File,
         selfieFile: File,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         runCatching {
             val dev = profile.deviceId
             uploadMediaFile("verification-docs", "$dev/${frontFile.name}", frontFile).getOrThrow()
@@ -1323,7 +1324,7 @@ class SupabaseCloudClient(
         pinHash: String = "",
         deviceSecret: String = "",
     ): Result<Map<String, String>> = withContext(Dispatchers.IO) {
-        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         runCatching {
             val uploadedByRole = linkedMapOf<String, String>()
             val effSecret = deviceSecret.ifBlank { sessionDeviceSecret }
@@ -1354,7 +1355,7 @@ class SupabaseCloudClient(
         pinHash: String = "",
         deviceSecret: String = "",
     ): Result<DocumentAiVerificationOutcome> = withContext(Dispatchers.IO) {
-        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         runCatching {
             val imgArr = JSONArray()
             for ((role, b64) in imagesBase64) {
@@ -1427,7 +1428,7 @@ class SupabaseCloudClient(
         adminPasswordHash: String,
     ): Result<List<PendingVerificationItem>> = withContext(Dispatchers.IO) {
         if (!isConfigured) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         }
         if (sessionAdminJwt.isBlank() && (adminEmail.isBlank() || adminPasswordHash.isBlank())) {
             return@withContext Result.failure(IllegalStateException("Sessão administrativa necessária."))
@@ -1511,7 +1512,7 @@ class SupabaseCloudClient(
         pinHash: String,
     ): Result<Int> = withContext(Dispatchers.IO) {
         if (!isConfigured) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         }
         if (deviceId.isBlank() || pinHash.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Autenticação necessária para apagar documentos."))
@@ -1548,7 +1549,7 @@ class SupabaseCloudClient(
         accessCode: String,
     ): Result<SellerRecoverySqlOutcome> = withContext(Dispatchers.IO) {
         if (!isConfigured || contact.isBlank() || accessCode.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         }
         runCatching {
             val payload = JSONObject().apply {
@@ -1586,7 +1587,7 @@ class SupabaseCloudClient(
         accessCode: String,
     ): Result<SellerRecoverySqlOutcome> = withContext(Dispatchers.IO) {
         if (!isConfigured || contact.isBlank() || accessCode.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         }
         runCatching {
             val payload = JSONObject().apply {
@@ -1623,7 +1624,7 @@ class SupabaseCloudClient(
         newPinHash: String,
     ): Result<SellerRecoverySqlOutcome> = withContext(Dispatchers.IO) {
         if (!isConfigured) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         }
         runCatching {
             val payload = JSONObject().apply {
@@ -1699,7 +1700,7 @@ class SupabaseCloudClient(
         accountNumber: String = "",
     ): Result<SellerRecoverySqlOutcome> = withContext(Dispatchers.IO) {
         if (!isConfigured || contact.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         }
         runCatching {
             val payload = JSONObject().apply {
@@ -1742,7 +1743,7 @@ class SupabaseCloudClient(
         pinHash: String = "",
     ): Result<String> = withContext(Dispatchers.IO) {
         if (!isConfigured || deviceId.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         }
         runCatching {
             val payload = JSONObject().apply {
@@ -2098,7 +2099,7 @@ class SupabaseCloudClient(
         pinHash: String = "",
         deviceSecret: String = "",
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         runCatching {
             val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
             val (objectPath, signedUrl) = createSignedVerificationUploadUrl(
@@ -2270,7 +2271,7 @@ class SupabaseCloudClient(
 
     suspend fun submitReceiptToCloud(receipt: PaymentReceiptEntity, imageFile: File, alreadyUploaded: Boolean = false): Result<Unit> =
         withContext(Dispatchers.IO) {
-            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             runCatching {
                 if (!alreadyUploaded) {
                     uploadMediaFile("verification-docs", "receipts/${receipt.id}.jpg", imageFile).getOrThrow()
@@ -2317,7 +2318,7 @@ class SupabaseCloudClient(
         adminEmail: String = "",
         adminPasswordHash: String = "",
     ): Result<List<PaymentReceiptEntity>> = withContext(Dispatchers.IO) {
-        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         runCatching {
             if (sessionAdminJwt.isBlank() && (adminEmail.isBlank() || adminPasswordHash.isBlank())) {
                 throw IllegalStateException("Sessão de administrador necessária.")
@@ -2351,7 +2352,7 @@ class SupabaseCloudClient(
     ): Result<List<PaymentReceiptEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || deviceId.isBlank()) {
-                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+                return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             }
             runCatching {
                 val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
@@ -2601,7 +2602,7 @@ class SupabaseCloudClient(
         pinHash: String = "",
         deviceSecret: String = "",
     ): Result<DtTransferCloudResult> = withContext(Dispatchers.IO) {
-        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         runCatching {
             val effectiveSecret = deviceSecret.ifBlank { sessionDeviceSecret }
             val payload = JSONObject().apply {
@@ -2714,7 +2715,7 @@ class SupabaseCloudClient(
     ): Result<List<WalletTransactionEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || deviceId.isBlank()) {
-                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+                return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             }
             runCatching {
                 val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
@@ -2774,7 +2775,7 @@ class SupabaseCloudClient(
         pinHash: String = "",
         deviceSecret: String = "",
     ): Result<SellerProfileEntity?> = withContext(Dispatchers.IO) {
-        if (!isConfigured || deviceId.isBlank()) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        if (!isConfigured || deviceId.isBlank()) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         runCatching {
             val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
             if (pinHash.isNotBlank() || effSecret.isNotBlank()) {
@@ -2852,7 +2853,7 @@ class SupabaseCloudClient(
         limit: Int = 250,
     ): Result<List<SellerProfileEntity>> = withContext(Dispatchers.IO) {
         if (!isConfigured) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         }
         runCatching {
             val merged = linkedMapOf<String, SellerProfileEntity>()
@@ -2929,7 +2930,7 @@ class SupabaseCloudClient(
     suspend fun fetchSellerByAccountNumber(accountQuery: String): Result<SellerProfileEntity?> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || accountQuery.isBlank()) {
-                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+                return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             }
             runCatching {
                 val clean = accountQuery.trim().uppercase()
@@ -2970,7 +2971,7 @@ class SupabaseCloudClient(
         }
 
     suspend fun fetchSellerByContact(contact: String): Result<SellerProfileEntity?> = withContext(Dispatchers.IO) {
-        if (!isConfigured || contact.isBlank()) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        if (!isConfigured || contact.isBlank()) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         runCatching {
             val cleanDigits = contact.filter { it.isDigit() }
             if (cleanDigits.length < 9) return@runCatching null
@@ -3099,7 +3100,7 @@ class SupabaseCloudClient(
     ): Result<List<AppNotificationEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || deviceId.isBlank()) {
-                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+                return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             }
             runCatching {
                 val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
@@ -3286,7 +3287,7 @@ class SupabaseCloudClient(
         }
 
     suspend fun fetchAppConfig(): Result<AdminConfigEntity?> = withContext(Dispatchers.IO) {
-        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         runCatching {
             val rpcReq = Request.Builder()
                 .url("$baseUrl/rest/v1/rpc/get_public_payment_config")
@@ -3336,7 +3337,7 @@ class SupabaseCloudClient(
 
     suspend fun authenticateAdminMemberSql(email: String, passwordHash: String): Result<AdminAuthSqlOutcome> =
         withContext(Dispatchers.IO) {
-            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             runCatching {
                 val payload = JSONObject().apply {
                     put("p_email", email)
@@ -3380,7 +3381,7 @@ class SupabaseCloudClient(
         email: String,
         password: String,
     ): Result<AdminAuthSqlOutcome> = withContext(Dispatchers.IO) {
-        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         runCatching {
             val authPayload = JSONObject().apply {
                 put("email", email.trim().lowercase())
@@ -3401,13 +3402,13 @@ class SupabaseCloudClient(
                     }.getOrNull().orEmpty()
                     return@runCatching AdminAuthSqlOutcome(
                         ok = false,
-                        error = msg.ifBlank { "E-mail ou senha administrativa incorretos." },
+                        error = AppI18n.translateDynamic(msg.ifBlank { "E-mail ou senha administrativa incorretos." }),
                     )
                 }
                 JSONObject(bodyStr).optString("access_token").trim()
             }
             if (jwt.isBlank()) {
-                return@runCatching AdminAuthSqlOutcome(ok = false, error = "Token de sessão administrativo ausente.")
+                return@runCatching AdminAuthSqlOutcome(ok = false, error = AppI18n.get("Token de sessão administrativo ausente."))
             }
 
             val profileReq = Request.Builder()
@@ -3421,18 +3422,18 @@ class SupabaseCloudClient(
                 if (!resp.isSuccessful) {
                     return@runCatching AdminAuthSqlOutcome(
                         ok = false,
-                        error = "Sem permissão de administrador para este e-mail (${resp.code}).",
+                        error = AppI18n.format("Sem permissão de administrador para este e-mail (%d).", resp.code),
                     )
                 }
                 val json = JSONObject(bodyStr)
                 if (!json.optBoolean("ok", false)) {
                     return@runCatching AdminAuthSqlOutcome(
                         ok = false,
-                        error = json.optString("error", "Este e-mail não tem permissão administrativa."),
+                        error = AppI18n.translateDynamic(json.optString("error", "Este e-mail não tem permissão administrativa.")),
                     )
                 }
                 val o = json.optJSONObject("member")
-                    ?: return@runCatching AdminAuthSqlOutcome(ok = false, error = "Perfil admin inválido.")
+                    ?: return@runCatching AdminAuthSqlOutcome(ok = false, error = AppI18n.get("Perfil admin inválido."))
                 val member = AdminMemberEntity(
                     email = o.getString("email").trim().lowercase(),
                     displayName = o.optString("display_name"),
@@ -3460,7 +3461,7 @@ class SupabaseCloudClient(
         adminPasswordHash: String,
     ): Result<List<AdminMemberEntity>> = withContext(Dispatchers.IO) {
         if (!isConfigured || adminEmail.isBlank() || adminPasswordHash.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Sessão administrativa necessária."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Sessão administrativa necessária.")))
         }
         runCatching {
             val payload = JSONObject().apply {
@@ -3473,12 +3474,12 @@ class SupabaseCloudClient(
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             val bodyStr = client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("Erro equipa admin (${resp.code})")
+                if (!resp.isSuccessful) throw IllegalStateException(AppI18n.format("Erro equipa admin (%d)", resp.code))
                 resp.body?.string().orEmpty()
             }
             val root = JSONObject(bodyStr)
             if (!root.optBoolean("ok", false)) {
-                throw IllegalStateException(root.optString("error", "Sem permissão."))
+                throw IllegalStateException(AppI18n.translateDynamic(root.optString("error", AppI18n.get("Sem permissão."))))
             }
             val arr = root.optJSONArray("members") ?: JSONArray()
             buildList {
@@ -3665,7 +3666,7 @@ class SupabaseCloudClient(
     }
 
     suspend fun fetchTopSearchDemands(): Result<List<SearchDemandEntity>> = withContext(Dispatchers.IO) {
-        if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+        if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         runCatching {
             val req = Request.Builder()
                 .url("$baseUrl/rest/v1/search_demands?order=searches_count.desc,last_searched_at.desc&limit=30")
@@ -3701,13 +3702,16 @@ class SupabaseCloudClient(
     suspend fun testConnection(): Result<String> = withContext(Dispatchers.IO) {
         if (!isConfigured) {
             return@withContext Result.failure(
-                IllegalStateException("SUPABASE_URL e SUPABASE_ANON_KEY ainda não estão configurados nos Secrets do AI Studio."),
+                IllegalStateException(AppI18n.get("SUPABASE_URL e SUPABASE_ANON_KEY ainda não estão configurados nos Secrets do AI Studio.")),
             )
         }
         val host = runCatching { java.net.URI(baseUrl).host.orEmpty() }.getOrDefault("")
         if (host.contains("supabase.com") || baseUrl.contains("/dashboard/")) {
             return@withContext Result.success(
-                "❌ SUPABASE_URL inválido ($host): colou o link do painel do navegador. Use o Project URL em Project Settings -> Data API (ex: https://xxxx.supabase.co).",
+                AppI18n.format(
+                    "❌ SUPABASE_URL inválido (%s): colou o link do painel do navegador. Use o Project URL em Project Settings -> Data API (ex: https://xxxx.supabase.co).",
+                    host,
+                ),
             )
         }
         runCatching {
@@ -3748,10 +3752,18 @@ class SupabaseCloudClient(
                 }
             }
             if (missing.isEmpty()) {
-                "✅ Tudo a responder bem em $host! Todas as 8 tabelas responderam HTTP 200 OK."
+                AppI18n.format("✅ Tudo a responder bem em %s! Todas as 8 tabelas responderam HTTP 200 OK.", host)
             } else {
-                val hint = if (sampleDetail.isNotBlank()) "\nDetalhe ($host): $sampleDetail" else "\nHost testado: $host"
-                "⚠️ Ligação OK com $host, mas falta criar/expor no SQL Editor deste projeto: ${missing.joinToString(", ")}$hint"
+                val hint = if (sampleDetail.isNotBlank()) {
+                    "\n" + AppI18n.format("Detalhe (%s): %s", host, sampleDetail)
+                } else {
+                    "\n" + AppI18n.format("Host testado: %s", host)
+                }
+                AppI18n.format(
+                    "⚠️ Ligação OK com %s, mas falta criar/expor no SQL Editor deste projeto: %s",
+                    host,
+                    missing.joinToString(", "),
+                ) + hint
             }
         }
     }
@@ -3805,7 +3817,7 @@ class SupabaseCloudClient(
 
     suspend fun fetchSocialFeedPostsCloud(limit: Int = 400): Result<List<SocialFeedPostEntity>> =
         withContext(Dispatchers.IO) {
-            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             runCatching {
                 val graceCutoff = System.currentTimeMillis() - (2L * 60L * 60L * 1000L)
                 val targetMax = limit.coerceIn(80, 600)
@@ -3837,7 +3849,7 @@ class SupabaseCloudClient(
     suspend fun fetchSocialPostByIdCloud(postId: String): Result<SocialFeedPostEntity?> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || postId.isBlank()) {
-                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+                return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             }
             runCatching {
                 val encodedId = java.net.URLEncoder.encode(postId.trim(), "UTF-8")
@@ -4098,7 +4110,7 @@ class SupabaseCloudClient(
     suspend fun fetchSocialFeedCommentsCloud(postId: String): Result<List<SocialFeedCommentEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || postId.isBlank()) {
-                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+                return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             }
             runCatching {
                 val encodedId = java.net.URLEncoder.encode(postId.trim(), "UTF-8")
@@ -4239,7 +4251,7 @@ class SupabaseCloudClient(
         deviceSecret: String = "",
     ): Result<List<RemoteConversationRecord>> =
         withContext(Dispatchers.IO) {
-            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             runCatching {
                 val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
                 if (deviceId.isNotBlank() && (pinHash.isNotBlank() || effSecret.isNotBlank())) {
@@ -4423,7 +4435,7 @@ class SupabaseCloudClient(
     ): Result<List<ChatMessageEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured || conversationId.isBlank()) {
-                return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+                return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             }
             runCatching {
                 val effSecret = deviceSecret.trim().ifBlank { sessionDeviceSecret }
@@ -5050,7 +5062,7 @@ class SupabaseCloudClient(
             } catch (secondErr: IOException) {
                 Log.w(TAG, "Edge Function $functionName falhou na 2.ª tentativa: ${secondErr.message}")
                 throw IOException(
-                    "Sem ligação ao servidor de tradução. Verifique a sua internet e tente novamente.",
+                    AppI18n.get("Sem ligação ao servidor de tradução. Verifique a sua internet e tente novamente."),
                     secondErr,
                 )
             }
@@ -5062,7 +5074,7 @@ class SupabaseCloudClient(
 
     suspend fun invokePublishDueAgentSlotsCloud(): Result<List<SocialFeedPostEntity>> =
         withContext(Dispatchers.IO) {
-            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             runCatching {
                 val payload = JSONObject().apply {
                     put("action", "publish_due_slots")
@@ -5074,7 +5086,7 @@ class SupabaseCloudClient(
                 val raw = postEdgeFunctionWithRetry("seed-agents-ai", payload.toString(), adminEdgeHeaders())
                 val root = JSONObject(raw)
                 if (!root.optBoolean("ok", false)) {
-                    throw IllegalStateException(root.optString("error", "Falha na Edge Function"))
+                    throw IllegalStateException(AppI18n.translateDynamic(root.optString("error", AppI18n.get("Falha na Edge Function"))))
                 }
                 val arr = root.optJSONArray("posts") ?: JSONArray()
                 buildList {
@@ -5093,7 +5105,7 @@ class SupabaseCloudClient(
         category: String,
     ): Result<SocialFeedPostEntity> =
         withContext(Dispatchers.IO) {
-            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             runCatching {
                 val payload = JSONObject().apply {
                     put("action", "generate_post")
@@ -5108,10 +5120,10 @@ class SupabaseCloudClient(
                 val raw = postEdgeFunctionWithRetry("seed-agents-ai", payload.toString(), adminEdgeHeaders())
                 val root = JSONObject(raw)
                 if (!root.optBoolean("ok", false)) {
-                    throw IllegalStateException(root.optString("error", "Falha na Edge Function"))
+                    throw IllegalStateException(AppI18n.translateDynamic(root.optString("error", AppI18n.get("Falha na Edge Function"))))
                 }
                 val postObj = root.optJSONObject("post")
-                    ?: throw IllegalStateException("Resposta sem post gerado.")
+                    ?: throw IllegalStateException(AppI18n.get("Resposta sem post gerado."))
                 parseAndHydrateSocialPost(postObj)
             }.onFailure { err ->
                 Log.w(TAG, "Edge Function seed-agents-ai (generate_post) indisponível: ${err.message}")
@@ -5120,7 +5132,7 @@ class SupabaseCloudClient(
 
     suspend fun invokeTestAiModelsCloud(): Result<List<AiModelTestResult>> =
         withContext(Dispatchers.IO) {
-            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             runCatching {
                 val payload = JSONObject().apply {
                     put("action", "test_models")
@@ -5132,7 +5144,7 @@ class SupabaseCloudClient(
                 val raw = postEdgeFunctionWithRetry("seed-agents-ai", payload.toString(), adminEdgeHeaders())
                 val root = JSONObject(raw)
                 if (!root.optBoolean("ok", false)) {
-                    throw IllegalStateException(root.optString("error", "Erro ao testar chaves no Supabase"))
+                    throw IllegalStateException(AppI18n.translateDynamic(root.optString("error", AppI18n.get("Erro ao testar chaves no Supabase"))))
                 }
                 val arr = root.optJSONArray("results") ?: JSONArray()
                 buildList {
@@ -5160,7 +5172,7 @@ class SupabaseCloudClient(
         targetLanguage: String,
     ): Result<Pair<String, String>> =
         withContext(Dispatchers.IO) {
-            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             runCatching {
                 val payload = JSONObject().apply {
                     put("title", title)
@@ -5175,7 +5187,7 @@ class SupabaseCloudClient(
                 val raw = postEdgeFunctionWithRetry("translate-post", payload.toString(), deviceHeaders)
                 val root = JSONObject(raw)
                 if (!root.optBoolean("ok", false)) {
-                    throw IllegalStateException(root.optString("error", "Não foi possível traduzir o texto."))
+                    throw IllegalStateException(AppI18n.translateDynamic(root.optString("error", AppI18n.get("Não foi possível traduzir o texto."))))
                 }
                 val hasTranslateKeys = root.has("translatedTitle") ||
                     root.has("translatedText") ||
@@ -5184,7 +5196,7 @@ class SupabaseCloudClient(
                     root.has("translation")
                 if (!hasTranslateKeys) {
                     throw IllegalStateException(
-                        "A função de tradução no Supabase está desatualizada. Implante a Edge Function translate-post.",
+                        AppI18n.get("A função de tradução no Supabase está desatualizada. Implante a Edge Function translate-post."),
                     )
                 }
                 val translatedTitle = root.optString("translatedTitle", "")
@@ -5195,7 +5207,7 @@ class SupabaseCloudClient(
                     .ifBlank { root.optString("translation", "") }
                     .trim()
                 if (translatedText.isBlank() && translatedTitle.isBlank()) {
-                    throw IllegalStateException("O servidor devolveu uma tradução vazia. Tente novamente.")
+                    throw IllegalStateException(AppI18n.get("O servidor devolveu uma tradução vazia. Tente novamente."))
                 }
                 translatedTitle to translatedText
             }.onFailure { err ->
@@ -5214,7 +5226,7 @@ class SupabaseCloudClient(
         expectedBeneficiary: String,
     ): Result<ReceiptAiResult> =
         withContext(Dispatchers.IO) {
-            if (!isConfigured) return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             runCatching {
                 val payload = JSONObject().apply {
                     put("imageBase64", imageBase64)
@@ -5226,7 +5238,7 @@ class SupabaseCloudClient(
                 val raw = postEdgeFunctionWithRetry("analyze-receipt-ai", payload.toString())
                 val root = JSONObject(raw)
                 if (!root.optBoolean("ok", false)) {
-                    throw IllegalStateException(root.optString("error", "Falha na análise de comprovativo via Supabase."))
+                    throw IllegalStateException(AppI18n.translateDynamic(root.optString("error", AppI18n.get("Falha na análise de comprovativo via Supabase."))))
                 }
                 val resultObj = root.optJSONObject("result")
                     ?: return@runCatching PlaceholderAiReceiptAnalyzer().analyzeReceipt(
@@ -5334,10 +5346,10 @@ class SupabaseCloudClient(
         adminPasswordHash: String,
     ): Result<SuperAdminDeviceStats> = withContext(Dispatchers.IO) {
         if (!isConfigured) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         }
         if (sessionAdminJwt.isBlank() && (adminEmail.isBlank() || adminPasswordHash.isBlank())) {
-            return@withContext Result.failure(IllegalStateException("Sessão de Super Administrador necessária."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Sessão de Super Administrador necessária.")))
         }
         runCatching {
             val payload = JSONObject().apply {
@@ -5351,17 +5363,17 @@ class SupabaseCloudClient(
                 .build()
             val bodyStr = client.newCall(req).execute().use { resp ->
                 if (resp.code == 404) {
-                    throw IllegalStateException("Função SQL get_super_admin_device_stats ainda não foi executada no Supabase.")
+                    throw IllegalStateException(AppI18n.get("Função SQL get_super_admin_device_stats ainda não foi executada no Supabase."))
                 }
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    throw IllegalStateException("Erro estatísticas de dispositivos (${resp.code}): ${raw.take(120)}")
+                    throw IllegalStateException(AppI18n.format("Erro estatísticas de dispositivos (%d): %s", resp.code, raw.take(120)))
                 }
                 raw
             }
             val root = JSONObject(bodyStr)
             if (!root.optBoolean("ok", false)) {
-                throw IllegalStateException(root.optString("error", "Sem permissão para consultar dispositivos."))
+                throw IllegalStateException(AppI18n.translateDynamic(root.optString("error", "Sem permissão para consultar dispositivos.")))
             }
             fun parseBreakdown(arr: JSONArray?): List<DeviceBreakdownItem> {
                 if (arr == null) return emptyList()
@@ -5542,7 +5554,7 @@ class SupabaseCloudClient(
         downloadUrl: String = "https://bit.ly/KonexaoOficial",
     ): Result<AppSettingsInfo> = withContext(Dispatchers.IO) {
         if (!isConfigured) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado neste dispositivo."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado neste dispositivo.")))
         }
         val cleanUrl = downloadUrl.trim()
             .takeIf { it.startsWith("https://", ignoreCase = true) }
@@ -5551,7 +5563,7 @@ class SupabaseCloudClient(
         runCatching {
             val hasAdminCreds = adminEmail.isNotBlank() && adminPasswordHash.isNotBlank()
             if (!hasAdminCreds && sessionAdminJwt.isBlank()) {
-                throw IllegalStateException("Sessão de administrador necessária para alterar atualização forçada.")
+                throw IllegalStateException(AppI18n.get("Sessão de administrador necessária para alterar atualização forçada."))
             }
             val rpcPayload = JSONObject().apply {
                 put("p_admin_email", adminEmail.trim())
@@ -5570,15 +5582,15 @@ class SupabaseCloudClient(
                 .build()
             client.newCall(rpcReq).execute().use { resp ->
                 if (resp.code == 404) {
-                    throw IllegalStateException("Função segura set_app_force_update ausente no Supabase. Execute o SQL de blindagem.")
+                    throw IllegalStateException(AppI18n.get("Função segura set_app_force_update ausente no Supabase. Execute o SQL de blindagem."))
                 }
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    throw IllegalStateException("Erro ao atualizar app_settings (${resp.code}): ${body.take(120)}")
+                    throw IllegalStateException(AppI18n.format("Erro ao atualizar app_settings (%d): %s", resp.code, body.take(120)))
                 }
                 val root = JSONObject(body.ifBlank { "{}" })
                 if (root.has("ok") && !root.optBoolean("ok", true)) {
-                    throw IllegalStateException(root.optString("error", "Sem permissão para alterar app_settings."))
+                    throw IllegalStateException(AppI18n.translateDynamic(root.optString("error", "Sem permissão para alterar app_settings.")))
                 }
                 AppSettingsInfo(
                     forceUpdate = root.optBoolean("force_update", forceUpdate),
@@ -5599,7 +5611,7 @@ class SupabaseCloudClient(
         period: AdminStatsPeriod,
     ): Result<AdminMacroStats> = withContext(Dispatchers.IO) {
         if (!isConfigured) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         }
         runCatching {
             if (sessionAdminJwt.isNotBlank() || (adminEmail.isNotBlank() && adminPasswordHash.isNotBlank())) {
@@ -5619,11 +5631,11 @@ class SupabaseCloudClient(
                     } else {
                         val raw = resp.body?.string().orEmpty()
                         if (!resp.isSuccessful) {
-                            throw IllegalStateException("Erro estatísticas macro (${resp.code}): ${raw.take(120)}")
+                            throw IllegalStateException(AppI18n.format("Erro estatísticas macro (%d): %s", resp.code, raw.take(120)))
                         }
                         val root = JSONObject(raw.ifBlank { "{}" })
                         if (!root.optBoolean("ok", false)) {
-                            throw IllegalStateException(root.optString("error", "Sem permissão para consultar estatísticas."))
+                            throw IllegalStateException(AppI18n.translateDynamic(root.optString("error", "Sem permissão para consultar estatísticas.")))
                         }
                         val provincesArr = root.optJSONArray("by_province") ?: JSONArray()
                         val provinces = buildList {
@@ -5822,7 +5834,7 @@ class SupabaseCloudClient(
         adminPasswordHash: String,
     ): Result<DeviceAnalyticsSummary> = withContext(Dispatchers.IO) {
         if (!isConfigured) {
-            return@withContext Result.failure(IllegalStateException("Supabase não configurado."))
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         }
         runCatching {
             if (sessionAdminJwt.isNotBlank() || (adminEmail.isNotBlank() && adminPasswordHash.isNotBlank())) {
@@ -5841,11 +5853,11 @@ class SupabaseCloudClient(
                     } else {
                         val raw = resp.body?.string().orEmpty()
                         if (!resp.isSuccessful) {
-                            throw IllegalStateException("Erro estatísticas de dispositivos (${resp.code}): ${raw.take(120)}")
+                            throw IllegalStateException(AppI18n.format("Erro estatísticas de dispositivos (%d): %s", resp.code, raw.take(120)))
                         }
                         val root = JSONObject(raw.ifBlank { "{}" })
                         if (!root.optBoolean("ok", false)) {
-                            throw IllegalStateException(root.optString("error", "Sem permissão para consultar device_analytics."))
+                            throw IllegalStateException(AppI18n.translateDynamic(root.optString("error", "Sem permissão para consultar device_analytics.")))
                         }
                         val provArr = root.optJSONArray("by_province") ?: JSONArray()
                         val provinces = buildList {

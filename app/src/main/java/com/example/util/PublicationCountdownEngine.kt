@@ -2,6 +2,7 @@ package com.example.util
 
 import com.example.data.ProductEntity
 import com.example.data.SocialFeedPostEntity
+import com.example.i18n.AppI18n
 
 enum class PublicationKind {
     MARKET_AD,
@@ -40,7 +41,7 @@ object PublicationCountdownEngine {
     const val MAX_WATCHDOG_DELAY_MS: Long = 300_000L
 
     fun formatDuration(remainingMs: Long): String {
-        if (remainingMs <= 0L) return "Expirado"
+        if (remainingMs <= 0L) return AppI18n.get("Expirado")
         val totalSeconds = remainingMs / 1_000L
         val days = totalSeconds / 86_400L
         val hours = (totalSeconds % 86_400L) / 3_600L
@@ -88,7 +89,7 @@ object PublicationCountdownEngine {
                 expiresAtMs = 0L,
                 remainingMillis = Long.MAX_VALUE,
                 isExpired = false,
-                formattedRemaining = "Ativo",
+                formattedRemaining = AppI18n.get("Ativo"),
                 onExpireAction = onExpire,
             )
         }

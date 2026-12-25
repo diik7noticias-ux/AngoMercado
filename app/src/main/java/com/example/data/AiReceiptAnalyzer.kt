@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
+import com.example.i18n.AppI18n
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -122,7 +123,10 @@ class SupabaseReceiptAnalyzer(
                 isValidReceipt = false,
                 aiAvailable = false,
                 tamperRisk = ReceiptAiRisk.PENDING,
-                dossierSummary = "Leitura automática de IA via servidor indisponível (${err.message?.take(70) ?: "sem ligação"}) — encaminhado para conferência do Administrador.",
+                dossierSummary = AppI18n.format(
+                    "Leitura automática de IA via servidor indisponível (%s) — encaminhado para conferência do Administrador.",
+                    err.message?.take(70) ?: AppI18n.get("sem ligação"),
+                ),
             )
         }
     }

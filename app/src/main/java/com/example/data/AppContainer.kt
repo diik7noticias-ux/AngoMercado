@@ -6,6 +6,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.work.WorkManager
 import com.example.BuildConfig
+import com.example.i18n.AppI18n
 import com.example.util.LocalNotificationHelper
 import com.example.util.NetworkMonitor
 import com.example.util.PublicationCountdownEngine
@@ -102,9 +103,9 @@ class AppContainer private constructor(application: Application) {
             )
             emitFeedback(
                 if (conn.isEditorialAgentFollow()) {
-                    "${conn.peerName} aceitou o teu pedido de conexão!"
+                    AppI18n.format("%s aceitou o teu pedido de conexão!", conn.peerName)
                 } else {
-                    "${conn.peerName} aceitou a tua conexão! Já podes enviar mensagem."
+                    AppI18n.format("%s aceitou a tua conexão! Já podes enviar mensagem.", conn.peerName)
                 },
             )
         },

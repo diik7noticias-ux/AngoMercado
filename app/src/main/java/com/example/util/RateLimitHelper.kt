@@ -1,5 +1,6 @@
 package com.example.util
 
+import com.example.i18n.AppI18n
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -64,7 +65,10 @@ object RateLimitHelper {
             val retryAfter = root.optInt("retry_after_seconds", windowSeconds)
             Result.failure(
                 IllegalStateException(
-                    "Muitas ações num curto espaço de tempo. Aguarde ${retryAfter}s antes de tentar novamente.",
+                    AppI18n.format(
+                        "Muitas ações num curto espaço de tempo. Aguarde %ds antes de tentar novamente.",
+                        retryAfter,
+                    ),
                 ),
             )
         }

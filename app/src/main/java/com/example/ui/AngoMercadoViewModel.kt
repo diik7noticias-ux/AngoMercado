@@ -432,7 +432,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         onResult: (Result<AppSettingsInfo>) -> Unit = {},
     ) {
         if (!_isAdminAuthenticated.value) {
-            onResult(Result.failure(IllegalStateException("Sessão de administrador necessária.")))
+            onResult(Result.failure(IllegalStateException(AppI18n.get("Sessão de administrador necessária."))))
             return
         }
         viewModelScope.launch {
@@ -497,10 +497,16 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 )
                 val cleanContact = InputSanitizer.sanitizePhone(contact)
                 val cleanPin = securityPin.trim()
-                require(cleanName.isNotEmpty()) { "Informe o seu nome ou nome da loja." }
-                require(cleanContact.filter { it.isDigit() }.length >= 9) { "Informe um contacto ou WhatsApp válido com 9 dígitos." }
+                require(cleanName.isNotEmpty()) { AppI18n.get("Informe o seu nome ou nome da loja.") }
+                require(cleanContact.filter { it.isDigit() }.length >= 9) {
+                    AppI18n.get("Informe um contacto ou WhatsApp válido com 9 dígitos.")
+                }
                 require(InputSanitizer.isValidSellerPin(cleanPin)) {
-                    "Defina um PIN de segurança entre ${InputSanitizer.MIN_SELLER_PIN} e ${InputSanitizer.MAX_SELLER_PIN} dígitos."
+                    AppI18n.format(
+                        "Defina um PIN de segurança entre %d e %d dígitos.",
+                        InputSanitizer.MIN_SELLER_PIN,
+                        InputSanitizer.MAX_SELLER_PIN,
+                    )
                 }
 
                 val isVerifiedFlow = tier == SellerTier.VERIFIED
@@ -515,10 +521,10 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 }
 
                 if (isVerifiedFlow) {
-                    require(cleanBi.length >= 6) { "Informe um número de BI válido." }
-                    require(biFrontUri != null) { "Capture a foto da Frente do BI com a câmara." }
-                    require(biBackUri != null) { "Capture a foto do Verso do BI com a câmara." }
-                    require(selfieUri != null) { "Tire a Selfie em tempo real para comparar com o BI." }
+                    require(cleanBi.length >= 6) { AppI18n.get("Informe um número de BI válido.") }
+                    require(biFrontUri != null) { AppI18n.get("Capture a foto da Frente do BI com a câmara.") }
+                    require(biBackUri != null) { AppI18n.get("Capture a foto do Verso do BI com a câmara.") }
+                    require(selfieUri != null) { AppI18n.get("Tire a Selfie em tempo real para comparar com o BI.") }
                 }
 
                 val savedAvatar = if (avatarUri != null) {
@@ -848,7 +854,8 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     _pendingVerifications.value = items
                 }
                 .onFailure { err ->
-                    _pendingVerificationsError.value = err.message ?: "Não foi possível carregar pedidos pendentes."
+                    _pendingVerificationsError.value = err.message?.let { AppI18n.translateDynamic(it) }
+                        ?: AppI18n.get("Não foi possível carregar pedidos pendentes.")
                 }
             _isLoadingPendingVerifications.value = false
         }
@@ -866,7 +873,8 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     _superAdminDeviceStats.value = stats
                 }
                 .onFailure { err ->
-                    _deviceStatsError.value = err.message ?: "Não foi possível carregar os dispositivos."
+                    _deviceStatsError.value = err.message?.let { AppI18n.translateDynamic(it) }
+                        ?: AppI18n.get("Não foi possível carregar os dispositivos.")
                 }
             _isLoadingDeviceStats.value = false
         }
@@ -883,7 +891,8 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     _adminMacroStats.value = stats
                 }
                 .onFailure { err ->
-                    _macroStatsError.value = err.message ?: "Não foi possível carregar as estatísticas."
+                    _macroStatsError.value = err.message?.let { AppI18n.translateDynamic(it) }
+                        ?: AppI18n.get("Não foi possível carregar as estatísticas.")
                 }
             _isLoadingMacroStats.value = false
         }
@@ -899,7 +908,8 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     _deviceAnalyticsStats.value = summary
                 }
                 .onFailure { err ->
-                    _deviceAnalyticsError.value = err.message ?: "Não foi possível carregar o Device Analytics."
+                    _deviceAnalyticsError.value = err.message?.let { AppI18n.translateDynamic(it) }
+                        ?: AppI18n.get("Não foi possível carregar o Device Analytics.")
                 }
             _isLoadingDeviceAnalytics.value = false
         }
@@ -919,10 +929,10 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
 
     fun testSupabaseConnection() {
         viewModelScope.launch {
-            _cloudCheckStatus.value = "A verificar ligação ao Supabase..."
+            _cloudCheckStatus.value = AppI18n.get("A verificar ligação ao Supabase...")
             val res = repository.testSupabaseConnection()
             _cloudCheckStatus.value = res.getOrElse { err ->
-                "❌ ${err.message ?: "Erro ao testar ligação ao Supabase."}"
+                "❌ ${err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao testar ligação ao Supabase.")}"
             }
         }
     }

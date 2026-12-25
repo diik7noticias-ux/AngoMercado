@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.i18n.AppI18n
 import com.example.util.ChatAttachmentCodec
 import com.example.util.InputSanitizer
 import com.example.util.PublishAttachmentCodec
@@ -279,7 +280,7 @@ class SocialAndChatRepository(
         val rawOrFallbackTitle = title.trim().ifBlank {
             parsedDesc.cleanText.lineSequence().firstOrNull { it.isNotBlank() }?.take(InputSanitizer.MAX_PRODUCT_TITLE)
                 ?: parsedDesc.attachments.firstOrNull()?.let { att ->
-                    "${com.example.util.PublishAttachmentCodec.kindDisplayLabel(att.kind)} partilhado"
+                    AppI18n.format("%s partilhado", com.example.util.PublishAttachmentCodec.kindDisplayLabel(att.kind))
                 }.orEmpty()
         }
         val cleanTitle = InputSanitizer.requireSafeText(
@@ -393,16 +394,16 @@ class SocialAndChatRepository(
             }
 
             if (cloud == null) {
-                onOfflineAction?.invoke("Servidor ainda não configurado. A publicação ficou guardada localmente.")
+                onOfflineAction?.invoke(AppI18n.get("Servidor ainda não configurado. A publicação ficou guardada localmente."))
             } else if (isSslFailure) {
-                onOfflineAction?.invoke(SupabaseCloudClient.SSL_PINNING_ERROR_MESSAGE)
+                onOfflineAction?.invoke(AppI18n.translateDynamic(SupabaseCloudClient.SSL_PINNING_ERROR_MESSAGE))
             } else if (isTimeoutFailure) {
-                onOfflineAction?.invoke("Servidor temporariamente lento. A publicação ficou na fila e será reenviada automaticamente.")
+                onOfflineAction?.invoke(AppI18n.get("Servidor temporariamente lento. A publicação ficou na fila e será reenviada automaticamente."))
             } else if (isNetworkFailure) {
-                onOfflineAction?.invoke("Sem internet. A publicação será enviada automaticamente quando a rede voltar.")
+                onOfflineAction?.invoke(AppI18n.get("Sem internet. A publicação será enviada automaticamente quando a rede voltar."))
             } else {
-                val readableReason = errMsg.ifBlank { "Erro desconhecido no servidor." }.take(140)
-                onOfflineAction?.invoke("Não foi possível enviar para o servidor: $readableReason")
+                val readableReason = AppI18n.translateDynamic(errMsg.ifBlank { "Erro desconhecido no servidor." }.take(140))
+                onOfflineAction?.invoke(AppI18n.format("Não foi possível enviar para o servidor: %s", readableReason))
             }
 
             if (context != null && cloud != null && !isHttpPermanent) {
@@ -677,7 +678,7 @@ class SocialAndChatRepository(
         val cleanName = InputSanitizer.requireSafeText(peerName, "Nome", 60, required = true)
         val authProfile = sellerProfileDao.getProfileSnapshot()
         if (authProfile == null || authProfile.name.isBlank()) {
-            throw ChatAuthRequiredException("Entre ou crie a sua conta para se conectar na Konexão.")
+            throw ChatAuthRequiredException(AppI18n.get("Entre ou crie a sua conta para se conectar na Konexão."))
         }
         val slug = cleanName.lowercase().filter { it.isLetterOrDigit() }.take(20)
         val effectiveStatus = if (isAgentFollow) ConnectionStatus.ACCEPTED else status
@@ -741,7 +742,7 @@ class SocialAndChatRepository(
             if (existing != null) {
                 when (existing.status) {
                     ConnectionStatus.BLOCKED -> {
-                        throw IllegalStateException("Este contacto está na sua lista de bloqueados.")
+                        throw IllegalStateException(AppI18n.get("Este contacto está na sua lista de bloqueados."))
                     }
                     ConnectionStatus.ACCEPTED -> return existing
                     ConnectionStatus.PENDING_INCOMING -> {
@@ -766,9 +767,13 @@ class SocialAndChatRepository(
             val maxLimit = authProfile.maxHumanConnectionsLimit()
             val currentHuman = connectionDao.countAcceptedHuman()
             if (currentHuman >= maxLimit) {
-                val tierName = authProfile.tierLabel()
+                val tierName = AppI18n.badgeOrTierDisplay(authProfile.tierLabel())
                 throw IllegalStateException(
-                    "Limite de $maxLimit conexões humanas atingido ($tierName). Verifique o BI ou use Conta Empresa para expandir.",
+                    AppI18n.format(
+                        "Limite de %d conexões humanas atingido (%s). Verifique o BI ou use Conta Empresa para expandir.",
+                        maxLimit,
+                        tierName,
+                    ),
                 )
             }
         }
@@ -799,7 +804,7 @@ class SocialAndChatRepository(
 
             if (rpcOutcome != null) {
                 if (!rpcOutcome.ok) {
-                    throw IllegalStateException(rpcOutcome.error.ifBlank { "Não foi possível enviar o pedido." })
+                    throw IllegalStateException(AppI18n.translateDynamic(rpcOutcome.error.ifBlank { "Não foi possível enviar o pedido." }))
                 }
                 handledByRpc = true
                 if (rpcOutcome.id.isNotBlank()) {
@@ -1195,9 +1200,13 @@ class SocialAndChatRepository(
             val maxLimit = profile?.maxHumanConnectionsLimit() ?: 50
             val currentHuman = connectionDao.countAcceptedHuman()
             if (currentHuman >= maxLimit) {
-                val tierName = profile?.tierLabel() ?: "Utilizador Básico"
+                val tierName = AppI18n.badgeOrTierDisplay(profile?.tierLabel() ?: "Básico")
                 throw IllegalStateException(
-                    "Limite de $maxLimit conexões humanas atingido ($tierName). Verifique o BI ou use Conta Empresa para expandir.",
+                    AppI18n.format(
+                        "Limite de %d conexões humanas atingido (%s). Verifique o BI ou use Conta Empresa para expandir.",
+                        maxLimit,
+                        tierName,
+                    ),
                 )
             }
         }
@@ -1457,7 +1466,7 @@ class SocialAndChatRepository(
     ): ChatConversationEntity {
         val profile = sellerProfileDao.getProfileSnapshot()
         if (profile == null || profile.name.isBlank()) {
-            throw ChatAuthRequiredException("Entre ou crie a sua conta para iniciar conversas na Konexão.")
+            throw ChatAuthRequiredException(AppI18n.get("Entre ou crie a sua conta para iniciar conversas na Konexão."))
         }
 
         val myDeviceId = profile.deviceId.trim()
@@ -1481,7 +1490,7 @@ class SocialAndChatRepository(
                 bName = cleanPeerName,
             )
         ) {
-            throw IllegalStateException("Não é possível iniciar uma conversa consigo mesmo.")
+            throw IllegalStateException(AppI18n.get("Não é possível iniciar uma conversa consigo mesmo."))
         }
 
         // Enriquecer identidade com Conexões locais se existir correspondência
@@ -2048,18 +2057,55 @@ class SocialAndChatRepository(
                 } else {
                     val err = cloudResult.exceptionOrNull()
                     if (err != null && !isNetworkConnectivityError(err)) {
+                        chatDao.updateMessageDeliveryStatus(msg.id, MessageDeliveryStatus.FAILED)
                         if (firstServerError == null) firstServerError = err
-                    } else if (!notifiedOfflineOnce) {
-                        notifiedOfflineOnce = true
-                        onOfflineAction?.invoke("Sem ligação. A mensagem será enviada quando estiver online.")
+                        msg.copy(deliveryStatus = MessageDeliveryStatus.FAILED)
+                    } else {
+                        if (!notifiedOfflineOnce) {
+                            notifiedOfflineOnce = true
+                            onOfflineAction?.invoke(AppI18n.get("Sem ligação. A mensagem será enviada quando estiver online."))
+                        }
+                        msg
                     }
-                    msg
                 }
             }
             firstServerError?.let { throw it }
             return syncedMessages
         }
         return createdMessages
+    }
+
+    suspend fun retryChatMessage(message: ChatMessageEntity) {
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: run {
+            chatDao.updateMessageDeliveryStatus(message.id, MessageDeliveryStatus.SENT)
+            return
+        }
+        chatDao.updateMessageDeliveryStatus(message.id, MessageDeliveryStatus.SENDING)
+        val profile = sellerProfileDao.getProfileSnapshot()
+        val myDeviceId = profile?.deviceId?.trim().orEmpty()
+        val myPinHash = profile?.pinHash.orEmpty()
+        val conv = chatDao.getConversationById(message.conversationId)
+        if (conv != null && myDeviceId.isNotBlank()) {
+            cloud.upsertConversationCloud(
+                conv = conv,
+                lastSenderId = myDeviceId,
+                deviceId = myDeviceId,
+                pinHash = myPinHash,
+            )
+        }
+        val sentMsg = message.copy(deliveryStatus = MessageDeliveryStatus.SENT)
+        val res = cloud.upsertTextMessageCloud(sentMsg, pinHash = myPinHash)
+        if (res.isSuccess) {
+            chatDao.updateMessageDeliveryStatus(message.id, MessageDeliveryStatus.SENT)
+        } else {
+            val err = res.exceptionOrNull()
+            if (err != null && !isNetworkConnectivityError(err)) {
+                chatDao.updateMessageDeliveryStatus(message.id, MessageDeliveryStatus.FAILED)
+                throw err
+            } else {
+                onOfflineAction?.invoke(AppI18n.get("Sem ligação. A mensagem será enviada quando estiver online."))
+            }
+        }
     }
 
     private fun isNetworkConnectivityError(t: Throwable): Boolean {
@@ -2772,7 +2818,7 @@ class SocialAndChatRepository(
 
     suspend fun publishDueAgentSlotsViaCloud(): Result<Int> {
         val cloud = cloudClient?.takeIf { it.isConfigured }
-            ?: return Result.failure(IllegalStateException("Supabase não configurado."))
+            ?: return Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         lastEdgeDueSlotsSyncAt = System.currentTimeMillis()
         return cloud.invokePublishDueAgentSlotsCloud().map { posts ->
             if (posts.isNotEmpty()) {
@@ -2814,7 +2860,7 @@ class SocialAndChatRepository(
         )
         val rawOrFallbackTitle = newTitle.trim().ifBlank {
             existingParsed.attachments.firstOrNull()?.let { att ->
-                "${com.example.util.PublishAttachmentCodec.kindDisplayLabel(att.kind)} partilhado"
+                AppI18n.format("%s partilhado", com.example.util.PublishAttachmentCodec.kindDisplayLabel(att.kind))
             } ?: cleanUserDesc.lineSequence().firstOrNull { it.isNotBlank() }?.take(InputSanitizer.MAX_PRODUCT_TITLE).orEmpty()
         }
         val cleanTitle = InputSanitizer.requireSafeText(

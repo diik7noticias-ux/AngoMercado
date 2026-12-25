@@ -43,10 +43,9 @@ import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.outlined.StarOutline
@@ -114,14 +113,18 @@ import com.example.i18n.AppI18n
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.tr
 import com.example.i18n.trBadge
+import com.example.i18n.trDynamic
 import com.example.i18n.trFormat
 import com.example.ui.components.ChatAudioMessageBubble
 import com.example.ui.components.ChatFileMessageBubble
+import com.example.ui.components.MessageDeliveryStatusBadge
+import com.example.ui.components.MessageSendingLinearTrack
 import com.example.ui.components.RecordingBar
 import com.example.util.ChatAttachment
 import com.example.util.ChatAttachmentCodec
 import com.example.util.ChatAudioRecorder
 import com.example.util.ChatFileHelper
+import com.example.util.ChatMediaCrypto
 import com.example.util.FilebinUploadHelper
 import com.example.util.FormatUtils
 import java.io.File
@@ -136,6 +139,7 @@ private data class PendingChatAttachment(
     val mimeType: String,
     val sizeBytes: Long,
     val uploadedUrl: String? = null,
+    val encryptionKey: String = "",
     val localTempFile: File? = null,
 )
 
@@ -337,6 +341,8 @@ fun ConversasScreen(
     onEditMessage: (ChatMessageEntity, String, (Result<Unit>) -> Unit) -> Unit,
     onDeleteMessage: (ChatMessageEntity) -> Unit,
     onDeleteConversation: (String) -> Unit,
+    onRetryMessage: (ChatMessageEntity, (Result<Unit>) -> Unit) -> Unit = { _, cb -> cb(Result.success(Unit)) },
+    isOnline: Boolean = true,
     connections: List<UserConnectionEntity> = emptyList(),
     onStartDirectChat: (UserConnectionEntity) -> Unit = {},
     onResolveMediaFile: (String) -> File? = { null },
@@ -361,10 +367,12 @@ fun ConversasScreen(
             messages = messages,
             sellerProfile = sellerProfile,
             connections = connections,
+            isOnline = isOnline,
             onResolveMediaFile = onResolveMediaFile,
             onBack = { onSelectConversation(null) },
             onSendMessage = { text, replyTo, cb -> onSendMessage(activeConversation, text, replyTo, cb) },
             onSendMessagesBatch = { texts, replyTo, cb -> onSendMessagesBatch(activeConversation, texts, replyTo, cb) },
+            onRetryMessage = onRetryMessage,
             onEditMessage = onEditMessage,
             onDeleteMessage = onDeleteMessage,
             modifier = modifier,
@@ -934,7 +942,7 @@ private fun ConversationCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = safePeer.name,
+                        text = trDynamic(safePeer.name),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -964,7 +972,7 @@ private fun ConversationCard(
                 }
                 if (topicTitle.isNotBlank()) {
                     Text(
-                        text = trFormat("Sobre: %s", topicTitle),
+                        text = trFormat("Sobre: %s", trDynamic(topicTitle)),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -972,7 +980,10 @@ private fun ConversationCard(
                     )
                 }
                 val previewText = remember(conversation.lastMessageText, currentLanguage) {
-                    ChatAttachmentCodec.friendlyPreviewText(conversation.lastMessageText)
+                    AppI18n.translateDynamic(
+                        ChatAttachmentCodec.friendlyPreviewText(conversation.lastMessageText),
+                        currentLanguage,
+                    )
                 }
                 Text(
                     text = previewText,
@@ -1067,10 +1078,12 @@ private fun TextChatThreadPane(
     messages: List<ChatMessageEntity>,
     sellerProfile: SellerProfileEntity?,
     connections: List<UserConnectionEntity>,
+    isOnline: Boolean,
     onResolveMediaFile: (String) -> File?,
     onBack: () -> Unit,
     onSendMessage: (String, ChatMessageEntity?, (Result<Unit>) -> Unit) -> Unit,
     onSendMessagesBatch: (List<String>, ChatMessageEntity?, (Result<Unit>) -> Unit) -> Unit,
+    onRetryMessage: (ChatMessageEntity, (Result<Unit>) -> Unit) -> Unit,
     onEditMessage: (ChatMessageEntity, String, (Result<Unit>) -> Unit) -> Unit,
     onDeleteMessage: (ChatMessageEntity) -> Unit,
     modifier: Modifier = Modifier,
@@ -1215,7 +1228,7 @@ private fun TextChatThreadPane(
                 stopAudioPlayback()
                 Toast.makeText(
                     context,
-                    AppI18n.format("Erro ao carregar áudio: %s", e.message ?: AppI18n.get("falha")),
+                    AppI18n.get("Não foi possível reproduzir o áudio."),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -1255,7 +1268,7 @@ private fun TextChatThreadPane(
                 stopAudioPlayback()
                 Toast.makeText(
                     context,
-                    AppI18n.format("Erro ao carregar áudio: %s", e.message ?: AppI18n.get("falha")),
+                    AppI18n.get("Não foi possível reproduzir o áudio."),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -1274,13 +1287,52 @@ private fun TextChatThreadPane(
         }
 
         coroutineScope.launch {
+            val audioKey = audio.encryptionKey.trim()
+            val expectedName = audio.fileName.ifBlank { "audio.m4a" }
             val downloadResult = withContext(Dispatchers.IO) {
-                FilebinUploadHelper.downloadFileWithRetry(
-                    url = trimmedUrl,
-                    destFile = cachedAudioFile,
-                    expectedFileName = audio.fileName.ifBlank { "audio.m4a" },
-                    expectedMimeType = "audio/mp4",
-                )
+                if (audioKey.isBlank()) {
+                    FilebinUploadHelper.downloadFileWithRetry(
+                        url = trimmedUrl,
+                        destFile = cachedAudioFile,
+                        expectedFileName = expectedName,
+                        expectedMimeType = "audio/mp4",
+                    )
+                } else if (!ChatMediaCrypto.isValidKey(audioKey)) {
+                    Result.failure(SecurityException(AppI18n.get("Não foi possível verificar a integridade do ficheiro.")))
+                } else {
+                    val encTemp = File(audioCacheDir, "audio_${trimmedUrl.hashCode().toUInt()}.enc.part")
+                    val plainTemp = File(audioCacheDir, "audio_${trimmedUrl.hashCode().toUInt()}.plain.part")
+                    val dlRes = FilebinUploadHelper.downloadFileWithRetry(
+                        url = trimmedUrl,
+                        destFile = encTemp,
+                        expectedFileName = "data.bin",
+                        expectedMimeType = "application/octet-stream",
+                        skipContentInspection = true,
+                    )
+                    if (dlRes.isFailure) {
+                        runCatching { encTemp.delete() }
+                        return@withContext dlRes
+                    }
+                    val decRes = ChatMediaCrypto.decryptFile(encTemp, plainTemp, audioKey)
+                    runCatching { encTemp.delete() }
+                    if (decRes.isFailure) {
+                        runCatching { plainTemp.delete() }
+                        return@withContext Result.failure(
+                            SecurityException(AppI18n.get("Não foi possível verificar a integridade do ficheiro.")),
+                        )
+                    }
+                    val validationError = FilebinUploadHelper.validatePlaintextFile(plainTemp, expectedName, "audio/mp4")
+                    if (validationError != null) {
+                        runCatching { plainTemp.delete() }
+                        return@withContext Result.failure(SecurityException(validationError))
+                    }
+                    if (cachedAudioFile.exists()) runCatching { cachedAudioFile.delete() }
+                    if (!plainTemp.renameTo(cachedAudioFile)) {
+                        plainTemp.copyTo(cachedAudioFile, overwrite = true)
+                        plainTemp.delete()
+                    }
+                    Result.success(cachedAudioFile)
+                }
             }
             if (playingMessageId != messageId) return@launch
             downloadResult.onSuccess { localFile ->
@@ -1333,11 +1385,16 @@ private fun TextChatThreadPane(
             Toast.makeText(context, AppI18n.get("Não foi possível ler o ficheiro selecionado."), Toast.LENGTH_SHORT).show()
             return@rememberLauncherForActivityResult
         }
-        if (FilebinUploadHelper.containsDangerousZipContent(picked.file, picked.displayName)) {
+        val plaintextValidationError = FilebinUploadHelper.validatePlaintextFile(
+            file = picked.file,
+            expectedFileName = picked.displayName,
+            expectedMimeType = picked.mimeType,
+        )
+        if (plaintextValidationError != null) {
             runCatching { picked.file.delete() }
             Toast.makeText(
                 context,
-                AppI18n.get("O arquivo .zip contém ficheiros executáveis bloqueados (.exe, .apk, .bat)."),
+                plaintextValidationError,
                 Toast.LENGTH_LONG,
             ).show()
             return@rememberLauncherForActivityResult
@@ -1358,38 +1415,65 @@ private fun TextChatThreadPane(
         uploadProgress = 0f
         uploadingLabel = AppI18n.get("A carregar para o servidor Konexão...")
 
-        FilebinUploadHelper.uploadToFilebin(
-            file = picked.file,
-            mimeType = picked.mimeType,
-            onProgress = { progress ->
-                if (uploadAttemptId == currentAttempt) {
-                    uploadProgress = progress
+        coroutineScope.launch {
+            val encResult = withContext(Dispatchers.IO) {
+                ChatFileHelper.encryptChatFileToTemp(context, picked.file).also {
+                    runCatching { picked.file.delete() }
                 }
-            },
-            onSuccess = { finalUrl ->
-                runCatching { picked.file.delete() }
-                if (uploadAttemptId != currentAttempt) return@uploadToFilebin
-                isUploading = false
-                uploadProgress = 0f
-                uploadingLabel = ""
-                pendingAttachment = PendingChatAttachment(
-                    displayName = picked.displayName,
-                    mimeType = picked.mimeType,
-                    sizeBytes = fileSize,
-                    uploadedUrl = finalUrl,
-                    localTempFile = null,
-                )
-            },
-            onError = { errMsg ->
-                runCatching { picked.file.delete() }
-                if (uploadAttemptId != currentAttempt) return@uploadToFilebin
+            }
+            if (uploadAttemptId != currentAttempt) {
+                encResult.getOrNull()?.first?.let { runCatching { it.delete() } }
+                return@launch
+            }
+            val (encryptedFile, encryptionKey) = encResult.getOrElse {
                 isUploading = false
                 uploadProgress = 0f
                 uploadingLabel = ""
                 pendingAttachment = null
-                Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
-            },
-        )
+                Toast.makeText(
+                    context,
+                    AppI18n.get("Não foi possível concluir a operação agora. Tente novamente dentro de instantes."),
+                    Toast.LENGTH_LONG,
+                ).show()
+                return@launch
+            }
+            pendingAttachment = pendingAttachment?.copy(localTempFile = encryptedFile)
+
+            FilebinUploadHelper.uploadToFilebin(
+                file = encryptedFile,
+                mimeType = "application/octet-stream",
+                skipContentInspection = true,
+                onProgress = { progress ->
+                    if (uploadAttemptId == currentAttempt) {
+                        uploadProgress = progress
+                    }
+                },
+                onSuccess = { finalUrl ->
+                    runCatching { encryptedFile.delete() }
+                    if (uploadAttemptId != currentAttempt) return@uploadToFilebin
+                    isUploading = false
+                    uploadProgress = 0f
+                    uploadingLabel = ""
+                    pendingAttachment = PendingChatAttachment(
+                        displayName = picked.displayName,
+                        mimeType = picked.mimeType,
+                        sizeBytes = fileSize,
+                        uploadedUrl = finalUrl,
+                        encryptionKey = encryptionKey,
+                        localTempFile = null,
+                    )
+                },
+                onError = { errMsg ->
+                    runCatching { encryptedFile.delete() }
+                    if (uploadAttemptId != currentAttempt) return@uploadToFilebin
+                    isUploading = false
+                    uploadProgress = 0f
+                    uploadingLabel = ""
+                    pendingAttachment = null
+                    Toast.makeText(context, AppI18n.translateDynamic(errMsg), Toast.LENGTH_LONG).show()
+                },
+            )
+        }
     }
 
     Scaffold(
@@ -1412,6 +1496,7 @@ private fun TextChatThreadPane(
                     val phonePart = safePeer.phone.trim()
                     val topicPart = conversation.contextTitle
                         .takeIf { it.isNotBlank() && !it.equals("Konexão Direta", ignoreCase = true) }
+                        ?.let { trDynamic(it) }
                     val subtitleText = buildList {
                         if (phonePart.isNotBlank()) add(phonePart)
                         add(peerRoleLabel)
@@ -1431,7 +1516,7 @@ private fun TextChatThreadPane(
                         )
                         Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
-                                text = safePeer.name,
+                                text = trDynamic(safePeer.name),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1498,7 +1583,7 @@ private fun TextChatThreadPane(
                     Text(
                         text = trFormat(
                             "Envie a primeira mensagem, áudio ou ficheiro sobre \"%s\".",
-                            conversation.contextTitle.ifBlank { safePeer.name },
+                            trDynamic(conversation.contextTitle.ifBlank { safePeer.name }),
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1557,10 +1642,16 @@ private fun TextChatThreadPane(
                                         }
                                         .testTag("chat_message_${msg.id}"),
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
+                                    Box {
+                                        Column(
+                                            modifier = Modifier.padding(
+                                                start = 12.dp,
+                                                end = 12.dp,
+                                                top = 8.dp,
+                                                bottom = if (isMine && msg.deliveryStatus == MessageDeliveryStatus.SENDING) 10.dp else 8.dp,
+                                            ),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
                                         if (msg.replyToText.isNotBlank()) {
                                             Surface(
                                                 shape = RoundedCornerShape(8.dp),
@@ -1604,6 +1695,7 @@ private fun TextChatThreadPane(
                                                             url = attachment.url,
                                                             filename = attachment.fileName,
                                                             mimeType = attachment.mimeType,
+                                                            encryptionKey = attachment.encryptionKey,
                                                         ) { downloading, feedback ->
                                                             if (!downloading && downloadingMessageId == msg.id) {
                                                                 downloadingMessageId = null
@@ -1643,39 +1735,69 @@ private fun TextChatThreadPane(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                             )
                                             if (isMine) {
-                                                val (statusIcon, statusDesc, statusTint) = when (msg.deliveryStatus) {
-                                                    MessageDeliveryStatus.SENDING -> Triple(
-                                                        Icons.Outlined.Schedule,
-                                                        tr("A enviar"),
-                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                                    )
-                                                    MessageDeliveryStatus.READ -> Triple(
-                                                        Icons.Outlined.DoneAll,
-                                                        tr("Lida"),
-                                                        MaterialTheme.colorScheme.primary,
-                                                    )
-                                                    MessageDeliveryStatus.DELIVERED -> Triple(
-                                                        Icons.Outlined.DoneAll,
-                                                        tr("Entregue"),
-                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                                    )
-                                                    else -> Triple(
-                                                        Icons.Outlined.Check,
-                                                        tr("Enviada"),
-                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                                    )
-                                                }
-                                                Icon(
-                                                    imageVector = statusIcon,
-                                                    contentDescription = statusDesc,
-                                                    tint = statusTint,
-                                                    modifier = Modifier
-                                                        .size(14.dp)
-                                                        .testTag("chat_delivery_status_${msg.id}"),
+                                                MessageDeliveryStatusBadge(
+                                                    deliveryStatus = msg.deliveryStatus,
+                                                    messageId = msg.id,
+                                                    isOnline = isOnline,
                                                 )
                                             }
                                         }
+                                        if (isMine && msg.deliveryStatus == MessageDeliveryStatus.FAILED) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .clickable {
+                                                        onRetryMessage(msg) { res ->
+                                                            res.onFailure { err ->
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    err.message?.let { AppI18n.translateDynamic(it) }
+                                                                        ?: AppI18n.get("Erro ao reenviar mensagem."),
+                                                                    Toast.LENGTH_SHORT,
+                                                                ).show()
+                                                            }
+                                                        }
+                                                    }
+                                                    .testTag("chat_retry_message_${msg.id}"),
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Refresh,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                                        modifier = Modifier.size(12.dp),
+                                                    )
+                                                    Text(
+                                                        text = tr("Falha ao enviar • Tocar para reenviar"),
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
+                                    if (isMine) {
+                                        Box(
+                                            modifier = Modifier.matchParentSize(),
+                                            contentAlignment = Alignment.BottomStart,
+                                        ) {
+                                            MessageSendingLinearTrack(
+                                                visible = msg.deliveryStatus == MessageDeliveryStatus.SENDING,
+                                                isOnline = isOnline,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+                                }
                                 }
 
                                 DropdownMenu(
@@ -1690,6 +1812,25 @@ private fun TextChatThreadPane(
                                         dismissOnClickOutside = true,
                                     ),
                                 ) {
+                                    if (isMine && msg.deliveryStatus == MessageDeliveryStatus.FAILED) {
+                                        DropdownMenuItem(
+                                            text = { Text(tr("Tentar reenviar")) },
+                                            leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                onRetryMessage(msg) { res ->
+                                                    res.onFailure { err ->
+                                                        Toast.makeText(
+                                                            context,
+                                                            err.message?.let { AppI18n.translateDynamic(it) }
+                                                                ?: AppI18n.get("Erro ao reenviar mensagem."),
+                                                            Toast.LENGTH_SHORT,
+                                                        ).show()
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text(tr("Responder")) },
                                         leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Reply, contentDescription = null) },
@@ -1839,45 +1980,66 @@ private fun TextChatThreadPane(
                                 Toast.makeText(context, AppI18n.get("Gravação demasiado curta ou inválida."), Toast.LENGTH_SHORT).show()
                             } else {
                                 val audioSize = recordedFile.length()
+                                val audioName = recordedFile.name
                                 isUploading = true
                                 uploadProgress = 0f
                                 uploadingLabel = AppI18n.get("A carregar áudio para o servidor Konexão...")
-                                FilebinUploadHelper.uploadToFilebin(
-                                    file = recordedFile,
-                                    mimeType = "audio/mp4",
-                                    onProgress = { progress -> uploadProgress = progress },
-                                    onSuccess = { finalUrl ->
-                                        runCatching { recordedFile.delete() }
-                                        isUploading = false
-                                        uploadProgress = 0f
-                                        uploadingLabel = ""
-                                        val encoded = ChatAttachmentCodec.encodeAudio(
-                                            url = finalUrl,
-                                            durationSec = duration,
-                                            sizeBytes = audioSize,
-                                            fileName = recordedFile.name,
-                                        )
-                                        val currentReply = replyTarget
-                                        replyTarget = null
-                                        onSendMessage(encoded, currentReply) { res ->
-                                            res.onFailure { err ->
-                                                Toast.makeText(
-                                                    context,
-                                                    err.message?.let { AppI18n.translateDynamic(it) }
-                                                        ?: AppI18n.get("Erro ao enviar áudio."),
-                                                    Toast.LENGTH_SHORT,
-                                                ).show()
-                                            }
+                                coroutineScope.launch {
+                                    val encResult = withContext(Dispatchers.IO) {
+                                        ChatFileHelper.encryptChatFileToTemp(context, recordedFile).also {
+                                            runCatching { recordedFile.delete() }
                                         }
-                                    },
-                                    onError = { errMsg ->
-                                        runCatching { recordedFile.delete() }
+                                    }
+                                    val (encryptedAudio, audioKey) = encResult.getOrElse {
                                         isUploading = false
                                         uploadProgress = 0f
                                         uploadingLabel = ""
-                                        Toast.makeText(context, AppI18n.translateDynamic(errMsg), Toast.LENGTH_LONG).show()
-                                    },
-                                )
+                                        Toast.makeText(
+                                            context,
+                                            AppI18n.get("Não foi possível concluir a operação agora. Tente novamente dentro de instantes."),
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                        return@launch
+                                    }
+                                    FilebinUploadHelper.uploadToFilebin(
+                                        file = encryptedAudio,
+                                        mimeType = "application/octet-stream",
+                                        skipContentInspection = true,
+                                        onProgress = { progress -> uploadProgress = progress },
+                                        onSuccess = { finalUrl ->
+                                            runCatching { encryptedAudio.delete() }
+                                            isUploading = false
+                                            uploadProgress = 0f
+                                            uploadingLabel = ""
+                                            val encoded = ChatAttachmentCodec.encodeAudio(
+                                                url = finalUrl,
+                                                durationSec = duration,
+                                                sizeBytes = audioSize,
+                                                fileName = audioName,
+                                                encryptionKey = audioKey,
+                                            )
+                                            val currentReply = replyTarget
+                                            replyTarget = null
+                                            onSendMessage(encoded, currentReply) { res ->
+                                                res.onFailure { err ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        err.message?.let { AppI18n.translateDynamic(it) }
+                                                            ?: AppI18n.get("Erro ao enviar áudio."),
+                                                        Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                }
+                                            }
+                                        },
+                                        onError = { errMsg ->
+                                            runCatching { encryptedAudio.delete() }
+                                            isUploading = false
+                                            uploadProgress = 0f
+                                            uploadingLabel = ""
+                                            Toast.makeText(context, AppI18n.translateDynamic(errMsg), Toast.LENGTH_LONG).show()
+                                        },
+                                    )
+                                }
                             }
                         },
                     )
@@ -1987,6 +2149,7 @@ private fun TextChatThreadPane(
                                                 fileName = attachmentToSend.displayName,
                                                 mimeType = attachmentToSend.mimeType,
                                                 sizeBytes = attachmentToSend.sizeBytes,
+                                                encryptionKey = attachmentToSend.encryptionKey,
                                             ),
                                         )
                                     }
