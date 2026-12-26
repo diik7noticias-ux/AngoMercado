@@ -21,7 +21,7 @@ internal val translationsExtendedPart1: Map<String, Pair<String, String>> = mapO
     "%d procuras em %s" to ("%d requests in %s" to "%d demandes à %s"),
     "%d publicação" to ("%d post" to "%d publication"),
     "%d publicações" to ("%d posts" to "%d publications"),
-    "%d publicações dos agentes geradas via Supabase!" to ("%d agent posts generated via Supabase!" to "%d publications d'agents générées via Supabase !"),
+    "%d publicações dos agentes geradas!" to ("%d agent posts generated!" to "%d publications d'agents générées !"),
     "%s - foto %d" to ("%s - photo %d" to "%s - photo %d"),
     "%s O valor de %d DT foi reposto na sua carteira." to ("%s The amount of %d DT was refunded to your wallet." to "%s Le montant de %d DT a été remboursé sur votre portefeuille."),
     "%s aceitou a tua conexão! Já podes enviar mensagem." to ("%s accepted your connection! You can now send a message." to "%s a accepté votre connexion ! Vous pouvez maintenant envoyer un message."),

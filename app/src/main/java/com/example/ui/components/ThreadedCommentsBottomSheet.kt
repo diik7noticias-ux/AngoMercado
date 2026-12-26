@@ -252,7 +252,7 @@ fun ThreadedCommentsBottomSheet(
                                         createdAt = reply.createdAt,
                                         roleBadge = if (reply.isSellerReply) "Vendedor" else null,
                                         isHighlightedAuthor = reply.isSellerReply,
-                                        replyToLabel = trFormat("Resposta a %s", parent.authorName),
+                                        replyToLabel = trFormat("Resposta a %s", localizedCommentAuthor(parent.authorName)),
                                         onReplyClick = {
                                             replyingTo = reply
                                             validationError = null
@@ -318,7 +318,7 @@ fun ThreadedCommentsBottomSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = trFormat("A responder a %s", target.authorName),
+                            text = trFormat("A responder a %s", localizedCommentAuthor(target.authorName)),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.weight(1f),
@@ -562,6 +562,16 @@ fun GuestCommentIdentitySelector(
 }
 
 @Composable
+internal fun localizedCommentAuthor(authorName: String): String {
+    val clean = authorName.trim()
+    return if (clean.isEmpty() || clean.equals("Anónimo", ignoreCase = true) || clean.equals("Anonimo", ignoreCase = true)) {
+        tr("Anónimo")
+    } else {
+        authorName
+    }
+}
+
+@Composable
 fun CommentBubbleCard(
     commentId: String,
     authorName: String,
@@ -577,9 +587,9 @@ fun CommentBubbleCard(
     val currentLanguage = LocalAppLanguage.current
     val isAnonymous = remember(authorName) {
         val clean = authorName.trim()
-        clean.equals("Anónimo", ignoreCase = true) || clean.equals("Anonimo", ignoreCase = true)
+        clean.isEmpty() || clean.equals("Anónimo", ignoreCase = true) || clean.equals("Anonimo", ignoreCase = true)
     }
-    val displayAuthor = if (isAnonymous) tr("Anónimo") else authorName.ifBlank { tr("Anónimo") }
+    val displayAuthor = localizedCommentAuthor(authorName)
     val provinceLabel = remember(authorLocation) {
         AngolaGeography.extractProvinceLabel(authorLocation, fallback = "Luanda")
     }

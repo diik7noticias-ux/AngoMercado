@@ -145,4 +145,58 @@ internal val translationsExtendedPart5: Map<String, Pair<String, String>> = mapO
         "You can add at most 4 files per post (regardless of type)." to
             "Vous pouvez ajouter au maximum 4 fichiers par publication (quel que soit le type)."
         ),
+
+    // Chip de duração de destaque na carteira (WalletComponents)
+    "%dd • %s" to ("%dd • %s" to "%dj • %s"),
+
+    // Motivos de denúncia (AngoMercadoApp)
+    "Conteúdo impróprio" to ("Inappropriate content" to "Contenu inapproprié"),
+    "Burla ou fraude" to ("Scam or fraud" to "Arnaque ou fraude"),
+    "Spam / Repetitivo" to ("Spam / Repetitive" to "Spam / Répétitif"),
+    "Informação falsa" to ("False information" to "Fausse information"),
+
+    // Notificações de boas-vindas ao criar conta (AngoMercadoViewModel)
+    "Bem-vindo à Konexão (Loja)!" to ("Welcome to Konexão (Store)!" to "Bienvenue sur Konexão (Boutique) !"),
+    "Bem-vindo à Konexão!" to ("Welcome to Konexão!" to "Bienvenue sur Konexão !"),
+    "A sua conta foi criada! Para concluir a verificação de Loja (BI + Selfie + NIF) ou Empresa (mín. 4 documentos), aceda a Verificar Conta no Perfil usando a câmara." to (
+        "Your account has been created! To complete Store (ID + Selfie + Tax ID) or Company (min. 4 documents) verification, go to Verify Account in Profile using the camera." to
+            "Votre compte a été créé ! Pour finaliser la vérification Boutique (PI + Selfie + NIF) ou Entreprise (min. 4 documents), accédez à Vérifier le compte dans le Profil avec la caméra."
+        ),
+    "A sua conta Básico foi criada! Publique na Comunidade, conecte-se com membros e verifique o BI no Perfil quando quiser." to (
+        "Your Basic account has been created! Post in the Community, connect with members, and verify your ID in Profile whenever you like." to
+            "Votre compte Basique a été créé ! Publiez dans la Communauté, connectez-vous avec des membres et vérifiez votre PI dans le Profil quand vous le souhaitez."
+        ),
+
+    // Nomes e rótulos de fallback (Repositórios / Validação)
+    "Membro Konexão" to ("Konexão Member" to "Membre Konexão"),
+    "Não informada" to ("Not provided" to "Non renseignée"),
+    "Conteúdo" to ("Content" to "Contenu"),
+    "Comentário" to ("Comment" to "Commentaire"),
+    "Nome do Produto" to ("Product Name" to "Nom du produit"),
+    "Nome" to ("Name" to "Nom"),
+    "nome" to ("name" to "nom"),
+    "Assunto" to ("Subject" to "Objet"),
+    "Mensagem" to ("Message" to "Message"),
+
+    // Recomendações, dossiês e motivos padrão de rejeição (ProductRepository / AdminScreen)
+    "Recomendação IA: Aprovar" to ("AI Recommendation: Approve" to "Recommandation IA : Approuver"),
+    "Recomendação IA: Rejeitar" to ("AI Recommendation: Reject" to "Recommandation IA : Rejeter"),
+    "Recomendação IA: Revisão Manual" to ("AI Recommendation: Manual Review" to "Recommandation IA : Révision manuelle"),
+    "Documentos enviados e arquivados para revisão do Administrador." to (
+        "Documents submitted and archived for Administrator review." to
+            "Documents envoyés et archivés pour examen par l'administrateur."
+        ),
+    "Dossiê criado para conferência do Administrador." to (
+        "File created for Administrator review." to
+            "Dossier créé pour vérification par l'administrateur."
+        ),
+    "Alerta:" to ("Alert:" to "Alerte :"),
+    "Não foi possível confirmar o valor na conta." to (
+        "Could not confirm the amount in the account." to
+            "Impossible de confirmer le montant sur le compte."
+        ),
+    "Foto do BI ilegível ou selfie não coincide." to (
+        "ID photo is unreadable or the selfie does not match." to
+            "La photo de la PI est illisible ou le selfie ne correspond pas."
+        ),
 )

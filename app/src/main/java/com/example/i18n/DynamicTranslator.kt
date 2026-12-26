@@ -58,6 +58,30 @@ internal object DynamicTranslator {
         else -> AppI18n.get(scope.trim(), norm)
     }
 
+    private fun translateRiskLevel(risk: String, norm: String): String = when (risk.trim().uppercase()) {
+        "LOW", "BAIXO" -> when (norm) {
+            AppLanguage.EN -> "low"
+            AppLanguage.FR -> "faible"
+            else -> risk
+        }
+        "MEDIUM", "MEDIO", "MÉDIO" -> when (norm) {
+            AppLanguage.EN -> "medium"
+            AppLanguage.FR -> "moyen"
+            else -> risk
+        }
+        "HIGH", "ALTO" -> when (norm) {
+            AppLanguage.EN -> "high"
+            AppLanguage.FR -> "élevé"
+            else -> risk
+        }
+        "PENDING", "PENDENTE" -> when (norm) {
+            AppLanguage.EN -> "pending"
+            AppLanguage.FR -> "en attente"
+            else -> risk
+        }
+        else -> risk
+    }
+
     fun translate(
         raw: String,
         norm: String,
@@ -242,8 +266,15 @@ internal object DynamicTranslator {
                 else -> raw
             }
         }
-        Regex("^Motivo: (.+?)\\. Por favor envie novas fotos nítidas com a câmara\\.$").find(raw)?.let { m ->
-            val reason = translate(m.groupValues[1], norm, dictionary)
+        Regex("^Motivo: (.+?)\\.+ Por favor envie novas fotos nítidas com a câmara\\.$").find(raw)?.let { m ->
+            val rawReason = m.groupValues[1].trim()
+            val reason = translate(rawReason, norm, dictionary).let { translated ->
+                if (translated == rawReason && !rawReason.endsWith(".")) {
+                    translate("$rawReason.", norm, dictionary).removeSuffix(".")
+                } else {
+                    translated.removeSuffix(".")
+                }
+            }
             return when (norm) {
                 AppLanguage.EN -> "Reason: $reason. Please submit clear new photos using the camera."
                 AppLanguage.FR -> "Motif : $reason. Veuillez envoyer de nouvelles photos nettes avec la caméra."
@@ -423,6 +454,12 @@ internal object DynamicTranslator {
         }
 
         // 4. Receipt & BI verification AI dossier summaries (persisted)
+        Regex("^(.+?)\\s+Alerta:\\s*(.+)$", RegexOption.DOT_MATCHES_ALL).find(raw)?.let { m ->
+            val base = translate(m.groupValues[1].trim(), norm, dictionary)
+            val alertReason = translate(m.groupValues[2].trim(), norm, dictionary)
+            val alertLabel = AppI18n.get("Alerta:", norm)
+            return "$base $alertLabel $alertReason"
+        }
         Regex("^Recomendação IA: (Aprovar|Rejeitar|Revisão Manual) \\((.+?)\\)\\.\\s*(.*)$", RegexOption.DOT_MATCHES_ALL).find(raw)?.let { m ->
             val rec = when (m.groupValues[1]) {
                 "Aprovar" -> AppI18n.get("Aprovar", norm)
@@ -434,7 +471,8 @@ internal object DynamicTranslator {
                 }
             }
             val conf = m.groupValues[2]
-            val reason = m.groupValues[3].trim()
+            val reasonRaw = m.groupValues[3].trim()
+            val reason = if (reasonRaw.isNotBlank()) translate(reasonRaw, norm, dictionary) else ""
             val prefix = when (norm) {
                 AppLanguage.EN -> "AI Recommendation: $rec ($conf)."
                 AppLanguage.FR -> "Recommandation IA : $rec ($conf)."
@@ -447,7 +485,7 @@ internal object DynamicTranslator {
             val valStr = if (m.groupValues[2] == "valor não lido") AppI18n.get("valor não lido", norm) else m.groupValues[2]
             val payer = if (m.groupValues[3] == "pagador não identificado") AppI18n.get("pagador não identificado", norm) else m.groupValues[3]
             val dest = AppI18n.get(m.groupValues[4], norm)
-            val risk = m.groupValues[5]
+            val risk = translateRiskLevel(m.groupValues[5], norm)
             return when (norm) {
                 AppLanguage.EN -> "Automatic reading ($channel): $valStr by $payer; $dest (risk $risk)."
                 AppLanguage.FR -> "Lecture automatique ($channel) : $valStr par $payer ; $dest (risque $risk)."

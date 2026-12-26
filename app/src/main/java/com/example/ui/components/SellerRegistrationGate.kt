@@ -279,28 +279,6 @@ fun SellerAuthDialog(
     }
 }
 
-private data class BirthMonthOption(
-    val code: String,
-    val shortLabel: String,
-    val fullLabel: String,
-    val maxDays: Int,
-)
-
-private val BIRTH_MONTH_OPTIONS = listOf(
-    BirthMonthOption("01", "Jan", "Janeiro (01)", 31),
-    BirthMonthOption("02", "Fev", "Fevereiro (02)", 29),
-    BirthMonthOption("03", "Mar", "Março (03)", 31),
-    BirthMonthOption("04", "Abr", "Abril (04)", 30),
-    BirthMonthOption("05", "Mai", "Maio (05)", 31),
-    BirthMonthOption("06", "Jun", "Junho (06)", 30),
-    BirthMonthOption("07", "Jul", "Julho (07)", 31),
-    BirthMonthOption("08", "Ago", "Agosto (08)", 31),
-    BirthMonthOption("09", "Set", "Setembro (09)", 30),
-    BirthMonthOption("10", "Out", "Outubro (10)", 31),
-    BirthMonthOption("11", "Nov", "Novembro (11)", 30),
-    BirthMonthOption("12", "Dez", "Dezembro (12)", 31),
-)
-
 private fun isValidBirthDateParts(dayStr: String, monthCode: String, yearStr: String): Boolean =
     isRealBirthDate(dayStr, monthCode, yearStr)
 

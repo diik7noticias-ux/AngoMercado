@@ -53,6 +53,7 @@ import com.example.i18n.tr
 import com.example.i18n.trFormat
 import com.example.ui.GuestCommenterMemory
 import com.example.ui.components.CommentBubbleCard
+import com.example.ui.components.localizedCommentAuthor
 import com.example.ui.components.GuestCommentIdentitySelector
 import com.example.util.DeviceLocationResolver
 import com.example.util.PublishAttachmentCodec
@@ -224,7 +225,7 @@ internal fun SocialPostCommentsSheet(
                                         createdAt = reply.createdAt,
                                         roleBadge = if (reply.isSeedReply) tr("Agente") else null,
                                         isHighlightedAuthor = reply.isSeedReply,
-                                        replyToLabel = trFormat("Resposta a %s", parent.authorName),
+                                        replyToLabel = trFormat("Resposta a %s", localizedCommentAuthor(parent.authorName)),
                                         onReplyClick = {
                                             replyingTo = reply
                                             validationError = null
@@ -267,7 +268,7 @@ internal fun SocialPostCommentsSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = trFormat("A responder a %s", target.authorName),
+                            text = trFormat("A responder a %s", localizedCommentAuthor(target.authorName)),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.weight(1f),

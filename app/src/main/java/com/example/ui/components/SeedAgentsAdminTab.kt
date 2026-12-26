@@ -137,7 +137,7 @@ fun SeedAgentsAdminTab(
                                         isPublishingBatch = false
                                         res.onSuccess { count ->
                                             val msg = if (count > 0) {
-                                                AppI18n.format("%d publicações dos agentes geradas via Supabase!", count)
+                                                AppI18n.format("%d publicações dos agentes geradas!", count)
                                             } else {
                                                 AppI18n.get("Todos os 7 agentes já têm os turnos atuais publicados!")
                                             }
@@ -145,7 +145,7 @@ fun SeedAgentsAdminTab(
                                         }.onFailure { err ->
                                             Toast.makeText(
                                                 context,
-                                                err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao publicar turnos via Supabase."),
+                                                err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao publicar turnos."),
                                                 Toast.LENGTH_LONG,
                                             ).show()
                                         }

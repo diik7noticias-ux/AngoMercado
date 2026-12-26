@@ -74,11 +74,11 @@ object LocalNotificationHelper {
         }
     }
 
-    fun ensureChannel(context: Context) {
+    fun ensureChannel(context: Context, updateExisting: Boolean = false) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
-            if (manager.getNotificationChannel(MESSAGES_CHANNEL_ID) == null) {
+            if (updateExisting || manager.getNotificationChannel(MESSAGES_CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     MESSAGES_CHANNEL_ID,
                     AppI18n.get(MESSAGES_CHANNEL_NAME),
@@ -91,7 +91,7 @@ object LocalNotificationHelper {
                 }
                 manager.createNotificationChannel(channel)
             }
-            if (manager.getNotificationChannel(PAYMENT_CHANNEL_ID) == null) {
+            if (updateExisting || manager.getNotificationChannel(PAYMENT_CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     PAYMENT_CHANNEL_ID,
                     AppI18n.get(PAYMENT_CHANNEL_NAME),
@@ -102,7 +102,7 @@ object LocalNotificationHelper {
                 }
                 manager.createNotificationChannel(channel)
             }
-            if (manager.getNotificationChannel(CONNECTION_CHANNEL_ID) == null) {
+            if (updateExisting || manager.getNotificationChannel(CONNECTION_CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     CONNECTION_CHANNEL_ID,
                     AppI18n.get(CONNECTION_CHANNEL_NAME),
@@ -113,7 +113,7 @@ object LocalNotificationHelper {
                 }
                 manager.createNotificationChannel(channel)
             }
-            if (manager.getNotificationChannel(SOCIAL_UPDATES_CHANNEL_ID) == null) {
+            if (updateExisting || manager.getNotificationChannel(SOCIAL_UPDATES_CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     SOCIAL_UPDATES_CHANNEL_ID,
                     AppI18n.get(SOCIAL_UPDATES_CHANNEL_NAME),

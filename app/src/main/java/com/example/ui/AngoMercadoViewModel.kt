@@ -737,6 +737,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         val normalized = AppI18n.setLanguage(languageCode)
         _appLanguageState.value = normalized
         securePrefs.setAppLanguage(normalized)
+        runCatching { LocalNotificationHelper.ensureChannel(getApplication(), updateExisting = true) }
         viewModelScope.launch {
             container.emitFeedbackSuspend(
                 AppI18n.format("Idioma alterado para %s", AppLanguage.nativeLabel(normalized)),

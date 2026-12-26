@@ -125,7 +125,7 @@ internal val translationsExtendedPart2: Map<String, Pair<String, String>> = mapO
     "Erro ao guardar o produto no telefone." to ("Error saving product on phone." to "Erreur lors de l'enregistrement du produit sur le téléphone."),
     "Erro ao guardar perfil." to ("Error saving profile." to "Erreur lors de l'enregistrement du profil."),
     "Erro ao impulsionar." to ("Error boosting." to "Erreur lors du boost."),
-    "Erro ao publicar turnos via Supabase." to ("Error publishing shifts via Supabase." to "Erreur lors de la publication des tours via Supabase."),
+    "Erro ao publicar turnos." to ("Could not publish shifts right now." to "Impossible de publier les créneaux pour le moment."),
     "Erro ao recusar verificação." to ("Error rejecting verification." to "Erreur lors du refus de la vérification."),
     "Erro ao testar chaves no Supabase" to ("Error testing keys on Supabase" to "Erreur lors du test des clés sur Supabase"),
     "Erro ao testar ligação ao Supabase." to ("Error testing Supabase connection." to "Erreur lors du test de connexion à Supabase."),
