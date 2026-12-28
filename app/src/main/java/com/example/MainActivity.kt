@@ -38,6 +38,10 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.Coil
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.example.data.ThemeModePreference
 import com.example.i18n.AppI18n
 import com.example.i18n.LocalAppLanguage
@@ -53,6 +57,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureCoilImageLoader()
         enableEdgeToEdge()
 
         val initResult = runCatching {
@@ -108,6 +113,41 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         dispatchNotificationIntent(intent)
+    }
+
+    private fun configureCoilImageLoader() {
+        if (isCoilConfigured) return
+        synchronized(coilLock) {
+            if (isCoilConfigured) return
+            val appCtx = applicationContext
+            val imageLoader = ImageLoader.Builder(appCtx)
+                .memoryCache {
+                    MemoryCache.Builder(appCtx)
+                        .maxSizePercent(COIL_MEMORY_CACHE_PERCENT)
+                        .build()
+                }
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(appCtx.cacheDir.resolve(COIL_DISK_CACHE_DIR))
+                        .maxSizeBytes(COIL_DISK_CACHE_MAX_BYTES)
+                        .build()
+                }
+                .respectCacheHeaders(true)
+                .crossfade(true)
+                .build()
+            Coil.setImageLoader(imageLoader)
+            isCoilConfigured = true
+        }
+    }
+
+    companion object {
+        private const val COIL_MEMORY_CACHE_PERCENT = 0.18
+        private const val COIL_DISK_CACHE_DIR = "image_cache"
+        private const val COIL_DISK_CACHE_MAX_BYTES = 128L * 1024L * 1024L
+        private val coilLock = Any()
+
+        @Volatile
+        private var isCoilConfigured = false
     }
 
     private fun dispatchNotificationIntent(intent: Intent?) {
