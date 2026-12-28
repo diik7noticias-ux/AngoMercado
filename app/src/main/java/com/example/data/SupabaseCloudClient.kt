@@ -737,16 +737,17 @@ class SupabaseCloudClient(
         return entity
     }
 
-    suspend fun fetchActiveProducts(): Result<List<ProductEntity>> = withContext(Dispatchers.IO) {
+    suspend fun fetchActiveProducts(limit: Int = 40, offset: Int = 0): Result<List<ProductEntity>> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
         runCatching {
             val now = System.currentTimeMillis()
-            val pageSize = 200
-            val maxTotal = 600
+            val targetMax = limit.coerceIn(1, 600)
+            val pageSize = minOf(200, targetMax)
             val result = mutableListOf<ProductEntity>()
-            var offset = 0
-            while (result.size < maxTotal) {
-                val url = "$baseUrl/rest/v1/products?expires_at=gt.$now&order=is_featured.desc,seller_verified.desc,created_at.desc&limit=$pageSize&offset=$offset"
+            var currentOffset = offset.coerceAtLeast(0)
+            while (result.size < targetMax) {
+                val requestLimit = minOf(pageSize, targetMax - result.size)
+                val url = "$baseUrl/rest/v1/products?expires_at=gt.$now&order=is_featured.desc,seller_verified.desc,created_at.desc&limit=$requestLimit&offset=$currentOffset"
                 val req = Request.Builder().url(url).withSupabaseHeaders().get().build()
                 val bodyStr = client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw IllegalStateException("Erro ao buscar vitrine (${resp.code})")
@@ -756,8 +757,8 @@ class SupabaseCloudClient(
                 for (i in 0 until arr.length()) {
                     result.add(parseAndHydrateProduct(arr.getJSONObject(i), now))
                 }
-                if (arr.length() < pageSize) break
-                offset += pageSize
+                if (arr.length() < requestLimit) break
+                currentOffset += requestLimit
             }
             result
         }
@@ -3815,17 +3816,18 @@ class SupabaseCloudClient(
         return post
     }
 
-    suspend fun fetchSocialFeedPostsCloud(limit: Int = 400): Result<List<SocialFeedPostEntity>> =
+    suspend fun fetchSocialFeedPostsCloud(limit: Int = 40, offset: Int = 0): Result<List<SocialFeedPostEntity>> =
         withContext(Dispatchers.IO) {
             if (!isConfigured) return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
             runCatching {
                 val graceCutoff = System.currentTimeMillis() - (2L * 60L * 60L * 1000L)
-                val targetMax = limit.coerceIn(80, 600)
+                val targetMax = limit.coerceIn(1, 600)
                 val pageSize = minOf(200, targetMax)
                 val out = mutableListOf<SocialFeedPostEntity>()
-                var offset = 0
+                var currentOffset = offset.coerceAtLeast(0)
                 while (out.size < targetMax) {
-                    val url = "$baseUrl/rest/v1/feed_posts?or=(expires_at.eq.0,expires_at.gt.$graceCutoff)&order=is_featured.desc,created_at.desc&limit=$pageSize&offset=$offset"
+                    val requestLimit = minOf(pageSize, targetMax - out.size)
+                    val url = "$baseUrl/rest/v1/feed_posts?or=(expires_at.eq.0,expires_at.gt.$graceCutoff)&order=is_featured.desc,created_at.desc&limit=$requestLimit&offset=$currentOffset"
                     val req = Request.Builder()
                         .url(url)
                         .withSupabaseHeaders()
@@ -3839,8 +3841,8 @@ class SupabaseCloudClient(
                     for (i in 0 until arr.length()) {
                         out.add(parseAndHydrateSocialPost(arr.getJSONObject(i)))
                     }
-                    if (arr.length() < pageSize) break
-                    offset += pageSize
+                    if (arr.length() < requestLimit) break
+                    currentOffset += requestLimit
                 }
                 out
             }

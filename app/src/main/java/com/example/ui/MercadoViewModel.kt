@@ -276,10 +276,17 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
                     val now = System.currentTimeMillis()
                     when (event.table) {
                         RealtimeTable.PRODUCTS -> {
-                            if (now - lastProductSyncAt >= 1_200L) {
+                            val recordId = event.recordId
+                            val isDelete = event.eventType.equals("DELETE", ignoreCase = true)
+                            if (recordId.isNotBlank() && !isDelete) {
+                                runCatching {
+                                    repository.syncSingleProductFromCloud(recordId, container.currentActorIds())
+                                    socialChatRepository.notifyForNewConnectedPublications()
+                                }
+                            } else if (now - lastProductSyncAt >= 5_000L) {
                                 lastProductSyncAt = now
                                 runCatching {
-                                    repository.syncVitrineFromCloud(container.currentActorIds())
+                                    repository.syncVitrineFromCloud(container.currentActorIds(), fullSync = false)
                                     socialChatRepository.notifyForNewConnectedPublications()
                                 }
                             }
@@ -287,10 +294,6 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
                         RealtimeTable.PRODUCT_COMMENTS -> {
                             if (event.productId.isNotBlank()) {
                                 runCatching { repository.syncCommentsFromCloud(event.productId, container.currentActorIds()) }
-                            }
-                            if (now - lastProductSyncAt >= 2_000L) {
-                                lastProductSyncAt = now
-                                runCatching { repository.syncVitrineFromCloud(container.currentActorIds()) }
                             }
                         }
                         RealtimeTable.APP_NOTIFICATIONS -> {
@@ -308,10 +311,11 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             while (isActive) {
-                delay(20_000L)
+                val delayMs = if (container.realtimeManager.isConnected.value) 120_000L else 45_000L
+                delay(delayMs)
                 if (repository.isCloudConfigured) {
                     runCatching {
-                        repository.syncVitrineFromCloud(container.currentActorIds())
+                        repository.syncVitrineFromCloud(container.currentActorIds(), fullSync = false)
                         socialChatRepository.notifyForNewConnectedPublications()
                     }
                 }
@@ -514,7 +518,7 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
             try {
                 container.sweepExpiredPublications()
                 if (repository.isCloudConfigured) {
-                    repository.syncVitrineFromCloud(container.currentActorIds())
+                    repository.syncVitrineFromCloud(container.currentActorIds(), fullSync = true)
                 }
                 socialChatRepository.notifyForNewConnectedPublications()
                 container.refreshStorageBytes()

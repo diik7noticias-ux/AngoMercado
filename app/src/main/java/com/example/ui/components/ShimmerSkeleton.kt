@@ -25,8 +25,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -65,6 +67,7 @@ fun KonexaoFeedSkeletonList(
     showMediaPlaceholder: Boolean,
     count: Int = 4,
     testTag: String = "feed_shimmer_skeleton",
+    loadingLabel: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val brush = rememberShimmerBrush()
@@ -75,6 +78,29 @@ fun KonexaoFeedSkeletonList(
             .fillMaxSize()
             .testTag(testTag),
     ) {
+        if (!loadingLabel.isNullOrBlank()) {
+            item(key = "feed_loading_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = loadingLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         items(count) { index ->
             KonexaoFeedSkeletonCard(
                 brush = brush,

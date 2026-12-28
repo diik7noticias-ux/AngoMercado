@@ -874,6 +874,7 @@ fun HomeScreen(
                 KonexaoFeedSkeletonList(
                     showMediaPlaceholder = true,
                     testTag = "home_shimmer_skeleton",
+                    loadingLabel = tr("A carregar publicações..."),
                     modifier = Modifier.fillMaxSize(),
                 )
             } else if (unifiedItems.isEmpty()) {

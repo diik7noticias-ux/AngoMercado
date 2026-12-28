@@ -223,7 +223,103 @@ class ProductRepository(
 
     // --- CLOUD SYNC ---
 
-    suspend fun syncVitrineFromCloud(actorIds: List<String> = emptyList()): Result<Int> {
+    private suspend fun upsertMergedRemoteProduct(
+        remote: ProductEntity,
+        local: ProductEntity?,
+        interaction: UserProductInteractionEntity?,
+        cloudReaction: String,
+        remoteRegions: Map<String, Int>,
+    ) {
+        val effectiveReaction = interaction?.reactionType?.takeIf { it.isNotBlank() } ?: cloudReaction
+
+        if (cloudReaction.isNotBlank() && interaction?.reactionType != cloudReaction) {
+            userInteractionDao.upsertInteraction(
+                (interaction ?: UserProductInteractionEntity(productId = remote.id)).copy(
+                    reactionType = cloudReaction,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
+
+        val mergedUserLiked = effectiveReaction == ProductReactionType.LIKE || (local?.userLiked == true)
+        val mergedUserFired = effectiveReaction == ProductReactionType.FIRE || (local?.userFired == true)
+        val mergedUserCommented = (interaction?.hasCommented == true) || (local?.userCommented == true)
+
+        val localRegions = local?.regionReachMap().orEmpty()
+        val mergedRegions = if (remoteRegions.isNotEmpty() || localRegions.isNotEmpty()) {
+            val combined = linkedMapOf<String, Int>()
+            (remoteRegions.keys + localRegions.keys).forEach { reg ->
+                val best = maxOf(remoteRegions[reg] ?: 0, localRegions[reg] ?: 0)
+                if (best > 0) combined[reg] = best
+            }
+            ProductEntity.encodeIntMapJson(combined)
+        } else {
+            "{}"
+        }
+
+        val merged = if (local != null) {
+            remote.copy(
+                userLiked = mergedUserLiked,
+                userFired = mergedUserFired,
+                userCommented = mergedUserCommented,
+                likesCount = maxOf(remote.likesCount, local.likesCount),
+                firesCount = maxOf(remote.firesCount, local.firesCount),
+                commentsCount = maxOf(remote.commentsCount, local.commentsCount),
+                viewsCount = maxOf(remote.viewsCount, local.viewsCount),
+                regionReachJson = mergedRegions,
+                authorConnectionsCount = maxOf(remote.authorConnectionsCount, local.authorConnectionsCount),
+                reactionsJson = local.reactionsJson,
+                userReactionEmoji = local.userReactionEmoji.ifBlank {
+                    when {
+                        mergedUserLiked -> "❤️"
+                        mergedUserFired -> "🔥"
+                        else -> ""
+                    }
+                },
+            )
+        } else {
+            remote.copy(
+                userLiked = mergedUserLiked,
+                userFired = mergedUserFired,
+                userCommented = mergedUserCommented,
+                regionReachJson = mergedRegions,
+                userReactionEmoji = when {
+                    mergedUserLiked -> "❤️"
+                    mergedUserFired -> "🔥"
+                    else -> ""
+                },
+            )
+        }
+        dao.insertProduct(merged)
+    }
+
+    suspend fun syncSingleProductFromCloud(
+        productId: String,
+        actorIds: List<String> = emptyList(),
+    ): Result<Boolean> {
+        val cleanId = productId.trim()
+        if (cleanId.isBlank()) return Result.success(false)
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return Result.success(false)
+        val remoteRes = cloud.fetchProductByIdCloud(cleanId)
+        val remote = remoteRes.getOrElse { return Result.failure(it) } ?: return Result.success(false)
+
+        val cleanActors = actorIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val cloudReaction = if (cleanActors.isNotEmpty()) {
+            cloud.fetchActorReactionsCloud(cleanActors).getOrDefault(emptyMap())[cleanId].orEmpty()
+        } else {
+            ""
+        }
+        val interaction = userInteractionDao.getAllInteractionsSnapshot().firstOrNull { it.productId == cleanId }
+        val remoteRegions = cloud.fetchRegionalReachForProducts(listOf(cleanId)).getOrDefault(emptyMap())[cleanId].orEmpty()
+        val local = dao.getProductById(cleanId)
+        upsertMergedRemoteProduct(remote, local, interaction, cloudReaction, remoteRegions)
+        return Result.success(true)
+    }
+
+    suspend fun syncVitrineFromCloud(
+        actorIds: List<String> = emptyList(),
+        fullSync: Boolean = false,
+    ): Result<Int> {
         pruneExpiredNotifications()
         val cloud = cloudClient ?: return Result.success(dao.getAllProductsSnapshot().size)
         if (!cloud.isConfigured) return Result.success(dao.getAllProductsSnapshot().size)
@@ -236,7 +332,7 @@ class ProductRepository(
         }
         val localInteractions = userInteractionDao.getAllInteractionsSnapshot().associateBy { it.productId }
 
-        val productsRes = cloud.fetchActiveProducts()
+        val productsRes = cloud.fetchActiveProducts(limit = if (fullSync) 600 else 40)
         productsRes.onSuccess { remoteList ->
             val remoteIds = remoteList.map { it.id }
             val regionalReachMap = if (remoteIds.isNotEmpty()) {
@@ -247,72 +343,15 @@ class ProductRepository(
 
             remoteList.forEach { remote ->
                 val local = dao.getProductById(remote.id)
-                val interaction = localInteractions[remote.id]
-                val cloudReaction = cloudReactions[remote.id].orEmpty()
-                val effectiveReaction = interaction?.reactionType?.takeIf { it.isNotBlank() } ?: cloudReaction
-
-                if (cloudReaction.isNotBlank() && interaction?.reactionType != cloudReaction) {
-                    userInteractionDao.upsertInteraction(
-                        (interaction ?: UserProductInteractionEntity(productId = remote.id)).copy(
-                            reactionType = cloudReaction,
-                            updatedAt = System.currentTimeMillis(),
-                        ),
-                    )
-                }
-
-                val mergedUserLiked = effectiveReaction == ProductReactionType.LIKE || (local?.userLiked == true)
-                val mergedUserFired = effectiveReaction == ProductReactionType.FIRE || (local?.userFired == true)
-                val mergedUserCommented = (interaction?.hasCommented == true) || (local?.userCommented == true)
-
-                val remoteRegions = regionalReachMap[remote.id].orEmpty()
-                val localRegions = local?.regionReachMap().orEmpty()
-                val mergedRegions = if (remoteRegions.isNotEmpty() || localRegions.isNotEmpty()) {
-                    val combined = linkedMapOf<String, Int>()
-                    (remoteRegions.keys + localRegions.keys).forEach { reg ->
-                        val best = maxOf(remoteRegions[reg] ?: 0, localRegions[reg] ?: 0)
-                        if (best > 0) combined[reg] = best
-                    }
-                    ProductEntity.encodeIntMapJson(combined)
-                } else {
-                    "{}"
-                }
-
-                val merged = if (local != null) {
-                    remote.copy(
-                        userLiked = mergedUserLiked,
-                        userFired = mergedUserFired,
-                        userCommented = mergedUserCommented,
-                        likesCount = maxOf(remote.likesCount, local.likesCount),
-                        firesCount = maxOf(remote.firesCount, local.firesCount),
-                        commentsCount = maxOf(remote.commentsCount, local.commentsCount),
-                        viewsCount = maxOf(remote.viewsCount, local.viewsCount),
-                        regionReachJson = mergedRegions,
-                        authorConnectionsCount = maxOf(remote.authorConnectionsCount, local.authorConnectionsCount),
-                        reactionsJson = local.reactionsJson,
-                        userReactionEmoji = local.userReactionEmoji.ifBlank {
-                            when {
-                                mergedUserLiked -> "❤️"
-                                mergedUserFired -> "🔥"
-                                else -> ""
-                            }
-                        },
-                    )
-                } else {
-                    remote.copy(
-                        userLiked = mergedUserLiked,
-                        userFired = mergedUserFired,
-                        userCommented = mergedUserCommented,
-                        regionReachJson = mergedRegions,
-                        userReactionEmoji = when {
-                            mergedUserLiked -> "❤️"
-                            mergedUserFired -> "🔥"
-                            else -> ""
-                        },
-                    )
-                }
-                dao.insertProduct(merged)
+                upsertMergedRemoteProduct(
+                    remote = remote,
+                    local = local,
+                    interaction = localInteractions[remote.id],
+                    cloudReaction = cloudReactions[remote.id].orEmpty(),
+                    remoteRegions = regionalReachMap[remote.id].orEmpty(),
+                )
             }
-            if (remoteList.size < 600) {
+            if (fullSync && remoteList.size < 600) {
                 val remoteIdSet = remoteIds.toHashSet()
                 val nowMs = System.currentTimeMillis()
                 val staleLocals = dao.getAllProductsSnapshot().filter { local ->

@@ -159,7 +159,53 @@ class SocialAndChatRepository(
         }
     }
 
-    suspend fun syncFeedsFromCloud() {
+    private fun mergeRemoteSocialPost(
+        r: SocialFeedPostEntity,
+        local: SocialFeedPostEntity?,
+    ): SocialFeedPostEntity {
+        if (local == null) return r
+        val preferLocalSeedCopy = r.isSeed && local.isSeed &&
+            r.title.length > InputSanitizer.MAX_PRODUCT_TITLE
+        return r.copy(
+            title = if (preferLocalSeedCopy) local.title else r.title.take(InputSanitizer.MAX_PRODUCT_TITLE),
+            description = if (preferLocalSeedCopy) local.description else r.description,
+            userLiked = local.userLiked,
+            likesCount = maxOf(r.likesCount, local.likesCount),
+            userDisliked = local.userDisliked,
+            dislikesCount = maxOf(r.dislikesCount, local.dislikesCount),
+            commentsCount = maxOf(r.commentsCount, local.commentsCount),
+            viewsCount = maxOf(r.viewsCount, local.viewsCount),
+            authorConnectionsCount = maxOf(r.authorConnectionsCount, local.authorConnectionsCount),
+            reactionsJson = local.reactionsJson,
+            userReactionEmoji = local.userReactionEmoji,
+            mediaPathsJson = if (r.mediaPathsJson == "[]" && local.mediaPathsJson != "[]") {
+                local.mediaPathsJson
+            } else {
+                r.mediaPathsJson
+            },
+            expiresAt = when {
+                r.expiresAt > 0L -> r.expiresAt
+                local.expiresAt > 0L -> local.expiresAt
+                r.isSeed -> r.createdAt + SeedAgentsService.AGENT_POST_DURATION_MS
+                else -> 0L
+            },
+        )
+    }
+
+    suspend fun syncSingleSocialPostFromCloud(postId: String): Boolean {
+        val cleanId = postId.trim()
+        if (cleanId.isBlank()) return false
+        val cloud = cloudClient?.takeIf { it.isConfigured } ?: return false
+        val remote = cloud.fetchSocialPostByIdCloud(cleanId).getOrNull() ?: return false
+        val local = feedPostDao.getPostById(remote.id)
+        feedPostDao.upsert(mergeRemoteSocialPost(remote, local))
+        return true
+    }
+
+    suspend fun syncFeedsFromCloud(
+        limit: Int = 40,
+        includeRssFetch: Boolean = true,
+    ) {
         ensureSeedDataInitialized()
         val cloud = cloudClient?.takeIf { it.isConfigured } ?: return
         val now = System.currentTimeMillis()
@@ -175,7 +221,7 @@ class SocialAndChatRepository(
 
         // 1. Buscar primeiro o feed remoto para resposta imediata
         val remoteIds = mutableSetOf<String>()
-        cloud.fetchSocialFeedPostsCloud().onSuccess { remote ->
+        cloud.fetchSocialFeedPostsCloud(limit = limit).onSuccess { remote ->
             remote.forEach { remoteIds.add(it.id) }
             if (remote.isNotEmpty()) {
                 val graceCutoff = now - com.example.util.PublicationCountdownEngine.OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS
@@ -184,43 +230,16 @@ class SocialAndChatRepository(
                         if (r.isSeed) !r.isExpired(now)
                         else r.expiresAt <= 0L || r.expiresAt > graceCutoff
                     }
-                    .map { r ->
-                        val local = feedPostDao.getPostById(r.id)
-                        if (local != null) {
-                            val preferLocalSeedCopy = r.isSeed && local.isSeed &&
-                                r.title.length > InputSanitizer.MAX_PRODUCT_TITLE
-                            r.copy(
-                                title = if (preferLocalSeedCopy) local.title else r.title.take(InputSanitizer.MAX_PRODUCT_TITLE),
-                                description = if (preferLocalSeedCopy) local.description else r.description,
-                                userLiked = local.userLiked,
-                                likesCount = maxOf(r.likesCount, local.likesCount),
-                                userDisliked = local.userDisliked,
-                                dislikesCount = maxOf(r.dislikesCount, local.dislikesCount),
-                                commentsCount = maxOf(r.commentsCount, local.commentsCount),
-                                viewsCount = maxOf(r.viewsCount, local.viewsCount),
-                                authorConnectionsCount = maxOf(r.authorConnectionsCount, local.authorConnectionsCount),
-                                reactionsJson = local.reactionsJson,
-                                userReactionEmoji = local.userReactionEmoji,
-                                mediaPathsJson = if (r.mediaPathsJson == "[]" && local.mediaPathsJson != "[]") {
-                                    local.mediaPathsJson
-                                } else {
-                                    r.mediaPathsJson
-                                },
-                                expiresAt = when {
-                                    r.expiresAt > 0L -> r.expiresAt
-                                    local.expiresAt > 0L -> local.expiresAt
-                                    r.isSeed -> r.createdAt + SeedAgentsService.AGENT_POST_DURATION_MS
-                                    else -> 0L
-                                },
-                            )
-                        } else {
-                            r
-                        }
-                    }
+                    .map { r -> mergeRemoteSocialPost(r, feedPostDao.getPostById(r.id)) }
                 if (merged.isNotEmpty()) {
                     feedPostDao.upsertAll(merged)
                 }
             }
+        }
+
+        if (!includeRssFetch) {
+            notifyForNewConnectedPublications()
+            return
         }
 
         // 2. Buscar notícias reais via RSS para as 3 empresas de notícias (zero alucinação)

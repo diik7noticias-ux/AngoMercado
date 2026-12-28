@@ -157,18 +157,23 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                     val now = System.currentTimeMillis()
                     when (event.table) {
                         RealtimeTable.FEED_POSTS -> {
-                            if (now - lastFeedSyncAt >= 1_200L) {
+                            val recordId = event.recordId
+                            val isDelete = event.eventType.equals("DELETE", ignoreCase = true)
+                            if (recordId.isNotBlank() && !isDelete) {
+                                runCatching {
+                                    socialChatRepository.syncSingleSocialPostFromCloud(recordId)
+                                    socialChatRepository.notifyForNewConnectedPublications()
+                                }
+                            } else if (now - lastFeedSyncAt >= 5_000L) {
                                 lastFeedSyncAt = now
-                                runCatching { socialChatRepository.syncFeedsFromCloud() }
+                                runCatching {
+                                    socialChatRepository.syncFeedsFromCloud(limit = 40, includeRssFetch = false)
+                                }
                             }
                         }
                         RealtimeTable.FEED_COMMENTS -> {
                             if (event.postId.isNotBlank()) {
                                 runCatching { socialChatRepository.syncSocialCommentsFromCloud(event.postId) }
-                            }
-                            if (now - lastFeedSyncAt >= 2_000L) {
-                                lastFeedSyncAt = now
-                                runCatching { socialChatRepository.syncFeedsFromCloud() }
                             }
                         }
                         RealtimeTable.USER_CONNECTIONS -> {
@@ -203,17 +208,17 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                 val activeConvId = container.activeChatConversationId.value
                 val realtimeConnected = container.realtimeManager.isConnected.value
                 val delayMs = when {
-                    !activeConvId.isNullOrBlank() && realtimeConnected -> 8_000L
-                    !activeConvId.isNullOrBlank() -> 4_500L
-                    realtimeConnected -> 25_000L
-                    else -> 12_000L
+                    !activeConvId.isNullOrBlank() && realtimeConnected -> 10_000L
+                    !activeConvId.isNullOrBlank() -> 5_000L
+                    realtimeConnected -> 120_000L
+                    else -> 45_000L
                 }
                 delay(delayMs)
                 if (repository.isCloudConfigured) {
                     val syncFeedsNow = activeConvId.isNullOrBlank() || (tick % 3 == 0)
                     runCatching {
                         if (syncFeedsNow) {
-                            socialChatRepository.syncFeedsFromCloud()
+                            socialChatRepository.syncFeedsFromCloud(limit = 40, includeRssFetch = false)
                         }
                         socialChatRepository.syncConversationsAndMessagesFromCloud(
                             container.activeChatConversationId.value,
@@ -267,7 +272,7 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                 container.sweepExpiredPublications()
                 socialChatRepository.ensureSeedDataInitialized()
                 if (repository.isCloudConfigured) {
-                    socialChatRepository.syncFeedsFromCloud()
+                    socialChatRepository.syncFeedsFromCloud(limit = 80, includeRssFetch = true)
                 }
                 socialChatRepository.notifyForNewConnectedPublications()
             } finally {
