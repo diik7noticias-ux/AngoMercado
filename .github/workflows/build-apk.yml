@@ -35,7 +35,7 @@ jobs:
           KEYSTORE_PATH: ${{ github.workspace }}/app/ango-release.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --no-daemon
+        run: ./gradlew :app:assembleRelease -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }} --no-daemon
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
