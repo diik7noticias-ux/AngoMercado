@@ -15,6 +15,8 @@ internal val translationsExtendedPart5: Map<String, Pair<String, String>> = mapO
     "Perfil • Edição Livre (30d)" to ("Profile • Free Edit (30d)" to "Profil • Édition libre (30j)"),
     "A Carteira" to ("Wallet" to "Portefeuille"),
     "Publicações • Mercado" to ("Posts • Market" to "Publications • Marché"),
+    "Oferta" to ("Offer" to "Offre"),
+    "Ainda não tem publicações." to ("You don't have any posts yet." to "Vous n'avez pas encore de publications."),
     "Mais Procurados" to ("Most Searched" to "Les plus recherchés"),
     "Segurança & Biometria" to ("Security & Biometrics" to "Sécurité & Biométrie"),
     "Política de Privacidade" to ("Privacy Policy" to "Politique de confidentialité"),
@@ -199,4 +201,172 @@ internal val translationsExtendedPart5: Map<String, Pair<String, String>> = mapO
         "ID photo is unreadable or the selfie does not match." to
             "La photo de la PI est illisible ou le selfie ne correspond pas."
         ),
+
+    // Painel Administrativo — Etapa 1 (Denúncias & Feedback + Moderação Unificada)
+    "Denúncias (%d)" to ("Reports (%d)" to "Signalements (%d)"),
+    "Abertas" to ("Open" to "Ouverts"),
+    "Resolvidas" to ("Resolved" to "Résolus"),
+    "Aberta" to ("Open" to "Ouvert"),
+    "Resolvida" to ("Resolved" to "Résolu"),
+    "Marcar resolvida" to ("Mark resolved" to "Marquer résolu"),
+    "Denúncia marcada como resolvida." to ("Report marked as resolved." to "Signalement marqué comme résolu."),
+    "Registo marcado como resolvido." to ("Entry marked as resolved." to "Élément marqué comme résolu."),
+    "Sem denúncias ou sugestões para este filtro." to (
+        "No reports or suggestions for this filter." to
+            "Aucun signalement ni suggestion pour ce filtre."
+        ),
+    "Alvo: %s" to ("Target: %s" to "Cible : %s"),
+    "Enviado por: %s" to ("Sent by: %s" to "Envoyé par : %s"),
+    "Ver conteúdo" to ("View content" to "Voir le contenu"),
+    "Eliminar publicação" to ("Delete post" to "Supprimer la publication"),
+    "Eliminar esta publicação?" to ("Delete this post?" to "Supprimer cette publication ?"),
+    "Publicação removida pelo admin." to ("Post removed by admin." to "Publication supprimée par l'administrateur."),
+    "Moderação de Publicações (%d)" to ("Posts Moderation (%d)" to "Modération des publications (%d)"),
+    "Pesquisar por título, autor ou tema..." to (
+        "Search by title, author, or topic..." to
+            "Rechercher par titre, auteur ou sujet..."
+        ),
+    "Ofertas" to ("Offers" to "Offres"),
+    "Nenhuma publicação encontrada." to ("No posts found." to "Aucune publication trouvée."),
+    "Denúncias abertas" to ("Open reports" to "Signalements ouverts"),
+    "Feed unificado" to ("Unified feed" to "Fil unifié"),
+
+    // Painel Administrativo — Etapa 2 (Contas & Auditoria)
+    "Contas" to ("Accounts" to "Comptes"),
+    "Auditoria" to ("Audit Log" to "Journal d'audit"),
+    "Total" to ("Total" to "Total"),
+    "Verificada" to ("Verified" to "Vérifié"),
+    "Verificadas" to ("Verified" to "Vérifiés"),
+    "Lojas" to ("Stores" to "Boutiques"),
+    "Lojas / Empresas" to ("Stores / Companies" to "Boutiques / Entreprises"),
+    "Pesquisar por nome, contacto ou província..." to (
+        "Search by name, contact, or province..." to
+            "Rechercher par nom, contact ou province..."
+        ),
+    "Modo local: apenas o perfil deste dispositivo está disponível sem ligação à nuvem." to (
+        "Local mode: only this device's profile is available without a cloud connection." to
+            "Mode local : seul le profil de cet appareil est disponible sans connexion cloud."
+        ),
+    "Não foi possível carregar as contas." to (
+        "Could not load accounts." to
+            "Impossible de charger les comptes."
+        ),
+    "Nenhuma conta encontrada." to ("No accounts found." to "Aucun compte trouvé."),
+    "BI pendente" to ("ID pending" to "PI en attente"),
+    "BI recusado" to ("ID rejected" to "PI refusée"),
+    "Sem verificação" to ("Unverified" to "Non vérifié"),
+    "ID: %s" to ("ID: %s" to "ID : %s"),
+    "ID copiado!" to ("ID copied!" to "ID copié !"),
+    "Copiar ID" to ("Copy ID" to "Copier l'ID"),
+    "Revogar BI" to ("Revoke ID" to "Révoquer la PI"),
+    "Recusar Verificação" to ("Reject Verification" to "Refuser la vérification"),
+    "Revogar verificação (%s)" to ("Revoke verification (%s)" to "Révoquer la vérification (%s)"),
+    "Verificação revogada pela administração." to (
+        "Verification revoked by administration." to
+            "Vérification révoquée par l'administration."
+        ),
+    "Indique o motivo que será registado e comunicado ao utilizador." to (
+        "Enter the reason that will be logged and sent to the user." to
+            "Indiquez le motif qui sera enregistré et communiqué à l'utilisateur."
+        ),
+    "Registos" to ("Entries" to "Entrées"),
+    "BI" to ("ID" to "PI"),
+    "Configuração" to ("Settings" to "Configuration"),
+    "Pesquisar por administrador, alvo ou ação..." to (
+        "Search by admin, target, or action..." to
+            "Rechercher par administrateur, cible ou action..."
+        ),
+    "Sem ações registadas para este filtro." to (
+        "No logged actions for this filter." to
+            "Aucune action enregistrée pour ce filtre."
+        ),
+    "Recibo aprovado" to ("Receipt approved" to "Reçu approuvé"),
+    "Recibo rejeitado" to ("Receipt rejected" to "Reçu rejeté"),
+    "BI aprovado" to ("ID approved" to "PI approuvée"),
+    "Oferta removida" to ("Offer removed" to "Offre supprimée"),
+    "Publicação removida" to ("Post removed" to "Publication supprimée"),
+    "Denúncia resolvida" to ("Report resolved" to "Signalement résolu"),
+    "Dados bancários atualizados" to ("Payment details updated" to "Coordonnées bancaires mises à jour"),
+    "Membro da equipa guardado" to ("Team member saved" to "Membre de l'équipe enregistré"),
+    "Membro da equipa removido" to ("Team member removed" to "Membre de l'équipe supprimé"),
+    "Por favor, confirme que guardou o seu Código Master para continuar." to (
+        "Please confirm that you have saved your Master Access Code to continue." to
+            "Veuillez confirmer que vous avez sauvegardé votre code maître pour continuer."
+        ),
+    "Por favor, marque a caixa confirmando que guardou o seu Código Master." to (
+        "Please check the box confirming that you have saved your Master Access Code." to
+            "Veuillez cocher la case confirmant que vous avez sauvegardé votre code maître."
+        ),
+
+    // Painel Administrativo — Etapa 3 (Procuras & Comunicados) + Cadastro refinado
+    "Recomendada" to ("Recommended" to "Recommandé"),
+    "Selecione uma data de nascimento válida (Mês, Dia com 2 dígitos e Ano com 4 dígitos)." to (
+        "Enter a valid birth date (Month, 2-digit Day, and 4-digit Year)." to
+            "Saisissez une date de naissance valide (Mois, Jour sur 2 chiffres et Année sur 4 chiffres)."
+        ),
+    "1. PROVÍNCIA / ESTADO" to ("1. PROVINCE / STATE" to "1. PROVINCE / ÉTAT"),
+    "2. MUNICÍPIO / CONCELHO" to ("2. MUNICIPALITY / DISTRICT" to "2. MUNICIPALITÉ / COMMUNE"),
+    "3. BAIRRO / FREGUESIA" to ("3. NEIGHBORHOOD / AREA" to "3. QUARTIER / SECTEUR"),
+    "Procuras & Avisos" to ("Demand & Alerts" to "Demande & Avis"),
+    "Comunicado Global" to ("Global Broadcast" to "Annonce globale"),
+    "Comunicado enviado" to ("Broadcast sent" to "Annonce envoyée"),
+    "Envia uma notificação em tempo real para todas as contas registadas." to (
+        "Sends a real-time notification to all registered accounts." to
+            "Envoie une notification en temps réel à tous les comptes inscrits."
+        ),
+    "Ligação à nuvem necessária para enviar comunicados globais." to (
+        "Cloud connection required to send global broadcasts." to
+            "Connexion cloud requise pour envoyer des annonces globales."
+        ),
+    "Aviso do sistema" to ("System alert" to "Alerte système"),
+    "Novidade / Destaque" to ("News / Highlight" to "Nouveauté / À la une"),
+    "Procura em alta" to ("Trending demand" to "Forte demande"),
+    "Título do comunicado" to ("Broadcast title" to "Titre de l'annonce"),
+    "Ex: Nova funcionalidade disponível" to (
+        "Ex: New feature available" to
+            "Ex : Nouvelle fonctionnalité disponible"
+        ),
+    "Escreva um aviso curto e claro para todos os utilizadores..." to (
+        "Write a short, clear notice for all users..." to
+            "Rédigez un message court et clair pour tous les utilisateurs..."
+        ),
+    "Insira um título com pelo menos 3 caracteres." to (
+        "Enter a title with at least 3 characters." to
+            "Saisissez un titre d'au moins 3 caractères."
+        ),
+    "Insira uma mensagem com pelo menos 5 caracteres." to (
+        "Enter a message with at least 5 characters." to
+            "Saisissez un message d'au moins 5 caractères."
+        ),
+    "Enviar Comunicado" to ("Send Broadcast" to "Envoyer l'annonce"),
+    "Ranking de Procuras" to ("Search Demand Ranking" to "Classement des recherches"),
+    "Não foi possível atualizar as procuras." to (
+        "Could not refresh search demands." to
+            "Impossible d'actualiser les recherches."
+        ),
+    "Termos" to ("Terms" to "Termes"),
+    "Buscas" to ("Searches" to "Recherches"),
+    "Ainda não há procuras registadas para este filtro." to (
+        "No search demands recorded for this filter yet." to
+            "Aucune recherche enregistrée pour ce filtre."
+        ),
+    "%d buscas" to ("%d searches" to "%d recherches"),
+    "Planos & Limites em Vigor" to ("Active Plans & Limits" to "Forfaits & Limites en vigueur"),
+    "Limite diário (Básico / Verificada)" to ("Daily limit (Basic / Verified)" to "Limite quotidienne (Basique / Vérifié)"),
+    "Plano Diário / Semanal / Mensal" to ("Daily / Weekly / Monthly Plan" to "Forfait Quotidien / Hebdo / Mensuel"),
+    "Destaque (12h / 1d / 3d / 7d)" to ("Boost (12h / 1d / 3d / 7d)" to "Mise en avant (12h / 1j / 3j / 7j)"),
+    "Carregamento mínimo / Bónus BI" to ("Minimum top-up / ID Bonus" to "Recharge min. / Bonus PI"),
+    "Confirmar comunicado global" to ("Confirm global broadcast" to "Confirmer l'annonce globale"),
+    "Esta mensagem será enviada para todas as contas registadas na Konexão." to (
+        "This message will be sent to all registered Konexão accounts." to
+            "Ce message sera envoyé à tous les comptes inscrits sur Konexão."
+        ),
+    "Comunicado enviado para todos os utilizadores!" to (
+        "Broadcast sent to all users!" to
+            "Annonce envoyée à tous les utilisateurs !"
+        ),
+    "Erro ao enviar comunicado." to ("Error sending broadcast." to "Erreur lors de l'envoi de l'annonce."),
+    "Enviar" to ("Send" to "Envoyer"),
+    "Províncias" to ("Provinces" to "Provinces"),
 )
+

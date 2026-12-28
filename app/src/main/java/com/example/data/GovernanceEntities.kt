@@ -283,6 +283,9 @@ interface SearchDemandDao {
     @Query("SELECT * FROM search_demands ORDER BY searchesCount DESC, lastSearchedAt DESC LIMIT 12")
     fun observeTopDemands(): Flow<List<SearchDemandEntity>>
 
+    @Query("SELECT * FROM search_demands ORDER BY searchesCount DESC, lastSearchedAt DESC LIMIT 50")
+    fun observeAllDemands(): Flow<List<SearchDemandEntity>>
+
     @Query("SELECT * FROM search_demands WHERE :province = 'Todas' OR province = :province OR province = 'Todas' ORDER BY CASE WHEN province = :province THEN 0 ELSE 1 END, searchesCount DESC, lastSearchedAt DESC LIMIT 10")
     fun observeTopDemandsByProvince(province: String): Flow<List<SearchDemandEntity>>
 
@@ -316,3 +319,42 @@ interface WalletTransactionDao {
     @Query("DELETE FROM wallet_transactions")
     suspend fun clearAll()
 }
+
+object AdminAuditAction {
+    const val APPROVE_RECEIPT = "APPROVE_RECEIPT"
+    const val REJECT_RECEIPT = "REJECT_RECEIPT"
+    const val APPROVE_BI = "APPROVE_BI"
+    const val REJECT_BI = "REJECT_BI"
+    const val DELETE_OFFER = "DELETE_OFFER"
+    const val DELETE_POST = "DELETE_POST"
+    const val RESOLVE_REPORT = "RESOLVE_REPORT"
+    const val UPDATE_PAYMENT_INFO = "UPDATE_PAYMENT_INFO"
+    const val SAVE_ADMIN_MEMBER = "SAVE_ADMIN_MEMBER"
+    const val REMOVE_ADMIN_MEMBER = "REMOVE_ADMIN_MEMBER"
+    const val TOGGLE_FORCE_UPDATE = "TOGGLE_FORCE_UPDATE"
+    const val SEND_BROADCAST = "SEND_BROADCAST"
+}
+
+@Entity(tableName = "admin_audit_logs")
+data class AdminAuditLogEntity(
+    @PrimaryKey val id: String,
+    val actorEmail: String,
+    val actorRole: String,
+    val actionType: String,
+    val targetLabel: String,
+    val details: String,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Dao
+interface AdminAuditLogDao {
+    @Query("SELECT * FROM admin_audit_logs ORDER BY createdAt DESC LIMIT 300")
+    fun observeAll(): Flow<List<AdminAuditLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entry: AdminAuditLogEntity)
+
+    @Query("DELETE FROM admin_audit_logs WHERE createdAt < :cutoffMs")
+    suspend fun clearOlderThan(cutoffMs: Long)
+}
+

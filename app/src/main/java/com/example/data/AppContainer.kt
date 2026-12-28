@@ -79,6 +79,7 @@ class AppContainer private constructor(application: Application) {
         onNewNotification = { notif ->
             LocalNotificationHelper.notifyGeneralAlert(application, notif)
         },
+        adminAuditLogDao = database.adminAuditLogDao(),
     )
 
     val socialChatRepository: SocialAndChatRepository = SocialAndChatRepository(

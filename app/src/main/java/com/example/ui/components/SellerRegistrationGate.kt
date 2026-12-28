@@ -11,11 +11,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -356,7 +356,6 @@ private fun SellerAuthFlowContent(
     var birthDay by remember { mutableStateOf("") }
     var birthMonthCode by remember { mutableStateOf("") }
     var birthYear by remember { mutableStateOf("") }
-    var birthMonthExpanded by remember { mutableStateOf(false) }
     var gender by remember { mutableStateOf("") }
     var maritalStatus by remember { mutableStateOf("") }
     var storeName by remember { mutableStateOf("") }
@@ -364,7 +363,6 @@ private fun SellerAuthFlowContent(
     var companyDocUri by remember { mutableStateOf<Uri?>(null) }
 
     // Step 2 (Localização) fields
-    var country by remember { mutableStateOf("Angola") }
     var province by remember { mutableStateOf("Luanda") }
     var municipality by remember { mutableStateOf("Ingombota") }
     var neighborhood by remember { mutableStateOf("") }
@@ -394,10 +392,23 @@ private fun SellerAuthFlowContent(
     var recoveryNewPhone by remember { mutableStateOf("") }
 
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var fieldErrorKey by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+
+    fun clearErrors() {
+        errorMessage = null
+        fieldErrorKey = null
+    }
+
+    fun showValidationError(key: String, msg: String) {
+        fieldErrorKey = key
+        errorMessage = msg
+        scope.launch { scrollState.animateScrollTo(0) }
+    }
 
     BackHandler(enabled = mode != "CHOICE" || onDismiss != null) {
-        errorMessage = null
+        clearErrors()
         when (mode) {
             "REGISTER_STEP_3" -> mode = "REGISTER_STEP_2"
             "REGISTER_STEP_2" -> mode = "REGISTER_STEP_1"
@@ -476,9 +487,8 @@ private fun SellerAuthFlowContent(
 
     Column(
         modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 18.dp)
-            .animateContentSize(androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessHigh)),
+            .verticalScroll(scrollState)
+            .padding(horizontal = 16.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         when (mode) {
@@ -989,9 +999,15 @@ private fun SellerAuthFlowContent(
                         AuthUppercaseFieldLabel(text = tr("NOME COMPLETO"), required = true)
                         OutlinedTextField(
                             value = fullName,
-                            onValueChange = { fullName = it; errorMessage = null },
+                            onValueChange = { fullName = it; clearErrors() },
                             placeholder = { Text(tr("Ex: Ana Paula Mateus")) },
                             singleLine = true,
+                            isError = fieldErrorKey == "FULL_NAME",
+                            supportingText = if (fieldErrorKey == "FULL_NAME" && errorMessage != null) {
+                                { Text(trDynamic(errorMessage ?: ""), color = MaterialTheme.colorScheme.error) }
+                            } else {
+                                null
+                            },
                             shape = RoundedCornerShape(16.dp),
                             colors = authOutlinedTextFieldColors(),
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
@@ -1001,7 +1017,7 @@ private fun SellerAuthFlowContent(
                         )
                     }
 
-                    // Data de Nascimento em 3 menus (Dia, Mês e Ano) + Status de Idade ao vivo
+                    // Data de Nascimento: Mês (menu leve) -> Dia (2 dígitos) -> Ano (4 dígitos)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AuthUppercaseFieldLabel(text = tr("DATA DE NASCIMENTO / ANIVERSÁRIO"), required = true)
                         BirthDateSelectorRow(
@@ -1012,8 +1028,10 @@ private fun SellerAuthFlowContent(
                                 birthDay = d
                                 birthMonthCode = m
                                 birthYear = y
-                                errorMessage = null
+                                clearErrors()
                             },
+                            isError = fieldErrorKey == "BIRTH_DATE",
+                            errorText = if (fieldErrorKey == "BIRTH_DATE") errorMessage?.let { trDynamic(it) } else null,
                             showAgeBadge = true,
                             testTagPrefix = "reg_birth",
                         )
@@ -1033,45 +1051,57 @@ private fun SellerAuthFlowContent(
                                     selected = selected,
                                     selectedContainerColor = MaterialTheme.colorScheme.primary,
                                     selectedContentColor = MaterialTheme.colorScheme.onPrimary,
-                                    onClick = { gender = option; errorMessage = null },
+                                    isError = fieldErrorKey == "GENDER",
+                                    onClick = { gender = option; clearErrors() },
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("reg_gender_${option.lowercase()}"),
                                 )
                             }
                         }
-                    }
-
-                    // Estado Civil (Grelha 2x2 com as 4 opções definidas)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AuthUppercaseFieldLabel(text = tr("ESTADO CIVIL"), required = true)
-                        val maritalRows = remember {
-                            listOf(
-                                listOf("Solteiro", "Casado"),
-                                listOf("Namorando", "Procurando"),
+                        if (fieldErrorKey == "GENDER" && errorMessage != null) {
+                            Text(
+                                text = trDynamic(errorMessage ?: ""),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            maritalRows.forEach { pair ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    pair.forEach { option ->
-                                        val selected = maritalStatus == option
-                                        AuthChoiceOptionCard(
-                                            label = tr(option),
-                                            selected = selected,
-                                            selectedContainerColor = Color(0xFF10B981),
-                                            selectedContentColor = Color.White,
-                                            onClick = { maritalStatus = option; errorMessage = null },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("reg_marital_${option.lowercase()}"),
-                                        )
-                                    }
-                                }
+                    }
+
+                    // Estado Civil (fila horizontal única com scroll suave)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AuthUppercaseFieldLabel(text = tr("ESTADO CIVIL"), required = true)
+                        val maritalOptions = remember {
+                            listOf("Solteiro", "Casado", "Namorando", "Procurando")
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            maritalOptions.forEach { option ->
+                                val selected = maritalStatus == option
+                                AuthChoiceOptionCard(
+                                    label = tr(option),
+                                    selected = selected,
+                                    selectedContainerColor = Color(0xFF10B981),
+                                    selectedContentColor = Color.White,
+                                    isError = fieldErrorKey == "MARITAL",
+                                    onClick = { maritalStatus = option; clearErrors() },
+                                    modifier = Modifier
+                                        .testTag("reg_marital_${option.lowercase()}"),
+                                )
                             }
+                        }
+                        if (fieldErrorKey == "MARITAL" && errorMessage != null) {
+                            Text(
+                                text = trDynamic(errorMessage ?: ""),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
                         }
                     }
 
@@ -1086,9 +1116,15 @@ private fun SellerAuthFlowContent(
                             AuthUppercaseFieldLabel(text = tr("NOME DA LOJA OU EMPRESA"), required = true)
                             OutlinedTextField(
                                 value = storeName,
-                                onValueChange = { storeName = it; errorMessage = null },
+                                onValueChange = { storeName = it; clearErrors() },
                                 placeholder = { Text(tr("Ex: Casa Angola Eletrónica")) },
                                 singleLine = true,
+                                isError = fieldErrorKey == "STORE_NAME",
+                                supportingText = if (fieldErrorKey == "STORE_NAME" && errorMessage != null) {
+                                    { Text(trDynamic(errorMessage ?: ""), color = MaterialTheme.colorScheme.error) }
+                                } else {
+                                    null
+                                },
                                 shape = RoundedCornerShape(16.dp),
                                 colors = authOutlinedTextFieldColors(),
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
@@ -1103,10 +1139,16 @@ private fun SellerAuthFlowContent(
                                 value = companyNif,
                                 onValueChange = {
                                     companyNif = InputSanitizer.clampInput(it, 30)
-                                    errorMessage = null
+                                    clearErrors()
                                 },
                                 placeholder = { Text(tr("Ex: 5400000000")) },
                                 singleLine = true,
+                                isError = fieldErrorKey == "NIF",
+                                supportingText = if (fieldErrorKey == "NIF" && errorMessage != null) {
+                                    { Text(trDynamic(errorMessage ?: ""), color = MaterialTheme.colorScheme.error) }
+                                } else {
+                                    null
+                                },
                                 shape = RoundedCornerShape(16.dp),
                                 colors = authOutlinedTextFieldColors(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1145,33 +1187,36 @@ private fun SellerAuthFlowContent(
                     Button(
                         onClick = {
                             if (fullName.trim().length < 2) {
-                                errorMessage = AppI18n.get("Insira o seu nome completo.")
+                                showValidationError("FULL_NAME", AppI18n.get("Insira o seu nome completo."))
                                 return@Button
                             }
                             if (!isValidBirthDateParts(birthDay, birthMonthCode, birthYear)) {
-                                errorMessage = AppI18n.get("Selecione uma data de nascimento válida (Dia, Mês e Ano com 4 dígitos).")
+                                showValidationError(
+                                    "BIRTH_DATE",
+                                    AppI18n.get("Selecione uma data de nascimento válida (Mês, Dia com 2 dígitos e Ano com 4 dígitos)."),
+                                )
                                 return@Button
                             }
                             if (gender.isBlank()) {
-                                errorMessage = AppI18n.get("Selecione o género.")
+                                showValidationError("GENDER", AppI18n.get("Selecione o género."))
                                 return@Button
                             }
                             if (maritalStatus.isBlank()) {
-                                errorMessage = AppI18n.get("Selecione o estado civil.")
+                                showValidationError("MARITAL", AppI18n.get("Selecione o estado civil."))
                                 return@Button
                             }
                             if (selectedTier == SellerTier.COMPANY) {
                                 if (storeName.trim().length < 2) {
-                                    errorMessage = AppI18n.get("Insira o nome da loja ou empresa.")
+                                    showValidationError("STORE_NAME", AppI18n.get("Insira o nome da loja ou empresa."))
                                     return@Button
                                 }
                                 val cleanNif = companyNif.filter { it.isDigit() }
                                 if (cleanNif.isNotBlank() && cleanNif.length < 8) {
-                                    errorMessage = AppI18n.get("O NIF deve ter pelo menos 8 dígitos.")
+                                    showValidationError("NIF", AppI18n.get("O NIF deve ter pelo menos 8 dígitos."))
                                     return@Button
                                 }
                             }
-                            errorMessage = null
+                            clearErrors()
                             mode = "REGISTER_STEP_2"
                         },
                         shape = RoundedCornerShape(16.dp),
@@ -1184,7 +1229,7 @@ private fun SellerAuthFlowContent(
                     }
 
                     TextButton(
-                        onClick = { errorMessage = null; mode = "CHOICE" },
+                        onClick = { clearErrors(); mode = "CHOICE" },
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1228,22 +1273,7 @@ private fun SellerAuthFlowContent(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AuthUppercaseFieldLabel(text = tr("1. PAÍS"), required = true)
-                        OutlinedTextField(
-                            value = country,
-                            onValueChange = { country = InputSanitizer.clampInput(it, 40); errorMessage = null },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = authOutlinedTextFieldColors(),
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("reg_country_input"),
-                        )
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AuthUppercaseFieldLabel(text = tr("2. PROVÍNCIA / ESTADO"), required = true)
+                        AuthUppercaseFieldLabel(text = tr("1. PROVÍNCIA / ESTADO"), required = true)
                         ExposedDropdownMenuBox(
                             expanded = provinceExpanded,
                             onExpandedChange = { provinceExpanded = it },
@@ -1253,6 +1283,12 @@ private fun SellerAuthFlowContent(
                                 value = province,
                                 onValueChange = {},
                                 readOnly = true,
+                                isError = fieldErrorKey == "PROVINCE",
+                                supportingText = if (fieldErrorKey == "PROVINCE" && errorMessage != null) {
+                                    { Text(trDynamic(errorMessage ?: ""), color = MaterialTheme.colorScheme.error) }
+                                } else {
+                                    null
+                                },
                                 shape = RoundedCornerShape(16.dp),
                                 colors = authOutlinedTextFieldColors(),
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = provinceExpanded) },
@@ -1272,7 +1308,7 @@ private fun SellerAuthFlowContent(
                                             province = prov
                                             municipality = AngolaGeography.getMunicipalities(prov).firstOrNull() ?: prov
                                             provinceExpanded = false
-                                            errorMessage = null
+                                            clearErrors()
                                         },
                                     )
                                 }
@@ -1281,7 +1317,7 @@ private fun SellerAuthFlowContent(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AuthUppercaseFieldLabel(text = tr("3. MUNICÍPIO / CONCELHO"), required = true)
+                        AuthUppercaseFieldLabel(text = tr("2. MUNICÍPIO / CONCELHO"), required = true)
                         ExposedDropdownMenuBox(
                             expanded = munExpanded,
                             onExpandedChange = { munExpanded = it },
@@ -1289,7 +1325,13 @@ private fun SellerAuthFlowContent(
                         ) {
                             OutlinedTextField(
                                 value = municipality,
-                                onValueChange = { municipality = it; errorMessage = null },
+                                onValueChange = { municipality = it; clearErrors() },
+                                isError = fieldErrorKey == "MUNICIPALITY",
+                                supportingText = if (fieldErrorKey == "MUNICIPALITY" && errorMessage != null) {
+                                    { Text(trDynamic(errorMessage ?: ""), color = MaterialTheme.colorScheme.error) }
+                                } else {
+                                    null
+                                },
                                 shape = RoundedCornerShape(16.dp),
                                 colors = authOutlinedTextFieldColors(),
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = munExpanded) },
@@ -1308,7 +1350,7 @@ private fun SellerAuthFlowContent(
                                         onClick = {
                                             municipality = mun
                                             munExpanded = false
-                                            errorMessage = null
+                                            clearErrors()
                                         },
                                     )
                                 }
@@ -1317,12 +1359,18 @@ private fun SellerAuthFlowContent(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AuthUppercaseFieldLabel(text = tr("4. BAIRRO / FREGUESIA"), required = true)
+                        AuthUppercaseFieldLabel(text = tr("3. BAIRRO / FREGUESIA"), required = true)
                         OutlinedTextField(
                             value = neighborhood,
-                            onValueChange = { neighborhood = InputSanitizer.clampInput(it, 60); errorMessage = null },
+                            onValueChange = { neighborhood = InputSanitizer.clampInput(it, 60); clearErrors() },
                             placeholder = { Text(tr("Ex: Maianga, Alvalade, Kilamba")) },
                             singleLine = true,
+                            isError = fieldErrorKey == "NEIGHBORHOOD",
+                            supportingText = if (fieldErrorKey == "NEIGHBORHOOD" && errorMessage != null) {
+                                { Text(trDynamic(errorMessage ?: ""), color = MaterialTheme.colorScheme.error) }
+                            } else {
+                                null
+                            },
                             shape = RoundedCornerShape(16.dp),
                             colors = authOutlinedTextFieldColors(),
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
@@ -1343,7 +1391,7 @@ private fun SellerAuthFlowContent(
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             neighborhood = suggestion
-                                            errorMessage = null
+                                            clearErrors()
                                         },
                                 ) {
                                     Text(
@@ -1361,23 +1409,19 @@ private fun SellerAuthFlowContent(
 
                     Button(
                         onClick = {
-                            if (country.trim().length < 2) {
-                                errorMessage = AppI18n.get("Informe o país.")
-                                return@Button
-                            }
                             if (province.isBlank()) {
-                                errorMessage = AppI18n.get("Selecione a província.")
+                                showValidationError("PROVINCE", AppI18n.get("Selecione a província."))
                                 return@Button
                             }
                             if (municipality.trim().length < 2) {
-                                errorMessage = AppI18n.get("Informe o município.")
+                                showValidationError("MUNICIPALITY", AppI18n.get("Informe o município."))
                                 return@Button
                             }
                             if (neighborhood.trim().length < 2) {
-                                errorMessage = AppI18n.get("Informe o seu bairro.")
+                                showValidationError("NEIGHBORHOOD", AppI18n.get("Informe o seu bairro."))
                                 return@Button
                             }
-                            errorMessage = null
+                            clearErrors()
                             mode = "REGISTER_STEP_3"
                         },
                         shape = RoundedCornerShape(16.dp),
@@ -1390,7 +1434,7 @@ private fun SellerAuthFlowContent(
                     }
 
                     TextButton(
-                        onClick = { errorMessage = null; mode = "REGISTER_STEP_1" },
+                        onClick = { clearErrors(); mode = "REGISTER_STEP_1" },
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1435,10 +1479,16 @@ private fun SellerAuthFlowContent(
                             value = contact,
                             onValueChange = {
                                 contact = InputSanitizer.sanitizePhone(it)
-                                errorMessage = null
+                                clearErrors()
                             },
                             placeholder = { Text(tr("Ex: 923456789")) },
                             singleLine = true,
+                            isError = fieldErrorKey == "CONTACT",
+                            supportingText = if (fieldErrorKey == "CONTACT" && errorMessage != null) {
+                                { Text(trDynamic(errorMessage ?: ""), color = MaterialTheme.colorScheme.error) }
+                            } else {
+                                null
+                            },
                             shape = RoundedCornerShape(16.dp),
                             colors = authOutlinedTextFieldColors(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -1454,10 +1504,16 @@ private fun SellerAuthFlowContent(
                             value = confirmContact,
                             onValueChange = {
                                 confirmContact = InputSanitizer.sanitizePhone(it)
-                                errorMessage = null
+                                clearErrors()
                             },
                             placeholder = { Text(tr("Repita o número de contacto")) },
                             singleLine = true,
+                            isError = fieldErrorKey == "CONFIRM_CONTACT",
+                            supportingText = if (fieldErrorKey == "CONFIRM_CONTACT" && errorMessage != null) {
+                                { Text(trDynamic(errorMessage ?: ""), color = MaterialTheme.colorScheme.error) }
+                            } else {
+                                null
+                            },
                             shape = RoundedCornerShape(16.dp),
                             colors = authOutlinedTextFieldColors(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -1473,10 +1529,16 @@ private fun SellerAuthFlowContent(
                             value = personalPin,
                             onValueChange = {
                                 personalPin = InputSanitizer.sanitizeDigits(it, InputSanitizer.MAX_SELLER_PIN)
-                                errorMessage = null
+                                clearErrors()
                             },
                             placeholder = { Text(tr("6 a 8 dígitos")) },
                             singleLine = true,
+                            isError = fieldErrorKey == "PIN",
+                            supportingText = if (fieldErrorKey == "PIN" && errorMessage != null) {
+                                { Text(trDynamic(errorMessage ?: ""), color = MaterialTheme.colorScheme.error) }
+                            } else {
+                                null
+                            },
                             shape = RoundedCornerShape(16.dp),
                             colors = authOutlinedTextFieldColors(),
                             visualTransformation = if (showPersonalPin) VisualTransformation.None else PasswordVisualTransformation(),
@@ -1501,10 +1563,16 @@ private fun SellerAuthFlowContent(
                             value = confirmPersonalPin,
                             onValueChange = {
                                 confirmPersonalPin = InputSanitizer.sanitizeDigits(it, InputSanitizer.MAX_SELLER_PIN)
-                                errorMessage = null
+                                clearErrors()
                             },
                             placeholder = { Text(tr("Repita o PIN (6 a 8 dígitos)")) },
                             singleLine = true,
+                            isError = fieldErrorKey == "CONFIRM_PIN",
+                            supportingText = if (fieldErrorKey == "CONFIRM_PIN" && errorMessage != null) {
+                                { Text(trDynamic(errorMessage ?: ""), color = MaterialTheme.colorScheme.error) }
+                            } else {
+                                null
+                            },
                             shape = RoundedCornerShape(16.dp),
                             colors = authOutlinedTextFieldColors(),
                             visualTransformation = if (showPersonalPin) VisualTransformation.None else PasswordVisualTransformation(),
@@ -1521,7 +1589,7 @@ private fun SellerAuthFlowContent(
                             value = inviteCodeInput,
                             onValueChange = {
                                 inviteCodeInput = InputSanitizer.sanitizeAccountNumber(it)
-                                errorMessage = null
+                                clearErrors()
                             },
                             placeholder = { Text(tr("Ex: AM-123456")) },
                             singleLine = true,
@@ -1540,27 +1608,30 @@ private fun SellerAuthFlowContent(
                             val cleanContactDigits = contact.filter { it.isDigit() }
                             val cleanConfirmDigits = confirmContact.filter { it.isDigit() }
                             if (cleanContactDigits.length < 9) {
-                                errorMessage = AppI18n.get("Insira um número de contacto válido com 9 dígitos.")
+                                showValidationError("CONTACT", AppI18n.get("Insira um número de contacto válido com 9 dígitos."))
                                 return@Button
                             }
                             if (cleanContactDigits != cleanConfirmDigits) {
-                                errorMessage = AppI18n.get("Os números de contacto não coincidem.")
+                                showValidationError("CONFIRM_CONTACT", AppI18n.get("Os números de contacto não coincidem."))
                                 return@Button
                             }
                             if (!InputSanitizer.isValidSellerPin(personalPin)) {
-                                errorMessage = AppI18n.format(
-                                    "O PIN deve ter entre %d e %d dígitos.",
-                                    InputSanitizer.MIN_SELLER_PIN,
-                                    InputSanitizer.MAX_SELLER_PIN,
+                                showValidationError(
+                                    "PIN",
+                                    AppI18n.format(
+                                        "O PIN deve ter entre %d e %d dígitos.",
+                                        InputSanitizer.MIN_SELLER_PIN,
+                                        InputSanitizer.MAX_SELLER_PIN,
+                                    ),
                                 )
                                 return@Button
                             }
                             if (personalPin != confirmPersonalPin) {
-                                errorMessage = AppI18n.get("Os PINs não coincidem.")
+                                showValidationError("CONFIRM_PIN", AppI18n.get("Os PINs não coincidem."))
                                 return@Button
                             }
                             isLoading = true
-                            errorMessage = null
+                            clearErrors()
                             scope.launch {
                                 val effectiveTier = if (selectedTier == SellerTier.COMPANY || selectedTier == SellerTier.STORE) {
                                     SellerTier.STORE
@@ -1576,7 +1647,7 @@ private fun SellerAuthFlowContent(
                                     birthDate = formatBirthDateParts(birthDay, birthMonthCode, birthYear),
                                     gender = gender.trim(),
                                     maritalStatus = maritalStatus.trim(),
-                                    country = country.trim().ifBlank { "Angola" },
+                                    country = "Angola",
                                     neighborhood = neighborhood.trim(),
                                     ownerName = fullName.trim(),
                                 )
@@ -1648,13 +1719,17 @@ private fun SellerAuthFlowContent(
                     subtitle = tr("O seu Código de Acesso Master foi gerado. Guarde-o num local seguro."),
                     onBack = {
                         if (!hasConfirmedMasterCodeSaved) {
-                            Toast.makeText(context, AppI18n.get("Confirme primeiro que guardou o seu Código Master."), Toast.LENGTH_SHORT).show()
+                            errorMessage = AppI18n.get("Por favor, confirme que guardou o seu Código Master para continuar.")
                         } else {
                             registeredSellerEntity?.let { onLoginSeller?.invoke(it) }
                             onDismiss?.invoke()
                         }
                     },
                 )
+
+                if (errorMessage != null) {
+                    ValidationErrorBanner(message = trDynamic(errorMessage ?: ""))
+                }
 
                 Card(
                     shape = MaterialTheme.shapes.large,
@@ -1685,6 +1760,7 @@ private fun SellerAuthFlowContent(
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 clipboard.setPrimaryClip(ClipData.newPlainText(AppI18n.get("Código de Acesso Konexão"), registeredAccessCode))
                                 hasConfirmedMasterCodeSaved = true
+                                errorMessage = null
                                 Toast.makeText(context, AppI18n.get("Código copiado para a área de transferência!"), Toast.LENGTH_SHORT).show()
                             },
                         ) {
@@ -1700,13 +1776,19 @@ private fun SellerAuthFlowContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(MaterialTheme.shapes.small)
-                        .clickable { hasConfirmedMasterCodeSaved = !hasConfirmedMasterCodeSaved }
+                        .clickable {
+                            hasConfirmedMasterCodeSaved = !hasConfirmedMasterCodeSaved
+                            if (hasConfirmedMasterCodeSaved) errorMessage = null
+                        }
                         .padding(vertical = 4.dp)
                         .testTag("reg_success_confirm_checkbox"),
                 ) {
                     Checkbox(
                         checked = hasConfirmedMasterCodeSaved,
-                        onCheckedChange = { hasConfirmedMasterCodeSaved = it },
+                        onCheckedChange = {
+                            hasConfirmedMasterCodeSaved = it
+                            if (it) errorMessage = null
+                        },
                     )
                     Text(
                         text = tr("Já copiei ou anotei o meu Código Master num local seguro."),
@@ -1717,10 +1799,14 @@ private fun SellerAuthFlowContent(
 
                 Button(
                     onClick = {
+                        if (!hasConfirmedMasterCodeSaved) {
+                            errorMessage = AppI18n.get("Por favor, marque a caixa confirmando que guardou o seu Código Master.")
+                            return@Button
+                        }
+                        errorMessage = null
                         registeredSellerEntity?.let { onLoginSeller?.invoke(it) }
                         onDismiss?.invoke()
                     },
-                    enabled = hasConfirmedMasterCodeSaved,
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2005,18 +2091,19 @@ private fun SellerAuthFlowContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        shadowElevation = 2.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
-                            .clip(MaterialTheme.shapes.medium)
+                            .border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large)
+                            .clip(MaterialTheme.shapes.large)
                             .clickable {
                                 selectedTier = SellerTier.BASIC
                                 storeName = ""
                                 companyNif = ""
                                 companyDocUri = null
-                                errorMessage = null
+                                clearErrors()
                                 showAccountTypeDialog = false
                                 mode = "REGISTER_STEP_1"
                             }
@@ -2024,33 +2111,53 @@ private fun SellerAuthFlowContent(
                             .testTag("reg_popup_personal_option"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(40.dp),
+                                modifier = Modifier.size(44.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Outlined.Person,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(22.dp),
+                                        modifier = Modifier.size(24.dp),
                                     )
                                 }
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = tr("Conta Pessoal"),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = tr("Conta Pessoal"),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    ) {
+                                        Text(
+                                            text = tr("Recomendada"),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = tr("Uso particular, compras, publicações sociais e conexões."),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                                 )
                             }
                         }
@@ -2058,14 +2165,14 @@ private fun SellerAuthFlowContent(
 
                     Surface(
                         shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), MaterialTheme.shapes.medium)
                             .clip(MaterialTheme.shapes.medium)
                             .clickable {
                                 selectedTier = SellerTier.COMPANY
-                                errorMessage = null
+                                clearErrors()
                                 showAccountTypeDialog = false
                                 mode = "REGISTER_STEP_1"
                             }
@@ -2073,33 +2180,34 @@ private fun SellerAuthFlowContent(
                             .testTag("reg_popup_commercial_option"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(40.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.size(34.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Outlined.Storefront,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSecondary,
-                                        modifier = Modifier.size(22.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = tr("Conta Comercial"),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
                                     text = tr("Para lojas, negócios ou empresas (com NIF opcional)."),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                                 )
                             }
                         }
@@ -2253,22 +2361,31 @@ private fun AuthChoiceOptionCard(
     selectedContainerColor: Color,
     selectedContentColor: Color,
     onClick: () -> Unit,
+    isError: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val borderColor = when {
+        isError -> MaterialTheme.colorScheme.error
+        selected -> selectedContainerColor
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = if (selected) selectedContainerColor else MaterialTheme.colorScheme.surface,
         modifier = modifier
             .height(48.dp)
             .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) selectedContainerColor else MaterialTheme.colorScheme.outlineVariant,
+                width = if (selected || isError) 1.5.dp else 1.dp,
+                color = borderColor,
                 shape = RoundedCornerShape(14.dp),
             )
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 14.dp),
+        ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium.copy(
@@ -2276,6 +2393,7 @@ private fun AuthChoiceOptionCard(
                 ),
                 color = if (selected) selectedContentColor else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                softWrap = false,
             )
         }
     }

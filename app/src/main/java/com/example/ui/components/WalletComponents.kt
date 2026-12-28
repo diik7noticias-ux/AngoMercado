@@ -1342,6 +1342,18 @@ private data class BoostDialogTarget(
     val isProduct: Boolean,
 )
 
+private sealed interface UnifiedBoostEntry {
+    val createdAt: Long
+
+    data class ProductEntry(val product: ProductEntity) : UnifiedBoostEntry {
+        override val createdAt: Long get() = product.createdAt
+    }
+
+    data class SocialEntry(val post: SocialFeedPostEntity) : UnifiedBoostEntry {
+        override val createdAt: Long get() = post.createdAt
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UnifiedMyAdsSection(
@@ -1365,15 +1377,11 @@ fun UnifiedMyAdsSection(
     val socialPosts = remember(comunidadePosts, mundoPosts) {
         (comunidadePosts + mundoPosts).distinctBy { it.id }.sortedByDescending { it.createdAt }
     }
-
-    var selectedTab by remember(initialTab, isStoreAccount) {
-        mutableStateOf(
-            when {
-                !isStoreAccount && myProducts.isEmpty() -> "SOCIAL"
-                initialTab == FeedType.COMUNIDADE || initialTab == FeedType.MUNDO || initialTab == "SOCIAL" -> "SOCIAL"
-                else -> "MERCADO"
-            },
-        )
+    val unifiedItems = remember(myProducts, socialPosts) {
+        buildList {
+            myProducts.forEach { prod -> add(UnifiedBoostEntry.ProductEntry(prod)) }
+            socialPosts.forEach { post -> add(UnifiedBoostEntry.SocialEntry(post)) }
+        }.sortedByDescending { it.createdAt }
     }
 
     var boostTarget by remember { mutableStateOf<BoostDialogTarget?>(null) }
@@ -1382,255 +1390,234 @@ fun UnifiedMyAdsSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (isStoreAccount || myProducts.isNotEmpty()) {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = selectedTab == "MERCADO",
-                    onClick = { selectedTab = "MERCADO" },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    modifier = Modifier.testTag("my_ads_tab_mercado"),
-                ) {
-                    Text(trFormat("Mercado (%d)", myProducts.size))
-                }
-                SegmentedButton(
-                    selected = selectedTab == "SOCIAL",
-                    onClick = { selectedTab = "SOCIAL" },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    modifier = Modifier.testTag("my_ads_tab_social"),
-                ) {
-                    Text(trFormat("Comunidade & Mundo (%d)", socialPosts.size))
-                }
-            }
-        }
-
-        if (selectedTab == "MERCADO") {
-            if (myProducts.isEmpty()) {
-                EmptyMyAdsCard(tr("Ainda não tem anúncios publicados no Mercado."))
-            } else {
-                myProducts.forEach { prod ->
-                    val expired = prod.isExpired(now)
-                    val sponsored = prod.isSponsorActive(now)
-                    Card(
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
-                            .clip(MaterialTheme.shapes.large)
-                            .clickable { onProductClick(prod.id) },
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+        if (unifiedItems.isEmpty()) {
+            EmptyMyAdsCard(tr("Ainda não tem publicações."))
+        } else {
+            unifiedItems.forEach { entry ->
+                when (entry) {
+                    is UnifiedBoostEntry.ProductEntry -> {
+                        val prod = entry.product
+                        val expired = prod.isExpired(now)
+                        val sponsored = prod.isSponsorActive(now)
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+                                .clip(MaterialTheme.shapes.large)
+                                .clickable { onProductClick(prod.id) },
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Row(
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Storefront,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        text = prod.title,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (sponsored) {
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Storefront,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                         Text(
-                                            text = tr("🔥 Patrocinado"),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            text = prod.title,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                } else if (expired) {
-                                    val graceLeftMs = (prod.expiresAt + PublicationCountdownEngine.OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS - now).coerceAtLeast(0L)
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = MaterialTheme.colorScheme.errorContainer,
-                                    ) {
-                                        Text(
-                                            text = trFormat("Expirado • %s", PublicationCountdownEngine.formatDuration(graceLeftMs)),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            Text(
-                                text = "${FormatUtils.formatPrice(prod.priceKwanza, prod.priceOnRequest)} • ${prod.originMunicipality}, ${prod.originProvince}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                if (!sponsored && !expired) {
-                                    Button(
-                                        onClick = {
-                                            boostTarget = BoostDialogTarget(
-                                                id = prod.id,
-                                                title = prod.title,
-                                                isProduct = true,
+                                    if (sponsored) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                        ) {
+                                            Text(
+                                                text = tr("🔥 Patrocinado"),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                             )
+                                        }
+                                    } else if (expired) {
+                                        val graceLeftMs = (prod.expiresAt + PublicationCountdownEngine.OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS - now).coerceAtLeast(0L)
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.errorContainer,
+                                        ) {
+                                            Text(
+                                                text = trFormat("Expirado • %s", PublicationCountdownEngine.formatDuration(graceLeftMs)),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = "${tr("Oferta")} • ${FormatUtils.formatPrice(prod.priceKwanza, prod.priceOnRequest)} • ${prod.originMunicipality}, ${prod.originProvince}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (!sponsored && !expired) {
+                                        Button(
+                                            onClick = {
+                                                boostTarget = BoostDialogTarget(
+                                                    id = prod.id,
+                                                    title = prod.title,
+                                                    isProduct = true,
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("my_ad_boost_${prod.id}"),
+                                        ) {
+                                            Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(tr("Impulsionar"))
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            onRenewProduct(prod)
+                                            Toast.makeText(
+                                                context,
+                                                if (expired) AppI18n.get("Anúncio republicado por mais 48h!") else AppI18n.get("Anúncio renovado!"),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
                                         },
                                         modifier = Modifier
                                             .weight(1f)
                                             .minimumInteractiveComponentSize()
-                                            .testTag("my_ad_boost_${prod.id}"),
+                                            .testTag("my_ad_renew_${prod.id}"),
                                     ) {
-                                        Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text(tr("Impulsionar"))
+                                        Text(if (expired) tr("Republicar") else tr("Renovar"))
                                     }
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        onRenewProduct(prod)
-                                        Toast.makeText(
-                                            context,
-                                            if (expired) AppI18n.get("Anúncio republicado por mais 48h!") else AppI18n.get("Anúncio renovado!"),
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("my_ad_renew_${prod.id}"),
-                                ) {
-                                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(if (expired) tr("Republicar") else tr("Renovar"))
                                 }
                             }
                         }
                     }
-                }
-            }
-        } else {
-            if (socialPosts.isEmpty()) {
-                EmptyMyAdsCard(tr("Ainda não tem publicações na Comunidade ou no Mundo."))
-            } else {
-                socialPosts.forEach { post ->
-                    val expired = post.isExpired(now)
-                    val sponsored = post.isSponsorActive(now)
-                    val friendlyDesc = trDynamic(PublishAttachmentCodec.friendlyPreviewText(post.description))
-                    val displayTitle = post.title.ifBlank { friendlyDesc.take(45) }
-                    Card(
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+
+                    is UnifiedBoostEntry.SocialEntry -> {
+                        val post = entry.post
+                        val expired = post.isExpired(now)
+                        val sponsored = post.isSponsorActive(now)
+                        val friendlyDesc = trDynamic(PublishAttachmentCodec.friendlyPreviewText(post.description))
+                        val displayTitle = post.title.ifBlank { friendlyDesc.take(45) }
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    text = displayTitle,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (sponsored) {
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                    ) {
-                                        Text(
-                                            text = tr("🔥 Impulsionado"),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        )
-                                    }
-                                } else if (expired) {
-                                    val graceLeftMs = (post.expiresAt + PublicationCountdownEngine.OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS - now).coerceAtLeast(0L)
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = MaterialTheme.colorScheme.errorContainer,
-                                    ) {
-                                        Text(
-                                            text = trFormat("Expirado • %s", PublicationCountdownEngine.formatDuration(graceLeftMs)),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = displayTitle,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (sponsored) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                        ) {
+                                            Text(
+                                                text = tr("🔥 Impulsionado"),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    } else if (expired) {
+                                        val graceLeftMs = (post.expiresAt + PublicationCountdownEngine.OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS - now).coerceAtLeast(0L)
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.errorContainer,
+                                        ) {
+                                            Text(
+                                                text = trFormat("Expirado • %s", PublicationCountdownEngine.formatDuration(graceLeftMs)),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                            Text(
-                                text = friendlyDesc,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
                                 Text(
-                                    text = "${if (post.feedType == FeedType.MUNDO) tr("Mundo") else tr("Comunidade")} • ${FormatUtils.formatRelativeTime(post.createdAt, currentLanguage)}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = friendlyDesc,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                if (expired) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            onRenewSocialPost(post)
-                                            Toast.makeText(context, AppI18n.get("Publicação republicada por mais 48h!"), Toast.LENGTH_SHORT).show()
-                                        },
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("my_social_renew_${post.id}"),
-                                    ) {
-                                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(tr("Republicar"))
-                                    }
-                                } else if (!sponsored) {
-                                    Button(
-                                        onClick = {
-                                            boostTarget = BoostDialogTarget(
-                                                id = post.id,
-                                                title = displayTitle,
-                                                isProduct = false,
-                                            )
-                                        },
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("my_social_boost_${post.id}"),
-                                    ) {
-                                        Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(tr("Impulsionar"))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${if (post.feedType == FeedType.MUNDO) tr("Notícia") else tr("Publicação")} • ${FormatUtils.formatRelativeTime(post.createdAt, currentLanguage)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (expired) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                onRenewSocialPost(post)
+                                                Toast.makeText(context, AppI18n.get("Publicação republicada por mais 48h!"), Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("my_social_renew_${post.id}"),
+                                        ) {
+                                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(tr("Republicar"))
+                                        }
+                                    } else if (!sponsored) {
+                                        Button(
+                                            onClick = {
+                                                boostTarget = BoostDialogTarget(
+                                                    id = post.id,
+                                                    title = displayTitle,
+                                                    isProduct = false,
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("my_social_boost_${post.id}"),
+                                        ) {
+                                            Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(tr("Impulsionar"))
+                                        }
                                     }
                                 }
                             }

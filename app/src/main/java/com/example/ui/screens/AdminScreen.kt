@@ -90,6 +90,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.data.AdminAuditAction
+import com.example.data.AdminAuditLogEntity
 import com.example.data.AdminConfigEntity
 import com.example.data.AdminMacroStats
 import com.example.data.AdminMemberEntity
@@ -97,6 +99,8 @@ import com.example.data.AdminStatsPeriod
 import com.example.data.AppSettingsInfo
 import com.example.data.BiVerificationStatus
 import com.example.data.DeviceAnalyticsSummary
+import com.example.data.FeedType
+import com.example.data.FeedbackReportEntity
 import com.example.data.GeneratedAgentPost
 import com.example.data.PaymentReceiptEntity
 import com.example.data.PendingVerificationItem
@@ -104,10 +108,12 @@ import com.example.data.ProductEntity
 import com.example.data.ProductRepository
 import com.example.data.ReceiptAiRisk
 import com.example.data.ReceiptStatus
+import com.example.data.SearchDemandEntity
 import com.example.data.SeedAgentConfigEntity
 import com.example.data.SellerPlanType
 import com.example.data.SellerProfileEntity
 import com.example.data.SellerTier
+import com.example.data.SocialFeedPostEntity
 import com.example.data.SuperAdminDeviceStats
 import com.example.i18n.AppI18n
 import com.example.i18n.AppLanguage
@@ -115,12 +121,20 @@ import com.example.i18n.LocalAppLanguage
 import com.example.i18n.tr
 import com.example.i18n.trDynamic
 import com.example.i18n.trFormat
+import com.example.ui.components.AdminAccountsTab
+import com.example.ui.components.AdminAuditLogTab
 import com.example.ui.components.AdminDevicesAnalyticsTab
+import com.example.ui.components.AdminFeedbackReportsTab
+import com.example.ui.components.AdminInsightsAndBroadcastTab
+import com.example.ui.components.AdminModerationItem
+import com.example.ui.components.AdminPublicationTypeFilter
 import com.example.ui.components.AdminReceiptsDashboard
 import com.example.ui.components.AdminStatisticsTab
 import com.example.ui.components.AdminTeamTab
 import com.example.ui.components.SeedAgentsAdminTab
+import com.example.ui.components.adminUnifiedPublicationsModerationItems
 import com.example.util.FormatUtils
+import com.example.util.PublishAttachmentCodec
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -131,11 +145,19 @@ fun AdminScreen(
     currentAdmin: AdminMemberEntity?,
     adminConfig: AdminConfigEntity?,
     adminMembers: List<AdminMemberEntity>,
+    auditLogs: List<AdminAuditLogEntity> = emptyList(),
     sellerProfile: SellerProfileEntity?,
     receipts: List<PaymentReceiptEntity>,
     products: List<ProductEntity>,
+    socialPosts: List<SocialFeedPostEntity> = emptyList(),
+    feedbackReports: List<FeedbackReportEntity> = emptyList(),
+    searchDemands: List<SearchDemandEntity> = emptyList(),
     totalStorageBytes: Long,
     repository: ProductRepository,
+    onRecordAuditLog: (actionType: String, targetLabel: String, details: String) -> Unit = { _, _, _ -> },
+    onSearchAccounts: suspend (String) -> Result<List<SellerProfileEntity>> = { q -> runCatching { repository.searchPublicSellers(q) } },
+    onRefreshSearchDemands: suspend () -> Result<List<SearchDemandEntity>> = { repository.refreshSearchDemandsFromCloud() },
+    onSendGlobalBroadcast: suspend (String, String, String) -> Result<Unit> = { t, m, c -> repository.sendGlobalBroadcastNotification(t, m, c) },
     onBack: () -> Unit,
     onSetupAdmin: (email: String, password: String, onResult: (Result<Unit>) -> Unit) -> Unit,
     onLoginAdmin: (email: String, password: String, onResult: (Boolean) -> Unit) -> Unit,
@@ -149,6 +171,10 @@ fun AdminScreen(
     pendingVerificationsError: String? = null,
     onRefreshPendingVerifications: () -> Unit = {},
     onDeleteProduct: (ProductEntity) -> Unit,
+    onDeleteSocialPost: (SocialFeedPostEntity) -> Unit = {},
+    onResolveFeedbackReport: (String) -> Unit = {},
+    onOpenProduct: (String) -> Unit = {},
+    onOpenSocialPost: (String) -> Unit = {},
     onUpdatePaymentInfo: (iban: String, expressPhone: String, beneficiary: String, onSaved: () -> Unit) -> Unit,
     onSaveAdminMember: (
         email: String,
@@ -267,11 +293,19 @@ fun AdminScreen(
                     currentAdmin = currentAdmin,
                     adminConfig = adminConfig,
                     adminMembers = adminMembers,
+                    auditLogs = auditLogs,
                     sellerProfile = sellerProfile,
                     receipts = receipts,
                     products = products,
+                    socialPosts = socialPosts,
+                    feedbackReports = feedbackReports,
+                    searchDemands = searchDemands,
                     totalStorageBytes = totalStorageBytes,
                     repository = repository,
+                    onRecordAuditLog = onRecordAuditLog,
+                    onSearchAccounts = onSearchAccounts,
+                    onRefreshSearchDemands = onRefreshSearchDemands,
+                    onSendGlobalBroadcast = onSendGlobalBroadcast,
                     onApproveReceipt = onApproveReceipt,
                     onRejectReceipt = onRejectReceipt,
                     onApproveBi = onApproveBi,
@@ -281,6 +315,10 @@ fun AdminScreen(
                     pendingVerificationsError = pendingVerificationsError,
                     onRefreshPendingVerifications = onRefreshPendingVerifications,
                     onDeleteProduct = onDeleteProduct,
+                    onDeleteSocialPost = onDeleteSocialPost,
+                    onResolveFeedbackReport = onResolveFeedbackReport,
+                    onOpenProduct = onOpenProduct,
+                    onOpenSocialPost = onOpenSocialPost,
                     onUpdatePaymentInfo = onUpdatePaymentInfo,
                     onSaveAdminMember = onSaveAdminMember,
                     onRemoveAdminMember = onRemoveAdminMember,
@@ -446,7 +484,7 @@ private fun AdminLoginPane(
     }
 }
 
-private enum class AdminTabKey { SUMMARY, STATISTICS, DEVICES, PAYMENTS, BI_PRODUCTS, TEAM, AI_AGENTS }
+private enum class AdminTabKey { SUMMARY, STATISTICS, DEVICES, PAYMENTS, BI_PRODUCTS, ACCOUNTS, REPORTS, INSIGHTS, TEAM, AUDIT, AI_AGENTS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -454,11 +492,19 @@ private fun AdminDashboardPane(
     currentAdmin: AdminMemberEntity?,
     adminConfig: AdminConfigEntity?,
     adminMembers: List<AdminMemberEntity>,
+    auditLogs: List<AdminAuditLogEntity> = emptyList(),
     sellerProfile: SellerProfileEntity?,
     receipts: List<PaymentReceiptEntity>,
     products: List<ProductEntity>,
+    socialPosts: List<SocialFeedPostEntity> = emptyList(),
+    feedbackReports: List<FeedbackReportEntity> = emptyList(),
+    searchDemands: List<SearchDemandEntity> = emptyList(),
     totalStorageBytes: Long,
     repository: ProductRepository,
+    onRecordAuditLog: (actionType: String, targetLabel: String, details: String) -> Unit = { _, _, _ -> },
+    onSearchAccounts: suspend (String) -> Result<List<SellerProfileEntity>> = { q -> runCatching { repository.searchPublicSellers(q) } },
+    onRefreshSearchDemands: suspend () -> Result<List<SearchDemandEntity>> = { repository.refreshSearchDemandsFromCloud() },
+    onSendGlobalBroadcast: suspend (String, String, String) -> Result<Unit> = { t, m, c -> repository.sendGlobalBroadcastNotification(t, m, c) },
     onApproveReceipt: (PaymentReceiptEntity, Long?) -> Unit,
     onRejectReceipt: (PaymentReceiptEntity, String) -> Unit,
     onApproveBi: (deviceId: String, onResult: (Result<Unit>) -> Unit) -> Unit,
@@ -468,6 +514,10 @@ private fun AdminDashboardPane(
     pendingVerificationsError: String? = null,
     onRefreshPendingVerifications: () -> Unit = {},
     onDeleteProduct: (ProductEntity) -> Unit,
+    onDeleteSocialPost: (SocialFeedPostEntity) -> Unit = {},
+    onResolveFeedbackReport: (String) -> Unit = {},
+    onOpenProduct: (String) -> Unit = {},
+    onOpenSocialPost: (String) -> Unit = {},
     onUpdatePaymentInfo: (iban: String, expressPhone: String, beneficiary: String, onSaved: () -> Unit) -> Unit,
     onSaveAdminMember: (
         email: String,
@@ -527,14 +577,18 @@ private fun AdminDashboardPane(
         }
     }
 
-    val visibleTabs = remember(canReviewPayments, canReviewBi, canModerateProducts, canManageAdmins) {
+    val visibleTabs = remember(canReviewPayments, canReviewBi, canModerateProducts, canManageAdmins, isSuperAdmin) {
         buildList {
             add(AdminTabKey.SUMMARY)
             add(AdminTabKey.STATISTICS)
             add(AdminTabKey.DEVICES)
             if (canReviewPayments) add(AdminTabKey.PAYMENTS)
             if (canReviewBi || canModerateProducts) add(AdminTabKey.BI_PRODUCTS)
+            if (canReviewBi || canModerateProducts || canManageAdmins) add(AdminTabKey.ACCOUNTS)
+            if (canModerateProducts || canManageAdmins) add(AdminTabKey.REPORTS)
+            add(AdminTabKey.INSIGHTS)
             if (canManageAdmins) add(AdminTabKey.TEAM)
+            if (canManageAdmins || isSuperAdmin) add(AdminTabKey.AUDIT)
             add(AdminTabKey.AI_AGENTS)
         }
     }
@@ -557,6 +611,7 @@ private fun AdminDashboardPane(
     val approvedReceiptsCount = receipts.count { it.status == ReceiptStatus.APPROVED }
     val rejectedReceiptsCount = receipts.count { it.status == ReceiptStatus.REJECTED }
     val pendingBiCount = pendingVerifications.size
+    val openReportsCount = feedbackReports.count { it.status.equals("OPEN", ignoreCase = true) }
 
     var selectedReceiptFilter by remember { mutableStateOf(ReceiptStatus.PENDING) }
     var previewImageFilename by remember { mutableStateOf<String?>(null) }
@@ -564,6 +619,34 @@ private fun AdminDashboardPane(
     var receiptToConfirmAmount by remember { mutableStateOf<PaymentReceiptEntity?>(null) }
     var biItemToReject by remember { mutableStateOf<PendingVerificationItem?>(null) }
     var busyBiDeviceId by remember { mutableStateOf<String?>(null) }
+    var modSearchQuery by remember { mutableStateOf("") }
+    var modTypeFilter by remember { mutableStateOf(AdminPublicationTypeFilter.ALL) }
+    var itemPendingModDelete by remember { mutableStateOf<AdminModerationItem?>(null) }
+
+    val allModerationItems = remember(products, socialPosts) {
+        buildList {
+            products.forEach { add(AdminModerationItem.Offer(it)) }
+            socialPosts.forEach { add(AdminModerationItem.Social(it)) }
+        }.sortedByDescending { it.createdAt }
+    }
+    val filteredModerationItems = remember(allModerationItems, modSearchQuery, modTypeFilter) {
+        val q = modSearchQuery.trim().lowercase()
+        allModerationItems
+            .filter { item ->
+                when (modTypeFilter) {
+                    AdminPublicationTypeFilter.ALL -> true
+                    AdminPublicationTypeFilter.OFFER -> item is AdminModerationItem.Offer
+                    AdminPublicationTypeFilter.POST -> item is AdminModerationItem.Social && item.post.feedType != FeedType.MUNDO
+                    AdminPublicationTypeFilter.NEWS -> item is AdminModerationItem.Social && item.post.feedType == FeedType.MUNDO
+                }
+            }
+            .filter { item ->
+                q.isBlank() ||
+                    item.title.lowercase().contains(q) ||
+                    item.authorName.lowercase().contains(q) ||
+                    item.preview.lowercase().contains(q)
+            }
+    }
 
     Column(modifier = modifier) {
         PrimaryScrollableTabRow(
@@ -577,7 +660,11 @@ private fun AdminDashboardPane(
                     AdminTabKey.DEVICES -> tr("Dispositivos")
                     AdminTabKey.PAYMENTS -> if (pendingReceiptsCount > 0) trFormat("Recibos (%d)", pendingReceiptsCount) else tr("Recibos")
                     AdminTabKey.BI_PRODUCTS -> if (pendingBiCount > 0) trFormat("BI (%d) & Itens", pendingBiCount) else tr("BI & Itens")
+                    AdminTabKey.ACCOUNTS -> tr("Contas")
+                    AdminTabKey.REPORTS -> if (openReportsCount > 0) trFormat("Denúncias (%d)", openReportsCount) else tr("Denúncias")
+                    AdminTabKey.INSIGHTS -> tr("Procuras & Avisos")
                     AdminTabKey.TEAM -> trFormat("Equipa (%d)", adminMembers.size)
+                    AdminTabKey.AUDIT -> tr("Auditoria")
                     AdminTabKey.AI_AGENTS -> tr("Agentes IA")
                 }
                 Tab(
@@ -586,6 +673,10 @@ private fun AdminDashboardPane(
                     modifier = when (tab) {
                         AdminTabKey.STATISTICS -> Modifier.testTag("admin_tab_statistics")
                         AdminTabKey.DEVICES -> Modifier.testTag("admin_tab_devices")
+                        AdminTabKey.ACCOUNTS -> Modifier.testTag("admin_tab_accounts")
+                        AdminTabKey.REPORTS -> Modifier.testTag("admin_tab_reports")
+                        AdminTabKey.INSIGHTS -> Modifier.testTag("admin_tab_insights")
+                        AdminTabKey.AUDIT -> Modifier.testTag("admin_tab_audit")
                         else -> Modifier
                     },
                     text = {
@@ -668,18 +759,25 @@ private fun AdminDashboardPane(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         AdminMetricCard(
-                            title = tr("Produtos"),
-                            value = "${products.size}",
-                            subtitle = tr("Na vitrine"),
+                            title = tr("Publicações"),
+                            value = "${allModerationItems.size}",
+                            subtitle = tr("Feed unificado"),
                             modifier = Modifier.weight(1f),
                         )
                         AdminMetricCard(
-                            title = tr("Armazenamento"),
-                            value = FormatUtils.formatBytes(totalStorageBytes),
-                            subtitle = tr("Mídia local"),
+                            title = tr("Denúncias"),
+                            value = "$openReportsCount",
+                            subtitle = tr("Denúncias abertas"),
                             modifier = Modifier.weight(1f),
                         )
                     }
+
+                    AdminMetricCard(
+                        title = tr("Armazenamento"),
+                        value = FormatUtils.formatBytes(totalStorageBytes),
+                        subtitle = tr("Mídia local"),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
 
                     AdminReceiptsDashboard(receipts = receipts)
 
@@ -780,6 +878,11 @@ private fun AdminDashboardPane(
                                 onClick = {
                                     onSetForceUpdate(true, "https://bit.ly/KonexaoOficial") { res ->
                                         res.onSuccess {
+                                            onRecordAuditLog(
+                                                AdminAuditAction.TOGGLE_FORCE_UPDATE,
+                                                "app_settings",
+                                                "force_update = true",
+                                            )
                                             Toast.makeText(
                                                 context,
                                                 AppI18n.get("Atualização obrigatória ativada no Supabase!"),
@@ -823,6 +926,11 @@ private fun AdminDashboardPane(
                                     onClick = {
                                         onSetForceUpdate(false, appSettings.downloadUrl) { res ->
                                             res.onSuccess {
+                                                onRecordAuditLog(
+                                                    AdminAuditAction.TOGGLE_FORCE_UPDATE,
+                                                    "app_settings",
+                                                    "force_update = false",
+                                                )
                                                 Toast.makeText(
                                                     context,
                                                     AppI18n.get("Atualização obrigatória desativada."),
@@ -895,6 +1003,11 @@ private fun AdminDashboardPane(
                                 Button(
                                     onClick = {
                                         onUpdatePaymentInfo(iban, express, beneficiary) {
+                                            onRecordAuditLog(
+                                                AdminAuditAction.UPDATE_PAYMENT_INFO,
+                                                beneficiary.trim().ifBlank { "Konexão" },
+                                                "Express: ${express.trim()} • IBAN: ${iban.trim().take(12)}...",
+                                            )
                                             Toast.makeText(context, AppI18n.get("Coordenadas atualizadas!"), Toast.LENGTH_SHORT).show()
                                         }
                                     },
@@ -1210,6 +1323,11 @@ private fun AdminDashboardPane(
                                                             receiptToConfirmAmount = receipt
                                                         } else {
                                                             onApproveReceipt(receipt, null)
+                                                            onRecordAuditLog(
+                                                                AdminAuditAction.APPROVE_RECEIPT,
+                                                                receipt.sellerName.ifBlank { receipt.id },
+                                                                "${FormatUtils.formatDt(receipt.amountKz)} • ${receipt.planType}",
+                                                            )
                                                             val msg = if (receipt.planType == SellerPlanType.WALLET_TOPUP) {
                                                                 AppI18n.format("Saldo de %s creditado na carteira!", FormatUtils.formatDt(receipt.amountKz))
                                                             } else {
@@ -1550,6 +1668,11 @@ private fun AdminDashboardPane(
                                                     onApproveBi(item.deviceId) { res ->
                                                         busyBiDeviceId = null
                                                         res.onSuccess {
+                                                            onRecordAuditLog(
+                                                                AdminAuditAction.APPROVE_BI,
+                                                                item.name,
+                                                                "Nível: $targetLabel",
+                                                            )
                                                             Toast.makeText(
                                                                 context,
                                                                 AppI18n.format("Conta %s aprovada como %s! Ficheiros mantidos para auditoria.", item.name, targetLabel),
@@ -1587,63 +1710,96 @@ private fun AdminDashboardPane(
                     }
 
                     if (canModerateProducts) {
-                        item {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = trFormat("Moderação de Produtos (%d)", products.size),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            )
-                        }
-
-                        items(products, key = { it.id }) { prod ->
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = prod.title,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        )
-                                        Text(
-                                            text = "${prod.sellerName} • ${FormatUtils.formatPrice(prod.priceKwanza, prod.priceOnRequest, prod.isNegotiable)}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            onDeleteProduct(prod)
-                                            Toast.makeText(context, AppI18n.get("Produto removido pelo admin."), Toast.LENGTH_SHORT).show()
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.DeleteOutline,
-                                            contentDescription = tr("Remover anúncio"),
-                                            tint = MaterialTheme.colorScheme.error,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        adminUnifiedPublicationsModerationItems(
+                            items = filteredModerationItems,
+                            totalCount = allModerationItems.size,
+                            searchQuery = modSearchQuery,
+                            onSearchQueryChange = { modSearchQuery = it },
+                            typeFilter = modTypeFilter,
+                            onTypeFilterChange = { modTypeFilter = it },
+                            currentLanguage = currentLanguage,
+                            onOpenProduct = onOpenProduct,
+                            onOpenSocialPost = onOpenSocialPost,
+                            onRequestDelete = { itemPendingModDelete = it },
+                        )
                     }
                 }
+            }
+
+            AdminTabKey.ACCOUNTS -> {
+                AdminAccountsTab(
+                    products = products,
+                    socialPosts = socialPosts,
+                    canReviewBi = canReviewBi,
+                    isCloudConfigured = isCloudConfigured,
+                    onSearchAccounts = onSearchAccounts,
+                    onRejectBi = onRejectBi,
+                    onRecordAudit = onRecordAuditLog,
+                )
+            }
+
+            AdminTabKey.REPORTS -> {
+                AdminFeedbackReportsTab(
+                    reports = feedbackReports,
+                    products = products,
+                    socialPosts = socialPosts,
+                    canModerateContent = canModerateProducts,
+                    onResolveReport = { reportId ->
+                        onResolveFeedbackReport(reportId)
+                        onRecordAuditLog(AdminAuditAction.RESOLVE_REPORT, reportId, "Denúncia marcada como resolvida.")
+                    },
+                    onDeleteProduct = { product ->
+                        onDeleteProduct(product)
+                        onRecordAuditLog(AdminAuditAction.DELETE_OFFER, product.title.ifBlank { product.id }, product.sellerName)
+                    },
+                    onDeleteSocialPost = { post ->
+                        onDeleteSocialPost(post)
+                        onRecordAuditLog(AdminAuditAction.DELETE_POST, post.title.ifBlank { post.id }, post.authorName)
+                    },
+                    onOpenProduct = onOpenProduct,
+                    onOpenSocialPost = onOpenSocialPost,
+                )
+            }
+
+            AdminTabKey.INSIGHTS -> {
+                AdminInsightsAndBroadcastTab(
+                    demands = searchDemands,
+                    isCloudConfigured = isCloudConfigured,
+                    canSendBroadcast = canManageAdmins || isSuperAdmin,
+                    onRefreshDemands = onRefreshSearchDemands,
+                    onSendBroadcast = onSendGlobalBroadcast,
+                    onRecordAudit = onRecordAuditLog,
+                )
             }
 
             AdminTabKey.TEAM -> {
                 AdminTeamTab(
                     members = adminMembers,
-                    onSaveMember = onSaveAdminMember,
-                    onRemoveMember = onRemoveAdminMember,
+                    onSaveMember = { email, displayName, password, role, canRevPay, canRevBi, canModProd, canManPay, canManAdm, isActive, cb ->
+                        onSaveAdminMember(email, displayName, password, role, canRevPay, canRevBi, canModProd, canManPay, canManAdm, isActive) { res ->
+                            res.onSuccess {
+                                onRecordAuditLog(
+                                    AdminAuditAction.SAVE_ADMIN_MEMBER,
+                                    email,
+                                    "$displayName • $role • ${if (isActive) "Ativo" else "Inativo"}",
+                                )
+                            }
+                            cb(res)
+                        }
+                    },
+                    onRemoveMember = { email, cb ->
+                        onRemoveAdminMember(email) { res ->
+                            res.onSuccess {
+                                onRecordAuditLog(AdminAuditAction.REMOVE_ADMIN_MEMBER, email, "Acesso administrativo revogado")
+                            }
+                            cb(res)
+                        }
+                    },
                 )
+            }
+
+            AdminTabKey.AUDIT -> {
+                AdminAuditLogTab(logs = auditLogs)
             }
 
             AdminTabKey.AI_AGENTS -> {
@@ -1658,6 +1814,54 @@ private fun AdminDashboardPane(
                 )
             }
         }
+    }
+
+    itemPendingModDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { itemPendingModDelete = null },
+            title = { Text(tr("Eliminar esta publicação?")) },
+            text = {
+                Text(
+                    target.title.ifBlank { trDynamic(PublishAttachmentCodec.friendlyPreviewText(target.preview)).take(80) },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        when (target) {
+                            is AdminModerationItem.Offer -> {
+                                onDeleteProduct(target.product)
+                                onRecordAuditLog(
+                                    AdminAuditAction.DELETE_OFFER,
+                                    target.product.title.ifBlank { target.product.id },
+                                    target.product.sellerName,
+                                )
+                            }
+                            is AdminModerationItem.Social -> {
+                                onDeleteSocialPost(target.post)
+                                onRecordAuditLog(
+                                    AdminAuditAction.DELETE_POST,
+                                    target.post.title.ifBlank { target.post.id },
+                                    target.post.authorName,
+                                )
+                            }
+                        }
+                        itemPendingModDelete = null
+                        Toast.makeText(context, AppI18n.get("Publicação removida pelo admin."), Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("admin_mod_confirm_delete"),
+                ) {
+                    Text(tr("Remover"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { itemPendingModDelete = null }) {
+                    Text(tr("Cancelar"))
+                }
+            },
+        )
     }
 
     // Fullscreen Receipt / BI / Signed URL Image Preview Dialog
@@ -1710,6 +1914,11 @@ private fun AdminDashboardPane(
                 Button(
                     onClick = {
                         onRejectReceipt(receipt, reason)
+                        onRecordAuditLog(
+                            AdminAuditAction.REJECT_RECEIPT,
+                            receipt.sellerName.ifBlank { receipt.id },
+                            reason,
+                        )
                         receiptToReject = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
@@ -1765,6 +1974,11 @@ private fun AdminDashboardPane(
                             return@Button
                         }
                         onApproveReceipt(receipt, parsed)
+                        onRecordAuditLog(
+                            AdminAuditAction.APPROVE_RECEIPT,
+                            receipt.sellerName.ifBlank { receipt.id },
+                            "${FormatUtils.formatDt(parsed)} • ${receipt.planType}",
+                        )
                         receiptToConfirmAmount = null
                         Toast.makeText(
                             context,
@@ -1808,11 +2022,13 @@ private fun AdminDashboardPane(
                 Button(
                     onClick = {
                         val targetId = targetItem.deviceId
+                        val targetName = targetItem.name
                         biItemToReject = null
                         busyBiDeviceId = targetId
                         onRejectBi(targetId, reason) { res ->
                             busyBiDeviceId = null
                             res.onSuccess {
+                                onRecordAuditLog(AdminAuditAction.REJECT_BI, targetName, reason)
                                 Toast.makeText(context, AppI18n.get("Verificação recusada."), Toast.LENGTH_SHORT).show()
                             }.onFailure { err ->
                                 Toast.makeText(

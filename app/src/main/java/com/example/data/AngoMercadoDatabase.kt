@@ -28,8 +28,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         UserConnectionEntity::class,
         SavedPostEntity::class,
         FeedbackReportEntity::class,
+        AdminAuditLogEntity::class,
     ],
-    version = 30,
+    version = 31,
     exportSchema = false,
 )
 abstract class AngoMercadoDatabase : RoomDatabase() {
@@ -50,6 +51,7 @@ abstract class AngoMercadoDatabase : RoomDatabase() {
     abstract fun userConnectionDao(): UserConnectionDao
     abstract fun savedPostDao(): SavedPostDao
     abstract fun feedbackReportDao(): FeedbackReportDao
+    abstract fun adminAuditLogDao(): AdminAuditLogDao
 
     companion object {
         @Volatile
@@ -129,6 +131,25 @@ abstract class AngoMercadoDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_30_31 = object : Migration(30, 31) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                execSqlSafely(
+                    db,
+                    """
+                    CREATE TABLE IF NOT EXISTS admin_audit_logs (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        actorEmail TEXT NOT NULL,
+                        actorRole TEXT NOT NULL,
+                        actionType TEXT NOT NULL,
+                        targetLabel TEXT NOT NULL,
+                        details TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun getInstance(context: Context): AngoMercadoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: buildDatabase(context.applicationContext).also { INSTANCE = it }
@@ -150,6 +171,7 @@ abstract class AngoMercadoDatabase : RoomDatabase() {
                     MIGRATION_27_28,
                     MIGRATION_28_29,
                     MIGRATION_29_30,
+                    MIGRATION_30_31,
                 )
                 .fallbackToDestructiveMigration()
                 .fallbackToDestructiveMigrationOnDowngrade()

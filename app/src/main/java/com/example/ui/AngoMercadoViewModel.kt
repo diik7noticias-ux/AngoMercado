@@ -6,9 +6,11 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AccountType
+import com.example.data.AdminAuditLogEntity
 import com.example.data.AdminConfigEntity
 import com.example.data.AdminMacroStats
 import com.example.data.AdminMemberEntity
+import com.example.data.AdminRoles
 import com.example.data.AdminStatsPeriod
 import com.example.data.AppContainer
 import com.example.data.AppNotificationEntity
@@ -18,6 +20,7 @@ import com.example.data.DeviceAnalyticsSummary
 import com.example.data.PendingVerificationItem
 import com.example.data.ProductRepository
 import com.example.data.RealtimeTable
+import com.example.data.SearchDemandEntity
 import com.example.data.SecurePrefsManager
 import com.example.data.BiVerificationStatus
 import com.example.data.DocumentVerificationType
@@ -134,6 +137,22 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
         )
 
     val adminMembersState: StateFlow<List<AdminMemberEntity>> = repository.adminMembers
+        .catch { emit(emptyList()) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
+
+    val adminAuditLogsState: StateFlow<List<AdminAuditLogEntity>> = repository.adminAuditLogs
+        .catch { emit(emptyList()) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
+
+    val adminSearchDemandsState: StateFlow<List<SearchDemandEntity>> = repository.allSearchDemands
         .catch { emit(emptyList()) }
         .stateIn(
             scope = viewModelScope,
@@ -1008,4 +1027,37 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             onSaved()
         }
     }
+
+    fun recordAdminAuditLog(
+        actionType: String,
+        targetLabel: String,
+        details: String,
+    ) {
+        val actor = _currentAdminMember.value
+        val email = actor?.email?.takeIf { it.isNotBlank() } ?: "admin"
+        val role = actor?.role?.takeIf { it.isNotBlank() } ?: AdminRoles.MODERATOR
+        viewModelScope.launch {
+            repository.recordAdminAuditLog(
+                actorEmail = email,
+                actorRole = role,
+                actionType = actionType,
+                targetLabel = targetLabel,
+                details = details,
+            )
+        }
+    }
+
+    suspend fun searchAdminDirectoryAccounts(query: String): Result<List<SellerProfileEntity>> =
+        runCatching {
+            repository.searchPublicSellers(query.trim())
+        }
+
+    suspend fun refreshAdminSearchDemands(): Result<List<SearchDemandEntity>> =
+        repository.refreshSearchDemandsFromCloud()
+
+    suspend fun sendAdminGlobalBroadcast(
+        title: String,
+        message: String,
+        category: String,
+    ): Result<Unit> = repository.sendGlobalBroadcastNotification(title, message, category)
 }

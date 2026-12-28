@@ -229,6 +229,8 @@ fun AngoMercadoApp(
     val allReceipts by carteiraViewModel.allReceiptsState.collectAsStateWithLifecycle()
     val adminConfig by viewModel.adminConfigState.collectAsStateWithLifecycle()
     val adminMembers by viewModel.adminMembersState.collectAsStateWithLifecycle()
+    val adminAuditLogs by viewModel.adminAuditLogsState.collectAsStateWithLifecycle()
+    val adminSearchDemands by viewModel.adminSearchDemandsState.collectAsStateWithLifecycle()
     val topSearchDemands by mercadoViewModel.topSearchDemandsState.collectAsStateWithLifecycle()
     val walletTransactions by carteiraViewModel.walletTransactionsState.collectAsStateWithLifecycle()
     val isAdminAuthenticated by viewModel.isAdminAuthenticated.collectAsStateWithLifecycle()
@@ -1363,11 +1365,19 @@ fun AngoMercadoApp(
                                 currentAdmin = currentAdminMember,
                                 adminConfig = adminConfig,
                                 adminMembers = adminMembers,
+                                auditLogs = adminAuditLogs,
                                 sellerProfile = sellerProfile,
                                 receipts = allReceipts,
                                 products = vitrineState.products,
+                                socialPosts = (comunidadePosts + mundoPosts).distinctBy { it.id },
+                                feedbackReports = feedbackReports,
+                                searchDemands = adminSearchDemands,
                                 totalStorageBytes = vitrineState.totalStorageBytes,
                                 repository = viewModel.repository,
+                                onRecordAuditLog = viewModel::recordAdminAuditLog,
+                                onSearchAccounts = viewModel::searchAdminDirectoryAccounts,
+                                onRefreshSearchDemands = viewModel::refreshAdminSearchDemands,
+                                onSendGlobalBroadcast = viewModel::sendAdminGlobalBroadcast,
                                 onBack = { navController.popBackStack() },
                                 onSetupAdmin = viewModel::setupAdminAccount,
                                 onLoginAdmin = viewModel::loginAdmin,
@@ -1384,6 +1394,16 @@ fun AngoMercadoApp(
                                 onRefreshPendingVerifications = viewModel::refreshPendingVerifications,
                                 onDeleteProduct = { target ->
                                     mercadoViewModel.deleteProduct(target)
+                                },
+                                onDeleteSocialPost = { post ->
+                                    comunidadeViewModel.deleteSocialPost(post)
+                                },
+                                onResolveFeedbackReport = comunidadeViewModel::resolveFeedbackReport,
+                                onOpenProduct = { productId ->
+                                    navController.navigate("${AppRoutes.ROUTE_DETAIL}/$productId?openComments=false")
+                                },
+                                onOpenSocialPost = { postId ->
+                                    navController.navigate("${AppRoutes.ROUTE_SOCIAL_DETAIL}/$postId?openComments=false")
                                 },
                                 onUpdatePaymentInfo = viewModel::updateAdminPaymentInfo,
                                 onSaveAdminMember = viewModel::saveAdminMember,

@@ -36,8 +36,8 @@ data class CountdownSnapshot(
 object PublicationCountdownEngine {
     const val OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS: Long = 24L * 3_600_000L
     const val MARKET_OWNER_GRACE_AFTER_EXPIRY_MS: Long = OWNER_REPUBLISH_GRACE_AFTER_EXPIRY_MS
-    const val MIN_WATCHDOG_DELAY_MS: Long = 5_000L
-    const val DEFAULT_WATCHDOG_DELAY_MS: Long = 30_000L
+    const val MIN_WATCHDOG_DELAY_MS: Long = 15_000L
+    const val DEFAULT_WATCHDOG_DELAY_MS: Long = 60_000L
     const val MAX_WATCHDOG_DELAY_MS: Long = 300_000L
 
     fun formatDuration(remainingMs: Long): String {

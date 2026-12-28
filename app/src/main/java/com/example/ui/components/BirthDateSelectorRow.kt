@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.i18n.AppI18n
 import com.example.i18n.LocalAppLanguage
@@ -108,15 +110,16 @@ fun parseFormattedBirthDate(raw: String): Triple<String, String, String> {
 
 fun formatBirthDateTriple(dayStr: String, monthCode: String, yearStr: String): String {
     if (dayStr.isBlank() || monthCode.isBlank() || yearStr.length != 4) return ""
-    val d = dayStr.filter { it.isDigit() }.padStart(2, '0')
-    val m = monthCode.filter { it.isDigit() }.padStart(2, '0')
+    val d = dayStr.filter { it.isDigit() }.padStart(2, '0').take(2)
+    val m = monthCode.filter { it.isDigit() }.padStart(2, '0').take(2)
     val y = yearStr.filter { it.isDigit() }.take(4)
     return "$d/$m/$y"
 }
 
 /**
- * Seletor unificado de Data de Nascimento com 3 menus dedicados (Dia, Mês e Ano)
- * e validação real de anos bissextos.
+ * Seletor leve e otimizado de Data de Nascimento:
+ * Ordem: Mês (menu curto de 12 opções) -> Dia (escrita livre, máx. 2 dígitos) -> Ano (escrita livre, máx. 4 dígitos).
+ * Evita menus pesados com ~100 anos/31 dias que causavam travamentos em Compose.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -128,20 +131,24 @@ fun BirthDateSelectorRow(
     enabled: Boolean = true,
     showAgeBadge: Boolean = true,
     testTagPrefix: String = "birth",
+    isError: Boolean = false,
+    errorText: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val currentLanguage = LocalAppLanguage.current
-    var dayExpanded by remember { mutableStateOf(false) }
     var monthExpanded by remember { mutableStateOf(false) }
-    var yearExpanded by remember { mutableStateOf(false) }
 
-    val maxYear = remember { (LocalDate.now().year - 10).coerceAtLeast(2015) }
-    val yearOptions = remember(maxYear) { (maxYear downTo 1925).map { it.toString() } }
-    val maxDay = remember(monthCode, year) { maxDaysForMonthYear(monthCode, year) }
-    val dayOptions = remember(maxDay) { (1..maxDay).map { it.toString().padStart(2, '0') } }
     val selectedMonthShortLabel = remember(monthCode, currentLanguage) {
         if (monthCode.isBlank()) "" else AppI18n.monthShortDisplay(monthCode, currentLanguage)
     }
+
+    val monthMissing = isError && monthCode.isBlank()
+    val maxDay = remember(monthCode, year) { maxDaysForMonthYear(monthCode, year) }
+    val dayInt = day.toIntOrNull()
+    val dayInvalid = isError && (day.isBlank() || dayInt == null || dayInt !in 1..maxDay)
+    val currentYear = remember { LocalDate.now().year }
+    val yearInt = year.toIntOrNull()
+    val yearInvalid = isError && (year.length != 4 || yearInt == null || yearInt !in 1920..currentYear)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -152,47 +159,7 @@ fun BirthDateSelectorRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Dia
-            ExposedDropdownMenuBox(
-                expanded = dayExpanded && enabled,
-                onExpandedChange = { if (enabled) dayExpanded = it },
-                modifier = Modifier.weight(0.9f),
-            ) {
-                OutlinedTextField(
-                    value = day,
-                    onValueChange = {},
-                    readOnly = true,
-                    enabled = enabled,
-                    label = { Text(tr("Dia")) },
-                    placeholder = { Text(tr("DD")) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    trailingIcon = {
-                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = dayExpanded && enabled)
-                    },
-                    modifier = Modifier
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        .fillMaxWidth()
-                        .testTag("${testTagPrefix}_day_input"),
-                )
-                ExposedDropdownMenu(
-                    expanded = dayExpanded && enabled,
-                    onDismissRequest = { dayExpanded = false },
-                ) {
-                    dayOptions.forEach { d ->
-                        DropdownMenuItem(
-                            text = { Text(d) },
-                            onClick = {
-                                onDateChanged(d, monthCode, year)
-                                dayExpanded = false
-                            },
-                            modifier = Modifier.testTag("${testTagPrefix}_day_$d"),
-                        )
-                    }
-                }
-            }
-
-            // Mês
+            // 1. Mês (dropdown leve de 12 opções)
             ExposedDropdownMenuBox(
                 expanded = monthExpanded && enabled,
                 onExpandedChange = { if (enabled) monthExpanded = it },
@@ -203,6 +170,7 @@ fun BirthDateSelectorRow(
                     onValueChange = {},
                     readOnly = true,
                     enabled = enabled,
+                    isError = monthMissing,
                     label = { Text(tr("Mês")) },
                     placeholder = { Text(tr("Mês")) },
                     singleLine = true,
@@ -236,52 +204,55 @@ fun BirthDateSelectorRow(
                 }
             }
 
-            // Ano
-            ExposedDropdownMenuBox(
-                expanded = yearExpanded && enabled,
-                onExpandedChange = { if (enabled) yearExpanded = it },
-                modifier = Modifier.weight(1.1f),
-            ) {
-                OutlinedTextField(
-                    value = year,
-                    onValueChange = {},
-                    readOnly = true,
-                    enabled = enabled,
-                    label = { Text(tr("Ano")) },
-                    placeholder = { Text(tr("AAAA")) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    trailingIcon = {
-                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = yearExpanded && enabled)
-                    },
-                    modifier = Modifier
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        .fillMaxWidth()
-                        .testTag("${testTagPrefix}_year_input"),
-                )
-                ExposedDropdownMenu(
-                    expanded = yearExpanded && enabled,
-                    onDismissRequest = { yearExpanded = false },
-                ) {
-                    yearOptions.forEach { y ->
-                        DropdownMenuItem(
-                            text = { Text(y) },
-                            onClick = {
-                                val nextMaxDay = maxDaysForMonthYear(monthCode, y)
-                                val clampedDay = day.toIntOrNull()?.let { d ->
-                                    if (d > nextMaxDay) nextMaxDay.toString().padStart(2, '0') else day
-                                } ?: day
-                                onDateChanged(clampedDay, monthCode, y)
-                                yearExpanded = false
-                            },
-                            modifier = Modifier.testTag("${testTagPrefix}_year_$y"),
-                        )
-                    }
-                }
-            }
+            // 2. Dia (escrita livre, apenas dígitos, máx. 2)
+            OutlinedTextField(
+                value = day,
+                onValueChange = { raw ->
+                    val cleaned = raw.filter { it.isDigit() }.take(2)
+                    onDateChanged(cleaned, monthCode, year)
+                },
+                enabled = enabled,
+                isError = dayInvalid,
+                label = { Text(tr("Dia")) },
+                placeholder = { Text(tr("DD")) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier
+                    .weight(0.85f)
+                    .testTag("${testTagPrefix}_day_input"),
+            )
+
+            // 3. Ano (escrita livre, apenas dígitos, máx. 4)
+            OutlinedTextField(
+                value = year,
+                onValueChange = { raw ->
+                    val cleaned = raw.filter { it.isDigit() }.take(4)
+                    onDateChanged(day, monthCode, cleaned)
+                },
+                enabled = enabled,
+                isError = yearInvalid,
+                label = { Text(tr("Ano")) },
+                placeholder = { Text(tr("AAAA")) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier
+                    .weight(1.1f)
+                    .testTag("${testTagPrefix}_year_input"),
+            )
         }
 
-        if (showAgeBadge) {
+        if (!errorText.isNullOrBlank()) {
+            Text(
+                text = errorText,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+
+        if (showAgeBadge && day.isNotBlank() && monthCode.isNotBlank() && year.length == 4) {
             val age = remember(day, monthCode, year) { computeBirthAgeYears(day, monthCode, year) }
             if (age != null) {
                 val isAdult = age >= 18

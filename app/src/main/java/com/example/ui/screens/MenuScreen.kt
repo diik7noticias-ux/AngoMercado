@@ -485,11 +485,7 @@ fun MenuScreen(
             MenuSection.PROFILE_FREE_EDIT -> "Perfil • Edição Livre (30d)"
             MenuSection.WALLET -> "A Carteira"
             MenuSection.WALLET_TOPUP -> "Carregar a Carteira"
-            MenuSection.MY_ADS -> when (requestedAdsTab) {
-                "COMUNIDADE" -> "Publicações • Comunidade"
-                "MUNDO" -> "Publicações • Mundo"
-                else -> "Publicações • Mercado"
-            }
+            MenuSection.MY_ADS -> "Publicações"
             MenuSection.MOST_SEARCHED -> "Mais Procurados"
             MenuSection.CONNECTIONS -> "Konexões"
             MenuSection.SAVED_STATS -> "Guardados & Estatísticas"
@@ -1150,11 +1146,11 @@ private fun MenuHubContent(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val publicationsSubtitle = when (initialFeedContext) {
-            "COMUNIDADE" -> trFormat("Comunidade: %d pub.", myComunidadeCount)
-            "MUNDO" -> trFormat("Mundo: %d pub.", myMundoCount)
-            else -> trFormat("Mercado: %d anúncio(s)", myProductsCount)
-        }
+        val totalPublicationsCount = myProductsCount + myComunidadeCount + myMundoCount
+        val publicationsSubtitle = trFormat(
+            if (totalPublicationsCount == 1) "%d publicação" else "%d publicações",
+            totalPublicationsCount,
+        )
         MenuHubGridCard(
             icon = Icons.Outlined.Storefront,
             title = tr("Publicações"),

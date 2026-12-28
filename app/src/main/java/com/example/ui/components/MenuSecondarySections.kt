@@ -484,9 +484,9 @@ fun MenuSavedAndStatsSection(
                         ) {
                             Text(
                                 text = when (saved.targetType) {
-                                    "MERCADO" -> tr("Mercado")
-                                    "MUNDO" -> tr("Mundo")
-                                    "COMUNIDADE" -> tr("Comunidade")
+                                    "MERCADO" -> tr("Oferta")
+                                    "MUNDO" -> tr("Notícia")
+                                    "COMUNIDADE" -> tr("Publicação")
                                     else -> tr(saved.targetType)
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),

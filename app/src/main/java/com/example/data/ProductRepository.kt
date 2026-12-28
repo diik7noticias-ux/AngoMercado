@@ -5,6 +5,7 @@ import com.example.i18n.AppI18n
 import com.example.util.InputSanitizer
 import com.example.util.PublishAttachmentCodec
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -66,6 +67,7 @@ class ProductRepository(
     private val socialFeedPostDao: SocialFeedPostDao? = null,
     private val connectionDao: UserConnectionDao? = null,
     private val onNewNotification: ((AppNotificationEntity) -> Unit)? = null,
+    private val adminAuditLogDao: AdminAuditLogDao? = null,
 ) {
     companion object {
         const val BASIC_DAILY_LIMIT = 3
@@ -182,7 +184,9 @@ class ProductRepository(
     val unreadNotificationsCount: Flow<Int> = notificationDao.observeUnreadCount()
     val adminConfig: Flow<AdminConfigEntity?> = adminConfigDao.observeConfig()
     val adminMembers: Flow<List<AdminMemberEntity>> = adminMemberDao.observeAllMembers()
+    val adminAuditLogs: Flow<List<AdminAuditLogEntity>> = adminAuditLogDao?.observeAll() ?: emptyFlow()
     val topSearchDemands: Flow<List<SearchDemandEntity>> = searchDemandDao.observeTopDemands()
+    val allSearchDemands: Flow<List<SearchDemandEntity>> = searchDemandDao.observeAllDemands()
     val walletTransactions: Flow<List<WalletTransactionEntity>> = walletTransactionDao.observeTransactions()
 
     fun observeTopDemandsByProvince(province: String): Flow<List<SearchDemandEntity>> =
@@ -1124,6 +1128,66 @@ class ProductRepository(
             }
         }
         return merged.values.toList()
+    }
+
+    suspend fun recordAdminAuditLog(
+        actorEmail: String,
+        actorRole: String,
+        actionType: String,
+        targetLabel: String,
+        details: String,
+    ) {
+        val dao = adminAuditLogDao ?: return
+        val entry = AdminAuditLogEntity(
+            id = "audit_${UUID.randomUUID()}",
+            actorEmail = actorEmail.trim().ifBlank { "admin" },
+            actorRole = actorRole.trim().ifBlank { AdminRoles.MODERATOR },
+            actionType = actionType.trim(),
+            targetLabel = targetLabel.trim().take(120),
+            details = details.trim().take(400),
+            createdAt = System.currentTimeMillis(),
+        )
+        runCatching { dao.insert(entry) }
+    }
+
+    suspend fun refreshSearchDemandsFromCloud(): Result<List<SearchDemandEntity>> {
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+            ?: return Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
+        return cloud.fetchTopSearchDemands().onSuccess { remote ->
+            remote.forEach { d -> searchDemandDao.upsertDemand(d) }
+        }
+    }
+
+    suspend fun sendGlobalBroadcastNotification(
+        title: String,
+        message: String,
+        category: String = "SYSTEM",
+    ): Result<Unit> {
+        val cleanTitle = InputSanitizer.clampInput(title.trim(), 100)
+        val cleanMessage = InputSanitizer.clampInput(message.trim(), 500)
+        if (cleanTitle.length < 3) {
+            return Result.failure(IllegalArgumentException(AppI18n.get("Insira um título com pelo menos 3 caracteres.")))
+        }
+        if (cleanMessage.length < 5) {
+            return Result.failure(IllegalArgumentException(AppI18n.get("Insira uma mensagem com pelo menos 5 caracteres.")))
+        }
+        val safeCategory = when (category) {
+            "PROMO", "DEMAND", "SYSTEM" -> category
+            else -> "SYSTEM"
+        }
+        val notif = AppNotificationEntity(
+            id = "bcast_" + UUID.randomUUID().toString().take(12),
+            title = cleanTitle,
+            message = cleanMessage,
+            category = safeCategory,
+            isRead = false,
+            createdAt = System.currentTimeMillis(),
+        )
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+            ?: return Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado.")))
+        return cloud.pushNotificationCloud("ALL_SELLERS", notif).onSuccess {
+            runCatching { notificationDao.insertNotification(notif) }
+        }
     }
 
     suspend fun ensureSellerAvatarCached(avatarPath: String) {
