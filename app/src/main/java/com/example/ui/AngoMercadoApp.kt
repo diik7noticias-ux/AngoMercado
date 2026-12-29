@@ -806,6 +806,10 @@ fun AngoMercadoApp(
                                     isBluetoothP2pActive = isBluetoothP2pActive,
                                     latestAppVersion = latestAppVersion,
                                     appSettings = appSettings,
+                                    forceUpdateDismissed = (
+                                        forceUpdateDismissedForUpdatedAt == (if (appSettings.updatedAt > 0L) appSettings.updatedAt else -1L) &&
+                                            forceUpdateDismissedVersionCode == BuildConfig.VERSION_CODE
+                                        ),
                                     onEnsureTopBarVisible = {},
                                     onBottomBarVisibilityFractionChanged = { frac ->
                                         homeBottomBarVisibleFraction = frac
@@ -1444,6 +1448,7 @@ fun AngoMercadoApp(
                                 deviceAnalyticsError = deviceAnalyticsError,
                                 onRefreshDeviceAnalytics = viewModel::refreshDeviceAnalyticsStats,
                                 appSettings = appSettings,
+                                latestAppVersion = latestAppVersion,
                                 isUpdatingForceUpdate = isUpdatingForceUpdate,
                                 onSetForceUpdate = viewModel::setForceUpdate,
                             )
@@ -1945,10 +1950,17 @@ fun AngoMercadoApp(
         }
 
         val effectiveUpdateCycleKey = if (appSettings.updatedAt > 0L) appSettings.updatedAt else -1L
+        val latestRemoteVersionCode = latestAppVersion?.versionCode ?: 0
+        val requiredMinVersionCode = if (appSettings.minVersionCode > 0) appSettings.minVersionCode else latestRemoteVersionCode
+        val isForcedUpdateNeeded = appSettings.forceUpdate && if (requiredMinVersionCode > 0) {
+            BuildConfig.VERSION_CODE < requiredMinVersionCode
+        } else {
+            true
+        }
         val hasClickedCurrentUpdate = forceUpdateClickedForUpdatedAt == effectiveUpdateCycleKey
         val hasDismissedCurrentUpdate = forceUpdateDismissedForUpdatedAt == effectiveUpdateCycleKey &&
             forceUpdateDismissedVersionCode == BuildConfig.VERSION_CODE
-        if (!isAppInitializing && appSettings.forceUpdate && !hasDismissedCurrentUpdate) {
+        if (!isAppInitializing && isForcedUpdateNeeded && !hasDismissedCurrentUpdate) {
             val targetUpdateUrl = appSettings.downloadUrl
                 .takeIf { it.startsWith("http://") || it.startsWith("https://") }
                 ?: "https://bit.ly/KonexaoOficial"
@@ -2003,11 +2015,18 @@ fun AngoMercadoApp(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        val installedLabel = com.example.util.FormatUtils.formatDisplayVersion(BuildConfig.VERSION_CODE)
+                        val versionInfoText = if (requiredMinVersionCode > BuildConfig.VERSION_CODE) {
+                            trFormat(
+                                "Versão instalada: %s • Nova: %s",
+                                installedLabel,
+                                com.example.util.FormatUtils.formatDisplayVersion(requiredMinVersionCode),
+                            )
+                        } else {
+                            trFormat("Versão instalada: %s", installedLabel)
+                        }
                         Text(
-                            text = trFormat(
-                                "Versão instalada: %s",
-                                com.example.util.FormatUtils.formatDisplayVersion(BuildConfig.VERSION_CODE),
-                            ),
+                            text = versionInfoText,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.testTag("forced_update_installed_version"),

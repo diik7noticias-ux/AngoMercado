@@ -97,6 +97,7 @@ import com.example.data.AdminMacroStats
 import com.example.data.AdminMemberEntity
 import com.example.data.AdminStatsPeriod
 import com.example.data.AppSettingsInfo
+import com.example.data.AppVersionInfo
 import com.example.data.BiVerificationStatus
 import com.example.data.DeviceAnalyticsSummary
 import com.example.data.FeedType
@@ -215,8 +216,9 @@ fun AdminScreen(
     deviceAnalyticsError: String? = null,
     onRefreshDeviceAnalytics: () -> Unit = {},
     appSettings: AppSettingsInfo = AppSettingsInfo(),
+    latestAppVersion: AppVersionInfo? = null,
     isUpdatingForceUpdate: Boolean = false,
-    onSetForceUpdate: (Boolean, String, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, _, cb -> cb(Result.success(AppSettingsInfo())) },
+    onSetForceUpdate: (Boolean, String, Int, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, _, _, cb -> cb(Result.success(AppSettingsInfo())) },
     modifier: Modifier = Modifier,
 ) {
     val currentLanguage = LocalAppLanguage.current
@@ -347,6 +349,7 @@ fun AdminScreen(
                     deviceAnalyticsError = deviceAnalyticsError,
                     onRefreshDeviceAnalytics = onRefreshDeviceAnalytics,
                     appSettings = appSettings,
+                    latestAppVersion = latestAppVersion,
                     isUpdatingForceUpdate = isUpdatingForceUpdate,
                     onSetForceUpdate = onSetForceUpdate,
                     modifier = Modifier
@@ -558,8 +561,9 @@ private fun AdminDashboardPane(
     deviceAnalyticsError: String? = null,
     onRefreshDeviceAnalytics: () -> Unit = {},
     appSettings: AppSettingsInfo = AppSettingsInfo(),
+    latestAppVersion: AppVersionInfo? = null,
     isUpdatingForceUpdate: Boolean = false,
-    onSetForceUpdate: (Boolean, String, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, _, cb -> cb(Result.success(AppSettingsInfo())) },
+    onSetForceUpdate: (Boolean, String, Int, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, _, _, cb -> cb(Result.success(AppSettingsInfo())) },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -865,26 +869,74 @@ private fun AdminDashboardPane(
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 )
                             }
+                            var minVersionInput by remember(appSettings.minVersionCode) {
+                                mutableStateOf(if (appSettings.minVersionCode > 0) appSettings.minVersionCode.toString() else "")
+                            }
                             Text(
-                                text = if (appSettings.forceUpdate) {
-                                    trFormat(
+                                text = when {
+                                    appSettings.forceUpdate && appSettings.minVersionCode > 0 -> trFormat(
+                                        "Estado atual: ATIVA • Mínimo exigido: %s (%s).",
+                                        FormatUtils.formatDisplayVersion(appSettings.minVersionCode),
+                                        appSettings.downloadUrl,
+                                    )
+                                    appSettings.forceUpdate -> trFormat(
                                         "Estado atual: ATIVA • Todos os utilizadores recebem o aviso obrigatório em tempo real (%s).",
                                         appSettings.downloadUrl,
                                     )
-                                } else {
-                                    tr("Estado atual: Desativada • Ao ativar, o app grava force_update = true em app_settings com link https://bit.ly/KonexaoOficial.")
+                                    else -> tr("Estado atual: Desativada • Ao ativar, o app grava force_update = true em app_settings com link https://bit.ly/KonexaoOficial.")
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (appSettings.forceUpdate) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            OutlinedTextField(
+                                value = minVersionInput,
+                                onValueChange = { raw -> minVersionInput = raw.filter { it.isDigit() }.take(6) },
+                                label = { Text(tr("Versão mínima (opcional — build)")) },
+                                placeholder = {
+                                    val autoCode = latestAppVersion?.versionCode ?: 0
+                                    Text(
+                                        if (autoCode > 0) {
+                                            trFormat("Automático: %s (build %d)", FormatUtils.formatDisplayVersion(autoCode), autoCode)
+                                        } else {
+                                            tr("Ex: 54 (ou deixe vazio)")
+                                        },
+                                    )
+                                },
+                                supportingText = {
+                                    Text(tr("Deixe em branco para usar automaticamente a última versão publicada."))
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("admin_min_version_input"),
+                            )
                             Button(
                                 onClick = {
-                                    onSetForceUpdate(true, "https://bit.ly/KonexaoOficial") { res ->
-                                        res.onSuccess {
+                                    val parsedMin = if (minVersionInput.isBlank()) {
+                                        0
+                                    } else {
+                                        minVersionInput.toIntOrNull()?.takeIf { it > 0 } ?: -1
+                                    }
+                                    if (parsedMin < 0) {
+                                        Toast.makeText(
+                                            context,
+                                            AppI18n.get("Informe um número de build válido ou deixe em branco."),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                        return@Button
+                                    }
+                                    onSetForceUpdate(true, "https://bit.ly/KonexaoOficial", parsedMin) { res ->
+                                        res.onSuccess { updated ->
+                                            val detail = if (updated.minVersionCode > 0) {
+                                                "force_update = true • min_version_code = ${updated.minVersionCode}"
+                                            } else {
+                                                "force_update = true"
+                                            }
                                             onRecordAuditLog(
                                                 AdminAuditAction.TOGGLE_FORCE_UPDATE,
                                                 "app_settings",
-                                                "force_update = true",
+                                                detail,
                                             )
                                             Toast.makeText(
                                                 context,
@@ -927,7 +979,7 @@ private fun AdminDashboardPane(
                             if (appSettings.forceUpdate) {
                                 OutlinedButton(
                                     onClick = {
-                                        onSetForceUpdate(false, appSettings.downloadUrl) { res ->
+                                        onSetForceUpdate(false, appSettings.downloadUrl, 0) { res ->
                                             res.onSuccess {
                                                 onRecordAuditLog(
                                                     AdminAuditAction.TOGGLE_FORCE_UPDATE,

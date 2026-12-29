@@ -463,6 +463,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     fun setForceUpdate(
         forceUpdate: Boolean,
         downloadUrl: String = "https://bit.ly/KonexaoOficial",
+        minVersionCode: Int = 0,
         onResult: (Result<AppSettingsInfo>) -> Unit = {},
     ) {
         if (!_isAdminAuthenticated.value) {
@@ -474,6 +475,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             val res = repository.setForceUpdate(
                 forceUpdate = forceUpdate,
                 downloadUrl = downloadUrl,
+                minVersionCode = minVersionCode,
             )
             res.onSuccess { updated ->
                 _appSettingsState.value = updated

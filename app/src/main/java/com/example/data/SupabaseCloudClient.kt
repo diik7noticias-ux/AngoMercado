@@ -200,6 +200,7 @@ data class ConnectionRpcOutcome(
 data class AppSettingsInfo(
     val forceUpdate: Boolean = false,
     val downloadUrl: String = "https://bit.ly/KonexaoOficial",
+    val minVersionCode: Int = 0,
     val updatedAt: Long = 0L,
 )
 
@@ -3755,19 +3756,22 @@ class SupabaseCloudClient(
             )
         }
         runCatching {
-            val tables = listOf(
-                "app_config?select=id&limit=1",
+            val publicTables = listOf(
                 "products?select=id&limit=1",
                 "product_reactions?select=id&limit=1",
+                "search_demands?select=term_key&limit=1",
+            )
+            val protectedTables = listOf(
+                "app_config?select=id&limit=1",
                 "sellers?select=device_id&limit=1",
                 "payment_receipts?select=id&limit=1",
                 "wallet_transactions?select=id&limit=1",
                 "admin_members?select=email&limit=1",
-                "search_demands?select=term_key&limit=1",
             )
             val missing = mutableListOf<String>()
+            var protectedOkCount = 0
             var sampleDetail = ""
-            tables.forEach { query ->
+            publicTables.forEach { query ->
                 val req = Request.Builder()
                     .url("$baseUrl/rest/v1/$query")
                     .withSupabaseHeaders()
@@ -3791,8 +3795,27 @@ class SupabaseCloudClient(
                     }
                 }
             }
+            protectedTables.forEach { query ->
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/$query")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful || resp.code == 401 || resp.code == 403) {
+                        protectedOkCount++
+                    } else {
+                        val tableName = query.substringBefore("?")
+                        missing.add("$tableName (HTTP ${resp.code})")
+                    }
+                }
+            }
             if (missing.isEmpty()) {
-                AppI18n.format("✅ Tudo a responder bem em %s! Todas as 8 tabelas responderam HTTP 200 OK.", host)
+                AppI18n.format(
+                    "✅ Tudo OK em %s! Tabelas públicas responderam HTTP 200 e %d tabela(s) privada(s) estão protegidas (HTTP 401/403).",
+                    host,
+                    protectedOkCount,
+                )
             } else {
                 val hint = if (sampleDetail.isNotBlank()) {
                     "\n" + AppI18n.format("Detalhe (%s): %s", host, sampleDetail)
@@ -5561,16 +5584,25 @@ class SupabaseCloudClient(
     suspend fun fetchAppSettings(): Result<AppSettingsInfo> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.success(AppSettingsInfo())
         runCatching {
-            val req = Request.Builder()
-                .url("$baseUrl/rest/v1/app_settings?id=eq.1&select=force_update,download_url,updated_at&limit=1")
-                .withSupabaseHeaders()
-                .get()
-                .build()
-            val raw = client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    throw IllegalStateException("HTTP ${resp.code} ao consultar app_settings")
+            fun executeSelect(selectCols: String): Pair<Int, String> {
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/app_settings?id=eq.1&select=$selectCols&limit=1")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                return client.newCall(req).execute().use { resp ->
+                    resp.code to resp.body?.string().orEmpty()
                 }
-                resp.body?.string().orEmpty()
+            }
+            var (code, raw) = executeSelect("force_update,download_url,min_version_code,updated_at")
+            if (code == 400) {
+                // Fallback compatível caso a coluna min_version_code ainda não exista no Supabase
+                val fallback = executeSelect("force_update,download_url,updated_at")
+                code = fallback.first
+                raw = fallback.second
+            }
+            if (code !in 200..299) {
+                throw IllegalStateException("HTTP $code ao consultar app_settings")
             }
             val arr = JSONArray(raw.ifBlank { "[]" })
             if (arr.length() == 0) return@runCatching AppSettingsInfo()
@@ -5581,6 +5613,7 @@ class SupabaseCloudClient(
                     .trim()
                     .takeIf { it.startsWith("http://") || it.startsWith("https://") }
                     ?: "https://bit.ly/KonexaoOficial",
+                minVersionCode = o.optInt("min_version_code", 0).coerceAtLeast(0),
                 updatedAt = o.optLong("updated_at", 0L),
             )
         }.onFailure { err ->
@@ -5593,6 +5626,7 @@ class SupabaseCloudClient(
         adminPasswordHash: String,
         forceUpdate: Boolean,
         downloadUrl: String = "https://bit.ly/KonexaoOficial",
+        minVersionCode: Int = 0,
     ): Result<AppSettingsInfo> = withContext(Dispatchers.IO) {
         if (!isConfigured) {
             return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado neste dispositivo.")))
@@ -5600,47 +5634,60 @@ class SupabaseCloudClient(
         val cleanUrl = downloadUrl.trim()
             .takeIf { it.startsWith("https://", ignoreCase = true) }
             ?: "https://bit.ly/KonexaoOficial"
+        val cleanMinVersion = minVersionCode.coerceAtLeast(0)
         val now = System.currentTimeMillis()
         runCatching {
             val hasAdminCreds = adminEmail.isNotBlank() && adminPasswordHash.isNotBlank()
             if (!hasAdminCreds && sessionAdminJwt.isBlank()) {
                 throw IllegalStateException(AppI18n.get("Sessão de administrador necessária para alterar atualização forçada."))
             }
-            val rpcPayload = JSONObject().apply {
-                put("p_admin_email", adminEmail.trim())
-                put("p_admin_password_hash", adminPasswordHash.trim())
-                put("p_force_update", forceUpdate)
-                put("p_download_url", cleanUrl)
-            }
-            val rpcReqBuilder = Request.Builder()
-                .url("$baseUrl/rest/v1/rpc/set_app_force_update")
-                .withSupabaseHeaders()
-            if (sessionAdminJwt.isNotBlank()) {
-                rpcReqBuilder.header("Authorization", "Bearer $sessionAdminJwt")
-            }
-            val rpcReq = rpcReqBuilder
-                .post(rpcPayload.toString().toRequestBody(jsonMediaType))
-                .build()
-            client.newCall(rpcReq).execute().use { resp ->
-                if (resp.code == 404) {
-                    throw IllegalStateException(AppI18n.get("Função segura set_app_force_update ausente no Supabase. Execute o SQL de blindagem."))
+            fun executeRpc(includeMinVersion: Boolean): Pair<Int, String> {
+                val rpcPayload = JSONObject().apply {
+                    put("p_admin_email", adminEmail.trim())
+                    put("p_admin_password_hash", adminPasswordHash.trim())
+                    put("p_force_update", forceUpdate)
+                    put("p_download_url", cleanUrl)
+                    if (includeMinVersion) {
+                        put("p_min_version_code", cleanMinVersion)
+                    }
                 }
-                val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    throw IllegalStateException(AppI18n.format("Erro ao atualizar app_settings (%d): %s", resp.code, body.take(120)))
+                val rpcReqBuilder = Request.Builder()
+                    .url("$baseUrl/rest/v1/rpc/set_app_force_update")
+                    .withSupabaseHeaders()
+                if (sessionAdminJwt.isNotBlank()) {
+                    rpcReqBuilder.header("Authorization", "Bearer $sessionAdminJwt")
                 }
-                val root = JSONObject(body.ifBlank { "{}" })
-                if (root.has("ok") && !root.optBoolean("ok", true)) {
-                    throw IllegalStateException(AppI18n.translateDynamic(root.optString("error", "Sem permissão para alterar app_settings.")))
+                val rpcReq = rpcReqBuilder
+                    .post(rpcPayload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                return client.newCall(rpcReq).execute().use { resp ->
+                    resp.code to resp.body?.string().orEmpty()
                 }
-                AppSettingsInfo(
-                    forceUpdate = root.optBoolean("force_update", forceUpdate),
-                    downloadUrl = root.optString("download_url").trim()
-                        .takeIf { it.startsWith("https://", ignoreCase = true) }
-                        ?: cleanUrl,
-                    updatedAt = root.optLong("updated_at", now),
-                )
             }
+            var (code, body) = executeRpc(includeMinVersion = true)
+            if (code == 404) {
+                val fallback = executeRpc(includeMinVersion = false)
+                code = fallback.first
+                body = fallback.second
+            }
+            if (code == 404) {
+                throw IllegalStateException(AppI18n.get("Função segura set_app_force_update ausente no Supabase. Execute o SQL de blindagem."))
+            }
+            if (code !in 200..299) {
+                throw IllegalStateException(AppI18n.format("Erro ao atualizar app_settings (%d): %s", code, body.take(120)))
+            }
+            val root = JSONObject(body.ifBlank { "{}" })
+            if (root.has("ok") && !root.optBoolean("ok", true)) {
+                throw IllegalStateException(AppI18n.translateDynamic(root.optString("error", "Sem permissão para alterar app_settings.")))
+            }
+            AppSettingsInfo(
+                forceUpdate = root.optBoolean("force_update", forceUpdate),
+                downloadUrl = root.optString("download_url").trim()
+                    .takeIf { it.startsWith("https://", ignoreCase = true) }
+                    ?: cleanUrl,
+                minVersionCode = root.optInt("min_version_code", cleanMinVersion).coerceAtLeast(0),
+                updatedAt = root.optLong("updated_at", now),
+            )
         }
     }
 

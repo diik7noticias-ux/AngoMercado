@@ -627,6 +627,7 @@ fun HomeScreen(
     isBluetoothP2pActive: Boolean = false,
     latestAppVersion: AppVersionInfo? = null,
     appSettings: AppSettingsInfo = AppSettingsInfo(),
+    forceUpdateDismissed: Boolean = false,
     onEnsureTopBarVisible: () -> Unit = {},
     onBottomBarVisibilityFractionChanged: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -1101,6 +1102,7 @@ fun HomeScreen(
             isBluetoothP2pActive = isBluetoothP2pActive,
             latestAppVersion = latestAppVersion,
             appSettings = appSettings,
+            forceUpdateDismissed = forceUpdateDismissed,
             onPublishClick = onGoToPublish,
             hiddenOffsetPx = bottomBarHiddenPx,
             onHeightMeasured = { measuredPx ->
@@ -1475,6 +1477,7 @@ private fun KonexaoStatusBar(
     isBluetoothP2pActive: Boolean = false,
     latestAppVersion: AppVersionInfo?,
     appSettings: AppSettingsInfo = AppSettingsInfo(),
+    forceUpdateDismissed: Boolean = false,
     onPublishClick: () -> Unit,
     hiddenOffsetPx: Float = 0f,
     onHeightMeasured: (Int) -> Unit = {},
@@ -1482,8 +1485,14 @@ private fun KonexaoStatusBar(
 ) {
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
-    val isForceUpdate = appSettings.forceUpdate
-    val hasVersionUpdate = latestAppVersion != null && latestAppVersion.versionCode > BuildConfig.VERSION_CODE
+    val latestVersionCode = latestAppVersion?.versionCode ?: 0
+    val requiredMinVersionCode = if (appSettings.minVersionCode > 0) appSettings.minVersionCode else latestVersionCode
+    val isForceUpdate = appSettings.forceUpdate && if (requiredMinVersionCode > 0) {
+        BuildConfig.VERSION_CODE < requiredMinVersionCode
+    } else {
+        !forceUpdateDismissed
+    }
+    val hasVersionUpdate = latestVersionCode > BuildConfig.VERSION_CODE
     val hasUpdate = isForceUpdate || hasVersionUpdate
     val okGreen = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
     val offlineRed = Color(0xFFEF4444)
@@ -1554,7 +1563,7 @@ private fun KonexaoStatusBar(
                                 .testTag("status_bar_update_button"),
                         ) {
                             val updateLabel = if (isForceUpdate) {
-                                "🚀 ${tr("Atualizar app")}"
+                                tr("🚀 Atualizar")
                             } else {
                                 tr("🚀 Nova Versão")
                             }

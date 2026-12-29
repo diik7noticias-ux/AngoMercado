@@ -439,5 +439,27 @@ internal val translationsExtendedPart5: Map<String, Pair<String, String>> = mapO
         "No AI-extracted data for this document." to
             "Aucune donnée extraite par l'IA pour ce document."
         ),
+    "🚀 Atualizar" to ("🚀 Update" to "🚀 Mettre à jour"),
+    "Versão instalada: %s • Nova: %s" to ("Installed: %s • New: %s" to "Installée : %s • Nouvelle : %s"),
+    "Versão mínima (opcional — build)" to ("Minimum version (optional — build)" to "Version minimale (facultatif — build)"),
+    "Automático: %s (build %d)" to ("Automatic: %s (build %d)" to "Automatique : %s (build %d)"),
+    "Deixe em branco para usar automaticamente a última versão publicada." to (
+        "Leave blank to automatically use the latest published version." to
+            "Laissez vide pour utiliser automatiquement la dernière version publiée."
+        ),
+    "Ex: 54 (ou deixe vazio)" to ("Ex: 54 (or leave blank)" to "Ex : 54 (ou laissez vide)"),
+    "Informe um número de build válido ou deixe em branco." to (
+        "Enter a valid build number or leave blank." to
+            "Saisissez un numéro de build valide ou laissez vide."
+        ),
+    "Estado atual: ATIVA • Mínimo exigido: %s (%s)." to (
+        "Current status: ACTIVE • Minimum required: %s (%s)." to
+            "État actuel : ACTIF • Minimum requis : %s (%s)."
+        ),
+    "✅ Tudo OK em %s! Tabelas públicas responderam HTTP 200 e %d tabela(s) privada(s) estão protegidas (HTTP 401/403)." to (
+        "✅ Everything OK on %s! Public tables returned HTTP 200 and %d private table(s) are protected (HTTP 401/403)." to
+            "✅ Tout est OK sur %s ! Les tables publiques ont répondu HTTP 200 et %d table(s) privée(s) sont protégées (HTTP 401/403)."
+        ),
 )
+
 

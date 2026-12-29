@@ -3880,6 +3880,7 @@ class ProductRepository(
     suspend fun setForceUpdate(
         forceUpdate: Boolean,
         downloadUrl: String = "https://bit.ly/KonexaoOficial",
+        minVersionCode: Int = 0,
     ): Result<AppSettingsInfo> {
         val cloud = cloudClient?.takeIf { it.isConfigured }
             ?: return Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado neste dispositivo.")))
@@ -3888,6 +3889,7 @@ class ProductRepository(
             adminPasswordHash = activeAdminPasswordHash,
             forceUpdate = forceUpdate,
             downloadUrl = downloadUrl,
+            minVersionCode = minVersionCode,
         )
     }
 
