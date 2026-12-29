@@ -2,11 +2,8 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -31,8 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.LocationOn
@@ -41,7 +36,6 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,7 +44,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -93,13 +86,11 @@ fun PermissionsOnboardingScreen(
     val currentLanguage = LocalAppLanguage.current
 
     var permissionCheckTick by remember { mutableIntStateOf(0) }
-    var isBatteryIgnored by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 permissionCheckTick += 1
-                isBatteryIgnored = isIgnoringBatteryOptimizations(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -111,11 +102,6 @@ fun PermissionsOnboardingScreen(
             add(Manifest.permission.CAMERA)
             add(Manifest.permission.ACCESS_COARSE_LOCATION)
             add(Manifest.permission.RECORD_AUDIO)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(Manifest.permission.BLUETOOTH_SCAN)
-                add(Manifest.permission.BLUETOOTH_CONNECT)
-                add(Manifest.permission.BLUETOOTH_ADVERTISE)
-            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
@@ -147,12 +133,6 @@ fun PermissionsOnboardingScreen(
                 description = AppI18n.get("Mostrar ofertas e publicações da sua província e município."),
                 icon = Icons.Outlined.LocationOn,
                 granted = isGranted(context, Manifest.permission.ACCESS_COARSE_LOCATION),
-            ),
-            OnboardingPermissionItem(
-                title = "Bluetooth",
-                description = AppI18n.get("Comunicação P2P local quando estiver sem internet."),
-                icon = Icons.Filled.BluetoothConnected,
-                granted = hasAllBluetoothPermissions(context),
             ),
             OnboardingPermissionItem(
                 title = AppI18n.get("Microfone"),
@@ -355,40 +335,6 @@ fun PermissionsOnboardingScreen(
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     )
                 }
-
-                OutlinedButton(
-                    onClick = {
-                        if (!isBatteryIgnored) {
-                            openBatteryOptimizationSettings(context)
-                        }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .minimumInteractiveComponentSize()
-                        .testTag("onboarding_allow_battery_button"),
-                ) {
-                    Icon(
-                        imageVector = if (isBatteryIgnored) {
-                            Icons.Filled.CheckCircle
-                        } else {
-                            Icons.Filled.BatteryChargingFull
-                        },
-                        contentDescription = null,
-                        tint = if (isBatteryIgnored) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (isBatteryIgnored) {
-                            tr("Segundo Plano Permitido")
-                        } else {
-                            tr("Permitir Funcionar em Segundo Plano")
-                        },
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                }
             }
         }
     }
@@ -396,30 +342,4 @@ fun PermissionsOnboardingScreen(
 
 private fun isGranted(context: Context, permission: String): Boolean {
     return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
-}
-
-private fun hasAllBluetoothPermissions(context: Context): Boolean {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        isGranted(context, Manifest.permission.BLUETOOTH_SCAN) &&
-            isGranted(context, Manifest.permission.BLUETOOTH_CONNECT) &&
-            isGranted(context, Manifest.permission.BLUETOOTH_ADVERTISE)
-    } else {
-        true
-    }
-}
-
-private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
-    val pm = runCatching {
-        context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-    }.getOrNull() ?: return false
-    return runCatching {
-        pm.isIgnoringBatteryOptimizations(context.packageName)
-    }.getOrDefault(false)
-}
-
-private fun openBatteryOptimizationSettings(context: Context) {
-    val settingsIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    runCatching { context.startActivity(settingsIntent) }
 }

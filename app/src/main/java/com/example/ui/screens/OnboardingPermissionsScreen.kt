@@ -1,16 +1,12 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.content.Intent
 import android.os.Build
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,12 +23,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,7 +39,6 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -61,9 +54,8 @@ import com.example.i18n.tr
 
 /**
  * Tela de Onboarding e Permissões de Primeiro Arranque (Konexão).
- * - Exibe logótipo e ícones de Câmara, Localização, Bluetooth, Microfone e Notificações.
- * - Botão "Ativar Tudo e Começar" solicita todas as permissões em simultâneo via RequestMultiplePermissions.
- * - Botão secundário para otimização de bateria (ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).
+ * - Exibe logótipo e ícones de Câmara, Localização, Microfone e Notificações.
+ * - Botão "Ativar Tudo e Começar" solicita todas as permissões essenciais via RequestMultiplePermissions.
  */
 @Composable
 fun OnboardingPermissionsScreen(
@@ -79,10 +71,6 @@ fun OnboardingPermissionsScreen(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            add(Manifest.permission.BLUETOOTH_CONNECT)
-            add(Manifest.permission.BLUETOOTH_SCAN)
-        }
     }.toTypedArray()
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -95,17 +83,6 @@ fun OnboardingPermissionsScreen(
             Toast.makeText(context, AppI18n.get("Algumas permissões foram recusadas, mas pode continuar."), Toast.LENGTH_LONG).show()
         }
         onPermissionsGranted()
-    }
-
-    fun requestBatteryOptimizationExemption() {
-        runCatching {
-            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        }.onFailure {
-            Toast.makeText(context, AppI18n.get("Abra as definições de bateria para permitir segundo plano."), Toast.LENGTH_LONG).show()
-        }
     }
 
     Box(
@@ -163,7 +140,6 @@ fun OnboardingPermissionsScreen(
                 ) {
                     PermissionRow(icon = Icons.Outlined.CameraAlt, title = tr("Câmara"), subtitle = tr("Para fotografar artigos, anúncios e verificar o BI"))
                     PermissionRow(icon = Icons.Outlined.LocationOn, title = tr("Localização"), subtitle = tr("Para o feed geolocalizado e mercado por província"))
-                    PermissionRow(icon = Icons.Outlined.Bluetooth, title = tr("Bluetooth P2P"), subtitle = tr("Para trocas e mensagens sem internet entre vizinhos"))
                     PermissionRow(icon = Icons.Outlined.Mic, title = tr("Microfone"), subtitle = tr("Para notas de voz e assistente de áudio"))
                     PermissionRow(icon = Icons.Outlined.Notifications, title = tr("Notificações"), subtitle = tr("Para alertas de chat, vendas e transações DT"))
                 }
@@ -179,44 +155,6 @@ fun OnboardingPermissionsScreen(
                     .testTag("onboarding_allow_all_button"),
             ) {
                 Text(tr("Ativar Tudo e Começar"), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-            }
-
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { requestBatteryOptimizationExemption() }
-                    .testTag("onboarding_battery_optimization_button"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.size(38.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.PowerSettingsNew, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = tr("Permitir Funcionar em Segundo Plano"),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        )
-                        Text(
-                            text = tr("Evita que o sistema feche conexões P2P e chats ativos."),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
             }
 
             TextButton(

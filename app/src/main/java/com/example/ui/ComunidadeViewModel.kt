@@ -49,6 +49,9 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
     private val isInitialFeedsLoading = MutableStateFlow(true)
     val isInitialFeedsLoadingState: StateFlow<Boolean> = isInitialFeedsLoading.asStateFlow()
 
+    private val isInitialFeedsCloudSyncing = MutableStateFlow(true)
+    val isInitialFeedsCloudSyncingState: StateFlow<Boolean> = isInitialFeedsCloudSyncing.asStateFlow()
+
     private val _isRefreshingFeeds = MutableStateFlow(false)
     val isRefreshingFeedsState: StateFlow<Boolean> = _isRefreshingFeeds.asStateFlow()
 
@@ -133,18 +136,29 @@ class ComunidadeViewModel(application: Application) : AndroidViewModel(applicati
                 isInitialFeedsLoading.value = false
                 if (repository.isCloudConfigured) {
                     try {
-                        socialChatRepository.syncFeedsFromCloud()
+                        socialChatRepository.syncFeedsFromCloud(limit = 40, includeRssFetch = false)
                         socialChatRepository.syncConversationsAndMessagesFromCloud(container.activeChatConversationId.value)
                     } catch (err: Throwable) {
                         Log.w("ComunidadeVM", "Falha ao sincronizar feeds da nuvem (modo offline): ${err.message}")
                     } finally {
                         isInitialFeedsLoading.value = false
+                        isInitialFeedsCloudSyncing.value = false
                     }
+                    // Busca RSS e slots diários em segundo plano após o arranque para não pesar a abertura inicial
+                    viewModelScope.launch {
+                        delay(8_000L)
+                        runCatching {
+                            socialChatRepository.syncFeedsFromCloud(limit = 40, includeRssFetch = true)
+                        }
+                    }
+                } else {
+                    isInitialFeedsCloudSyncing.value = false
                 }
                 runCatching { socialChatRepository.notifyForNewConnectedPublications() }
             } catch (t: Throwable) {
                 Log.w("ComunidadeVM", "Erro na inicialização da comunidade: ${t.message}")
                 isInitialFeedsLoading.value = false
+                isInitialFeedsCloudSyncing.value = false
             }
         }
         viewModelScope.launch {

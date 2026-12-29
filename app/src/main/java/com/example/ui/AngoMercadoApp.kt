@@ -273,6 +273,8 @@ fun AngoMercadoApp(
     val communityMunicipality by comunidadeViewModel.communityMunicipalityState.collectAsStateWithLifecycle()
     val detectedDeviceProvince by comunidadeViewModel.detectedDeviceProvinceState.collectAsStateWithLifecycle()
     val isInitialFeedsLoading by comunidadeViewModel.isInitialFeedsLoadingState.collectAsStateWithLifecycle()
+    val isInitialFeedsCloudSyncing by comunidadeViewModel.isInitialFeedsCloudSyncingState.collectAsStateWithLifecycle()
+    val isInitialVitrineCloudSyncing by mercadoViewModel.isInitialVitrineCloudSyncingState.collectAsStateWithLifecycle()
     val isRefreshingFeeds by comunidadeViewModel.isRefreshingFeedsState.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnlineState.collectAsStateWithLifecycle()
     val onlineAuthorKeys by viewModel.onlineAuthorKeysState.collectAsStateWithLifecycle()
@@ -639,6 +641,7 @@ fun AngoMercadoApp(
                                     onProvinceSelected = mercadoViewModel::onProvinceSelected,
                                     onClearAllFilters = { resetAllSearchAndFilters() },
                                     isInitialLoading = isInitialFeedsLoading || vitrineState.isInitialLoading,
+                                    isInitialCloudSyncing = isInitialFeedsCloudSyncing || isInitialVitrineCloudSyncing,
                                     isRefreshing = isRefreshingFeeds || vitrineState.isRefreshing,
                                     onRefresh = {
                                         resetAllSearchAndFilters()

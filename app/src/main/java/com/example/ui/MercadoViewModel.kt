@@ -103,6 +103,8 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
     private val selectedPostMode = MutableStateFlow("ALL")
     private val isRefreshing = MutableStateFlow(false)
     private val isInitialVitrineLoading = MutableStateFlow(true)
+    private val isInitialVitrineCloudSyncing = MutableStateFlow(true)
+    val isInitialVitrineCloudSyncingState: StateFlow<Boolean> = isInitialVitrineCloudSyncing.asStateFlow()
 
     private val _recentSearches = MutableStateFlow(
         runCatching {
@@ -257,14 +259,17 @@ class MercadoViewModel(application: Application) : AndroidViewModel(application)
                         Log.w("MercadoVM", "Falha ao sincronizar vitrine da nuvem (modo offline): ${err.message}")
                     } finally {
                         isInitialVitrineLoading.value = false
+                        isInitialVitrineCloudSyncing.value = false
                     }
                     container.refreshStorageBytes()
                 } else {
                     isInitialVitrineLoading.value = false
+                    isInitialVitrineCloudSyncing.value = false
                 }
             } catch (t: Throwable) {
                 Log.w("MercadoVM", "Erro na inicialização da vitrine: ${t.message}")
                 isInitialVitrineLoading.value = false
+                isInitialVitrineCloudSyncing.value = false
             }
         }
         viewModelScope.launch {

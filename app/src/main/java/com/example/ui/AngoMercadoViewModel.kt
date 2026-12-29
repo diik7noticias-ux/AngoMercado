@@ -294,7 +294,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     refreshOnlineAuthorsNow()
                 }
-                delay(45_000L)
+                delay(90_000L)
             }
         }
         viewModelScope.launch {

@@ -52,6 +52,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -68,6 +69,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,6 +89,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import kotlin.math.roundToInt
@@ -117,6 +120,7 @@ import com.example.ui.components.inferAuthorAccountTier
 import com.example.ui.components.isAuthorPresentOnline
 import com.example.util.PublishAttachmentCodec
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.text.Normalizer
 
 sealed interface UnifiedFeedItem {
@@ -556,6 +560,7 @@ fun HomeScreen(
     onProvinceSelected: (String) -> Unit,
     onClearAllFilters: () -> Unit,
     isInitialLoading: Boolean,
+    isInitialCloudSyncing: Boolean = false,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     onProductClick: (String) -> Unit,
@@ -801,21 +806,32 @@ fun HomeScreen(
         }
     }
 
-    val bottomBarVisibleFraction = if (bottomBarMaxHeightPx > 0) {
-        (1f - (bottomBarHiddenPx / bottomBarMaxHeightPx.toFloat())).coerceIn(0f, 1f)
-    } else {
-        1f
-    }
-
-    LaunchedEffect(bottomBarVisibleFraction) {
-        onBottomBarVisibilityFractionChanged(bottomBarVisibleFraction)
-    }
-
-    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
-        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 24) {
-            isCategoryRowVisible = true
-            categoryScrollAccumPx = 0f
+    LaunchedEffect(bottomBarMaxHeightPx) {
+        snapshotFlow {
+            if (bottomBarMaxHeightPx > 0) {
+                val fraction = (1f - (bottomBarHiddenPx / bottomBarMaxHeightPx.toFloat())).coerceIn(0f, 1f)
+                if (fraction > 0.5f) 1f else 0f
+            } else {
+                1f
+            }
         }
+            .distinctUntilChanged()
+            .collect { coarseVisible ->
+                onBottomBarVisibilityFractionChanged(coarseVisible)
+            }
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 24
+        }
+            .distinctUntilChanged()
+            .collect { atTop ->
+                if (atTop) {
+                    isCategoryRowVisible = true
+                    categoryScrollAccumPx = 0f
+                }
+            }
     }
 
     LaunchedEffect(listState.isScrollInProgress) {
@@ -947,6 +963,30 @@ fun HomeScreen(
                         .fillMaxSize()
                         .testTag("home_unified_feed"),
                 ) {
+                    if (isInitialCloudSyncing) {
+                        item(key = "home_cloud_sync_banner") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .testTag("home_loading_publications_banner"),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = tr("A carregar publicações..."),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                     items(
                         items = unifiedItems,
                         key = { it.stableKey },
@@ -1509,8 +1549,13 @@ private fun KonexaoStatusBar(
                                 }
                                 .testTag("status_bar_update_button"),
                         ) {
+                            val updateLabel = when {
+                                isForceUpdate -> tr("🚀 Atualizar Nova Versão")
+                                latestAppVersion != null -> "${tr("🚀 Nova Versão")} (#${latestAppVersion.versionCode})"
+                                else -> tr("🚀 Nova Versão")
+                            }
                             Text(
-                                text = if (isForceUpdate) tr("🚀 Atualizar Nova Versão") else tr("🚀 Nova Versão"),
+                                text = updateLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = Color.White,
                                 maxLines = 1,
@@ -1519,14 +1564,32 @@ private fun KonexaoStatusBar(
                             )
                         }
                     } else {
-                        Text(
-                            text = tr("Versão atualizada"),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = okGreen,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
                             modifier = Modifier.testTag("status_bar_up_to_date"),
-                        )
+                        ) {
+                            Text(
+                                text = tr("Versão atualizada"),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 13.sp,
+                                ),
+                                color = okGreen,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("status_bar_version_label"),
+                            )
+                        }
                     }
                 }
 

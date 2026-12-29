@@ -46,7 +46,8 @@ class CarteiraViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch {
             while (isActive) {
-                delay(12_000L)
+                val delayMs = if (container.realtimeManager.isConnected.value) 120_000L else 60_000L
+                delay(delayMs)
                 if (repository.isCloudConfigured) {
                     runCatching {
                         if (repository.getSellerProfile() != null) {
