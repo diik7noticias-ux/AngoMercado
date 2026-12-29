@@ -212,9 +212,11 @@ fun AuthorProfileBottomSheet(
     }?.takeIf { it.isNotBlank() } ?: author.location
     val effectiveMaritalStatus = remoteSeller?.maritalStatus?.takeIf { it.isNotBlank() } ?: author.maritalStatus
     val effectiveNif = remoteSeller?.companyNif?.takeIf { it.isNotBlank() } ?: author.companyNif
-    val isCommercialAuthor = effectiveTier == AuthorAccountTier.COMPANY ||
+    val isCompanyAuthor = effectiveTier == AuthorAccountTier.COMPANY ||
         effectiveTier == AuthorAccountTier.COMPANY_VERIFIED ||
-        (remoteSeller?.isStoreAccount() == true)
+        (remoteSeller?.isCompanyAccount() == true)
+    val isCommercialAuthor = isCompanyAuthor || (remoteSeller?.isStoreAccount() == true)
+    val canShowPublicNif = effectiveNif.isNotBlank() && (isCompanyAuthor || (isCommercialAuthor && effectiveVerified))
     val isPersonalAccount = !author.isSeed && !isCommercialAuthor
 
     val avatarFile = remember(effectiveAvatarPath) {
@@ -432,7 +434,7 @@ fun AuthorProfileBottomSheet(
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = if (isCommercialAuthor && effectiveNif.isNotBlank()) {
+                                text = if (canShowPublicNif) {
                                     trFormat("Conta Verificada ✓ • NIF %s", effectiveNif)
                                 } else {
                                     tr("Conta Verificada ✓")
@@ -462,7 +464,11 @@ fun AuthorProfileBottomSheet(
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = tr("Verificação em análise"),
+                                text = if (canShowPublicNif) {
+                                    "${tr("Verificação em análise")} • NIF $effectiveNif"
+                                } else {
+                                    tr("Verificação em análise")
+                                },
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = Color(0xFFE65100),
                             )
@@ -488,7 +494,7 @@ fun AuthorProfileBottomSheet(
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = if (isCommercialAuthor && effectiveNif.isNotBlank()) {
+                                text = if (canShowPublicNif) {
                                     trFormat("Conta não verificada • NIF %s", effectiveNif)
                                 } else {
                                     tr("Conta não verificada")

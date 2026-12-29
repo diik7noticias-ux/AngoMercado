@@ -140,11 +140,15 @@ internal fun AccountTypeSelectionDialog(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
                                     text = tr("Conta Pessoal"),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
@@ -152,14 +156,19 @@ internal fun AccountTypeSelectionDialog(
                                 ) {
                                     Text(
                                         text = tr("Recomendada"),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                        ),
                                         color = MaterialTheme.colorScheme.onPrimary,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     )
                                 }
                             }
                             Text(
-                                text = tr("Uso particular, compras, publicações sociais e conexões."),
+                                text = tr("Para comprar, publicar e conectar."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                             )
@@ -204,7 +213,7 @@ internal fun AccountTypeSelectionDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                text = tr("Para lojas, negócios ou empresas (com NIF opcional)."),
+                                text = tr("Para lojas e empresas."),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                             )

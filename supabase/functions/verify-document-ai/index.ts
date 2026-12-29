@@ -16,7 +16,7 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const MAX_IMAGES = 7;
+const MAX_IMAGES = 12;
 const MAX_BASE64_LEN_PER_IMAGE = 6_000_000; // ~4.5 MB raw
 const APPROVAL_CONFIDENCE_THRESHOLD = 80;
 const FIVE_YEARS_MS = 5 * 365 * 24 * 60 * 60 * 1000;
@@ -74,6 +74,16 @@ function parseExpiryToEpochMs(rawDate: string): number {
   return Date.now() + FIVE_YEARS_MS;
 }
 
+const MANDATORY_COMPANY_ROLES = [
+  "nif_doc",
+  "certidao_comercial",
+  "ficha_matricula",
+  "diario_republica",
+  "estatuto",
+  "certificado_admissibilidade",
+  "alvara_comercial",
+];
+
 function validateRequiredRoles(verificationType: string, roles: Set<string>): string | null {
   if (verificationType === "BI_PERSONAL") {
     if (!roles.has("bi_front")) return "Falta a foto da frente do BI.";
@@ -85,16 +95,34 @@ function validateRequiredRoles(verificationType: string, roles: Set<string>): st
     if (!roles.has("bi_front")) return "Falta a foto da frente do BI do proprietário.";
     if (!roles.has("bi_back")) return "Falta a foto do verso do BI do proprietário.";
     if (!roles.has("selfie")) return "Falta a selfie do proprietário.";
-    if (!roles.has("nif_doc")) return "Falta a foto do comprovativo/cartão NIF.";
     return null;
   }
   if (verificationType === "COMPANY_DOCS") {
-    if (roles.size < 4) {
-      return "Para conta Empresa são necessários no mínimo 4 tipos de documentos capturados pela câmara.";
+    const missing = MANDATORY_COMPANY_ROLES.filter((r) => !roles.has(r));
+    if (missing.length > 0) {
+      const present = MANDATORY_COMPANY_ROLES.length - missing.length;
+      return `Para conta Empresa são necessários os 7 documentos obrigatórios (${present}/7). Em falta destes documentos, aconselha-se registar como Loja.`;
     }
     return null;
   }
   return "Tipo de verificação inválido.";
+}
+
+function sanitizeExtractedDocuments(raw: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, MAX_IMAGES).map((entry) => {
+    const o = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+    return {
+      role: sanitizePromptField(String(o.role ?? ""), 36).toLowerCase().replace(/[^a-z0-9_]/g, ""),
+      doc_type: sanitizePromptField(String(o.doc_type ?? ""), 80),
+      document_number: sanitizePromptField(String(o.document_number ?? ""), 80),
+      holder_or_company_name: sanitizePromptField(String(o.holder_or_company_name ?? ""), 140),
+      issue_date: sanitizePromptField(String(o.issue_date ?? ""), 24),
+      expiry_date: sanitizePromptField(String(o.expiry_date ?? ""), 24),
+      is_expired: Boolean(o.is_expired),
+      summary: sanitizePromptField(String(o.summary ?? ""), 260),
+    };
+  }).filter((item) => item.role.length > 0 || item.doc_type.length > 0);
 }
 
 async function callGeminiVision(prompt: string, images: IncomingImage[], apiKey: string): Promise<string> {
@@ -572,9 +600,9 @@ Dados declarados pelo utilizador:
 Regras de análise rigorosas:
 1. Confirma se cada imagem é uma captura real e legível do documento/rosto indicado (rejeita capturas de ecrã em branco, memes, objetos aleatórios ou fotos extremamente tremidas).
 2. Se houver BI (frente/verso) + selfie, compara cuidadosamente o rosto da selfie com a fotografia impressa no BI e confirma se é a mesma pessoa e se o nº de BI confere.
-3. Para STORE_NIF, confirma o BI + selfie do proprietário (mesma pessoa) e o comprovativo/cartão de NIF (${companyNif || "informado"}).
-4. Para COMPANY_DOCS, confirma que existem pelo menos 4 documentos empresariais legítimos e coerentes entre si (ex: Certidão Comercial, Alvará, Cartão NIF, BI do representante/sócio, Estatutos/Diário da República). Se houver selfie e BI do representante, confirma a correspondência facial.
-5. Extrai a data de validade do documento principal se visível (formato YYYY-MM-DD).
+3. Para STORE_NIF, confirma o BI + selfie do proprietário (mesma pessoa). O comprovativo de NIF é opcional para Loja — se enviado, valida-o também.
+4. Para COMPANY_DOCS, confirma os 7 documentos obrigatórios da empresa (NIF da Empresa, Certidão Comercial, Ficha de Matrícula, Diário da República, Estatuto, Certificado de Admissibilidade e Alvará Comercial) mais eventuais documentos extras.
+5. Extrai a data de validade do documento principal se visível (formato YYYY-MM-DD) E devolve os dados estruturados de CADA imagem em "extracted_documents".
 
 Responde EXCLUSIVAMENTE em JSON válido (sem markdown) com estas chaves exatas:
 {
@@ -586,7 +614,19 @@ Responde EXCLUSIVAMENTE em JSON válido (sem markdown) com estas chaves exatas:
   "extracted_expiry_date": "YYYY-MM-DD ou vazio",
   "extracted_name": "nome/razão social lido ou vazio",
   "rejection_reason": "motivo claro em português caso recomende recusar ou revisão manual, ou vazio",
-  "summary": "resumo objetivo em português (2 frases) para o Administrador explicando documentos, correspondência facial e dados."
+  "summary": "resumo objetivo em português (2 frases) para o Administrador explicando documentos, correspondência facial e dados.",
+  "extracted_documents": [
+    {
+      "role": "chave exata da foto (ex: nif_doc, certidao_comercial, alvara_comercial, bi_front)",
+      "doc_type": "nome legível do tipo de documento",
+      "document_number": "número do documento se visível",
+      "holder_or_company_name": "nome/razão social lido no documento",
+      "issue_date": "YYYY-MM-DD ou vazio",
+      "expiry_date": "YYYY-MM-DD ou vazio",
+      "is_expired": false,
+      "summary": "resumo curto em português com pontos relevantes deste documento"
+    }
+  ]
 }`;
 
     const providers: Array<{ name: string; run: () => Promise<string> }> = [];
@@ -731,10 +771,11 @@ Responde EXCLUSIVAMENTE em JSON válido (sem markdown) com estas chaves exatas:
 
     const summary = String(parsed?.summary ?? "").trim() ||
       `Recomendação IA (${aiRecommendation}, ${confidencePct}%): ${aiReason}`;
+    const extractedDocuments = sanitizeExtractedDocuments(parsed?.extracted_documents);
 
     if (adminClient) {
       // Guarda caminho dos ficheiros no Storage SEM apagar (auditoria) e marca bi_status = 'PENDING'.
-      const rpcRes = await adminClient.rpc("finalize_ai_document_verification", {
+      const baseRpcParams = {
         p_device_id: deviceId,
         p_target_tier: targetTier,
         p_status: "PENDING",
@@ -749,7 +790,14 @@ Responde EXCLUSIVAMENTE em JSON válido (sem markdown) com estas chaves exatas:
         p_bi_back_photo_path: biBackPath,
         p_selfie_photo_path: selfiePath,
         p_document_expires_at: expiresAtMs,
+      };
+      let rpcRes = await adminClient.rpc("finalize_ai_document_verification", {
+        ...baseRpcParams,
+        p_extracted_documents_json: extractedDocuments,
       });
+      if (rpcRes.error && /p_extracted_documents_json|schema cache|function .* does not exist/i.test(rpcRes.error.message || "")) {
+        rpcRes = await adminClient.rpc("finalize_ai_document_verification", baseRpcParams);
+      }
       if (rpcRes.error) {
         console.warn("[verify-document-ai] finalize_ai_document_verification falhou:", rpcRes.error.message);
       }
@@ -769,6 +817,7 @@ Responde EXCLUSIVAMENTE em JSON válido (sem markdown) com estas chaves exatas:
       expiresAtMs,
       extractedExpiry,
       summary,
+      extracted_documents: extractedDocuments,
       rejectionReason: "",
       deletedCloudFiles: false,
       providerUsed,

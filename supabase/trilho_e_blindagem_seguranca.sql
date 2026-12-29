@@ -1358,8 +1358,9 @@ end;
 $$;
 grant execute on function public.get_pending_verifications(text, text) to anon, authenticated;
 
--- ─── 10. VIEW PÚBLICA SEGURA (SEM NIF NEM DADOS PRIVADOS) ───────────────────
-create or replace view public.public_sellers_directory as
+-- ─── 10. VIEW PÚBLICA SEGURA (NIF APENAS P/ EMPRESA E LOJA VERIFICADA) ──────
+drop view if exists public.public_sellers_directory;
+create view public.public_sellers_directory as
 select
     device_id,
     account_number,
@@ -1375,7 +1376,15 @@ select
     bi_status,
     connections_count,
     marital_status,
-    updated_at
+    updated_at,
+    case
+        when upper(coalesce(seller_tier, '')) = 'COMPANY'
+            then nullif(trim(company_nif), '')
+        when upper(coalesce(seller_tier, '')) = 'STORE'
+            and upper(coalesce(bi_status, '')) = 'VERIFIED'
+            then nullif(trim(company_nif), '')
+        else null
+    end as company_nif
 from public.sellers;
 grant select on public.public_sellers_directory to anon, authenticated;
 

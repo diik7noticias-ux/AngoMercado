@@ -41,6 +41,37 @@ object DocumentVerificationType {
     const val COMPANY_DOCS = "COMPANY_DOCS"
 }
 
+data class CompanyDocumentSpec(
+    val roleKey: String,
+    val label: String,
+)
+
+val MANDATORY_COMPANY_DOCUMENTS = listOf(
+    CompanyDocumentSpec("nif_doc", "NIF da Empresa"),
+    CompanyDocumentSpec("certidao_comercial", "Certidão Comercial"),
+    CompanyDocumentSpec("ficha_matricula", "Ficha de Matrícula"),
+    CompanyDocumentSpec("diario_republica", "Diário da República"),
+    CompanyDocumentSpec("estatuto", "Estatuto"),
+    CompanyDocumentSpec("certificado_admissibilidade", "Certificado de Admissibilidade"),
+    CompanyDocumentSpec("alvara_comercial", "Alvará Comercial"),
+)
+
+val MANDATORY_COMPANY_DOC_KEYS: Set<String> = MANDATORY_COMPANY_DOCUMENTS.map { it.roleKey }.toSet()
+
+fun documentRoleLabel(role: String): String = when (role.trim().lowercase()) {
+    "bi_front" -> "BI Frente"
+    "bi_back" -> "BI Verso"
+    "selfie" -> "Selfie"
+    "nif_doc" -> "NIF da Empresa"
+    "certidao_comercial", "certidao" -> "Certidão Comercial"
+    "ficha_matricula" -> "Ficha de Matrícula"
+    "diario_republica" -> "Diário da República"
+    "estatuto", "estatutos" -> "Estatuto"
+    "certificado_admissibilidade" -> "Certificado de Admissibilidade"
+    "alvara_comercial", "alvara" -> "Alvará Comercial"
+    else -> if (role.startsWith("extra_")) "Documento extra" else role.replace("_", " ").replaceFirstChar { it.uppercase() }
+}
+
 fun generateSecureAccessCode(): String {
     val rnd = java.security.SecureRandom()
     val part1 = 1000 + rnd.nextInt(9000)

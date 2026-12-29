@@ -104,21 +104,6 @@ import kotlinx.coroutines.launch
 
 private val MARITAL_STATUS_OPTIONS = listOf("Solteiro", "Casado", "Namorando", "Procurando")
 
-private data class CompanyDocSpec(
-    val roleKey: String,
-    val label: String,
-)
-
-private val COMPANY_DOC_SPECS = listOf(
-    CompanyDocSpec("certidao", "Certidão Comercial"),
-    CompanyDocSpec("alvara", "Alvará Comercial"),
-    CompanyDocSpec("nif_doc", "Cartão NIF"),
-    CompanyDocSpec("bi_front", "BI Rep. (Frente)"),
-    CompanyDocSpec("bi_back", "BI Rep. (Verso)"),
-    CompanyDocSpec("estatutos", "Estatutos / DR"),
-    CompanyDocSpec("selfie", "Selfie Representante"),
-)
-
 /**
  * Cartão de perfil unificado (mesmo design visual da Carteira), com:
  * - Foto de perfil (toque para ampliar ou trocar)
@@ -675,7 +660,10 @@ fun ProfileOverviewCard(
                 val isCompany = selectedVerificationType == DocumentVerificationType.COMPANY_DOCS
                 val isStore = selectedVerificationType == DocumentVerificationType.STORE_NIF
                 val isPersonal = selectedVerificationType == DocumentVerificationType.BI_PERSONAL
-                val companyCapturedCount = COMPANY_DOC_SPECS.count { capturedDocUris.containsKey(it.roleKey) }
+                val companyCapturedCount = com.example.data.MANDATORY_COMPANY_DOCUMENTS.count {
+                    capturedDocUris.containsKey(it.roleKey)
+                }
+                val extraDocKeys = capturedDocUris.keys.filter { it.startsWith("extra_") }.sorted()
 
                 Column(
                     modifier = Modifier
@@ -737,10 +725,10 @@ fun ProfileOverviewCard(
                     Text(
                         text = when (selectedVerificationType) {
                             DocumentVerificationType.STORE_NIF ->
-                                tr("Loja: capture BI do proprietário (frente e verso), selfie ao vivo e comprovativo do NIF diretamente com a câmara.")
+                                tr("Loja: capture BI do proprietário (frente e verso) e selfie ao vivo diretamente com a câmara. O NIF é opcional.")
                             DocumentVerificationType.COMPANY_DOCS ->
                                 trFormat(
-                                    "Empresa: informe o NIF e capture no mínimo 4 tipos de documentos oficiais diretamente com a câmara (%d/4 mínimo).",
+                                    "Para Empresa, envie os 7 documentos obrigatórios (%d/7). Em falta destes documentos, registe-se como Loja.",
                                     companyCapturedCount,
                                 )
                             else ->
@@ -766,7 +754,10 @@ fun ProfileOverviewCard(
                             value = nifInput,
                             onValueChange = { nifInput = it.filter { ch -> ch.isDigit() } },
                             enabled = !isSubmittingVerification,
-                            label = { Text(if (isCompany) tr("NIF da Empresa") else tr("NIF da Loja / Proprietário")) },
+                            label = { Text(if (isCompany) tr("NIF da Empresa") else tr("NIF (opcional)")) },
+                            supportingText = {
+                                Text(tr("NIF público no perfil após verificação."))
+                            },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("verify_nif_input"),
                         )
@@ -805,7 +796,7 @@ fun ProfileOverviewCard(
                             )
                             if (isStore) {
                                 DocumentCameraCaptureButton(
-                                    label = tr("Comp. NIF"),
+                                    label = tr("NIF (opcional)"),
                                     captured = capturedDocUris.containsKey("nif_doc"),
                                     enabled = !isSubmittingVerification,
                                     onClick = { launchCameraFor("DOC:nif_doc") },
@@ -813,8 +804,41 @@ fun ProfileOverviewCard(
                                 )
                             }
                         }
+                        if (isStore) {
+                            if (extraDocKeys.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    extraDocKeys.forEachIndexed { idx, key ->
+                                        DocumentCameraCaptureButton(
+                                            label = "${tr("Documento extra")} ${idx + 1}",
+                                            captured = true,
+                                            enabled = !isSubmittingVerification,
+                                            onClick = { launchCameraFor("DOC:$key") },
+                                            modifier = Modifier.testTag("verify_cam_$key"),
+                                        )
+                                    }
+                                }
+                            }
+                            if (extraDocKeys.size < 4) {
+                                OutlinedButton(
+                                    enabled = !isSubmittingVerification,
+                                    onClick = {
+                                        val nextIndex = extraDocKeys.size + 1
+                                        launchCameraFor("DOC:extra_$nextIndex")
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("verify_store_add_extra_doc"),
+                                ) {
+                                    Text("+ ${tr("Adicionar documento")}")
+                                }
+                            }
+                        }
                     } else {
-                        COMPANY_DOC_SPECS.chunked(2).forEach { pair ->
+                        com.example.data.MANDATORY_COMPANY_DOCUMENTS.chunked(2).forEach { pair ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -831,6 +855,37 @@ fun ProfileOverviewCard(
                                 if (pair.size == 1) {
                                     Spacer(modifier = Modifier.weight(1f))
                                 }
+                            }
+                        }
+                        if (extraDocKeys.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                extraDocKeys.forEachIndexed { idx, key ->
+                                    DocumentCameraCaptureButton(
+                                        label = "${tr("Documento extra")} ${idx + 1}",
+                                        captured = true,
+                                        enabled = !isSubmittingVerification,
+                                        onClick = { launchCameraFor("DOC:$key") },
+                                        modifier = Modifier.testTag("verify_cam_$key"),
+                                    )
+                                }
+                            }
+                        }
+                        if (extraDocKeys.size < 5) {
+                            OutlinedButton(
+                                enabled = !isSubmittingVerification,
+                                onClick = {
+                                    val nextIndex = extraDocKeys.size + 1
+                                    launchCameraFor("DOC:extra_$nextIndex")
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("verify_company_add_extra_doc"),
+                            ) {
+                                Text("+ ${tr("Adicionar documento")}")
                             }
                         }
                     }
@@ -860,22 +915,34 @@ fun ProfileOverviewCard(
                                     }
                                 }
                                 DocumentVerificationType.STORE_NIF -> {
-                                    if (cleanBi.length < 6 || cleanNif.length < 8) {
-                                        Toast.makeText(context, AppI18n.get("Informe o nº do BI e um NIF válido (mín. 8 dígitos)."), Toast.LENGTH_SHORT).show()
+                                    if (cleanBi.length < 6) {
+                                        Toast.makeText(context, AppI18n.get("Informe o nº do BI do proprietário."), Toast.LENGTH_SHORT).show()
                                         return@Button
                                     }
-                                    if (!docsSnapshot.containsKey("bi_front") || !docsSnapshot.containsKey("bi_back") || !docsSnapshot.containsKey("selfie") || !docsSnapshot.containsKey("nif_doc")) {
-                                        Toast.makeText(context, AppI18n.get("Para Loja, capture BI (frente e verso), Selfie e NIF com a câmara."), Toast.LENGTH_SHORT).show()
+                                    if (cleanNif.isNotBlank() && cleanNif.length < 8) {
+                                        Toast.makeText(context, AppI18n.get("O NIF deve ter pelo menos 8 dígitos."), Toast.LENGTH_SHORT).show()
+                                        return@Button
+                                    }
+                                    if (!docsSnapshot.containsKey("bi_front") || !docsSnapshot.containsKey("bi_back") || !docsSnapshot.containsKey("selfie")) {
+                                        Toast.makeText(context, AppI18n.get("Para Loja, capture BI (frente e verso) e Selfie do proprietário com a câmara."), Toast.LENGTH_SHORT).show()
                                         return@Button
                                     }
                                 }
                                 DocumentVerificationType.COMPANY_DOCS -> {
                                     if (cleanNif.length < 8) {
-                                        Toast.makeText(context, AppI18n.get("Informe um NIF empresarial válido (mín. 8 dígitos)."), Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, AppI18n.get("Para Empresa, informe o NIF da empresa."), Toast.LENGTH_SHORT).show()
                                         return@Button
                                     }
-                                    if (docsSnapshot.size < 4) {
-                                        Toast.makeText(context, AppI18n.get("Para Empresa, capture pelo menos 4 tipos de documentos."), Toast.LENGTH_SHORT).show()
+                                    val presentMandatory = com.example.data.MANDATORY_COMPANY_DOC_KEYS.count { docsSnapshot.containsKey(it) }
+                                    if (presentMandatory < com.example.data.MANDATORY_COMPANY_DOC_KEYS.size) {
+                                        Toast.makeText(
+                                            context,
+                                            AppI18n.format(
+                                                "Para Empresa, envie os 7 documentos obrigatórios (%d/7). Em falta destes documentos, registe-se como Loja.",
+                                                presentMandatory,
+                                            ),
+                                            Toast.LENGTH_LONG,
+                                        ).show()
                                         return@Button
                                     }
                                 }

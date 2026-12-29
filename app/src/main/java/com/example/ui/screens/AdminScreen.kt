@@ -618,6 +618,9 @@ private fun AdminDashboardPane(
     var receiptToReject by remember { mutableStateOf<PaymentReceiptEntity?>(null) }
     var receiptToConfirmAmount by remember { mutableStateOf<PaymentReceiptEntity?>(null) }
     var biItemToReject by remember { mutableStateOf<PendingVerificationItem?>(null) }
+    var selectedDossierDoc by remember {
+        mutableStateOf<Triple<String, String, com.example.data.ExtractedVerificationDocument?>?>(null)
+    }
     var busyBiDeviceId by remember { mutableStateOf<String?>(null) }
     var modSearchQuery by remember { mutableStateOf("") }
     var modTypeFilter by remember { mutableStateOf(AdminPublicationTypeFilter.ALL) }
@@ -1606,40 +1609,90 @@ private fun AdminDashboardPane(
                                         val extraDocs = item.signedDocuments.filter {
                                             it.role != "bi_front" && it.role != "bi_back" && it.role != "selfie"
                                         }
-                                        if (extraDocs.isNotEmpty()) {
+                                        val allDossierEntries = buildList {
+                                            if (item.signedBiFront.isNotBlank()) add("bi_front" to item.signedBiFront)
+                                            if (item.signedBiBack.isNotBlank()) add("bi_back" to item.signedBiBack)
+                                            if (item.signedSelfie.isNotBlank()) add("selfie" to item.signedSelfie)
+                                            extraDocs.forEach { add(it.role to it.signedUrl) }
+                                        }
+                                        if (allDossierEntries.isNotEmpty()) {
                                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 Text(
-                                                    text = trFormat("Documentos adicionais (%d)", extraDocs.size),
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    text = "${tr("Documentos do Dossiê")} (${allDossierEntries.size})",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                                Text(
+                                                    text = tr("Toque num documento para ver os dados extraídos e a foto"),
+                                                    style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .horizontalScroll(rememberScrollState()),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                ) {
-                                                    extraDocs.forEach { doc ->
-                                                        Column(
-                                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                                            modifier = Modifier.width(96.dp),
+                                                allDossierEntries.forEach { (roleKey, docUrl) ->
+                                                    val label = tr(com.example.data.documentRoleLabel(roleKey))
+                                                    val meta = item.extractedDocuments.firstOrNull {
+                                                        it.role.equals(roleKey, ignoreCase = true)
+                                                    }
+                                                    Surface(
+                                                        shape = MaterialTheme.shapes.small,
+                                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clip(MaterialTheme.shapes.small)
+                                                            .clickable {
+                                                                selectedDossierDoc = Triple(label, docUrl, meta)
+                                                            }
+                                                            .minimumInteractiveComponentSize()
+                                                            .testTag("admin_dossier_doc_${item.deviceId}_$roleKey"),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                                                         ) {
-                                                            AsyncImage(
-                                                                model = ImageRequest.Builder(context).data(doc.signedUrl).crossfade(true).build(),
-                                                                contentDescription = doc.role,
-                                                                contentScale = ContentScale.Crop,
-                                                                modifier = Modifier
-                                                                    .size(96.dp)
-                                                                    .clip(MaterialTheme.shapes.small)
-                                                                    .clickable { previewImageFilename = doc.signedUrl },
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.Badge,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.size(18.dp),
                                                             )
-                                                            Text(
-                                                                text = doc.role.uppercase(),
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                            )
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    text = label,
+                                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                )
+                                                                val sub = buildString {
+                                                                    if (!meta?.documentNumber.isNullOrBlank()) append(meta?.documentNumber)
+                                                                    if (!meta?.expiryDate.isNullOrBlank()) {
+                                                                        if (isNotEmpty()) append(" • ")
+                                                                        append("${tr("Prazo de validade")}: ${meta?.expiryDate}")
+                                                                    }
+                                                                }
+                                                                if (sub.isNotBlank()) {
+                                                                    Text(
+                                                                        text = sub,
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                    )
+                                                                }
+                                                            }
+                                                            if (meta?.isExpired == true) {
+                                                                Surface(
+                                                                    shape = RoundedCornerShape(999.dp),
+                                                                    color = MaterialTheme.colorScheme.errorContainer,
+                                                                ) {
+                                                                    Text(
+                                                                        text = tr("VENCIDO"),
+                                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                                        color = MaterialTheme.colorScheme.error,
+                                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                                    )
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1993,6 +2046,104 @@ private fun AdminDashboardPane(
             dismissButton = {
                 TextButton(onClick = { receiptToConfirmAmount = null }) {
                     Text(tr("Cancelar"))
+                }
+            },
+        )
+    }
+
+    selectedDossierDoc?.let { (docLabel, signedUrl, extracted) ->
+        AlertDialog(
+            onDismissRequest = { selectedDossierDoc = null },
+            title = {
+                Text(
+                    text = docLabel,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (signedUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data(signedUrl).crossfade(true).build(),
+                            contentDescription = docLabel,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable {
+                                    previewImageFilename = signedUrl
+                                },
+                        )
+                    }
+                    Text(
+                        text = tr("Dados extraídos pela IA"),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (extracted == null) {
+                        Text(
+                            text = tr("Sem dados extraídos pela IA para este documento."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        if (extracted.isExpired) {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = tr("VENCIDO"),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                        val rows = listOfNotNull(
+                            extracted.docType.takeIf { it.isNotBlank() }?.let { tr("Tipo de documento") to it },
+                            extracted.documentNumber.takeIf { it.isNotBlank() }?.let { tr("Número") to it },
+                            extracted.holderOrCompanyName.takeIf { it.isNotBlank() }?.let { tr("Entidade / Nome") to it },
+                            extracted.issueDate.takeIf { it.isNotBlank() }?.let { tr("Data de emissão") to it },
+                            extracted.expiryDate.takeIf { it.isNotBlank() }?.let { tr("Prazo de validade") to it },
+                            extracted.summary.takeIf { it.isNotBlank() }?.let { tr("Resumo") to it },
+                        )
+                        if (rows.isEmpty()) {
+                            Text(
+                                text = tr("Sem dados extraídos pela IA para este documento."),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            rows.forEach { (k, v) ->
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = k,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = v,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedDossierDoc = null }) {
+                    Text(tr("Fechar"))
                 }
             },
         )

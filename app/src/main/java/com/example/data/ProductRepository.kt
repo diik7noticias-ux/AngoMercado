@@ -1448,7 +1448,7 @@ class ProductRepository(
     ): SellerProfileEntity {
         val profile = sellerProfileDao.getProfileSnapshot()
             ?: throw IllegalStateException(AppI18n.get("Complete primeiro o seu perfil."))
-        val verificationType = if (profile.sellerTier == SellerTier.STORE && profile.companyNif.isNotBlank()) {
+        val verificationType = if (profile.sellerTier == SellerTier.STORE) {
             DocumentVerificationType.STORE_NIF
         } else {
             DocumentVerificationType.BI_PERSONAL
@@ -1489,20 +1489,25 @@ class ProductRepository(
             }
             DocumentVerificationType.STORE_NIF -> {
                 require(cleanBi.length >= 6) { AppI18n.get("Digite um número de BI do proprietário válido.") }
-                require(cleanNif.length >= 8) { AppI18n.get("Digite um NIF válido com pelo menos 8 dígitos.") }
+                if (cleanNif.isNotBlank()) {
+                    require(cleanNif.length >= 8) { AppI18n.get("Digite um NIF válido com pelo menos 8 dígitos.") }
+                }
                 require(
                     roleUris.containsKey("bi_front") &&
                         roleUris.containsKey("bi_back") &&
-                        roleUris.containsKey("selfie") &&
-                        roleUris.containsKey("nif_doc"),
+                        roleUris.containsKey("selfie"),
                 ) {
-                    AppI18n.get("Para Loja, capture BI (frente e verso), selfie do proprietário e comprovativo de NIF com a câmara.")
+                    AppI18n.get("Para Loja, capture BI (frente e verso) e selfie do proprietário com a câmara.")
                 }
             }
             DocumentVerificationType.COMPANY_DOCS -> {
                 require(cleanNif.length >= 8) { AppI18n.get("Digite um NIF empresarial válido com pelo menos 8 dígitos.") }
-                require(roleUris.size >= 4) {
-                    AppI18n.get("Para Empresa, capture no mínimo 4 tipos de documentos oficiais diretamente com a câmara.")
+                val presentMandatory = MANDATORY_COMPANY_DOC_KEYS.count { roleUris.containsKey(it) }
+                require(presentMandatory == MANDATORY_COMPANY_DOC_KEYS.size) {
+                    AppI18n.format(
+                        "Para Empresa, envie os 7 documentos obrigatórios (%d/7). Em falta destes documentos, registe-se como Loja.",
+                        presentMandatory,
+                    )
                 }
             }
         }

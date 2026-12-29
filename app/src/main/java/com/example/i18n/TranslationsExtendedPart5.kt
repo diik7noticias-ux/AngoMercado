@@ -376,5 +376,68 @@ internal val translationsExtendedPart5: Map<String, Pair<String, String>> = mapO
     "Atualizada" to ("Up to date" to "À jour"),
     "Atualizar app" to ("Update app" to "Mettre à jour"),
     "Versão" to ("Version" to "Version"),
+    "Recuperar com Código Master" to ("Recover with Master Code" to "Récupérer avec le code Master"),
+    "Para comprar, publicar e conectar." to ("To buy, post, and connect." to "Pour acheter, publier et vous connecter."),
+    "Para lojas e empresas." to ("For stores and companies." to "Pour boutiques et entreprises."),
+    "%s tem no máximo %d dias." to ("%s has at most %d days." to "%s compte au maximum %d jours."),
+    "Insira um dia válido entre 1 e 31." to ("Enter a valid day between 1 and 31." to "Entrez un jour valide entre 1 et 31."),
+    "TIPO DE CONTA COMERCIAL" to ("COMMERCIAL ACCOUNT TYPE" to "TYPE DE COMPTE COMMERCIAL"),
+    "Logo da Empresa (opcional)" to ("Company logo (optional)" to "Logo de l'entreprise (facultatif)"),
+    "Foto da Loja (opcional)" to ("Store photo (optional)" to "Photo de la boutique (facultatif)"),
+    "NOME DA LOJA" to ("STORE NAME" to "NOM DE LA BOUTIQUE"),
+    "NOME / RAZÃO SOCIAL DA EMPRESA" to ("COMPANY NAME / LEGAL NAME" to "NOM / RAISON SOCIALE"),
+    "Ex: Konexão Lda" to ("Ex: Konexão Ltd" to "Ex : Konexão SARL"),
+    "Ex: Loja Kiala" to ("Ex: Kiala Store" to "Ex : Boutique Kiala"),
+    "Verificar Loja" to ("Verify Store" to "Vérifier la boutique"),
+    "Verificar Loja (opcional agora)" to ("Verify Store (optional now)" to "Vérifier la boutique (facultatif maintenant)"),
+    "NIF (opcional)" to ("Tax ID (optional)" to "NIF (facultatif)"),
+    "NIF DA EMPRESA" to ("COMPANY TAX ID" to "NIF DE L'ENTREPRISE"),
+    "NIF público no perfil após verificação." to ("Tax ID shown publicly after verification." to "NIF affiché publiquement après vérification."),
+    "Adicionar documento" to ("Add document" to "Ajouter un document"),
+    "Documento extra" to ("Extra document" to "Document supplémentaire"),
+    "Documentos Obrigatórios da Empresa" to ("Mandatory Company Documents" to "Documents obligatoires de l'entreprise"),
+    "Em falta destes documentos, aconselha-se registar como Loja." to (
+        "If any of these documents are missing, please register as a Store." to
+            "Si certains documents manquent, veuillez vous inscrire en tant que Boutique."
+        ),
+    "NIF da Empresa" to ("Company Tax ID" to "NIF de l'entreprise"),
+    "Certidão Comercial" to ("Commercial Certificate" to "Certificat commercial"),
+    "Ficha de Matrícula" to ("Registration Record" to "Fiche d'immatriculation"),
+    "Diário da República" to ("Official Gazette" to "Journal officiel"),
+    "Estatuto" to ("Articles of Association" to "Statuts"),
+    "Certificado de Admissibilidade" to ("Admissibility Certificate" to "Certificat d'admissibilité"),
+    "Alvará Comercial" to ("Commercial License" to "Licence commerciale"),
+    "Os documentos ficam guardados com segurança apenas para análise da IA e confirmação do Administrador." to (
+        "Documents are stored securely only for AI review and Admin confirmation." to
+            "Les documents sont conservés en sécurité uniquement pour l'analyse IA et la validation admin."
+        ),
+    "Conta Comercial • Loja" to ("Commercial Account • Store" to "Compte commercial • Boutique"),
+    "Conta Comercial • Empresa" to ("Commercial Account • Company" to "Compte commercial • Entreprise"),
+    "Loja • Alterar" to ("Store • Change" to "Boutique • Changer"),
+    "Empresa • Alterar" to ("Company • Change" to "Entreprise • Changer"),
+    "Insira o nome da loja." to ("Enter the store name." to "Entrez le nom de la boutique."),
+    "Insira o nome da empresa." to ("Enter the company name." to "Entrez le nom de l'entreprise."),
+    "Para Empresa, informe o NIF da empresa." to ("For Company accounts, enter the company Tax ID." to "Pour une entreprise, indiquez le NIF."),
+    "Para Empresa, envie os 7 documentos obrigatórios (%d/7). Em falta destes documentos, registe-se como Loja." to (
+        "For Company accounts, submit all 7 mandatory documents (%d/7). If missing, register as a Store." to
+            "Pour une entreprise, fournissez les 7 documents obligatoires (%d/7). Sinon, inscrivez-vous en Boutique."
+        ),
+    "Dados extraídos pela IA" to ("AI-extracted data" to "Données extraites par l'IA"),
+    "Documentos do Dossiê" to ("Dossier Documents" to "Documents du dossier"),
+    "Toque num documento para ver os dados extraídos e a foto" to (
+        "Tap a document to view extracted data and photo" to
+            "Touchez un document pour voir les données extraites et la photo"
+        ),
+    "Tipo de documento" to ("Document type" to "Type de document"),
+    "Número" to ("Number" to "Numéro"),
+    "Entidade / Nome" to ("Entity / Name" to "Entité / Nom"),
+    "Data de emissão" to ("Issue date" to "Date d'émission"),
+    "Prazo de validade" to ("Expiry date" to "Date d'expiration"),
+    "Resumo" to ("Summary" to "Résumé"),
+    "VENCIDO" to ("EXPIRED" to "EXPIRÉ"),
+    "Sem dados extraídos pela IA para este documento." to (
+        "No AI-extracted data for this document." to
+            "Aucune donnée extraite par l'IA pour ce document."
+        ),
 )
 

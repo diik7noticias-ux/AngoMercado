@@ -149,7 +149,7 @@ object AppI18n {
                 else -> pad
             }
         }
-        return "$name ($pad)"
+        return name
     }
 
     fun roleLabelDisplay(role: String, lang: String = currentLanguageState): String = when (role) {

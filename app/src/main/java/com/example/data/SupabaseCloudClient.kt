@@ -125,6 +125,17 @@ data class SignedVerificationDocument(
     val signedUrl: String,
 )
 
+data class ExtractedVerificationDocument(
+    val role: String,
+    val docType: String = "",
+    val documentNumber: String = "",
+    val holderOrCompanyName: String = "",
+    val issueDate: String = "",
+    val expiryDate: String = "",
+    val isExpired: Boolean = false,
+    val summary: String = "",
+)
+
 data class PendingVerificationItem(
     val deviceId: String,
     val name: String,
@@ -142,6 +153,7 @@ data class PendingVerificationItem(
     val signedBiBack: String = "",
     val signedSelfie: String = "",
     val signedDocuments: List<SignedVerificationDocument> = emptyList(),
+    val extractedDocuments: List<ExtractedVerificationDocument> = emptyList(),
     val aiRecommendation: String = "MANUAL_REVIEW",
     val aiConfidence: Double = 0.0,
     val aiReason: String = "",
@@ -436,7 +448,7 @@ class SupabaseCloudClient(
     companion object {
         private const val TAG = "SupabaseCloudClient"
         private const val PUBLIC_SELLERS_SELECT =
-            "device_id,account_number,seller_tier,account_type,name,bio,origin_province,origin_municipality,target_province,target_municipality,avatar_path,bi_status,connections_count,marital_status,updated_at"
+            "device_id,account_number,seller_tier,account_type,name,bio,origin_province,origin_municipality,target_province,target_municipality,avatar_path,bi_status,connections_count,marital_status,updated_at,company_nif"
         private const val PUBLIC_SELLERS_FALLBACK_SELECT =
             "device_id,account_number,seller_tier,name,bio,origin_province,origin_municipality,target_province,target_municipality,avatar_path,bi_status,connections_count,updated_at"
         const val SSL_PINNING_ERROR_MESSAGE =
@@ -1477,6 +1489,32 @@ class SupabaseCloudClient(
                         } else {
                             emptyList()
                         }
+                        val extractedArr = o.optJSONArray("extracted_documents_json")
+                            ?: runCatching {
+                                val raw = o.optString("extracted_documents_json").trim()
+                                if (raw.startsWith("[")) JSONArray(raw) else null
+                            }.getOrNull()
+                        val extractedDocs = if (extractedArr != null) {
+                            buildList {
+                                for (j in 0 until extractedArr.length()) {
+                                    val e = extractedArr.optJSONObject(j) ?: continue
+                                    add(
+                                        ExtractedVerificationDocument(
+                                            role = e.optString("role").trim().lowercase(),
+                                            docType = e.optString("doc_type").trim(),
+                                            documentNumber = e.optString("document_number").trim(),
+                                            holderOrCompanyName = e.optString("holder_or_company_name").trim(),
+                                            issueDate = e.optString("issue_date").trim(),
+                                            expiryDate = e.optString("expiry_date").trim(),
+                                            isExpired = e.optBoolean("is_expired", false),
+                                            summary = e.optString("summary").trim(),
+                                        ),
+                                    )
+                                }
+                            }
+                        } else {
+                            emptyList()
+                        }
                         add(
                             PendingVerificationItem(
                                 deviceId = o.optString("device_id"),
@@ -1495,6 +1533,7 @@ class SupabaseCloudClient(
                                 signedBiBack = o.optString("signed_bi_back"),
                                 signedSelfie = o.optString("signed_selfie"),
                                 signedDocuments = signedDocs,
+                                extractedDocuments = extractedDocs,
                                 aiRecommendation = o.optString("ai_recommendation", "MANUAL_REVIEW"),
                                 aiConfidence = o.optDouble("ai_confidence", 0.0).coerceIn(0.0, 1.0),
                                 aiReason = o.optString("ai_reason"),
@@ -3062,7 +3101,7 @@ class SupabaseCloudClient(
             accessCode = if (rawAccessCode.isNotBlank()) rawAccessCode else generateSecureAccessCode(),
             sellerTier = tier,
             accountType = resolvedAcctType,
-            companyNif = o.optString("company_nif"),
+            companyNif = if (o.isNull("company_nif")) "" else o.optString("company_nif").trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty(),
             name = o.optString("name"),
             bio = o.optString("bio"),
             contact = o.optString("contact"),

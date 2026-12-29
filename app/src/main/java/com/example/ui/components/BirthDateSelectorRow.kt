@@ -45,18 +45,18 @@ data class KonexaoMonthOption(
 )
 
 val KONEXAO_BIRTH_MONTH_OPTIONS = listOf(
-    KonexaoMonthOption("01", "Jan", "Janeiro (01)"),
-    KonexaoMonthOption("02", "Fev", "Fevereiro (02)"),
-    KonexaoMonthOption("03", "Mar", "Março (03)"),
-    KonexaoMonthOption("04", "Abr", "Abril (04)"),
-    KonexaoMonthOption("05", "Mai", "Maio (05)"),
-    KonexaoMonthOption("06", "Jun", "Junho (06)"),
-    KonexaoMonthOption("07", "Jul", "Julho (07)"),
-    KonexaoMonthOption("08", "Ago", "Agosto (08)"),
-    KonexaoMonthOption("09", "Set", "Setembro (09)"),
-    KonexaoMonthOption("10", "Out", "Outubro (10)"),
-    KonexaoMonthOption("11", "Nov", "Novembro (11)"),
-    KonexaoMonthOption("12", "Dez", "Dezembro (12)"),
+    KonexaoMonthOption("01", "Jan", "Janeiro"),
+    KonexaoMonthOption("02", "Fev", "Fevereiro"),
+    KonexaoMonthOption("03", "Mar", "Março"),
+    KonexaoMonthOption("04", "Abr", "Abril"),
+    KonexaoMonthOption("05", "Mai", "Maio"),
+    KonexaoMonthOption("06", "Jun", "Junho"),
+    KonexaoMonthOption("07", "Jul", "Julho"),
+    KonexaoMonthOption("08", "Ago", "Agosto"),
+    KonexaoMonthOption("09", "Set", "Setembro"),
+    KonexaoMonthOption("10", "Out", "Outubro"),
+    KonexaoMonthOption("11", "Nov", "Novembro"),
+    KonexaoMonthOption("12", "Dez", "Dezembro"),
 )
 
 fun maxDaysForMonthYear(monthCode: String, yearStr: String): Int {
@@ -141,14 +141,28 @@ fun BirthDateSelectorRow(
     val selectedMonthShortLabel = remember(monthCode, currentLanguage) {
         if (monthCode.isBlank()) "" else AppI18n.monthShortDisplay(monthCode, currentLanguage)
     }
+    val selectedMonthFullLabel = remember(monthCode, currentLanguage) {
+        if (monthCode.isBlank()) "" else AppI18n.monthFullDisplay(monthCode, currentLanguage)
+    }
 
     val monthMissing = isError && monthCode.isBlank()
     val maxDay = remember(monthCode, year) { maxDaysForMonthYear(monthCode, year) }
     val dayInt = day.toIntOrNull()
-    val dayInvalid = isError && (day.isBlank() || dayInt == null || dayInt !in 1..maxDay)
+    val dayOutOfRange = day.isNotBlank() && (dayInt == null || dayInt < 1 || (monthCode.isNotBlank() && dayInt > maxDay) || (monthCode.isBlank() && dayInt > 31))
+    val dayInvalid = dayOutOfRange || (isError && (day.isBlank() || dayInt == null || dayInt !in 1..maxDay))
     val currentYear = remember { LocalDate.now().year }
     val yearInt = year.toIntOrNull()
     val yearInvalid = isError && (year.length != 4 || yearInt == null || yearInt !in 1920..currentYear)
+    val liveDayError = remember(dayOutOfRange, monthCode, maxDay, selectedMonthFullLabel, currentLanguage) {
+        if (!dayOutOfRange) {
+            null
+        } else if (monthCode.isNotBlank()) {
+            AppI18n.format("%s tem no máximo %d dias.", selectedMonthFullLabel, maxDay, lang = currentLanguage)
+        } else {
+            AppI18n.get("Insira um dia válido entre 1 e 31.", currentLanguage)
+        }
+    }
+    val displayedError = liveDayError ?: errorText
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -159,7 +173,7 @@ fun BirthDateSelectorRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 1. Mês (dropdown leve de 12 opções)
+            // 1. Mês (dropdown leve de 12 opções sem números)
             ExposedDropdownMenuBox(
                 expanded = monthExpanded && enabled,
                 onExpandedChange = { if (enabled) monthExpanded = it },
@@ -191,11 +205,7 @@ fun BirthDateSelectorRow(
                         DropdownMenuItem(
                             text = { Text(AppI18n.monthFullDisplay(opt.code, currentLanguage)) },
                             onClick = {
-                                val nextMaxDay = maxDaysForMonthYear(opt.code, year)
-                                val clampedDay = day.toIntOrNull()?.let { d ->
-                                    if (d > nextMaxDay) nextMaxDay.toString().padStart(2, '0') else day
-                                } ?: day
-                                onDateChanged(clampedDay, opt.code, year)
+                                onDateChanged(day, opt.code, year)
                                 monthExpanded = false
                             },
                             modifier = Modifier.testTag("${testTagPrefix}_month_${opt.code}"),
@@ -204,7 +214,7 @@ fun BirthDateSelectorRow(
                 }
             }
 
-            // 2. Dia (escrita livre, apenas dígitos, máx. 2)
+            // 2. Dia (escrita livre, apenas dígitos, máx. 2, validação imediata)
             OutlinedTextField(
                 value = day,
                 onValueChange = { raw ->
@@ -243,9 +253,9 @@ fun BirthDateSelectorRow(
             )
         }
 
-        if (!errorText.isNullOrBlank()) {
+        if (!displayedError.isNullOrBlank()) {
             Text(
-                text = errorText,
+                text = displayedError,
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(horizontal = 4.dp),

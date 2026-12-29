@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,7 +40,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddAPhoto
+import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
@@ -51,6 +54,7 @@ import androidx.compose.material.icons.outlined.Login
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -109,6 +113,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.AngolaGeography
+import com.example.data.MANDATORY_COMPANY_DOCUMENTS
 import com.example.data.SellerProfileEntity
 import com.example.data.SellerProfileExtras
 import com.example.data.SellerProfileExtrasStore
@@ -330,6 +335,7 @@ private fun SellerAuthFlowContent(
     var storeName by remember { mutableStateOf("") }
     var companyNif by remember { mutableStateOf("") }
     var companyDocUri by remember { mutableStateOf<Uri?>(null) }
+    var showStoreVerifySection by remember { mutableStateOf(false) }
 
     // Step 2 (Localização) fields
     var province by remember { mutableStateOf("Luanda") }
@@ -561,14 +567,16 @@ private fun SellerAuthFlowContent(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("auth_choice_recover_button"),
                     ) {
                         Icon(Icons.Outlined.LockReset, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = tr("Recuperar Conta com Código Master"),
+                            text = tr("Recuperar com Código Master"),
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 2,
+                            textAlign = TextAlign.Center,
                         )
                     }
 
@@ -833,11 +841,13 @@ private fun SellerAuthFlowContent(
                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                             textAlign = TextAlign.Center,
                         )
+                        val isCommercialSelected = selectedTier == SellerTier.STORE || selectedTier == SellerTier.COMPANY
+                        val isCompanySelected = selectedTier == SellerTier.COMPANY
                         Text(
-                            text = if (selectedTier == SellerTier.COMPANY) {
-                                tr("Conta Comercial • Dados do negócio e responsável")
-                            } else {
-                                tr("Conta Pessoal • Quem é você?")
+                            text = when {
+                                isCompanySelected -> tr("Conta Comercial • Empresa")
+                                selectedTier == SellerTier.STORE -> tr("Conta Comercial • Loja")
+                                else -> tr("Conta Pessoal • Quem é você?")
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -858,15 +868,63 @@ private fun SellerAuthFlowContent(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Icon(
-                                    imageVector = if (selectedTier == SellerTier.COMPANY) Icons.Outlined.Storefront else Icons.Outlined.Person,
+                                    imageVector = when {
+                                        isCompanySelected -> Icons.Outlined.Business
+                                        selectedTier == SellerTier.STORE -> Icons.Outlined.Storefront
+                                        else -> Icons.Outlined.Person
+                                    },
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(15.dp),
                                 )
                                 Text(
-                                    text = if (selectedTier == SellerTier.COMPANY) tr("Conta Comercial • Alterar") else tr("Conta Pessoal • Alterar"),
+                                    text = when {
+                                        isCompanySelected -> tr("Empresa • Alterar")
+                                        selectedTier == SellerTier.STORE -> tr("Loja • Alterar")
+                                        else -> tr("Conta Pessoal • Alterar")
+                                    },
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
+
+                    // Seletor Loja vs Empresa ANTES da foto de perfil quando é Conta Comercial
+                    if (selectedTier == SellerTier.STORE || selectedTier == SellerTier.COMPANY) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AuthUppercaseFieldLabel(text = tr("TIPO DE CONTA COMERCIAL"), required = true)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                AuthChoiceOptionCard(
+                                    label = tr("Loja"),
+                                    selected = selectedTier == SellerTier.STORE,
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+                                    isError = false,
+                                    onClick = {
+                                        selectedTier = SellerTier.STORE
+                                        clearErrors()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("reg_commercial_type_store"),
+                                )
+                                AuthChoiceOptionCard(
+                                    label = tr("Empresa"),
+                                    selected = selectedTier == SellerTier.COMPANY,
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+                                    isError = false,
+                                    onClick = {
+                                        selectedTier = SellerTier.COMPANY
+                                        clearErrors()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("reg_commercial_type_company"),
                                 )
                             }
                         }
@@ -958,7 +1016,11 @@ private fun SellerAuthFlowContent(
                         }
 
                         Text(
-                            text = tr("Foto de perfil (opcional)"),
+                            text = when (selectedTier) {
+                                SellerTier.COMPANY -> tr("Logo da Empresa (opcional)")
+                                SellerTier.STORE -> tr("Foto da Loja (opcional)")
+                                else -> tr("Foto de perfil (opcional)")
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1074,19 +1136,25 @@ private fun SellerAuthFlowContent(
                         }
                     }
 
-                    if (selectedTier == SellerTier.COMPANY) {
+                    if (selectedTier == SellerTier.STORE || selectedTier == SellerTier.COMPANY) {
+                        val isCompanyMode = selectedTier == SellerTier.COMPANY
                         HorizontalDivider()
                         Text(
-                            text = tr("DADOS COMERCIAIS"),
+                            text = if (isCompanyMode) tr("Conta Comercial • Empresa") else tr("Conta Comercial • Loja"),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            AuthUppercaseFieldLabel(text = tr("NOME DA LOJA OU EMPRESA"), required = true)
+                            AuthUppercaseFieldLabel(
+                                text = if (isCompanyMode) tr("NOME / RAZÃO SOCIAL DA EMPRESA") else tr("NOME DA LOJA"),
+                                required = true,
+                            )
                             OutlinedTextField(
                                 value = storeName,
                                 onValueChange = { storeName = it; clearErrors() },
-                                placeholder = { Text(tr("Ex: Casa Angola Eletrónica")) },
+                                placeholder = {
+                                    Text(if (isCompanyMode) tr("Ex: Konexão Lda") else tr("Ex: Loja Kiala"))
+                                },
                                 singleLine = true,
                                 isError = fieldErrorKey == "STORE_NAME",
                                 supportingText = if (fieldErrorKey == "STORE_NAME" && errorMessage != null) {
@@ -1102,52 +1170,200 @@ private fun SellerAuthFlowContent(
                                     .testTag("reg_store_name_input"),
                             )
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            AuthUppercaseFieldLabel(text = tr("NIF (OPCIONAL P/ LOJA)"), required = false)
-                            OutlinedTextField(
-                                value = companyNif,
-                                onValueChange = {
-                                    companyNif = InputSanitizer.clampInput(it, 30)
-                                    clearErrors()
-                                },
-                                placeholder = { Text(tr("Ex: 5400000000")) },
-                                singleLine = true,
-                                isError = fieldErrorKey == "NIF",
-                                supportingText = if (fieldErrorKey == "NIF" && errorMessage != null) {
-                                    { Text(trDynamic(errorMessage ?: ""), color = MaterialTheme.colorScheme.error) }
-                                } else {
-                                    null
-                                },
+
+                        if (!isCompanyMode) {
+                            // LOJA: botão expansível "Verificar Loja" (BI do proprietário + NIF opcional + extras)
+                            Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                colors = authOutlinedTextFieldColors(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("reg_company_nif_input"),
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                                        RoundedCornerShape(16.dp),
+                                    )
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { showStoreVerifySection = !showStoreVerifySection }
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("reg_store_verify_toggle"),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.CameraAlt,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = tr("Após criar a conta, conclua a verificação com a câmara no Perfil: Loja (BI + Selfie + NIF) ou Empresa (mín. 4 documentos oficiais). Os ficheiros são apagados após validação."),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.VerifiedUser,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = tr("Verificar Loja"),
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = tr("Verificar Loja (opcional agora)"),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+
+                            if (showStoreVerifySection) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                ) {
+                                    OutlinedTextField(
+                                        value = companyNif,
+                                        onValueChange = {
+                                            companyNif = InputSanitizer.clampInput(it.filter { ch -> ch.isDigit() }, 20)
+                                            clearErrors()
+                                        },
+                                        label = { Text(tr("NIF (opcional)")) },
+                                        placeholder = { Text(tr("Ex: 5400000000")) },
+                                        singleLine = true,
+                                        isError = fieldErrorKey == "NIF",
+                                        supportingText = {
+                                            Text(
+                                                text = if (fieldErrorKey == "NIF" && errorMessage != null) {
+                                                    trDynamic(errorMessage ?: "")
+                                                } else {
+                                                    tr("NIF público no perfil após verificação.")
+                                                },
+                                                color = if (fieldErrorKey == "NIF") {
+                                                    MaterialTheme.colorScheme.error
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = authOutlinedTextFieldColors(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("reg_company_nif_input"),
+                                    )
+                                    Text(
+                                        text = tr("Os documentos ficam guardados com segurança apenas para análise da IA e confirmação do Administrador."),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else {
+                            // EMPRESA: NIF obrigatório + lista dos 7 documentos obrigatórios + aviso para registar como Loja se faltar
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AuthUppercaseFieldLabel(text = tr("NIF DA EMPRESA"), required = true)
+                                OutlinedTextField(
+                                    value = companyNif,
+                                    onValueChange = {
+                                        companyNif = InputSanitizer.clampInput(it.filter { ch -> ch.isDigit() }, 20)
+                                        clearErrors()
+                                    },
+                                    placeholder = { Text(tr("Ex: 5400000000")) },
+                                    singleLine = true,
+                                    isError = fieldErrorKey == "NIF",
+                                    supportingText = {
+                                        Text(
+                                            text = if (fieldErrorKey == "NIF" && errorMessage != null) {
+                                                trDynamic(errorMessage ?: "")
+                                            } else {
+                                                tr("NIF público no perfil após verificação.")
+                                            },
+                                            color = if (fieldErrorKey == "NIF") {
+                                                MaterialTheme.colorScheme.error
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = authOutlinedTextFieldColors(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("reg_company_nif_input"),
                                 )
                             }
+
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                                        RoundedCornerShape(16.dp),
+                                    ),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.CameraAlt,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = tr("Documentos Obrigatórios da Empresa"),
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                    MANDATORY_COMPANY_DOCUMENTS.forEach { spec ->
+                                        Text(
+                                            text = "• ${tr(spec.label)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                    Text(
+                                        text = "• + ${tr("Documento extra")} (${tr("opcional")})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = tr("Em falta destes documentos, aconselha-se registar como Loja."),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(top = 2.dp),
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            selectedTier = SellerTier.STORE
+                                            clearErrors()
+                                        },
+                                        modifier = Modifier.align(Alignment.End),
+                                    ) {
+                                        Text(tr("Loja"))
+                                    }
+                                }
+                            }
+                            Text(
+                                text = tr("Os documentos ficam guardados com segurança apenas para análise da IA e confirmação do Administrador."),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
 
@@ -1174,12 +1390,20 @@ private fun SellerAuthFlowContent(
                                 showValidationError("MARITAL", AppI18n.get("Selecione o estado civil."))
                                 return@Button
                             }
-                            if (selectedTier == SellerTier.COMPANY) {
+                            if (selectedTier == SellerTier.STORE || selectedTier == SellerTier.COMPANY) {
+                                val isCompanyMode = selectedTier == SellerTier.COMPANY
                                 if (storeName.trim().length < 2) {
-                                    showValidationError("STORE_NAME", AppI18n.get("Insira o nome da loja ou empresa."))
+                                    showValidationError(
+                                        "STORE_NAME",
+                                        if (isCompanyMode) AppI18n.get("Insira o nome da empresa.") else AppI18n.get("Insira o nome da loja."),
+                                    )
                                     return@Button
                                 }
                                 val cleanNif = companyNif.filter { it.isDigit() }
+                                if (isCompanyMode && cleanNif.length < 8) {
+                                    showValidationError("NIF", AppI18n.get("Para Empresa, informe o NIF da empresa."))
+                                    return@Button
+                                }
                                 if (cleanNif.isNotBlank() && cleanNif.length < 8) {
                                     showValidationError("NIF", AppI18n.get("O NIF deve ter pelo menos 8 dígitos."))
                                     return@Button
@@ -1602,12 +1826,12 @@ private fun SellerAuthFlowContent(
                             isLoading = true
                             clearErrors()
                             scope.launch {
-                                val effectiveTier = if (selectedTier == SellerTier.COMPANY || selectedTier == SellerTier.STORE) {
-                                    SellerTier.STORE
-                                } else {
-                                    SellerTier.BASIC
+                                val effectiveTier = when (selectedTier) {
+                                    SellerTier.COMPANY -> SellerTier.COMPANY
+                                    SellerTier.STORE -> SellerTier.STORE
+                                    else -> SellerTier.BASIC
                                 }
-                                val effectiveName = if (effectiveTier == SellerTier.STORE) {
+                                val effectiveName = if (effectiveTier == SellerTier.STORE || effectiveTier == SellerTier.COMPANY) {
                                     storeName.trim().ifBlank { fullName.trim() }
                                 } else {
                                     fullName.trim()
@@ -2052,7 +2276,8 @@ private fun SellerAuthFlowContent(
                 mode = "REGISTER_STEP_1"
             },
             onSelectCommercial = {
-                selectedTier = SellerTier.COMPANY
+                selectedTier = SellerTier.STORE
+                showStoreVerifySection = false
                 clearErrors()
                 showAccountTypeDialog = false
                 mode = "REGISTER_STEP_1"
