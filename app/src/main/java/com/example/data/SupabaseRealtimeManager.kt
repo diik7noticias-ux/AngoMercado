@@ -462,6 +462,11 @@ class SupabaseRealtimeManager(
                         .takeIf { it.startsWith("https://", ignoreCase = true) }
                         ?: "https://bit.ly/KonexaoOficial",
                     minVersionCode = recordObj.optInt("min_version_code", 0).coerceAtLeast(0),
+                    inAppUpdateEnabled = if (recordObj.has("in_app_update_enabled") && !recordObj.isNull("in_app_update_enabled")) {
+                        recordObj.optBoolean("in_app_update_enabled", true)
+                    } else {
+                        true
+                    },
                     updatedAt = recordObj.optLong("updated_at", System.currentTimeMillis()),
                 )
             } else {

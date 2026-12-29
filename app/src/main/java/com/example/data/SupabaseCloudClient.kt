@@ -164,6 +164,8 @@ data class PendingVerificationItem(
 data class AppVersionInfo(
     val versionCode: Int,
     val downloadUrl: String,
+    val apkUrl: String = "",
+    val apkSha256: String = "",
 )
 
 data class DeviceBreakdownItem(
@@ -201,6 +203,7 @@ data class AppSettingsInfo(
     val forceUpdate: Boolean = false,
     val downloadUrl: String = "https://bit.ly/KonexaoOficial",
     val minVersionCode: Int = 0,
+    val inAppUpdateEnabled: Boolean = true,
     val updatedAt: Long = 0L,
 )
 
@@ -5337,16 +5340,24 @@ class SupabaseCloudClient(
     suspend fun fetchLatestAppVersion(): Result<AppVersionInfo?> = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.success(null)
         runCatching {
-            val req = Request.Builder()
-                .url("$baseUrl/rest/v1/app_versions?select=version_code,download_url&order=version_code.desc&limit=1")
-                .withSupabaseHeaders()
-                .get()
-                .build()
-            val raw = client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    throw IllegalStateException("HTTP ${resp.code} ao consultar app_versions")
+            fun executeSelect(selectCols: String): Pair<Int, String> {
+                val req = Request.Builder()
+                    .url("$baseUrl/rest/v1/app_versions?select=$selectCols&order=version_code.desc&limit=1")
+                    .withSupabaseHeaders()
+                    .get()
+                    .build()
+                return client.newCall(req).execute().use { resp ->
+                    resp.code to resp.body?.string().orEmpty()
                 }
-                resp.body?.string().orEmpty()
+            }
+            var (statusCode, raw) = executeSelect("version_code,download_url,apk_url,apk_sha256")
+            if (statusCode == 400) {
+                val fallback = executeSelect("version_code,download_url")
+                statusCode = fallback.first
+                raw = fallback.second
+            }
+            if (statusCode !in 200..299) {
+                throw IllegalStateException("HTTP $statusCode ao consultar app_versions")
             }
             val arr = JSONArray(raw.ifBlank { "[]" })
             if (arr.length() == 0) return@runCatching null
@@ -5356,7 +5367,20 @@ class SupabaseCloudClient(
                 .trim()
                 .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
                 ?: "https://bit.ly/KonexaoOficial"
-            AppVersionInfo(versionCode = code, downloadUrl = url)
+            val apkUrl = o.optString("apk_url")
+                .trim()
+                .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                .orEmpty()
+            val apkSha256 = o.optString("apk_sha256")
+                .trim()
+                .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                .orEmpty()
+            AppVersionInfo(
+                versionCode = code,
+                downloadUrl = url,
+                apkUrl = apkUrl,
+                apkSha256 = apkSha256,
+            )
         }.onFailure { err ->
             Log.w(TAG, "Falha ao verificar versão em app_versions: ${err.message}")
         }
@@ -5594,12 +5618,16 @@ class SupabaseCloudClient(
                     resp.code to resp.body?.string().orEmpty()
                 }
             }
-            var (code, raw) = executeSelect("force_update,download_url,min_version_code,updated_at")
+            var (code, raw) = executeSelect("force_update,download_url,min_version_code,in_app_update_enabled,updated_at")
             if (code == 400) {
-                // Fallback compatível caso a coluna min_version_code ainda não exista no Supabase
-                val fallback = executeSelect("force_update,download_url,updated_at")
-                code = fallback.first
-                raw = fallback.second
+                val fallbackMid = executeSelect("force_update,download_url,min_version_code,updated_at")
+                code = fallbackMid.first
+                raw = fallbackMid.second
+            }
+            if (code == 400) {
+                val fallbackOld = executeSelect("force_update,download_url,updated_at")
+                code = fallbackOld.first
+                raw = fallbackOld.second
             }
             if (code !in 200..299) {
                 throw IllegalStateException("HTTP $code ao consultar app_settings")
@@ -5614,6 +5642,11 @@ class SupabaseCloudClient(
                     .takeIf { it.startsWith("http://") || it.startsWith("https://") }
                     ?: "https://bit.ly/KonexaoOficial",
                 minVersionCode = o.optInt("min_version_code", 0).coerceAtLeast(0),
+                inAppUpdateEnabled = if (o.has("in_app_update_enabled") && !o.isNull("in_app_update_enabled")) {
+                    o.optBoolean("in_app_update_enabled", true)
+                } else {
+                    true
+                },
                 updatedAt = o.optLong("updated_at", 0L),
             )
         }.onFailure { err ->
@@ -5686,8 +5719,62 @@ class SupabaseCloudClient(
                     .takeIf { it.startsWith("https://", ignoreCase = true) }
                     ?: cleanUrl,
                 minVersionCode = root.optInt("min_version_code", cleanMinVersion).coerceAtLeast(0),
+                inAppUpdateEnabled = if (root.has("in_app_update_enabled") && !root.isNull("in_app_update_enabled")) {
+                    root.optBoolean("in_app_update_enabled", true)
+                } else {
+                    true
+                },
                 updatedAt = root.optLong("updated_at", now),
             )
+        }
+    }
+
+    suspend fun setInAppUpdateEnabled(
+        adminEmail: String,
+        adminPasswordHash: String,
+        enabled: Boolean,
+        currentSettings: AppSettingsInfo,
+    ): Result<AppSettingsInfo> = withContext(Dispatchers.IO) {
+        if (!isConfigured) {
+            return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado neste dispositivo.")))
+        }
+        val now = System.currentTimeMillis()
+        runCatching {
+            val hasAdminCreds = adminEmail.isNotBlank() && adminPasswordHash.isNotBlank()
+            if (!hasAdminCreds && sessionAdminJwt.isBlank()) {
+                throw IllegalStateException(AppI18n.get("Sessão de administrador necessária."))
+            }
+            val payload = JSONObject().apply {
+                put("p_admin_email", adminEmail.trim())
+                put("p_admin_password_hash", adminPasswordHash.trim())
+                put("p_enabled", enabled)
+            }
+            val reqBuilder = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/set_in_app_update_enabled")
+                .withSupabaseHeaders()
+            if (sessionAdminJwt.isNotBlank()) {
+                reqBuilder.header("Authorization", "Bearer $sessionAdminJwt")
+            }
+            val req = reqBuilder
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    throw IllegalStateException(AppI18n.get("Execute o SQL de atualização interna no Supabase primeiro."))
+                }
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException(AppI18n.format("Erro ao atualizar opção (%d): %s", resp.code, body.take(120)))
+                }
+                val root = JSONObject(body.ifBlank { "{}" })
+                if (root.has("ok") && !root.optBoolean("ok", true)) {
+                    throw IllegalStateException(AppI18n.translateDynamic(root.optString("error", "Sem permissão.")))
+                }
+                currentSettings.copy(
+                    inAppUpdateEnabled = root.optBoolean("in_app_update_enabled", enabled),
+                    updatedAt = root.optLong("updated_at", now),
+                )
+            }
         }
     }
 

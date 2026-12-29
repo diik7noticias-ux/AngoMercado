@@ -460,6 +460,59 @@ internal val translationsExtendedPart5: Map<String, Pair<String, String>> = mapO
         "✅ Everything OK on %s! Public tables returned HTTP 200 and %d private table(s) are protected (HTTP 401/403)." to
             "✅ Tout est OK sur %s ! Les tables publiques ont répondu HTTP 200 et %d table(s) privée(s) sont protégées (HTTP 401/403)."
         ),
+    "Download interno (GitHub Releases)" to ("In-app download (GitHub Releases)" to "Téléchargement intégré (GitHub Releases)"),
+    "Ativo: utilizadores atualizam dentro do app via GitHub. O link bit.ly fica para primeira instalação e fallback." to (
+        "Enabled: users update inside the app via GitHub. The bit.ly link remains for first installs and fallback." to
+            "Activé : mise à jour dans l'app via GitHub. Le lien bit.ly reste pour la première installation et en secours."
+        ),
+    "Desativado (modo Play Store): o botão Atualizar abre apenas o link externo." to (
+        "Disabled (Play Store mode): Update only opens the external link." to
+            "Désactivé (mode Play Store) : Mettre à jour ouvre uniquement le lien externe."
+        ),
+    "Download interno ativado!" to ("In-app download enabled!" to "Téléchargement intégré activé !"),
+    "Download interno desativado (modo externo / Play Store)." to (
+        "In-app download disabled (external / Play Store mode)." to
+            "Téléchargement intégré désactivé (mode externe / Play Store)."
+        ),
+    "Execute o SQL de atualização interna no Supabase primeiro." to (
+        "Run the in-app update SQL in Supabase first." to
+            "Exécutez d'abord le SQL de mise à jour interne dans Supabase."
+        ),
+    "Baixando atualização..." to ("Downloading update..." to "Téléchargement de la mise à jour..."),
+    "Baixando: %d%%" to ("Downloading: %d%%" to "Téléchargement : %d%%"),
+    "Atualização pronta para instalar!" to ("Update ready to install!" to "Mise à jour prête à installer !"),
+    "Instalar Atualização" to ("Install Update" to "Installer la mise à jour"),
+    "Abrir no navegador" to ("Open in browser" to "Ouvrir dans le navigateur"),
+    "Nova Versão Disponível" to ("New Version Available" to "Nouvelle version disponible"),
+    "Baixe a nova versão diretamente aqui com segurança." to (
+        "Download the new version securely right here." to
+            "Téléchargez la nouvelle version en toute sécurité ici."
+        ),
+    "Link direto da atualização inválido. Use o navegador." to (
+        "Invalid direct update link. Use the browser." to
+            "Lien direct invalide. Utilisez le navigateur."
+        ),
+    "A verificação de segurança do ficheiro falhou. Use o navegador para baixar." to (
+        "File security check failed. Use the browser to download." to
+            "La vérification de sécurité du fichier a échoué. Utilisez le navigateur."
+        ),
+    "Não foi possível baixar a atualização agora. Pode abrir no navegador." to (
+        "Could not download the update right now. You can open it in the browser." to
+            "Impossible de télécharger la mise à jour maintenant. Vous pouvez ouvrir dans le navigateur."
+        ),
+    "Ficheiro de atualização não encontrado. Baixe novamente." to (
+        "Update file not found. Please download again." to
+            "Fichier de mise à jour introuvable. Téléchargez à nouveau."
+        ),
+    "Permita instalar atualizações da Konexão e toque em Instalar novamente." to (
+        "Allow installing Konexão updates and tap Install again." to
+            "Autorisez l'installation des mises à jour Konexão puis touchez Installer à nouveau."
+        ),
+    "Não foi possível abrir o instalador. Use o link no navegador." to (
+        "Could not open the installer. Use the link in the browser." to
+            "Impossible d'ouvrir l'installateur. Utilisez le lien dans le navigateur."
+        ),
+    "Baixar e Atualizar" to ("Download & Update" to "Télécharger et mettre à jour"),
 )
 
 

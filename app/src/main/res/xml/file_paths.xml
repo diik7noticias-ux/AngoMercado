@@ -4,4 +4,5 @@
     <external-files-path name="chat_downloads" path="Download/" />
     <external-files-path name="external_files" path="." />
     <cache-path name="chat_cache" path="." />
+    <cache-path name="app_updates" path="updates/" />
 </paths>

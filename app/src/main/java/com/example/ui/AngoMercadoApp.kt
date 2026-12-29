@@ -42,6 +42,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberTopAppBarState
@@ -256,6 +257,8 @@ fun AngoMercadoApp(
     val pendingVerificationsError by viewModel.pendingVerificationsError.collectAsStateWithLifecycle()
     val appSettings by viewModel.appSettingsState.collectAsStateWithLifecycle()
     val isUpdatingForceUpdate by viewModel.isUpdatingForceUpdate.collectAsStateWithLifecycle()
+    val inAppUpdateState by viewModel.inAppUpdateState.collectAsStateWithLifecycle()
+    var showOptionalInAppUpdateDialog by remember { mutableStateOf(false) }
     val forceUpdateClickedForUpdatedAt by viewModel.forceUpdateClickedForUpdatedAt.collectAsStateWithLifecycle()
     val forceUpdateDismissedForUpdatedAt by viewModel.forceUpdateDismissedForUpdatedAt.collectAsStateWithLifecycle()
     val forceUpdateDismissedVersionCode by viewModel.forceUpdateDismissedVersionCode.collectAsStateWithLifecycle()
@@ -810,6 +813,19 @@ fun AngoMercadoApp(
                                         forceUpdateDismissedForUpdatedAt == (if (appSettings.updatedAt > 0L) appSettings.updatedAt else -1L) &&
                                             forceUpdateDismissedVersionCode == BuildConfig.VERSION_CODE
                                         ),
+                                    onUpdateClick = {
+                                        val canUseInApp = appSettings.inAppUpdateEnabled &&
+                                            com.example.util.InAppApkUpdater.isTrustedApkUrl(latestAppVersion?.apkUrl)
+                                        if (canUseInApp) {
+                                            showOptionalInAppUpdateDialog = true
+                                        } else {
+                                            val fallback = appSettings.downloadUrl
+                                                .takeIf { it.startsWith("https://", ignoreCase = true) }
+                                                ?: latestAppVersion?.downloadUrl
+                                                ?: "https://bit.ly/KonexaoOficial"
+                                            com.example.util.InAppApkUpdater.openFallbackBrowser(appContext, fallback)
+                                        }
+                                    },
                                     onEnsureTopBarVisible = {},
                                     onBottomBarVisibilityFractionChanged = { frac ->
                                         homeBottomBarVisibleFraction = frac
@@ -1451,6 +1467,7 @@ fun AngoMercadoApp(
                                 latestAppVersion = latestAppVersion,
                                 isUpdatingForceUpdate = isUpdatingForceUpdate,
                                 onSetForceUpdate = viewModel::setForceUpdate,
+                                onSetInAppUpdateEnabled = viewModel::setInAppUpdateEnabled,
                             )
                         }
                         }
@@ -1957,22 +1974,45 @@ fun AngoMercadoApp(
         } else {
             true
         }
+        val canDownloadInApp = appSettings.inAppUpdateEnabled &&
+            com.example.util.InAppApkUpdater.isTrustedApkUrl(latestAppVersion?.apkUrl)
         val hasClickedCurrentUpdate = forceUpdateClickedForUpdatedAt == effectiveUpdateCycleKey
         val hasDismissedCurrentUpdate = forceUpdateDismissedForUpdatedAt == effectiveUpdateCycleKey &&
             forceUpdateDismissedVersionCode == BuildConfig.VERSION_CODE
-        if (!isAppInitializing && isForcedUpdateNeeded && !hasDismissedCurrentUpdate) {
-            val targetUpdateUrl = appSettings.downloadUrl
-                .takeIf { it.startsWith("http://") || it.startsWith("https://") }
-                ?: "https://bit.ly/KonexaoOficial"
+        val showForcedDialog = !isAppInitializing && isForcedUpdateNeeded && !hasDismissedCurrentUpdate
+
+        LaunchedEffect(latestRemoteVersionCode) {
+            if (latestRemoteVersionCode > 0 && BuildConfig.VERSION_CODE >= latestRemoteVersionCode) {
+                com.example.util.InAppApkUpdater.cleanupOldApks(appContext)
+            }
+        }
+
+        if (showForcedDialog || showOptionalInAppUpdateDialog) {
+            val isForcedMode = showForcedDialog
+            val targetUpdateUrl = com.example.util.InAppApkUpdater.resolveSafeFallbackUrl(
+                if (isForcedMode) appSettings.downloadUrl else latestAppVersion?.downloadUrl,
+            )
+            val targetVersionCode = if (isForcedMode && requiredMinVersionCode > 0) {
+                requiredMinVersionCode
+            } else {
+                latestRemoteVersionCode
+            }
+            val currentDownloadState = inAppUpdateState
+            val isDownloading = currentDownloadState is com.example.util.InAppUpdateState.Downloading
             AlertDialog(
                 onDismissRequest = {
-                    if (hasClickedCurrentUpdate) {
-                        viewModel.dismissForceUpdatePopup(effectiveUpdateCycleKey)
+                    if (isForcedMode) {
+                        if (hasClickedCurrentUpdate && !isDownloading) {
+                            viewModel.dismissForceUpdatePopup(effectiveUpdateCycleKey)
+                        }
+                    } else if (!isDownloading) {
+                        viewModel.resetInAppUpdateState()
+                        showOptionalInAppUpdateDialog = false
                     }
                 },
                 properties = DialogProperties(
-                    dismissOnBackPress = hasClickedCurrentUpdate,
-                    dismissOnClickOutside = false,
+                    dismissOnBackPress = if (isForcedMode) (hasClickedCurrentUpdate && !isDownloading) else !isDownloading,
+                    dismissOnClickOutside = !isForcedMode && !isDownloading,
                 ),
                 icon = {
                     Icon(
@@ -1988,13 +2028,20 @@ fun AngoMercadoApp(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = tr("Nova Atualização Obrigatória"),
+                            text = if (isForcedMode) tr("Nova Atualização Obrigatória") else tr("Nova Versão Disponível"),
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             modifier = Modifier.weight(1f),
                         )
-                        if (hasClickedCurrentUpdate) {
+                        if ((!isForcedMode || hasClickedCurrentUpdate) && !isDownloading) {
                             IconButton(
-                                onClick = { viewModel.dismissForceUpdatePopup(effectiveUpdateCycleKey) },
+                                onClick = {
+                                    if (isForcedMode) {
+                                        viewModel.dismissForceUpdatePopup(effectiveUpdateCycleKey)
+                                    } else {
+                                        viewModel.resetInAppUpdateState()
+                                        showOptionalInAppUpdateDialog = false
+                                    }
+                                },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("forced_update_close_button"),
@@ -2011,16 +2058,20 @@ fun AngoMercadoApp(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = tr("Existe uma atualização essencial da Konexão disponível. Atualize agora para continuar a utilizar o aplicativo."),
+                            text = if (isForcedMode) {
+                                tr("Existe uma atualização essencial da Konexão disponível. Atualize agora para continuar a utilizar o aplicativo.")
+                            } else {
+                                tr("Baixe a nova versão diretamente aqui com segurança.")
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         val installedLabel = com.example.util.FormatUtils.formatDisplayVersion(BuildConfig.VERSION_CODE)
-                        val versionInfoText = if (requiredMinVersionCode > BuildConfig.VERSION_CODE) {
+                        val versionInfoText = if (targetVersionCode > BuildConfig.VERSION_CODE) {
                             trFormat(
                                 "Versão instalada: %s • Nova: %s",
                                 installedLabel,
-                                com.example.util.FormatUtils.formatDisplayVersion(requiredMinVersionCode),
+                                com.example.util.FormatUtils.formatDisplayVersion(targetVersionCode),
                             )
                         } else {
                             trFormat("Versão instalada: %s", installedLabel)
@@ -2031,6 +2082,48 @@ fun AngoMercadoApp(
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.testTag("forced_update_installed_version"),
                         )
+                        when (currentDownloadState) {
+                            is com.example.util.InAppUpdateState.Downloading -> {
+                                val pct = currentDownloadState.progressPercent
+                                if (pct != null && pct in 0..100) {
+                                    LinearProgressIndicator(
+                                        progress = { pct / 100f },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = Color(0xFF16A34A),
+                                    )
+                                    Text(
+                                        text = trFormat("Baixando: %d%%", pct),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color(0xFF16A34A),
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = Color(0xFF16A34A),
+                                    )
+                                    Text(
+                                        text = tr("Baixando atualização..."),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            is com.example.util.InAppUpdateState.ReadyToInstall -> {
+                                Text(
+                                    text = tr("Atualização pronta para instalar!"),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color(0xFF16A34A),
+                                )
+                            }
+                            is com.example.util.InAppUpdateState.Error -> {
+                                Text(
+                                    text = currentDownloadState.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                            com.example.util.InAppUpdateState.Idle -> Unit
+                        }
                     }
                 },
                 confirmButton = {
@@ -2038,33 +2131,82 @@ fun AngoMercadoApp(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Button(
-                            onClick = {
-                                viewModel.recordForceUpdateLinkClicked(effectiveUpdateCycleKey)
-                                runCatching {
-                                    appContext.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse(targetUpdateUrl)),
-                                    )
-                                }.onFailure {
-                                    Toast.makeText(
-                                        appContext,
-                                        AppI18n.get("Não foi possível abrir o link de atualização."),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
+                        when (currentDownloadState) {
+                            is com.example.util.InAppUpdateState.Downloading -> {
+                                Button(
+                                    onClick = {},
+                                    enabled = false,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("forced_update_dialog_button"),
+                                ) {
+                                    Text(tr("Baixando atualização..."))
                                 }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF16A34A),
-                                contentColor = Color.White,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .testTag("forced_update_dialog_button"),
-                        ) {
-                            Text(tr("Atualizar Agora"))
+                            }
+                            is com.example.util.InAppUpdateState.ReadyToInstall -> {
+                                Button(
+                                    onClick = { viewModel.installDownloadedApk() },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFF16A34A),
+                                        contentColor = Color.White,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("forced_update_install_button"),
+                                ) {
+                                    Text(tr("Instalar Atualização"))
+                                }
+                            }
+                            else -> {
+                                Button(
+                                    onClick = {
+                                        if (isForcedMode) {
+                                            viewModel.recordForceUpdateLinkClicked(effectiveUpdateCycleKey)
+                                        }
+                                        val latest = latestAppVersion
+                                        if (canDownloadInApp && latest != null) {
+                                            viewModel.startInAppUpdate(
+                                                apkUrl = latest.apkUrl,
+                                                expectedSha256 = latest.apkSha256,
+                                                fallbackUrl = targetUpdateUrl,
+                                                targetVersionCode = targetVersionCode,
+                                            )
+                                        } else {
+                                            com.example.util.InAppApkUpdater.openFallbackBrowser(appContext, targetUpdateUrl)
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFF16A34A),
+                                        contentColor = Color.White,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("forced_update_dialog_button"),
+                                ) {
+                                    Text(if (canDownloadInApp) tr("Baixar e Atualizar") else tr("Atualizar Agora"))
+                                }
+                            }
                         }
-                        if (hasClickedCurrentUpdate) {
+                        if (canDownloadInApp && currentDownloadState !is com.example.util.InAppUpdateState.Downloading) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (isForcedMode) {
+                                        viewModel.recordForceUpdateLinkClicked(effectiveUpdateCycleKey)
+                                    }
+                                    com.example.util.InAppApkUpdater.openFallbackBrowser(appContext, targetUpdateUrl)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("forced_update_browser_fallback_button"),
+                            ) {
+                                Text(tr("Abrir no navegador"))
+                            }
+                        }
+                        if (isForcedMode && hasClickedCurrentUpdate && !isDownloading) {
                             OutlinedButton(
                                 onClick = { viewModel.dismissForceUpdatePopup(effectiveUpdateCycleKey) },
                                 modifier = Modifier

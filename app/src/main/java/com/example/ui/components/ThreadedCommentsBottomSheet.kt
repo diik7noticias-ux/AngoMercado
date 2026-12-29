@@ -161,10 +161,10 @@ fun ThreadedCommentsBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.50f)
+                .fillMaxHeight(0.75f)
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
-                .imePadding(),
+                .imePadding()
+                .padding(horizontal = 16.dp),
         ) {
             // Header
             Row(

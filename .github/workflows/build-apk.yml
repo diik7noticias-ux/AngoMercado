@@ -59,6 +59,7 @@ jobs:
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: 1.0.${{ github.run_number }}
           DOWNLOAD_URL: https://bit.ly/KonexaoOficial
+          GITHUB_REPO: ${{ github.repository }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
             echo "::warning::Secrets SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY não configurados no GitHub. A versão $VERSION_CODE não foi registada em app_versions."
@@ -66,12 +67,17 @@ jobs:
           fi
           CLEAN_URL="${SUPABASE_URL%/}"
           NOW_MS="$(date +%s%3N)"
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          APK_URL="https://github.com/${GITHUB_REPO}/releases/download/v${VERSION_NAME}/app-release.apk"
+          APK_SHA256="$(sha256sum "$APK_PATH" | awk '{print $1}')"
           PAYLOAD=$(jq -n \
             --argjson version_code "$VERSION_CODE" \
             --arg version_name "$VERSION_NAME" \
             --arg download_url "$DOWNLOAD_URL" \
+            --arg apk_url "$APK_URL" \
+            --arg apk_sha256 "$APK_SHA256" \
             --argjson created_at "$NOW_MS" \
-            '{version_code: $version_code, version_name: $version_name, download_url: $download_url, created_at: $created_at}')
+            '{version_code: $version_code, version_name: $version_name, download_url: $download_url, apk_url: $apk_url, apk_sha256: $apk_sha256, created_at: $created_at}')
           HTTP_CODE=$(curl -sS -o /tmp/supabase_resp.txt -w "%{http_code}" \
             -X POST "$CLEAN_URL/rest/v1/app_versions?on_conflict=version_code" \
             -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
@@ -82,6 +88,6 @@ jobs:
           if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
             echo "::warning::Falha ao registar versão $VERSION_CODE no Supabase (HTTP $HTTP_CODE): $(cat /tmp/supabase_resp.txt)"
           else
-            echo "Versão $VERSION_CODE ($VERSION_NAME) registada em public.app_versions!"
+            echo "Versão $VERSION_CODE ($VERSION_NAME) registada em public.app_versions com APK e SHA-256!"
           fi
 

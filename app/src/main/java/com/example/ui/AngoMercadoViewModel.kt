@@ -33,6 +33,8 @@ import com.example.data.AppThemePalette
 import com.example.data.ThemeModePreference
 import com.example.i18n.AppI18n
 import com.example.i18n.AppLanguage
+import com.example.util.InAppApkUpdater
+import com.example.util.InAppUpdateState
 import com.example.util.InputSanitizer
 import com.example.util.LocalNotificationHelper
 import com.example.util.NetworkUtils
@@ -219,6 +221,9 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _isUpdatingForceUpdate = MutableStateFlow(false)
     val isUpdatingForceUpdate: StateFlow<Boolean> = _isUpdatingForceUpdate.asStateFlow()
+
+    private val _inAppUpdateState = MutableStateFlow<InAppUpdateState>(InAppUpdateState.Idle)
+    val inAppUpdateState: StateFlow<InAppUpdateState> = _inAppUpdateState.asStateFlow()
 
     private val _forceUpdateClickedForUpdatedAt = MutableStateFlow(
         container.securePrefs.getLong(com.example.data.SecurePrefsManager.KEY_FORCE_UPDATE_CLICKED_AT, 0L),
@@ -482,6 +487,69 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             }
             _isUpdatingForceUpdate.value = false
             onResult(res)
+        }
+    }
+
+    fun setInAppUpdateEnabled(
+        enabled: Boolean,
+        onResult: (Result<AppSettingsInfo>) -> Unit = {},
+    ) {
+        if (!_isAdminAuthenticated.value) {
+            onResult(Result.failure(IllegalStateException(AppI18n.get("Sessão de administrador necessária."))))
+            return
+        }
+        viewModelScope.launch {
+            _isUpdatingForceUpdate.value = true
+            val res = repository.setInAppUpdateEnabled(
+                enabled = enabled,
+                currentSettings = _appSettingsState.value,
+            )
+            res.onSuccess { updated ->
+                _appSettingsState.value = updated
+            }
+            _isUpdatingForceUpdate.value = false
+            onResult(res)
+        }
+    }
+
+    fun startInAppUpdate(
+        apkUrl: String,
+        expectedSha256: String,
+        fallbackUrl: String,
+        targetVersionCode: Int,
+    ) {
+        if (_inAppUpdateState.value is InAppUpdateState.Downloading) return
+        _inAppUpdateState.value = InAppUpdateState.Downloading(
+            progressPercent = 0,
+            downloadedBytes = 0L,
+            totalBytes = -1L,
+        )
+        viewModelScope.launch {
+            val result = InAppApkUpdater.downloadAndVerifyApk(
+                context = getApplication(),
+                apkUrl = apkUrl,
+                expectedSha256 = expectedSha256,
+                targetVersionCode = targetVersionCode,
+                fallbackUrl = fallbackUrl,
+                onProgress = { progress ->
+                    _inAppUpdateState.value = progress
+                },
+            )
+            _inAppUpdateState.value = result
+            if (result is InAppUpdateState.ReadyToInstall) {
+                InAppApkUpdater.launchApkInstaller(getApplication(), result.apkFile)
+            }
+        }
+    }
+
+    fun installDownloadedApk() {
+        val current = _inAppUpdateState.value as? InAppUpdateState.ReadyToInstall ?: return
+        InAppApkUpdater.launchApkInstaller(getApplication(), current.apkFile)
+    }
+
+    fun resetInAppUpdateState() {
+        if (_inAppUpdateState.value !is InAppUpdateState.Downloading) {
+            _inAppUpdateState.value = InAppUpdateState.Idle
         }
     }
 

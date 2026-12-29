@@ -62,6 +62,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -219,6 +220,7 @@ fun AdminScreen(
     latestAppVersion: AppVersionInfo? = null,
     isUpdatingForceUpdate: Boolean = false,
     onSetForceUpdate: (Boolean, String, Int, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, _, _, cb -> cb(Result.success(AppSettingsInfo())) },
+    onSetInAppUpdateEnabled: (Boolean, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, cb -> cb(Result.success(AppSettingsInfo())) },
     modifier: Modifier = Modifier,
 ) {
     val currentLanguage = LocalAppLanguage.current
@@ -352,6 +354,7 @@ fun AdminScreen(
                     latestAppVersion = latestAppVersion,
                     isUpdatingForceUpdate = isUpdatingForceUpdate,
                     onSetForceUpdate = onSetForceUpdate,
+                    onSetInAppUpdateEnabled = onSetInAppUpdateEnabled,
                     modifier = Modifier
                         .widthIn(max = 760.dp)
                         .fillMaxSize(),
@@ -564,6 +567,7 @@ private fun AdminDashboardPane(
     latestAppVersion: AppVersionInfo? = null,
     isUpdatingForceUpdate: Boolean = false,
     onSetForceUpdate: (Boolean, String, Int, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, _, _, cb -> cb(Result.success(AppSettingsInfo())) },
+    onSetInAppUpdateEnabled: (Boolean, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, cb -> cb(Result.success(AppSettingsInfo())) },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -1009,6 +1013,67 @@ private fun AdminDashboardPane(
                                 ) {
                                     Text(tr("Desativar Atualização Obrigatória"))
                                 }
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 4.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = tr("Download interno (GitHub Releases)"),
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = if (appSettings.inAppUpdateEnabled) {
+                                            tr("Ativo: utilizadores atualizam dentro do app via GitHub. O link bit.ly fica para primeira instalação e fallback.")
+                                        } else {
+                                            tr("Desativado (modo Play Store): o botão Atualizar abre apenas o link externo.")
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = appSettings.inAppUpdateEnabled,
+                                    enabled = !isUpdatingForceUpdate && isCloudConfigured,
+                                    onCheckedChange = { enabled ->
+                                        onSetInAppUpdateEnabled(enabled) { res ->
+                                            res.onSuccess {
+                                                onRecordAuditLog(
+                                                    AdminAuditAction.TOGGLE_FORCE_UPDATE,
+                                                    "app_settings",
+                                                    "in_app_update_enabled = $enabled",
+                                                )
+                                                Toast.makeText(
+                                                    context,
+                                                    if (enabled) {
+                                                        AppI18n.get("Download interno ativado!")
+                                                    } else {
+                                                        AppI18n.get("Download interno desativado (modo externo / Play Store).")
+                                                    },
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }.onFailure { err ->
+                                                Toast.makeText(
+                                                    context,
+                                                    err.message?.let { AppI18n.translateDynamic(it) }
+                                                        ?: AppI18n.get("Erro ao atualizar opção."),
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("admin_in_app_update_switch"),
+                                )
                             }
                         }
                     }

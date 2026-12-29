@@ -628,6 +628,7 @@ fun HomeScreen(
     latestAppVersion: AppVersionInfo? = null,
     appSettings: AppSettingsInfo = AppSettingsInfo(),
     forceUpdateDismissed: Boolean = false,
+    onUpdateClick: (() -> Unit)? = null,
     onEnsureTopBarVisible: () -> Unit = {},
     onBottomBarVisibilityFractionChanged: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -1103,6 +1104,7 @@ fun HomeScreen(
             latestAppVersion = latestAppVersion,
             appSettings = appSettings,
             forceUpdateDismissed = forceUpdateDismissed,
+            onUpdateClick = onUpdateClick,
             onPublishClick = onGoToPublish,
             hiddenOffsetPx = bottomBarHiddenPx,
             onHeightMeasured = { measuredPx ->
@@ -1478,6 +1480,7 @@ private fun KonexaoStatusBar(
     latestAppVersion: AppVersionInfo?,
     appSettings: AppSettingsInfo = AppSettingsInfo(),
     forceUpdateDismissed: Boolean = false,
+    onUpdateClick: (() -> Unit)? = null,
     onPublishClick: () -> Unit,
     hiddenOffsetPx: Float = 0f,
     onHeightMeasured: (Int) -> Unit = {},
@@ -1542,22 +1545,26 @@ private fun KonexaoStatusBar(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable {
-                                    val candidateUrl = if (isForceUpdate) {
-                                        appSettings.downloadUrl
+                                    if (onUpdateClick != null) {
+                                        onUpdateClick()
                                     } else {
-                                        latestAppVersion?.downloadUrl
-                                    }
-                                    val targetUrl = candidateUrl
-                                        ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-                                        ?: "https://bit.ly/KonexaoOficial"
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
-                                    }.onFailure {
-                                        Toast.makeText(
-                                            context,
-                                            AppI18n.get("Não foi possível abrir o link de atualização."),
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
+                                        val candidateUrl = if (isForceUpdate) {
+                                            appSettings.downloadUrl
+                                        } else {
+                                            latestAppVersion?.downloadUrl
+                                        }
+                                        val targetUrl = candidateUrl
+                                            ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                                            ?: "https://bit.ly/KonexaoOficial"
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                                        }.onFailure {
+                                            Toast.makeText(
+                                                context,
+                                                AppI18n.get("Não foi possível abrir o link de atualização."),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
                                     }
                                 }
                                 .testTag("status_bar_update_button"),

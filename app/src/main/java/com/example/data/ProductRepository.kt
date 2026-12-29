@@ -3893,6 +3893,20 @@ class ProductRepository(
         )
     }
 
+    suspend fun setInAppUpdateEnabled(
+        enabled: Boolean,
+        currentSettings: AppSettingsInfo,
+    ): Result<AppSettingsInfo> {
+        val cloud = cloudClient?.takeIf { it.isConfigured }
+            ?: return Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado neste dispositivo.")))
+        return cloud.setInAppUpdateEnabled(
+            adminEmail = activeAdminEmail,
+            adminPasswordHash = activeAdminPasswordHash,
+            enabled = enabled,
+            currentSettings = currentSettings,
+        )
+    }
+
     suspend fun fetchAdminMacroStats(period: AdminStatsPeriod): Result<AdminMacroStats> {
         val cloud = cloudClient?.takeIf { it.isConfigured }
         if (cloud != null) {
