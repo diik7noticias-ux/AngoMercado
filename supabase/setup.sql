@@ -2925,13 +2925,7 @@ declare
     v_by_province jsonb := '[]'::jsonb;
     v_by_municipality jsonb := '[]'::jsonb;
 begin
-    if not exists (
-        select 1
-        from public.admin_members m
-        where lower(trim(m.email)) = lower(trim(coalesce(p_admin_email, '')))
-          and m.is_active = true
-          and m.password_hash = coalesce(p_admin_password_hash, '')
-    ) then
+    if not public.verify_admin_permission(p_admin_email, p_admin_password_hash, 'ANY') then
         return jsonb_build_object('ok', false, 'error', 'Sessão administrativa inválida.');
     end if;
 
@@ -3048,13 +3042,7 @@ declare
     v_url text := coalesce(nullif(trim(p_download_url), ''), 'https://bit.ly/KonexaoOficial');
     v_force boolean := coalesce(p_force_update, true);
 begin
-    if not exists (
-        select 1
-        from public.admin_members m
-        where lower(trim(m.email)) = lower(trim(coalesce(p_admin_email, '')))
-          and m.is_active = true
-          and m.password_hash = coalesce(p_admin_password_hash, '')
-    ) then
+    if not public.verify_admin_permission(p_admin_email, p_admin_password_hash, 'ADMINS') then
         return jsonb_build_object('ok', false, 'error', 'Sessão administrativa inválida.');
     end if;
 
@@ -3144,19 +3132,13 @@ set search_path = public
 as $$
 declare
     v_now bigint := (extract(epoch from now()) * 1000)::bigint;
-    v_threshold bigint := v_now - (30L * 24L * 60L * 60L * 1000L)::bigint;
+    v_threshold bigint := v_now - (30::bigint * 24 * 60 * 60 * 1000);
     v_total integer := 0;
     v_active_30d integer := 0;
     v_inactive_30d integer := 0;
     v_by_province jsonb := '[]'::jsonb;
 begin
-    if not exists (
-        select 1
-        from public.admin_members m
-        where lower(trim(m.email)) = lower(trim(coalesce(p_admin_email, '')))
-          and m.is_active = true
-          and m.password_hash = coalesce(p_admin_password_hash, '')
-    ) then
+    if not public.verify_admin_permission(p_admin_email, p_admin_password_hash, 'ANY') then
         return jsonb_build_object('ok', false, 'error', 'Sessão administrativa inválida.');
     end if;
 

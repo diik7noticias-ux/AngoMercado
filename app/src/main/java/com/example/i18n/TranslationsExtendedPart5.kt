@@ -368,5 +368,13 @@ internal val translationsExtendedPart5: Map<String, Pair<String, String>> = mapO
     "Erro ao enviar comunicado." to ("Error sending broadcast." to "Erreur lors de l'envoi de l'annonce."),
     "Enviar" to ("Send" to "Envoyer"),
     "Províncias" to ("Provinces" to "Provinces"),
+    "Já atualizei" to ("I've already updated" to "J'ai déjà mis à jour"),
+    "Versão instalada: %s" to ("Installed version: %s" to "Version installée : %s"),
+    "Ativos" to ("Active" to "Actifs"),
+    "Inativos" to ("Inactive" to "Inactifs"),
+    "Fechar" to ("Close" to "Fermer"),
+    "Atualizada" to ("Up to date" to "À jour"),
+    "Atualizar app" to ("Update app" to "Mettre à jour"),
+    "Versão" to ("Version" to "Version"),
 )
 

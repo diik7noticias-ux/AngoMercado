@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -29,8 +30,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -39,6 +42,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -74,6 +78,7 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.AngolaGeography
 import com.example.data.ConnectionStatus
@@ -251,6 +256,9 @@ fun AngoMercadoApp(
     val pendingVerificationsError by viewModel.pendingVerificationsError.collectAsStateWithLifecycle()
     val appSettings by viewModel.appSettingsState.collectAsStateWithLifecycle()
     val isUpdatingForceUpdate by viewModel.isUpdatingForceUpdate.collectAsStateWithLifecycle()
+    val forceUpdateClickedForUpdatedAt by viewModel.forceUpdateClickedForUpdatedAt.collectAsStateWithLifecycle()
+    val forceUpdateDismissedForUpdatedAt by viewModel.forceUpdateDismissedForUpdatedAt.collectAsStateWithLifecycle()
+    val forceUpdateDismissedVersionCode by viewModel.forceUpdateDismissedVersionCode.collectAsStateWithLifecycle()
     val comunidadePosts by comunidadeViewModel.comunidadePostsState.collectAsStateWithLifecycle()
     val mundoPosts by comunidadeViewModel.mundoPostsState.collectAsStateWithLifecycle()
     val conversations by comunidadeViewModel.conversationsState.collectAsStateWithLifecycle()
@@ -1936,14 +1944,22 @@ fun AngoMercadoApp(
             }
         }
 
-        if (!isAppInitializing && appSettings.forceUpdate) {
+        val effectiveUpdateCycleKey = if (appSettings.updatedAt > 0L) appSettings.updatedAt else -1L
+        val hasClickedCurrentUpdate = forceUpdateClickedForUpdatedAt == effectiveUpdateCycleKey
+        val hasDismissedCurrentUpdate = forceUpdateDismissedForUpdatedAt == effectiveUpdateCycleKey &&
+            forceUpdateDismissedVersionCode == BuildConfig.VERSION_CODE
+        if (!isAppInitializing && appSettings.forceUpdate && !hasDismissedCurrentUpdate) {
             val targetUpdateUrl = appSettings.downloadUrl
                 .takeIf { it.startsWith("http://") || it.startsWith("https://") }
                 ?: "https://bit.ly/KonexaoOficial"
             AlertDialog(
-                onDismissRequest = { /* Diálogo obrigatório não cancelável */ },
+                onDismissRequest = {
+                    if (hasClickedCurrentUpdate) {
+                        viewModel.dismissForceUpdatePopup(effectiveUpdateCycleKey)
+                    }
+                },
                 properties = DialogProperties(
-                    dismissOnBackPress = false,
+                    dismissOnBackPress = hasClickedCurrentUpdate,
                     dismissOnClickOutside = false,
                 ),
                 icon = {
@@ -1954,42 +1970,92 @@ fun AngoMercadoApp(
                     )
                 },
                 title = {
-                    Text(
-                        text = tr("Nova Atualização Obrigatória"),
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = tr("Nova Atualização Obrigatória"),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (hasClickedCurrentUpdate) {
+                            IconButton(
+                                onClick = { viewModel.dismissForceUpdatePopup(effectiveUpdateCycleKey) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("forced_update_close_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = tr("Fechar"),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 },
                 text = {
-                    Text(
-                        text = tr("Existe uma atualização essencial da Konexão disponível. Atualize agora para continuar a utilizar o aplicativo."),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = tr("Existe uma atualização essencial da Konexão disponível. Atualize agora para continuar a utilizar o aplicativo."),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = trFormat(
+                                "Versão instalada: %s",
+                                com.example.util.FormatUtils.formatDisplayVersion(BuildConfig.VERSION_CODE),
+                            ),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("forced_update_installed_version"),
+                        )
+                    }
                 },
                 confirmButton = {
-                    Button(
-                        onClick = {
-                            runCatching {
-                                appContext.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse(targetUpdateUrl)),
-                                )
-                            }.onFailure {
-                                Toast.makeText(
-                                    appContext,
-                                    AppI18n.get("Não foi possível abrir o link de atualização."),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF16A34A),
-                            contentColor = Color.White,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("forced_update_dialog_button"),
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(tr("Atualizar Agora"))
+                        Button(
+                            onClick = {
+                                viewModel.recordForceUpdateLinkClicked(effectiveUpdateCycleKey)
+                                runCatching {
+                                    appContext.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(targetUpdateUrl)),
+                                    )
+                                }.onFailure {
+                                    Toast.makeText(
+                                        appContext,
+                                        AppI18n.get("Não foi possível abrir o link de atualização."),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF16A34A),
+                                contentColor = Color.White,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("forced_update_dialog_button"),
+                        ) {
+                            Text(tr("Atualizar Agora"))
+                        }
+                        if (hasClickedCurrentUpdate) {
+                            OutlinedButton(
+                                onClick = { viewModel.dismissForceUpdatePopup(effectiveUpdateCycleKey) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("forced_update_already_updated_button"),
+                            ) {
+                                Text(tr("Já atualizei"))
+                            }
+                        }
                     }
                 },
                 modifier = Modifier.testTag("forced_update_dialog"),

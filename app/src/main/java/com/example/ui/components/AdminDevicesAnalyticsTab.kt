@@ -152,7 +152,7 @@ fun AdminDevicesAnalyticsTab(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = trDynamic(errorMessage),
+                    text = errorMessage,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(12.dp),
@@ -170,7 +170,7 @@ fun AdminDevicesAnalyticsTab(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             DeviceKpiCard(
-                title = tr("Total de Instalações"),
+                title = tr("Total"),
                 value = formatDeviceCount(totalInstalls, currentLanguage),
                 subtitle = tr("Registo geral"),
                 icon = Icons.Outlined.PhoneAndroid,
@@ -180,7 +180,7 @@ fun AdminDevicesAnalyticsTab(
                     .testTag("admin_devices_card_total"),
             )
             DeviceKpiCard(
-                title = tr("Dispositivos Ativos"),
+                title = tr("Ativos"),
                 value = formatDeviceCount(active30d, currentLanguage),
                 subtitle = tr("Últimos 30 dias"),
                 icon = Icons.Outlined.CheckCircle,
@@ -190,7 +190,7 @@ fun AdminDevicesAnalyticsTab(
                     .testTag("admin_devices_card_active"),
             )
             DeviceKpiCard(
-                title = tr("Dispositivos Inativos"),
+                title = tr("Inativos"),
                 value = formatDeviceCount(inactive30d, currentLanguage),
                 subtitle = tr("> 30 dias"),
                 icon = Icons.Outlined.WarningAmber,

@@ -226,6 +226,9 @@ class SecurePrefsManager(context: Context) {
         const val KEY_ADMIN_JWT = "admin_supabase_jwt"
         const val KEY_WALLET_BALANCE_DT = "wallet_balance_dt"
         const val KEY_BIOMETRIC_TX_REQUIRED = "biometric_tx_required"
+        const val KEY_FORCE_UPDATE_CLICKED_AT = "force_update_clicked_at"
+        const val KEY_FORCE_UPDATE_DISMISSED_AT = "force_update_dismissed_at"
+        const val KEY_FORCE_UPDATE_DISMISSED_VERSION = "force_update_dismissed_version"
 
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_APP_COLOR_THEME = "app_color_theme"

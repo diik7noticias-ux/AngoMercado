@@ -220,6 +220,21 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
     private val _isUpdatingForceUpdate = MutableStateFlow(false)
     val isUpdatingForceUpdate: StateFlow<Boolean> = _isUpdatingForceUpdate.asStateFlow()
 
+    private val _forceUpdateClickedForUpdatedAt = MutableStateFlow(
+        container.securePrefs.getLong(com.example.data.SecurePrefsManager.KEY_FORCE_UPDATE_CLICKED_AT, 0L),
+    )
+    val forceUpdateClickedForUpdatedAt: StateFlow<Long> = _forceUpdateClickedForUpdatedAt.asStateFlow()
+
+    private val _forceUpdateDismissedForUpdatedAt = MutableStateFlow(
+        container.securePrefs.getLong(com.example.data.SecurePrefsManager.KEY_FORCE_UPDATE_DISMISSED_AT, 0L),
+    )
+    val forceUpdateDismissedForUpdatedAt: StateFlow<Long> = _forceUpdateDismissedForUpdatedAt.asStateFlow()
+
+    private val _forceUpdateDismissedVersionCode = MutableStateFlow(
+        container.securePrefs.getInt(com.example.data.SecurePrefsManager.KEY_FORCE_UPDATE_DISMISSED_VERSION, 0),
+    )
+    val forceUpdateDismissedVersionCode: StateFlow<Int> = _forceUpdateDismissedVersionCode.asStateFlow()
+
     private val _superAdminDeviceStats = MutableStateFlow<SuperAdminDeviceStats?>(null)
     val superAdminDeviceStats: StateFlow<SuperAdminDeviceStats?> = _superAdminDeviceStats.asStateFlow()
 
@@ -466,6 +481,21 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             _isUpdatingForceUpdate.value = false
             onResult(res)
         }
+    }
+
+    fun recordForceUpdateLinkClicked(updatedAt: Long) {
+        val cycleKey = if (updatedAt > 0L) updatedAt else -1L
+        _forceUpdateClickedForUpdatedAt.value = cycleKey
+        container.securePrefs.putLong(com.example.data.SecurePrefsManager.KEY_FORCE_UPDATE_CLICKED_AT, cycleKey)
+    }
+
+    fun dismissForceUpdatePopup(updatedAt: Long) {
+        val cycleKey = if (updatedAt > 0L) updatedAt else -1L
+        val currentVersion = com.example.BuildConfig.VERSION_CODE
+        _forceUpdateDismissedForUpdatedAt.value = cycleKey
+        _forceUpdateDismissedVersionCode.value = currentVersion
+        container.securePrefs.putLong(com.example.data.SecurePrefsManager.KEY_FORCE_UPDATE_DISMISSED_AT, cycleKey)
+        container.securePrefs.putInt(com.example.data.SecurePrefsManager.KEY_FORCE_UPDATE_DISMISSED_VERSION, currentVersion)
     }
 
     fun handleDeepLinkIntent(
@@ -893,7 +923,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     _superAdminDeviceStats.value = stats
                 }
                 .onFailure { err ->
-                    _deviceStatsError.value = err.message?.let { AppI18n.translateDynamic(it) }
+                    _deviceStatsError.value = err.message?.takeIf { it.isNotBlank() }
                         ?: AppI18n.get("Não foi possível carregar os dispositivos.")
                 }
             _isLoadingDeviceStats.value = false
@@ -928,7 +958,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                     _deviceAnalyticsStats.value = summary
                 }
                 .onFailure { err ->
-                    _deviceAnalyticsError.value = err.message?.let { AppI18n.translateDynamic(it) }
+                    _deviceAnalyticsError.value = err.message?.takeIf { it.isNotBlank() }
                         ?: AppI18n.get("Não foi possível carregar o Device Analytics.")
                 }
             _isLoadingDeviceAnalytics.value = false
@@ -952,7 +982,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
             _cloudCheckStatus.value = AppI18n.get("A verificar ligação ao Supabase...")
             val res = repository.testSupabaseConnection()
             _cloudCheckStatus.value = res.getOrElse { err ->
-                "❌ ${err.message?.let { AppI18n.translateDynamic(it) } ?: AppI18n.get("Erro ao testar ligação ao Supabase.")}"
+                "❌ ${err.message?.takeIf { it.isNotBlank() } ?: AppI18n.get("Erro ao testar ligação ao Supabase.")}"
             }
         }
     }

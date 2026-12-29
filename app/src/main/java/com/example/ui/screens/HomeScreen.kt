@@ -85,9 +85,12 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -118,6 +121,7 @@ import com.example.ui.components.ThreadedCommentsBottomSheet
 import com.example.ui.components.UnifiedSocialCard
 import com.example.ui.components.inferAuthorAccountTier
 import com.example.ui.components.isAuthorPresentOnline
+import com.example.util.FormatUtils
 import com.example.util.PublishAttachmentCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1549,10 +1553,10 @@ private fun KonexaoStatusBar(
                                 }
                                 .testTag("status_bar_update_button"),
                         ) {
-                            val updateLabel = when {
-                                isForceUpdate -> tr("🚀 Atualizar Nova Versão")
-                                latestAppVersion != null -> "${tr("🚀 Nova Versão")} (#${latestAppVersion.versionCode})"
-                                else -> tr("🚀 Nova Versão")
+                            val updateLabel = if (isForceUpdate) {
+                                "🚀 ${tr("Atualizar app")}"
+                            } else {
+                                tr("🚀 Nova Versão")
                             }
                             Text(
                                 text = updateLabel,
@@ -1564,27 +1568,45 @@ private fun KonexaoStatusBar(
                             )
                         }
                     } else {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(0.dp),
+                        val cleanVersion = FormatUtils.formatDisplayVersion(BuildConfig.VERSION_CODE)
+                        val versionLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier.testTag("status_bar_up_to_date"),
                         ) {
-                            Text(
-                                text = tr("Versão atualizada"),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    lineHeight = 13.sp,
-                                ),
-                                color = okGreen,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(okGreen),
                             )
                             Text(
-                                text = "v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})",
+                                text = buildAnnotatedString {
+                                    withStyle(
+                                        SpanStyle(
+                                            color = versionLabelColor,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                    ) {
+                                        append(tr("Versão"))
+                                    }
+                                    append(" ")
+                                    withStyle(
+                                        SpanStyle(
+                                            color = okGreen,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                    ) {
+                                        append(cleanVersion)
+                                    }
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    lineHeight = 12.sp,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 14.sp,
+                                    letterSpacing = 0.2.sp,
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("status_bar_version_label"),

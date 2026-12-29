@@ -120,4 +120,19 @@ object FormatUtils {
             else -> SimpleDateFormat("dd/MM/yyyy", AppLanguage.localeFor(lang)).format(Date(timestamp))
         }
     }
+
+    /**
+     * Formata o versionCode para exibição compacta no front-end,
+     * mudando a versão principal a cada 100 builds (ex.: 53 -> "1.53", 100 -> "2.0", 105 -> "2.05").
+     */
+    fun formatDisplayVersion(versionCode: Int): String {
+        if (versionCode <= 0) return "1.0"
+        val major = 1 + (versionCode / 100)
+        val minor = versionCode % 100
+        return if (minor == 0) {
+            "$major.0"
+        } else {
+            String.format(Locale.US, "%d.%02d", major, minor)
+        }
+    }
 }

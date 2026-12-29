@@ -828,7 +828,7 @@ private fun AdminDashboardPane(
                             }
                             if (!cloudCheckStatus.isNullOrBlank()) {
                                 Text(
-                                    text = trDynamic(cloudCheckStatus),
+                                    text = cloudCheckStatus,
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
@@ -2176,7 +2176,7 @@ private fun SuperAdminInstalledDevicesCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = trDynamic(errorMessage),
+                        text = errorMessage,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.padding(10.dp),
