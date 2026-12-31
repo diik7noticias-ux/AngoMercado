@@ -513,6 +513,21 @@ internal val translationsExtendedPart5: Map<String, Pair<String, String>> = mapO
             "Impossible d'ouvrir l'installateur. Utilisez le lien dans le navigateur."
         ),
     "Baixar e Atualizar" to ("Download & Update" to "Télécharger et mettre à jour"),
+    "%s (build %d)" to ("%s (build %d)" to "%s (build %d)"),
+    "Não registada" to ("Not registered" to "Non enregistrée"),
+    "Última no servidor: %s • Este aparelho: %s (build %d)" to (
+        "Latest on server: %s • This device: %s (build %d)" to
+            "Dernière sur le serveur : %s • Cet appareil : %s (build %d)"
+        ),
+    "APK direto (GitHub): OK" to ("Direct APK (GitHub): OK" to "APK direct (GitHub) : OK"),
+    "APK direto (GitHub): Ausente (usa bit.ly)" to (
+        "Direct APK (GitHub): Missing (uses bit.ly)" to
+            "APK direct (GitHub) : Absent (utilise bit.ly)"
+        ),
+    "Nota: o aviso não aparece neste aparelho porque já está na build %d (exigida: %d)." to (
+        "Note: the prompt is hidden on this device because it is already on build %d (required: %d)." to
+            "Note : l'alerte ne s'affiche pas sur cet appareil car il est déjà sur le build %d (requis : %d)."
+        ),
 )
 
 

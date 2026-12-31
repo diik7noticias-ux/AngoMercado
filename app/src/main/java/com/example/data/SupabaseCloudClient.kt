@@ -5660,6 +5660,7 @@ class SupabaseCloudClient(
         forceUpdate: Boolean,
         downloadUrl: String = "https://bit.ly/KonexaoOficial",
         minVersionCode: Int = 0,
+        fallbackInAppUpdateEnabled: Boolean = true,
     ): Result<AppSettingsInfo> = withContext(Dispatchers.IO) {
         if (!isConfigured) {
             return@withContext Result.failure(IllegalStateException(AppI18n.get("Supabase não configurado neste dispositivo.")))
@@ -5720,9 +5721,9 @@ class SupabaseCloudClient(
                     ?: cleanUrl,
                 minVersionCode = root.optInt("min_version_code", cleanMinVersion).coerceAtLeast(0),
                 inAppUpdateEnabled = if (root.has("in_app_update_enabled") && !root.isNull("in_app_update_enabled")) {
-                    root.optBoolean("in_app_update_enabled", true)
+                    root.optBoolean("in_app_update_enabled", fallbackInAppUpdateEnabled)
                 } else {
-                    true
+                    fallbackInAppUpdateEnabled
                 },
                 updatedAt = root.optLong("updated_at", now),
             )

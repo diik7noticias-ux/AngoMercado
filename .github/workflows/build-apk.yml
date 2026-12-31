@@ -66,7 +66,6 @@ jobs:
             exit 0
           fi
           CLEAN_URL="${SUPABASE_URL%/}"
-          NOW_MS="$(date +%s%3N)"
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
           APK_URL="https://github.com/${GITHUB_REPO}/releases/download/v${VERSION_NAME}/app-release.apk"
           APK_SHA256="$(sha256sum "$APK_PATH" | awk '{print $1}')"
@@ -76,8 +75,7 @@ jobs:
             --arg download_url "$DOWNLOAD_URL" \
             --arg apk_url "$APK_URL" \
             --arg apk_sha256 "$APK_SHA256" \
-            --argjson created_at "$NOW_MS" \
-            '{version_code: $version_code, version_name: $version_name, download_url: $download_url, apk_url: $apk_url, apk_sha256: $apk_sha256, created_at: $created_at}')
+            '{version_code: $version_code, version_name: $version_name, download_url: $download_url, apk_url: $apk_url, apk_sha256: $apk_sha256}')
           HTTP_CODE=$(curl -sS -o /tmp/supabase_resp.txt -w "%{http_code}" \
             -X POST "$CLEAN_URL/rest/v1/app_versions?on_conflict=version_code" \
             -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
@@ -85,9 +83,24 @@ jobs:
             -H "Content-Type: application/json" \
             -H "Prefer: resolution=merge-duplicates,return=minimal" \
             -d "$PAYLOAD")
+          if [ "$HTTP_CODE" -eq 400 ]; then
+            echo "::warning::Upsert completo falhou (HTTP 400): $(cat /tmp/supabase_resp.txt). A repetir apenas com campos base..."
+            BASE_PAYLOAD=$(jq -n \
+              --argjson version_code "$VERSION_CODE" \
+              --arg version_name "$VERSION_NAME" \
+              --arg download_url "$DOWNLOAD_URL" \
+              '{version_code: $version_code, version_name: $version_name, download_url: $download_url}')
+            HTTP_CODE=$(curl -sS -o /tmp/supabase_resp.txt -w "%{http_code}" \
+              -X POST "$CLEAN_URL/rest/v1/app_versions?on_conflict=version_code" \
+              -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+              -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+              -H "Content-Type: application/json" \
+              -H "Prefer: resolution=merge-duplicates,return=minimal" \
+              -d "$BASE_PAYLOAD")
+          fi
           if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
             echo "::warning::Falha ao registar versão $VERSION_CODE no Supabase (HTTP $HTTP_CODE): $(cat /tmp/supabase_resp.txt)"
           else
-            echo "Versão $VERSION_CODE ($VERSION_NAME) registada em public.app_versions com APK e SHA-256!"
+            echo "Versão $VERSION_CODE ($VERSION_NAME) registada em public.app_versions!"
           fi
 

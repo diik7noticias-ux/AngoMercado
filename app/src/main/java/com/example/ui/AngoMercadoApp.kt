@@ -66,6 +66,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -262,6 +266,17 @@ fun AngoMercadoApp(
     val forceUpdateClickedForUpdatedAt by viewModel.forceUpdateClickedForUpdatedAt.collectAsStateWithLifecycle()
     val forceUpdateDismissedForUpdatedAt by viewModel.forceUpdateDismissedForUpdatedAt.collectAsStateWithLifecycle()
     val forceUpdateDismissedVersionCode by viewModel.forceUpdateDismissedVersionCode.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshAppVersionCheck()
+                viewModel.refreshAppSettings()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val comunidadePosts by comunidadeViewModel.comunidadePostsState.collectAsStateWithLifecycle()
     val mundoPosts by comunidadeViewModel.mundoPostsState.collectAsStateWithLifecycle()
     val conversations by comunidadeViewModel.conversationsState.collectAsStateWithLifecycle()
@@ -657,6 +672,7 @@ fun AngoMercadoApp(
                                     onRefresh = {
                                         resetAllSearchAndFilters()
                                         viewModel.refreshAppVersionCheck()
+                                        viewModel.refreshAppSettings()
                                         comunidadeViewModel.refreshFeeds()
                                         mercadoViewModel.refreshVitrine { count ->
                                             scope.launch {
@@ -1468,6 +1484,10 @@ fun AngoMercadoApp(
                                 isUpdatingForceUpdate = isUpdatingForceUpdate,
                                 onSetForceUpdate = viewModel::setForceUpdate,
                                 onSetInAppUpdateEnabled = viewModel::setInAppUpdateEnabled,
+                                onRefreshUpdateInfo = {
+                                    viewModel.refreshAppVersionCheck()
+                                    viewModel.refreshAppSettings()
+                                },
                             )
                         }
                         }

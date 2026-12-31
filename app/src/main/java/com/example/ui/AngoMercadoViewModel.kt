@@ -313,6 +313,8 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     refreshOnlineAuthorsNow()
+                    refreshAppVersionCheck()
+                    refreshAppSettings()
                 }
                 delay(90_000L)
             }
@@ -481,6 +483,7 @@ class AngoMercadoViewModel(application: Application) : AndroidViewModel(applicat
                 forceUpdate = forceUpdate,
                 downloadUrl = downloadUrl,
                 minVersionCode = minVersionCode,
+                fallbackInAppUpdateEnabled = _appSettingsState.value.inAppUpdateEnabled,
             )
             res.onSuccess { updated ->
                 _appSettingsState.value = updated

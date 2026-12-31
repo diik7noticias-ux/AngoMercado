@@ -91,6 +91,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.BuildConfig
 import com.example.data.AdminAuditAction
 import com.example.data.AdminAuditLogEntity
 import com.example.data.AdminConfigEntity
@@ -136,6 +137,7 @@ import com.example.ui.components.AdminTeamTab
 import com.example.ui.components.SeedAgentsAdminTab
 import com.example.ui.components.adminUnifiedPublicationsModerationItems
 import com.example.util.FormatUtils
+import com.example.util.InAppApkUpdater
 import com.example.util.PublishAttachmentCodec
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -221,6 +223,7 @@ fun AdminScreen(
     isUpdatingForceUpdate: Boolean = false,
     onSetForceUpdate: (Boolean, String, Int, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, _, _, cb -> cb(Result.success(AppSettingsInfo())) },
     onSetInAppUpdateEnabled: (Boolean, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, cb -> cb(Result.success(AppSettingsInfo())) },
+    onRefreshUpdateInfo: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val currentLanguage = LocalAppLanguage.current
@@ -355,6 +358,7 @@ fun AdminScreen(
                     isUpdatingForceUpdate = isUpdatingForceUpdate,
                     onSetForceUpdate = onSetForceUpdate,
                     onSetInAppUpdateEnabled = onSetInAppUpdateEnabled,
+                    onRefreshUpdateInfo = onRefreshUpdateInfo,
                     modifier = Modifier
                         .widthIn(max = 760.dp)
                         .fillMaxSize(),
@@ -568,6 +572,7 @@ private fun AdminDashboardPane(
     isUpdatingForceUpdate: Boolean = false,
     onSetForceUpdate: (Boolean, String, Int, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, _, _, cb -> cb(Result.success(AppSettingsInfo())) },
     onSetInAppUpdateEnabled: (Boolean, (Result<AppSettingsInfo>) -> Unit) -> Unit = { _, cb -> cb(Result.success(AppSettingsInfo())) },
+    onRefreshUpdateInfo: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -580,6 +585,9 @@ private fun AdminDashboardPane(
     val isSuperAdmin = currentAdmin?.isPrimary == true || canManageAdmins
 
     LaunchedEffect(currentAdmin?.email, isSuperAdmin, isCloudConfigured) {
+        if (isCloudConfigured) {
+            onRefreshUpdateInfo()
+        }
         if (isSuperAdmin && isCloudConfigured && deviceStats == null && !isLoadingDeviceStats) {
             onRefreshDeviceStats()
         }
@@ -892,6 +900,62 @@ private fun AdminDashboardPane(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (appSettings.forceUpdate) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            val serverCode = latestAppVersion?.versionCode ?: 0
+                            val hasDirectApk = InAppApkUpdater.isTrustedApkUrl(latestAppVersion?.apkUrl)
+                            val serverLabel = if (serverCode > 0) {
+                                trFormat("%s (build %d)", FormatUtils.formatDisplayVersion(serverCode), serverCode)
+                            } else {
+                                tr("Não registada")
+                            }
+                            val effectiveRequired = if (appSettings.minVersionCode > 0) appSettings.minVersionCode else serverCode
+                            val deviceAlreadyUpdated = appSettings.forceUpdate &&
+                                effectiveRequired > 0 &&
+                                BuildConfig.VERSION_CODE >= effectiveRequired
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = if (deviceAlreadyUpdated) {
+                                    Color(0xFFFEF3C7)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = trFormat(
+                                            "Última no servidor: %s • Este aparelho: %s (build %d)",
+                                            serverLabel,
+                                            FormatUtils.formatDisplayVersion(BuildConfig.VERSION_CODE),
+                                            BuildConfig.VERSION_CODE,
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (deviceAlreadyUpdated) Color(0xFF92400E) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = if (hasDirectApk) {
+                                            tr("APK direto (GitHub): OK")
+                                        } else {
+                                            tr("APK direto (GitHub): Ausente (usa bit.ly)")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (hasDirectApk) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (deviceAlreadyUpdated) {
+                                        Text(
+                                            text = trFormat(
+                                                "Nota: o aviso não aparece neste aparelho porque já está na build %d (exigida: %d).",
+                                                BuildConfig.VERSION_CODE,
+                                                effectiveRequired,
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Color(0xFF92400E),
+                                        )
+                                    }
+                                }
+                            }
                             OutlinedTextField(
                                 value = minVersionInput,
                                 onValueChange = { raw -> minVersionInput = raw.filter { it.isDigit() }.take(6) },
